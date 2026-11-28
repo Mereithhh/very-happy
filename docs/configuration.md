@@ -214,8 +214,7 @@ sections keep working. Spec: [model feedback](../specs/2026-11-model-feedback.md
 
 - **`admins`**: account ids that may export model feedback (in addition to
   `VH_FEEDBACK_ADMIN_ACCOUNT_IDS`).
-- **`modelRequestTagging`**: when a Claude session's API base URL
-  (`ANTHROPIC_BASE_URL`, from a per-session account or the daemon environment)
+- **`modelRequestTagging`**: when a session's model endpoint (Claude: `ANTHROPIC_BASE_URL`; Codex: the `base_url` of its provider; DeepSeek Harness: `DEEPSEEK_BASE_URL`; pi: a provider's `baseUrl` in `models.json`; from a per-session account or the machine setup)
   is on one of `hosts` (exact name or `*.suffix`), the session's wrapper sends
   its model requests through a loopback forwarder that adds two headers:
   `sessionHeader` = the Very Happy session id, `requestHeader` = a new id per
@@ -852,9 +851,8 @@ instance config file (`VH_INSTANCE_CONFIG_FILE`, re-read on change):
   poll. Sessions bound to it then run no turns until switched to another account
   — they never fall back to the machine login. A machine default pointing at it
   is cleared.
-- With `modelRequestTagging` configured, requests of Claude sessions on a global
-  channel are always tagged, whatever `hosts` says. (Codex sessions are not
-  tagged.)
+- With `modelRequestTagging` configured, requests of Claude and Codex sessions on a global
+  channel are always tagged, whatever `hosts` says.
 - With no channels configured (or the section switched off), members add their
   own **API** accounts as before; that path is unchanged.
 

@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-11-28-feedback-all-agents',
+    cliVersion: '0.2.234',
+    date: '2026-11-28',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.nov28a.title',
+    summaryKey: 'changelog.releases.nov28a.summary',
+    itemKeys: ['changelog.releases.nov28a.agents', 'changelog.releases.nov28a.fallback'],
+  },
+  {
     id: '2026-11-27-team-parallel-slots',
     date: '2026-11-27',
     buildVersion: __APP_VERSION__,

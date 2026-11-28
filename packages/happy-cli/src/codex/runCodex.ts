@@ -94,6 +94,7 @@ import { takeReconnectEnv } from '@/utils/reconnectEnv';
 import { SPAWN_ACCOUNT_ENV } from '@/agentProfiles/store';
 import { MACHINE_CODEX_ACCOUNT, loadCodexWrapperAccount, markCodexAccountRejected, type CodexWrapperAccount } from '@/agentProfiles/codexWrapperAccount';
 import { readCodexDefaultProvider } from '@/agentProfiles/codexConfig';
+import { startCodexRequestTagging } from '@/modelTagging/codexTaggingStart';
 import { accountModelsAsCatalog, codexAccountDefaultModel, codexAccountSwitched, isCodexAuthRejection, isHistoryRejectedError } from '@/agentProfiles/codexAccount';
 
 /**
@@ -673,6 +674,9 @@ export async function runCodex(opts: {
     });
     let thinking = false;
     let currentTurnId: string | null = null;
+    // B-985: request ids of this session's tagging forwarder (turn-end carries them) and its closer.
+    let takeCodexRequestIds: (() => string[]) | undefined;
+    let closeCodexTagging: (() => Promise<void>) | undefined;
     let codexStartedSubagents = new Set<string>();
     let codexActiveSubagents = new Set<string>();
     let codexProviderSubagentToSessionSubagent = new Map<string, string>();
@@ -927,6 +931,7 @@ export async function runCodex(opts: {
 
             // Stop Happy MCP server
             happyServer.stop();
+            await closeCodexTagging?.().catch(() => undefined);
 
             logger.debug('[Codex] Session termination complete, exiting');
             process.exit(0);
@@ -1069,8 +1074,21 @@ export async function runCodex(opts: {
     // Start Context 
     //
 
+    // B-985: tag this session's model requests (any problem = untagged, never a failed start).
+    const codexTagging = await startCodexRequestTagging({
+        overrides: codexAccount.overrides,
+        sessionId: session.sessionId,
+        serverUrl: configuration.serverUrl,
+        token: opts.credentials.token,
+        happyHome: configuration.happyHomeDir,
+        accountUsable: !codexAccount.unavailable,
+        alwaysTag: codexAccount.global === true,
+        log: (message) => logger.debug(`[B-985] ${message}`),
+    });
+    takeCodexRequestIds = codexTagging?.takeRequestIds;
+    closeCodexTagging = codexTagging?.close;
     client = new CodexAppServerClient(sandboxConfig);
-    client.setAccountOverrides(codexAccount.overrides);
+    client.setAccountOverrides(codexTagging?.overrides ?? codexAccount.overrides);
 
     // B-861: `/btw` side questions. Each runs on its own app-server (same
     // sandbox and account overrides — an account-bound session never falls back
@@ -1083,7 +1101,7 @@ export async function runCodex(opts: {
         getMainStatus: () => describePendingApprovals(session.getAgentState()?.requests),
         run: (input) => runCodexSideQuestion(() => {
             const side = new CodexAppServerClient(sandboxConfig);
-            side.setAccountOverrides(codexAccount.overrides);
+            side.setAccountOverrides(codexTagging?.sideOverrides ?? codexAccount.overrides);
             return side;
         }, input),
     });
@@ -1325,6 +1343,7 @@ export async function runCodex(opts: {
                 activeSubagents: codexActiveSubagents,
                 providerSubagentToSessionSubagent: codexProviderSubagentToSessionSubagent,
                 labeledSubagents: codexLabeledSubagents,
+                takeModelRequestIds: () => takeCodexRequestIds?.() ?? [],
             });
             currentTurnId = mapped.currentTurnId;
             codexStartedSubagents = mapped.startedSubagents;
@@ -1894,6 +1913,7 @@ export async function runCodex(opts: {
         // Stop Happy MCP server
         logger.debug('[codex]: happyServer.stop');
         happyServer.stop();
+        await closeCodexTagging?.().catch(() => undefined);
 
         // Clean up ink UI
         if (process.stdin.isTTY) {

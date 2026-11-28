@@ -1,6 +1,7 @@
 import { VERY_HAPPY_DISCOVERY } from '@/skill/discovery';
 import { dshHintContext, loadDshWrapperAccount, MACHINE_DSH_ACCOUNT, type DshWrapperAccount } from '@/agentProfiles/dshAccount';
 import { SPAWN_ACCOUNT_ENV } from '@/agentProfiles/store';
+import { startAcpRequestTagging } from '@/modelTagging/acpTagging';
 import { DSH_AUTO_APPROVED_REASON, DSH_COMPACT_NOTICE, DSH_LIVE_PERMISSION_CAPABILITY, DSH_SESSION_NOTICE, dshAutoApprovedNotice, acpPendingRequestExtras, dshAutoApproves, dshContextUsageOf, dshFailureHint } from './dshRunner';
 import { isSessionPeerPrompt } from '@/claude/nonUserPrompt';
 import { readPiModelsJson, resolvePiContextUsage, type PiContextReport } from './piContextUsage';
@@ -812,6 +813,19 @@ export async function runAcp(opts: {
       session.sendSessionEvent({ type: 'message', message: notice, kind: dshAccount.unavailable ? 'agent-profile-unavailable' : 'agent-profile-warning' });
     }
   }
+  // B-985: tag this session's model requests (dsh now); any problem = untagged, never a failed start.
+  const agentTagging = await startAcpRequestTagging({
+    agentName: opts.agentName,
+    childEnv: dshAccount.childEnv,
+    processEnv: process.env,
+    sessionId: session.sessionId,
+    serverUrl: configuration.serverUrl,
+    token: opts.credentials.token,
+    happyHome: configuration.happyHomeDir,
+    accountUsable: !dshAccount.unavailable,
+    log: (message) => logger.debug(`[B-985] ${message}`),
+  });
+  sessionManager.setModelRequestIdSource(agentTagging.takeRequestIds);
   const createBackend = () => new AcpBackend({
     agentName: opts.agentName,
     cwd: process.cwd(),
@@ -820,6 +834,7 @@ export async function runAcp(opts: {
     env: {
       ...teamsPiEnv,
       ...dshAccount.childEnv,
+      ...agentTagging.env,
       HAPPY_MCP_URL: happyServer.url,
       ...(happyServer.contextUsageUrl ? { HAPPY_CONTEXT_USAGE_URL: happyServer.contextUsageUrl } : {}),
       ...(happyServer.steerUrl ? { HAPPY_PI_STEER_URL: happyServer.steerUrl } : {}),
@@ -1651,6 +1666,7 @@ export async function runAcp(opts: {
 
     backend.offMessage?.(onBackendMessage);
     await backend.dispose();
+    await agentTagging.close().catch(() => undefined);
 
     if (fileBackedPermissionMode) {
       try {

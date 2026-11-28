@@ -29,6 +29,8 @@ export type CodexWrapperAccount = {
     unavailable: boolean;
     notices: string[];
     cleanup: () => void;
+    /** B-985: a global model channel (always request-tagged). */
+    global?: boolean;
 };
 
 export const MACHINE_CODEX_ACCOUNT: CodexWrapperAccount = { profile: null, overrides: { env: {} }, unavailable: false, notices: [], cleanup: () => {} };
@@ -76,6 +78,7 @@ export function loadCodexWrapperAccount(happyHome: string, sessionId: string, sp
         overrides,
         ...(resolution.pinnedModel ? { pinnedModel: resolution.pinnedModel } : {}),
         ...(resolution.models ? { models: resolution.models } : {}),
+        ...(resolution.kind === 'active' && resolution.global ? { global: true } : {}),
         unavailable: false,
         notices: [],
         cleanup,

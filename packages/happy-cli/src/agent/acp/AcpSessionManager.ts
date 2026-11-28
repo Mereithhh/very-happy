@@ -27,6 +27,8 @@ export interface AcpStreamSink {
 export interface AcpSessionManagerOptions {
   /** Optional: without it the mapper behaves exactly as before (no drafts). */
   stream?: AcpStreamSink;
+  /** B-985: request ids this session's tagging forwarder sent since the last turn-end (absent = untagged). */
+  takeModelRequestIds?: () => string[];
 }
 
 function turnOptions(turnId: string | null, time: number): CreateEnvelopeOptions {
@@ -128,8 +130,16 @@ export class AcpSessionManager {
   private pendingKey: { mid: string; idx: number } | null = null;
   private blockCursor = 0;
 
+  private takeModelRequestIds: (() => string[]) | undefined;
+
   constructor(options: AcpSessionManagerOptions = {}) {
     this.stream = options.stream ?? null;
+    this.takeModelRequestIds = options.takeModelRequestIds;
+  }
+
+  /** B-985: set once tagging is up (the forwarder starts after the manager exists). */
+  setModelRequestIdSource(take: (() => string[]) | undefined): void {
+    this.takeModelRequestIds = take;
   }
 
   private nextTime(): number {
@@ -228,6 +238,7 @@ export class AcpSessionManager {
     }
 
     const turnId = this.currentTurnId;
+    const requestIds = this.takeModelRequestIds?.() ?? [];
     // A sub-agent call the turn ended without (Stop, agent death) is over too.
     const stops = [...this.subagentByCall.values()].map((subagent) =>
       createEnvelope('agent', { t: 'stop', status: status === 'completed' ? 'completed' : 'stopped' }, { turn: turnId, time: this.nextTime(), subagent }));
@@ -237,7 +248,7 @@ export class AcpSessionManager {
     return [
       ...flushed,
       ...stops,
-      createEnvelope('agent', { t: 'turn-end', status, ...(status === 'failed' && error ? { error } : {}) }, { turn: turnId, time: this.nextTime() }),
+      createEnvelope('agent', { t: 'turn-end', status, ...(status === 'failed' && error ? { error } : {}), ...(requestIds.length > 0 ? { modelRequestIds: requestIds } : {}) }, { turn: turnId, time: this.nextTime() }),
     ];
   }
 

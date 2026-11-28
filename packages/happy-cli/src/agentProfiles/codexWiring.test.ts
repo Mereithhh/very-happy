@@ -23,7 +23,17 @@ describe('B-850b Codex wrapper', () => {
 
     it('resolves the account for THIS session and gives the app-server client its overrides', () => {
         expect(codex).toContain('codexAccount = loadCodexWrapperAccount(configuration.happyHomeDir, response.id, spawnAccountId);');
-        expect(codex).toContain('client = new CodexAppServerClient(sandboxConfig);\n    client.setAccountOverrides(codexAccount.overrides);');
+        // B-985: the client runs on the account's overrides, retargeted at the tagging forwarder when the session is tagged.
+        expect(codex).toContain('client = new CodexAppServerClient(sandboxConfig);\n    client.setAccountOverrides(codexTagging?.overrides ?? codexAccount.overrides);');
+    });
+
+    it('B-985: tagging starts before the client, never for an unusable account; /btw is tagged but not counted', () => {
+        expect(codex).toContain('const codexTagging = await startCodexRequestTagging({');
+        expect(codex).toContain('accountUsable: !codexAccount.unavailable,');
+        expect(codex).toContain('alwaysTag: codexAccount.global === true,');
+        expect(codex).toContain('side.setAccountOverrides(codexTagging?.sideOverrides ?? codexAccount.overrides);');
+        expect(codex).toContain('takeModelRequestIds: () => takeCodexRequestIds?.() ?? [],');
+        expect(codex.indexOf('startCodexRequestTagging({')).toBeLessThan(codex.indexOf('client = new CodexAppServerClient(sandboxConfig);'));
     });
 
     it('reports metadata.agentProfile; a switch clears the sticky model and model intent', () => {

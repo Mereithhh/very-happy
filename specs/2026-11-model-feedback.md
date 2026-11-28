@@ -65,7 +65,7 @@
 - `GET /v1/model-channels`：返回调用方可见的渠道 + `revision`；**只有 machine token 拿得到 key**，Web 登录 token 永远拿不到。
 - daemon 启动及每 5 分钟拉取（失败保留上次；404 = 旧 server = 无渠道），落成只读账号 `global-<id>`：`global-accounts.json`（0600，无密钥）+ `global-accounts/<id>/secret`（0600，目录 0700），`readAccounts` 合并、写入方剔除；改名/删除拒绝（`global-readonly`），可测试、可设为本机默认。渠道被关/删：文件删除，绑定会话原地重启后为 `unavailable`，不回落本机登录；指向它的默认值清掉。
 - `AgentProfileSummary` 新增可选 `scope: 'global'`，Web 显示「全局」chip、不给改名/删除。
-- 打标：全局 Claude 渠道 `alwaysTag`（不看 `hosts`）；Codex 会话不打标。
+- 打标：全局 Claude 渠道 `alwaysTag`（不看 `hosts`）；Codex 全局渠道同样 `alwaysTag`。
 - 安全：key 下发到每台成员机器，能读该用户文件的人就能读到；用可轮换的专用 key，按人计量请让用户自己添加账号。
 
 ## B-982 全局通知
@@ -99,3 +99,11 @@
 - [x] CLI：转发器单测（header、流式、多请求 id、502、hop-by-hop/防伪造）、配置缓存与 404、turn-end 带 id。
 - [x] Web：turn-end → turnMeta、reducer 贴到最终回答、显示规则、提交体不含原文。
 - [x] 端到端：standalone server + 隔离 daemon + 模拟网关，真实会话一轮后网关收到两个 header，Web 点 👎 后导出记录的 requestIds 与网关收到的一致（PR #1027）。
+
+
+## B-985 Codex / dsh / pi 打标
+
+- 同一份 `modelRequestTagging`、同一个转发器（`modelTagging/requestTagger.ts`），各 runner 自己找上游地址：Codex = 线程 provider 表的 `base_url`（账号的 `vh-<id>` 表或 config.toml 的 provider，改写为转发地址，其余字段含凭据条目不动）；dsh = `DEEPSEEK_BASE_URL`（账号 Base URL 优先于 daemon 环境，末尾 `/v1` 先剥掉、转发地址上再补回，最终路径不变）；pi = `models.json` 各 provider 的 `baseUrl`，wrapper 起转发器，经环境变量 `HAPPY_PI_TAGGED_PROVIDERS` 交给 Very Happy 的 pi 扩展，由它 `registerProvider(id, { baseUrl })`（模型与认证保留；模型自带 baseUrl 的 provider 不改）。
+- 主对话走计数入口，Codex 的 `/btw` 旁路走不计数入口；turn-end 的 `modelRequestIds` 由 Codex 映射器和 `AcpSessionManager` 带出，字段与 Claude 相同。
+- 降级：账号不可用、实例配置取不到、上游未命中、转发器起不来，一律不打标，会话照常启动。
+- 已知限制：dsh 未设 `DEEPSEEK_BASE_URL` 时用内置默认端点，不打标；pi 里模型自带 baseUrl 的 provider 不打标；Codex 内置 provider（无 `base_url`）不打标。

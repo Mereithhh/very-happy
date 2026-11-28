@@ -3907,6 +3907,12 @@ export const zhHans: TranslationStructure = {
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
             },
+            nov28a: {
+                title: 'Codex、DeepSeek Harness 和 pi 的回答也能打分了',
+                summary: '每轮回答下面的 👍 / 👎，以及把评分对上网关请求记录的 request id，现在在 Codex、DeepSeek Harness、pi 会话里同样可用，不再只有 Claude。',
+                agents: '发往管理员列出的网关时，这些会话的每个模型请求都带上会话 id 和这次请求自己的 id，评分的导出和转发格式与 Claude 一致。自己添加的账号同样适用。需要 CLI 0.2.234，已在运行的会话重启后才会打标。',
+                fallback: '这条链路上任何一步出问题，会话只是不打标，不会起不来。',
+            },
             nov27c: {
                 title: '团队：取消掉的启动失败不再占并行名额',
                 summary: '成员启动失败（比如建不出 worktree）的任务，取消或转交以后仍算在团队的并行上限里，忙的团队一直卡在上限，新任务排队起不来。',

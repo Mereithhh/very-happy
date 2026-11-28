@@ -3758,6 +3758,12 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            nov28a: {
+                title: 'Codex, DeepSeek Harness and pi answers can be rated too',
+                summary: 'The 👍 and 👎 under each answer, and the request ids that tie a rating to the gateway\'s log, now work in Codex, DeepSeek Harness and pi sessions, not only Claude.',
+                agents: 'For gateways the operator lists, every model request of these sessions carries the session id and its own request id, and ratings export and forward in the same format as for Claude. Accounts you add yourself work the same way. Needs CLI 0.2.234; running sessions are tagged after they restart.',
+                fallback: 'If anything in this chain fails, the session simply runs without tagging; it never fails to start.',
+            },
             nov27c: {
                 title: 'Teams: cancelled launches no longer hold parallel slots',
                 summary: 'A member launch that failed (for example, its worktree could not be created) kept counting toward the team\'s parallel limit even after you cancelled or handed off that task, so busy teams sat at the limit and new tasks stayed queued.',

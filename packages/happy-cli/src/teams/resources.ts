@@ -50,6 +50,13 @@ export const TEAM_MEMBER_RULES = `Before starting, read the team's project conte
 
 /** Standalone pi extension: no personal settings, dependencies, or policy overrides. */
 export const PI_TEAMS_EXTENSION = `// Managed by Very Happy Agent Teams.\nexport default async function(pi) {
+  // B-985: model request tagging. The wrapper started loopback forwarders and names the providers to point at them.
+  try {
+    const tagged = JSON.parse(process.env.HAPPY_PI_TAGGED_PROVIDERS || '{}');
+    for (const [name, baseUrl] of Object.entries(tagged)) {
+      if (typeof baseUrl === 'string' && baseUrl.startsWith('http://127.0.0.1:')) pi.registerProvider(name, { baseUrl });
+    }
+  } catch {}
   const managed = !!process.env.HAPPY_MCP_URL;
   const endpoint = process.env.HAPPY_MCP_URL || process.env.HAPPY_TERMINAL_MCP_URL;
   if (!endpoint) return;
