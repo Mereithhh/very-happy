@@ -13,6 +13,8 @@ export type CodexTurnState = {
     providerSubagentToSessionSubagent?: Map<string, string>;
     /** B-628: session sub-agents whose card title (`description`) has been sent. */
     labeledSubagents?: Set<string>;
+    /** B-985: the request ids this session's tagging forwarder sent since the last turn-end (absent = untagged). */
+    takeModelRequestIds?: () => string[];
 };
 
 type CodexMapperResult = {
@@ -36,6 +38,12 @@ type LegacyToolLikeMessage = {
 };
 
 type TurnEndStatus = 'completed' | 'failed' | 'cancelled';
+
+/** B-985: the turn's tagged request ids, or nothing when the session is not tagged / sent none. */
+function modelRequestIdsField(state: CodexTurnState): { modelRequestIds?: string[] } {
+    const ids = state.takeModelRequestIds?.() ?? [];
+    return ids.length > 0 ? { modelRequestIds: ids } : {};
+}
 
 function getStartedSubagents(state: CodexTurnState): Set<string> {
     return state.startedSubagents ?? new Set<string>();
@@ -572,6 +580,7 @@ export function mapCodexMcpMessageToSessionEnvelopes(message: Record<string, unk
                 createEnvelope('agent', {
                     t: 'turn-end',
                     status: pickTurnEndStatus(message, type),
+                    ...modelRequestIdsField(state),
                 }, lifecycleOpts),
             ],
         };

@@ -51,7 +51,8 @@ describe('/btw wiring (B-283)', () => {
         const runCodex = readFileSync(new URL('../../../../happy-cli/src/codex/runCodex.ts', import.meta.url), 'utf8');
         expect(runCodex).toContain('registerSideQuestionHandler(session.rpcHandlerManager');
         expect(runCodex).toContain('CODEX_BTW_CAPABILITY, CODEX_LIVE_PERMISSION_CAPABILITY]');
-        expect(runCodex).toContain('side.setAccountOverrides(codexAccount.overrides)');
+        // B-985: a tagged session's /btw runs on the tagged-but-uncounted forwarder entry; untagged, on the account's own overrides.
+        expect(runCodex).toContain('side.setAccountOverrides(codexTagging?.sideOverrides ?? codexAccount.overrides)');
         expect(read('./SessionDetailScreen.tsx')).toContain('sideChat={btwAllowed}');
     });
 });

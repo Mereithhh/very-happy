@@ -43,6 +43,8 @@ export type CodexAccountResolution =
           models?: string[];
           /** env-sourced key: copy the value here (0600) and drop the variable from the wrapper env. */
           envKeyCopy?: { name: string; path: string };
+          /** B-985: a global model channel (always request-tagged). */
+          global?: boolean;
       }
     | { kind: 'unavailable'; id: string; profile: SessionAgentProfile; unset: string[] };
 
@@ -114,6 +116,7 @@ export function resolveCodexAccount(sessionId: string, deps: CodexAccountDeps): 
         ...(model ? { pinnedModel: model } : {}),
         ...(record.models?.length ? { models: record.models } : {}),
         ...(envKeyCopy ? { envKeyCopy } : {}),
+        ...(record.global ? { global: true } : {}),
     };
 }
 
