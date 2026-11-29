@@ -38,14 +38,29 @@ describe('applyClaudeResultLifecycle', () => {
         expect(callbacks.onCompleted).not.toHaveBeenCalled();
     });
 
-    it('prefers structured errors over result text, and falls back to subtype', () => {
+    it('prefers structured errors over result text, and never falls back to subtype (B-989)', () => {
         const mk = () => ({ closeCompleted: vi.fn(), closeFailed: vi.fn(), onFailed: vi.fn(), onCompleted: vi.fn() });
         const a = mk();
         applyClaudeResultLifecycle({ type: 'result', subtype: 'success', is_error: true, errors: ['boom'], result: 'text' } as unknown as SDKResultMessage, a);
         expect(a.closeFailed).toHaveBeenCalledWith('boom');
         const b = mk();
         applyClaudeResultLifecycle({ type: 'result', subtype: 'error_max_turns', is_error: true } as SDKResultMessage, b);
-        expect(b.closeFailed).toHaveBeenCalledWith('error_max_turns');
+        expect(b.closeFailed).toHaveBeenCalledWith('Turn failed');
+    });
+
+    it('B-989: {subtype:success, is_error, api_error_status:429} reads API Error 429, never "success"', () => {
+        const mk = () => ({ closeCompleted: vi.fn(), closeFailed: vi.fn(), onFailed: vi.fn(), onCompleted: vi.fn() });
+        const a = mk();
+        applyClaudeResultLifecycle({ type: 'result', subtype: 'success', is_error: true, api_error_status: 429 } as unknown as SDKResultMessage, a);
+        expect(a.closeFailed).toHaveBeenCalledWith('API Error 429');
+        expect(a.onFailed).toHaveBeenCalledWith('API Error 429');
+        // the turn's synthetic assistant frame text wins over the bare status
+        const b = mk();
+        applyClaudeResultLifecycle({ type: 'result', subtype: 'success', is_error: true, api_error_status: 429 } as unknown as SDKResultMessage, b, 'API Error: 429 rate_limit_error');
+        expect(b.closeFailed).toHaveBeenCalledWith('API Error: 429 rate_limit_error');
+        const c = mk();
+        applyClaudeResultLifecycle({ type: 'result', subtype: 'success', is_error: true, result: '' } as unknown as SDKResultMessage, c);
+        expect(c.closeFailed).toHaveBeenCalledWith('Turn failed');
     });
 
     it('completes a normal success frame', () => {

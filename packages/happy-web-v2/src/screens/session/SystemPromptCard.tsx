@@ -15,6 +15,7 @@ import { MessageTime } from './MessageTime';
 import { previewLines, type SystemPrompt } from './systemPrompt';
 import { systemPromptCopy, type SystemPromptCopy } from './systemPromptCopy';
 import './systemPrompt.css';
+import { AutomationMuteControl } from '../automations/AutomationMuteControl';
 
 function title(prompt: SystemPrompt, copy: SystemPromptCopy): string {
     switch (prompt.kind) {
@@ -57,6 +58,7 @@ function Body({ prompt, copy }: { prompt: SystemPrompt; copy: SystemPromptCopy }
                             {e.title && <span className="sp-event-title">{e.title}</span>}
                             {e.title && <External copy={copy} />}
                             {e.sessionId && <SessionLink id={e.sessionId} copy={copy} />}
+                            {e.automationId && <AutomationMuteControl automationId={e.automationId} variant="inline" />}
                         </li>
                     ))}
                     {prompt.more > 0 && <li className="sp-event sp-event--more">{copy.more(prompt.more)}</li>}

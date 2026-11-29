@@ -2946,7 +2946,7 @@ export async function startDaemon(): Promise<void> {
           list: async () => (await proactiveBoard.list({ state: 'open', needsOwner: '1', limit: 200 })).items,
           post: async (input) => { await proactiveBoard.post({ sessionId: input.sessionId, source: 'agent', kind: 'report', key: input.key, title: input.title, bodyMd: input.bodyMd }); },
         },
-        failedRuns: () => proactiveRuns.runs({ status: 'failed', limit: 50 }),
+        recentRuns: () => proactiveRuns.runs({ limit: 100 }),
         listTeams: async () => {
           const result = await teamRequest('/v1/teams', 'GET', credentials.token, false);
           return Array.isArray(result?.teams) ? result.teams : [];

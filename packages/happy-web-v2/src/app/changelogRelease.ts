@@ -166,6 +166,15 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
     itemKeys: ['changelog.releases.nov29f.approve', 'changelog.releases.nov29f.select', 'changelog.releases.nov29f.fixes'],
   },
   {
+    id: '2026-11-29-automation-failure-wakes',
+    cliVersion: '0.2.233',
+    date: '2026-11-29',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.nov29c.title',
+    summaryKey: 'changelog.releases.nov29c.summary',
+    itemKeys: ['changelog.releases.nov29c.once', 'changelog.releases.nov29c.quiet', 'changelog.releases.nov29c.mute', 'changelog.releases.nov29c.label'],
+  },
+  {
     id: '2026-11-29-system-prompt-cards',
     date: '2026-11-29',
     buildVersion: __APP_VERSION__,

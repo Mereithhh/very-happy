@@ -3765,6 +3765,14 @@ export const en = {
                 select: 'In the session list, choose “Select multiple…” from a session\'s ⋯ menu, tick the sessions, then “Ask main agent to summarize” or “Hand wrap-up to main agent”. The request is put in the main agent\'s box for you to send; wrap-up comes back as a checklist card and only the sessions you tick are wrapped up.',
                 fixes: 'A wake-up folds only when the main agent used Very Happy\'s own lookups or Read / Grep / Glob, never a same-named tool of another server; a well-formed system notice shows as a card only when the daemon sent it.',
             },
+            nov29c: {
+                title: 'A failing automation wakes the main agent once, not every run',
+                summary: 'An automation that keeps failing used to wake the main agent on every failed run. Now one run of failures wakes it once; later failures only add to the count, and the morning brief lists them per automation.',
+                once: 'When the automation succeeds again it does not wake the main agent; the brief notes that it recovered, after how many failures and how long. A different kind of failure (upstream error, sign-in, script exit code, session error) counts as a new problem.',
+                quiet: 'No wake-up for a failed run that is still waiting in Needs me, or for a short upstream hiccup (429, 529, overloaded, timeout) until it fails 3 times in a row or lasts 2 hours.',
+                mute: 'New “Don\'t wake the main agent on failure” on an automation\'s page and on the wake-up card: for 7 days or always. Failures still show in Needs me and the brief.',
+                label: 'A failed turn no longer reads “success”: it shows the API error, such as API Error 429, or “Turn failed”. Needs CLI 0.2.233.',
+            },
             nov29b: {
                 title: 'System prompts in the chat show as cards',
                 summary: 'Wake-ups, automation runs, system notices and Briefing-board choices sent into a chat no longer fill the screen as long messages: each is a card with what happened and links to the sessions it names.',

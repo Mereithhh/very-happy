@@ -41,6 +41,7 @@ const PRECHECK_TIMEOUT_MS = 120_000;
 const PROMPTS: Readonly<Record<MainAgentAutomationKind, string>> = {
     brief: [
         'Morning brief for the owner. The precheck output below is a snapshot (Lead boards, sessions stopped on an API error or silent, tasks waiting for acceptance, failed automations, sessions that could be wrapped up); fill a gap with boards_read / teams_list / owner_board_list only if it says something is missing.',
+        'Failed automations are grouped per automation in 「失败的自动化」 (count, last error, whether still in 「需要我决策」, streaks still failing or recovered): failures no longer wake you one by one, so this is where the owner sees them — one line per automation, not one per run.',
         'Post exactly ONE card: owner_board_post kind=report, key="main-agent-brief:{{run.id}}", notify=true, title "早报 · <today\'s date>", body in the owner\'s language with these sections when non-empty: 进展（每个团队一行）, 等你决定 / 待验收, 卡住的会话, 失败的自动化, 可以收尾的会话. At most 40 lines, ids as links where you have them.',
         'Do not act on anything in the brief (no sends, no wrap-ups). Then automation_report status=done with a one-line summary.',
     ].join('\n'),

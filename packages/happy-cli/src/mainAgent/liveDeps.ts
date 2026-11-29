@@ -11,6 +11,10 @@ import { sharedAttentionClient } from '@/attention/client'
 import { authenticatedAutomationsClient } from '@/automations/client'
 import { httpKvIo, parseMainAgentPointer, MAIN_AGENT_KV_KEY } from '@/assistant/mainAgentPointer'
 import type { ScanDeps, ScanSession, ScanTeam } from './scan'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { assistantHome } from '@/assistant/bootstrap'
+import { briefFaultLines } from '@/assistant/proactive/automationFaults'
 
 export async function liveScanDeps(): Promise<ScanDeps> {
     const credentials = await readCredentialsForConfiguredRelay()
@@ -41,6 +45,11 @@ export async function liveScanDeps(): Promise<ScanDeps> {
             const { client } = await authenticatedAutomationsClient('cli-main-agent')
             const since = Date.now() - 86_400_000
             return (await client.runs({ status: 'failed', limit: 50 })).filter(run => (run.finishedAt ?? run.updatedAt) >= since)
+        },
+        // B-989: the daemon's failure streaks on this machine (the main agent's), for 「失败的自动化」.
+        faultLines: async () => {
+            const raw = JSON.parse(await readFile(join(assistantHome(), 'proactive-state.json'), 'utf8'))
+            return briefFaultLines(raw?.faults, Date.now())
         },
     }
 }
