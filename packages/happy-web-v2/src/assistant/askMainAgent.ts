@@ -42,7 +42,7 @@ export function normalizeRefs(refs: readonly MainAgentRef[]): MainAgentRef[] {
         const k = `${r.kind}:${id}`;
         if (seen.has(k)) continue;
         seen.add(k);
-        const label = r.label?.trim();
+        const label = r.label?.replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
         out.push(label ? { kind: r.kind, id, label } : { kind: r.kind, id });
     }
     return out;

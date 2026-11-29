@@ -32,7 +32,6 @@ import {
     type MainAgentPointer,
 } from './mainAgent';
 import { readDockPrefs, writeDockPrefs } from '@/screens/mainAgent/mainAgentDock';
-import { getCurrentLanguage } from '@/text';
 import { formatAskText, normalizeRefs, type AskMainAgentRequest, type MainAgentRef } from './askMainAgent';
 
 type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -118,9 +117,10 @@ export function openMainAgent(draft?: PendingDraft) {
  * B-990: hand something over to the main agent from any surface — opens it
  * (column / page) with the question and the referenced ids in the composer.
  * Never sent automatically. Not enabled yet → the panel shows the enable gate
- * and keeps the draft until the conversation starts.
+ * and keeps the draft until the conversation starts. `lang` = the caller's UI
+ * language (useTranslation) — the store stays free of the i18n runtime.
  */
-export function askMainAgent(req: AskMainAgentRequest, lang: string = getCurrentLanguage()): PendingDraft {
+export function askMainAgent(req: AskMainAgentRequest, lang: string): PendingDraft {
     const draft: PendingDraft = { text: formatAskText(req, lang), send: false, refs: normalizeRefs(req.refs) };
     openMainAgent(draft);
     return draft;
