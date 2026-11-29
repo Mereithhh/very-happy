@@ -1,4 +1,5 @@
 import type { AgentProfileRef, TeamState } from '@slopus/happy-wire';
+import { TEAM_MAX_PARALLEL } from '@slopus/happy-wire';
 import { useEffect, useId, useState } from 'react';
 import { useFirstUseCopy } from './firstUseCopy';
 import { TeamHarnessModelFields } from './TeamHarnessModelFields';
@@ -33,5 +34,5 @@ export function TeamOptions({team, disabled, onSave}: {team: TeamState; disabled
   }}><TeamHarnessModelFields machineId={team.machineId} assistant={assistant} model={model} onAssistant={setAssistant} onModel={setModel} harnessLabel={c.members} disabled={disabled || busy} />
     <AccountChoiceField machine={machine} agent={teamAgent(assistant)} value={account} onChange={setAccount} label={t('accounts.teamDefaultAccount')} labelId={`${id}-account`}
       followLabel={t('accounts.followMachine')} hint={t('accounts.teamDefaultAccountHint')} disabled={disabled || busy} className="teams-field acc-choice-field" testId="team-default-account" />
-    <label>{c.parallel}<input disabled={disabled || busy} name="maxParallel" type="number" min={1} max={16} value={maxParallel} onChange={e => setMaxParallel(Number(e.target.value))} required /></label><button disabled={disabled || busy}>{c.save}</button></form></section>;
+    <label>{c.parallel}<input disabled={disabled || busy} name="maxParallel" type="number" min={1} max={TEAM_MAX_PARALLEL} value={maxParallel} onChange={e => setMaxParallel(Number(e.target.value))} required /></label><button disabled={disabled || busy}>{c.save}</button></form></section>;
 }

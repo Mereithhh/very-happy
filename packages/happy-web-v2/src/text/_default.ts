@@ -3758,6 +3758,11 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            nov29a: {
+                title: 'Teams can run up to 32 tasks in parallel',
+                summary: 'The parallel task limit in team settings now goes up to 32 (was 16), the same as the most members a team can have.',
+                limit: 'Each parallel task is one more agent session and worktree on the team\'s computer, so raise it as far as that machine\'s memory and disk allow. No CLI update needed.',
+            },
             nov28a: {
                 title: 'Codex, DeepSeek Harness and pi answers can be rated too',
                 summary: 'The 👍 and 👎 under each answer, and the request ids that tie a rating to the gateway\'s log, now work in Codex, DeepSeek Harness and pi sessions, not only Claude.',

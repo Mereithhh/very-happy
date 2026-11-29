@@ -24,6 +24,7 @@ it('B-698: team settings show the saved harness/model, flag a model outside the 
         expect(model().value).toBe('retired-model');
         expect(modelTrigger().textContent).toContain('retired-model');
         expect(host.textContent).toContain('not in this harness’s list');
+        expect((host.querySelector('input[name=maxParallel]') as HTMLInputElement).max).toBe('32');
         await act(async () => { harnessButtons()[2].click(); });
         expect(model().value).toBe('');
         await act(async () => { modelTrigger().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); });
