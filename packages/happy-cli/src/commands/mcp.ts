@@ -36,9 +36,10 @@ import { logger } from '@/ui/logger';
 import { checkPreviewPath } from '@/claude/utils/previewPath';
 import { PREVIEW_DOWNLOAD_PARAM_DESCRIPTION, PREVIEW_TOOL_DESCRIPTION, PREVIEW_TOOL_NAME, PREVIEW_TOOL_TITLE } from '@/claude/utils/agentGuidance';
 import { checkPreviewTarget } from '@/claude/utils/downloadTarget';
-import { resolveMcpTerminalId, resolveMcpToolSurface, TERMINAL_TITLE_TOOL_NAME, type McpToolSurface } from './mcpToolSurface';
+import { artifactToolsEnabled, resolveMcpTerminalId, resolveMcpToolSurface, TERMINAL_TITLE_TOOL_NAME, type McpToolSurface } from './mcpToolSurface';
 import { TerminalTitleSuggestRequestSchema } from '@/terminal/terminalTitleSuggest';
 import { suggestTitleForPrompt } from '@/claude/utils/titleGenerator';
+import { createArtifactToolExecutor, registerArtifactTools, sessionArtifactContext } from '@/artifacts/tools';
 
 /**
  * B-500: the terminal bridges' title suggestion — a custom JSON-RPC method,
@@ -158,6 +159,11 @@ export async function handleMcpCommand(terminalToolsOnly = false): Promise<void>
     registerMcpTools(server, surface, terminalId);
     if (terminalId) registerTerminalTitleSuggest(server);
     if (!terminalToolsOnly && process.env.HAPPY_MANAGED !== '1' && !process.env.HAPPY_MCP_URL) registerTeamsTools(withRequiredSchema(server), process.env.HAPPY_SESSION_ID);
+    // B-994c: artifact_* for an agent in a session shell that did not get the happy MCP server (needs HAPPY_SESSION_ID).
+    if (!terminalToolsOnly && artifactToolsEnabled(process.env)) registerArtifactTools(server, createArtifactToolExecutor(sessionArtifactContext({
+        sessionId: () => process.env.HAPPY_SESSION_ID ?? null,
+        cwd: () => process.cwd(),
+    })));
 
     const transport = new StdioServerTransport();
     await server.connect(transport);
