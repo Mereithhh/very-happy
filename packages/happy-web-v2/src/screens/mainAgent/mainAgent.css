@@ -515,3 +515,5 @@
     display: none;
   }
 }
+/* B-987: a system prompt card spans the log (not a right-aligned bubble) */
+.ma-system { width: 100%; min-width: 0; }

@@ -158,6 +158,14 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-11-29-system-prompt-cards',
+    date: '2026-11-29',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.nov29b.title',
+    summaryKey: 'changelog.releases.nov29b.summary',
+    itemKeys: ['changelog.releases.nov29b.cards', 'changelog.releases.nov29b.fold'],
+  },
+  {
     id: '2026-11-29-team-parallel-32',
     date: '2026-11-29',
     buildVersion: __APP_VERSION__,

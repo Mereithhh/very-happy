@@ -1,0 +1,40 @@
+/* B-987 system-prompt card — the peer/team card material (one closed card, header strip split by one
+ * hairline, no nested boxes); foreign text is plain, marked with a small 「来自外部」 tag. */
+.sp-card { display: flex; flex-direction: column; gap: calc(var(--chat-space) * 2); width: 100%; min-width: 0; box-sizing: border-box; padding: 0 0 calc(var(--chat-space) * 2); background: var(--bg-1); border-radius: var(--r-md); box-shadow: var(--panel-shadow); overflow: hidden; color: var(--text); overflow-wrap: anywhere; }
+.sp-card > :not(.sp-head) { margin-inline: calc(var(--chat-space) * 3); }
+.sp-head { display: flex; align-items: center; gap: calc(var(--chat-space) * 2); min-width: 0; padding: calc(var(--chat-space) * 2) calc(var(--chat-space) * 3); border-bottom: var(--hairline) solid var(--line); color: var(--text-dim); font-size: var(--chat-fs-body); line-height: var(--conversation-leading); }
+.sp-head > svg { flex-shrink: 0; color: var(--text-faint); }
+.sp-title { flex: 1 1 auto; min-width: 0; color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-head > .msg-time { flex-shrink: 0; min-height: 0; padding-inline: 0; }
+.sp-body { display: flex; flex-direction: column; gap: var(--chat-space); min-width: 0; font-size: var(--chat-fs-body); line-height: var(--conversation-leading); }
+.sp-events { display: flex; flex-direction: column; gap: var(--chat-space); margin: 0; padding: 0; list-style: none; }
+.sp-event { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: calc(var(--chat-space) * 2); row-gap: 2px; min-width: 0; }
+.sp-event-kind { flex-shrink: 0; color: var(--text-dim); font-size: var(--chat-fs-secondary); }
+.sp-event-title { min-width: 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sp-event--more { color: var(--text-faint); font-size: var(--chat-fs-secondary); }
+.sp-ext { flex-shrink: 0; padding: 0 4px; border-radius: var(--r-sm); background: var(--bg-3); color: var(--text-faint); font-size: var(--chat-fs-caption); cursor: help; }
+.sp-link { display: inline-flex; align-items: center; gap: 2px; color: var(--accent-2); font-size: var(--chat-fs-secondary); text-decoration: none; }
+.sp-preview { color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sp-meta { color: var(--text-faint); font-size: var(--chat-fs-caption); }
+.sp-actions { display: flex; align-items: center; flex-wrap: wrap; gap: calc(var(--chat-space) * 2); min-width: 0; }
+.sp-raw-toggle { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 4px; margin-left: -4px; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: var(--chat-fs-secondary); cursor: pointer; }
+.sp-raw { margin-block: 0; max-height: 50vh; overflow: auto; padding: calc(var(--chat-space) * 2); border-radius: var(--r-sm); background: var(--bg-2); color: var(--text-dim); font-family: var(--font-mono); font-size: var(--chat-fs-code); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* folded no-op wake-up: one quiet line */
+.sp-fold { display: flex; flex-direction: column; align-items: flex-start; gap: var(--chat-space); width: 100%; min-width: 0; }
+.sp-fold:not([data-open]) { flex-direction: row; align-items: center; }
+.sp-fold-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; max-width: 100%; padding: 0 6px; margin-left: -6px; border: 0; background: none; color: var(--text-faint); font: inherit; font-size: var(--chat-fs-secondary); cursor: pointer; text-align: left; }
+.sp-fold-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-fold > .msg-time { min-height: 0; font-size: var(--chat-fs-caption); color: var(--text-faint); }
+.sp-fold-body { display: flex; flex-direction: column; gap: calc(var(--chat-space) * 2); width: 100%; min-width: 0; }
+
+@media (pointer: coarse) {
+  .sp-raw-toggle, .sp-fold-toggle, .sp-link, .sp-copy { min-height: 44px; }
+  .sp-copy { min-width: 44px; }
+}
+.msg--system-prompt { min-width: 0; }
+@media (hover: hover) and (pointer: fine) {
+  .sp-link:hover { text-decoration: underline; }
+  .sp-raw-toggle:hover { color: var(--text); }
+  .sp-fold-toggle:hover { color: var(--text-dim); }
+}

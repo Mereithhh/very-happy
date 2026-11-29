@@ -14,6 +14,7 @@ import type { Message, AgentTextMessage, ToolCall } from '@/sync/typesMessage';
 import type { AgentState } from '@/sync/storageTypes';
 import { compareMessagesNewestFirst } from '@/sync/messageOrder';
 import { parseTaskNotification } from '@/screens/session/harness';
+import { parseSystemPrompt, type SystemPrompt } from '@/screens/session/systemPrompt';
 
 export interface AssistantExchange {
     /** newest user message text (displayText preferred), null when none */
@@ -144,6 +145,9 @@ export interface TranscriptEntry {
     toolState?: 'running' | 'completed' | 'error';
     /** tool rows only (B-923): the whole call, so the main agent can render a semantic card from input + result */
     tool?: ToolCall;
+    /** user rows only (B-987): a prompt the system sent (wake-up, automation, 系统通报, board choice), and when */
+    system?: SystemPrompt;
+    createdAt?: number;
 }
 
 const TOOL_DETAIL_MAX_CHARS = 600;
@@ -165,7 +169,8 @@ export function deriveTranscript(messages: Message[], opts?: { keepOptions?: boo
             const raw = stripAttachedFiles(m.displayText ?? m.text).trim();   // B-355, see above
             const notification = parseTaskNotification(raw);
             const text = notification ? (notification.summary ?? '') : raw;
-            if (text) out.push({ id: m.id, role: 'user', text });
+            const system = notification ? null : parseSystemPrompt({ text: m.text, localId: m.localId, sentFrom: m.meta?.sentFrom });
+            if (text) out.push({ id: m.id, role: 'user', text, ...(system ? { system, createdAt: m.createdAt } : {}) });
         } else if (m.kind === 'agent-text') {
             if (!m.text.trim()) continue;
             if (m.isThinking) {
