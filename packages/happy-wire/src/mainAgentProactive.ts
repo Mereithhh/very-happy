@@ -8,6 +8,8 @@
 //  - follow  — as report, plus the daemon chases dispatched work once when it goes quiet,
 //              and a woken turn may act within the gates (still no wrap-up / hand-off).
 
+import { z } from 'zod';
+
 export const MAIN_AGENT_PROACTIVE_LEVELS = ['off', 'report', 'follow'] as const;
 export type MainAgentProactiveLevel = typeof MAIN_AGENT_PROACTIVE_LEVELS[number];
 
@@ -84,4 +86,55 @@ export function mainAgentWakeLevelOf(localId: string | null | undefined): Exclud
     if (rest.startsWith('report-')) return 'report';
     if (rest.startsWith('follow-')) return 'follow';
     return null;
+}
+
+// ─── B-989: per-automation mute ─────────────────────────────────────────────
+//
+// KV `vh.main-agent-config.v1`.mutedAutomations — an automation whose failures
+// should not wake the main agent, until a time (ms) or for good (`null`).
+// TOP LEVEL of the blob, not inside `proactive`: Web clients before B-989 save
+// 主动程度 by replacing `proactive` with the fields they know (withProactive),
+// which would drop it; every writer keeps unknown top-level fields.
+// Absent / broken = none muted. The failures still count for the morning brief.
+
+export const MAIN_AGENT_MUTED_AUTOMATIONS_MAX = 200;
+/** The 7-day choice on the Web (自动化详情 / 唤醒卡). */
+export const MAIN_AGENT_MUTE_WEEK_MS = 7 * 24 * 60 * 60_000;
+
+export const MainAgentAutomationMuteSchema = z.object({
+    automationId: z.string().min(1).max(128),
+    /** ms epoch; null = until unmuted. */
+    until: z.number().int().nonnegative().nullable(),
+});
+export type MainAgentAutomationMute = z.infer<typeof MainAgentAutomationMuteSchema>;
+export const MainAgentMutedAutomationsSchema = z.array(MainAgentAutomationMuteSchema).max(MAIN_AGENT_MUTED_AUTOMATIONS_MAX);
+export const MAIN_AGENT_MUTED_AUTOMATIONS_DEFAULT: readonly MainAgentAutomationMute[] = Object.freeze([]);
+
+/** Lenient read of the config's `mutedAutomations`: bad rows are dropped one by one, the last row for an id wins. */
+export function readMainAgentMutedAutomations(config: unknown): MainAgentAutomationMute[] {
+    const raw = config && typeof config === 'object' && !Array.isArray(config) ? (config as Record<string, unknown>).mutedAutomations : undefined;
+    if (!Array.isArray(raw)) return [...MAIN_AGENT_MUTED_AUTOMATIONS_DEFAULT];
+    const byId = new Map<string, MainAgentAutomationMute>();
+    for (const row of raw.slice(-MAIN_AGENT_MUTED_AUTOMATIONS_MAX)) {
+        const parsed = MainAgentAutomationMuteSchema.safeParse(row);
+        if (parsed.success) { byId.delete(parsed.data.automationId); byId.set(parsed.data.automationId, parsed.data); }
+    }
+    return [...byId.values()];
+}
+
+/** The mute in force for an automation at `now`, or null. */
+export function automationMuteOf(mutes: readonly MainAgentAutomationMute[], automationId: string, now: number): MainAgentAutomationMute | null {
+    const m = mutes.find(x => x.automationId === automationId);
+    return m && (m.until === null || m.until > now) ? m : null;
+}
+
+/**
+ * The config blob with one automation muted (`until`: ms or null = for good) or unmuted (`'off'`);
+ * expired rows dropped, every other field kept. Pure.
+ */
+export function withAutomationMute(previous: unknown, automationId: string, until: number | null | 'off', now: number): Record<string, unknown> {
+    const base = previous && typeof previous === 'object' && !Array.isArray(previous) ? { ...(previous as Record<string, unknown>) } : {};
+    const rest = readMainAgentMutedAutomations(base).filter(m => m.automationId !== automationId && (m.until === null || m.until > now));
+    const next = until === 'off' ? rest : [...rest, { automationId, until }].slice(-MAIN_AGENT_MUTED_AUTOMATIONS_MAX);
+    return { ...base, v: 1, mutedAutomations: next, updatedAt: now };
 }

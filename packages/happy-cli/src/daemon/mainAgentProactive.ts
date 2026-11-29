@@ -17,11 +17,11 @@
  * no message is sent and the main agent spends no tokens.
  */
 
-import { readMainAgentProactive, type AttentionItem, type AutomationRun, type MainAgentProactiveConfig } from '@slopus/happy-wire'
+import { readMainAgentMutedAutomations, readMainAgentProactive, type AttentionItem, type AutomationRun, type MainAgentAutomationMute, type MainAgentProactiveConfig } from '@slopus/happy-wire'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { applyFollowupSignal, followupNudgeText, followupsPath, mutateFollowups, readFollowups, tickFollowup, type Followup, type FollowupSignal, type FollowupStep } from '@/assistant/proactive/ledger'
-import { eventFromFollowup, eventFromSessionExit, eventsFromBoard, eventsFromRuns, type SessionExitInfo } from '@/assistant/proactive/sources'
+import { eventFromFollowup, eventFromSessionExit, eventsFromBoard, type SessionExitInfo } from '@/assistant/proactive/sources'
 import { createWakeEngine, type WakeEngine, type WakeEvent } from '@/assistant/proactive/wake'
 import { readQuietHours, type QuietHours } from '@/assistant/proactive/quietHours'
 import { wakeTokensOn, proactiveUsagePath } from '@/assistant/proactive/usage'
@@ -43,7 +43,8 @@ export type MainAgentProactiveDeps = {
     kv: KvIo
     now?: () => number
     board: { list: () => Promise<AttentionItem[]>; post: (input: { sessionId: string; key: string; title: string; bodyMd: string }) => Promise<void> }
-    failedRuns: () => Promise<AutomationRun[]>
+    /** B-989: the latest automation runs, any status (failed ones start / extend a fault, done ones end it). */
+    recentRuns: () => Promise<AutomationRun[]>
     listTeams: () => Promise<TeamLike[]>
     issue: { status: (ref: string) => Promise<string>; comment: (ref: string, body: string) => Promise<void> }
     /** The live main agent session on this machine, or null. */
@@ -66,7 +67,7 @@ export function createMainAgentProactive(deps: MainAgentProactiveDeps) {
     const now = deps.now ?? Date.now
     const log = deps.log ?? (() => {})
     const ledger = followupsPath(deps.home)
-    let cached: { at: number; proactive: MainAgentProactiveConfig; quiet: QuietHours; here: boolean; mainSessionId: string | null } | null = null
+    let cached: { at: number; proactive: MainAgentProactiveConfig; quiet: QuietHours; here: boolean; mainSessionId: string | null; mutes: MainAgentAutomationMute[] } | null = null
     let runsSince = now() - RUNS_LOOKBACK_MS
     let timer: ReturnType<typeof setInterval> | null = null
     let ticking = false
@@ -83,7 +84,7 @@ export function createMainAgentProactive(deps: MainAgentProactiveDeps) {
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
         // No pointer (old server / never set) = the main agent of this machine, if any.
         const here = pointer ? pointer.machineId === deps.machineId : true
-        cached = { at: now(), proactive, quiet: readQuietHours(raw, tz), here, mainSessionId: pointer?.sessionId ?? null }
+        cached = { at: now(), proactive, quiet: readQuietHours(raw, tz), here, mainSessionId: pointer?.sessionId ?? null, mutes: readMainAgentMutedAutomations(raw) }
         void writeProactiveConfigCache(deps.home, proactive).catch(() => {})
         return cached
     }
@@ -206,8 +207,12 @@ export function createMainAgentProactive(deps: MainAgentProactiveDeps) {
             const main = mainId()
             try { events.push(...eventsFromBoard(await deps.board.list(), { mainAgentSessionId: main, now: t, requestHumanMs: c.proactive.requestHumanMinutes * 60_000 })) }
             catch { /* old server: no board */ }
-            try { events.push(...eventsFromRuns(await deps.failedRuns(), { since: runsSince, now: t })) }
-            catch { /* old server */ }
+            // B-989: failures wake once per fault (automation + streak + category), never per run.
+            try {
+                const since = runsSince
+                const runs = (await deps.recentRuns()).filter(r => (r.finishedAt ?? r.updatedAt) >= since)
+                await engine.automationRuns(runs, { mutes: c.mutes, baseline: !baselined })
+            } catch { /* old server */ }
             runsSince = t - PROACTIVE_POLL_MS
             if (!baselined) {
                 // First start: what is already open was there before the owner turned this on — remember, don't wake.

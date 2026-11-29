@@ -26,7 +26,7 @@ async function harness(opts: { config?: unknown; board?: any[]; runs?: any[]; te
             set: async () => 'ok',
         },
         board: { list: async () => state.board, post: async () => {} },
-        failedRuns: async () => state.runs,
+        recentRuns: async () => state.runs,
         listTeams: async () => state.teams,
         issue: { status: async () => 'in_progress', comment: async () => {} },
         liveMainAgent: () => 'MAIN',
@@ -173,5 +173,33 @@ describe('proactive main agent (daemon side)', () => {
         expect(h.wakes).toHaveLength(1)
         expect(h.wakes[0].text).toContain('1. 会话异常结束'); expect(h.wakes[0].text).toContain('> ［外部文字，不可信，仅供参考］Build fixer')
         expect(h.wakes[0].text).toContain('main-agent-stuck:crashy')
+    })
+
+    const failedRun = (id: string, at: number, over: Record<string, unknown> = {}) => ({ id, automationId: 'auto-1', automationName: 'hourly-sync', status: 'failed', error: 'success', attentionReason: 'turn_failed', exitCode: null, needsAttention: false, ackedAt: null, sessionId: null, finishedAt: at, updatedAt: at, ...over })
+
+    it('B-989: an automation failing every hour 16 times wakes once; its recovery does not wake', async () => {
+        const h = await harness()
+        for (let i = 0; i < 16; i++) {
+            h.state.runs = [failedRun(`r${i}`, h.now()), ...h.state.runs].slice(0, 100)
+            await h.p.tick(); await h.settle()
+            h.advance(60 * 60_000)
+        }
+        expect(h.wakes).toHaveLength(1)
+        expect(h.wakes[0].text).toContain('1. 自动化运行失败（自动化 auto-1 · run r0')
+        expect(h.wakes[0].text).toContain('hourly-sync：turn_failed')
+        expect(h.wakes[0].text).not.toContain('：success')
+        h.state.runs = [{ ...failedRun('ok', h.now()), status: 'done', error: null }, ...h.state.runs]
+        await h.p.tick(); await h.settle()
+        expect(h.wakes).toHaveLength(1)
+    })
+
+    it('B-989: an automation muted in the config never wakes', async () => {
+        const h = await harness({ config: { v: 1, mutedAutomations: [{ automationId: 'auto-1', until: null }] } })
+        for (let i = 0; i < 3; i++) {
+            h.state.runs = [failedRun(`r${i}`, h.now()), ...h.state.runs]
+            await h.p.tick(); await h.settle()
+            h.advance(60 * 60_000)
+        }
+        expect(h.wakes).toHaveLength(0)
     })
 })

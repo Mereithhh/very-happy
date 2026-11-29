@@ -23,6 +23,8 @@ import { mainAgentWakeLocalId, type MainAgentProactiveConfig, type MainAgentProa
 import { isQuietTime, localDay, type QuietHours } from './quietHours'
 import { oneLine } from './ledger'
 import { PRECHECK_BEGIN, PRECHECK_END } from '../promptTaint'
+import { emptyFaultState, parseFaultState, stepAutomationFaults, type FaultRun, type FaultState, type FaultStepResult } from './automationFaults'
+import type { MainAgentAutomationMute } from '@slopus/happy-wire'
 
 export const WAKE_KINDS = ['team_submitted', 'session_error', 'request_human_stale', 'automation_failed', 'followup_done', 'followup_stuck', 'followup_blocked'] as const
 export type WakeKind = typeof WAKE_KINDS[number]
@@ -60,6 +62,8 @@ export type WakeState = {
     /** key → when it woke (or was dropped). */
     seen: Record<string, number>
     lastWakeAt: number | null
+    /** B-989: automation failure streaks (automationFaults.ts). Absent in older files = none. */
+    faults: FaultState
 }
 
 export const WAKE_LINES_MAX = 12
@@ -109,7 +113,7 @@ export function wakeListedBlock(events: readonly WakeEvent[]): string[] {
 }
 
 export function emptyWakeState(day: string): WakeState {
-    return { v: 1, day, wakes: 0, suppressed: 0, budgetCardDay: null, seen: {}, lastWakeAt: null }
+    return { v: 1, day, wakes: 0, suppressed: 0, budgetCardDay: null, seen: {}, lastWakeAt: null, faults: emptyFaultState() }
 }
 
 export function parseWakeState(text: string | null, day: string): WakeState {
@@ -125,6 +129,7 @@ export function parseWakeState(text: string | null, day: string): WakeState {
             suppressed: sameDay && Number.isInteger(raw.suppressed) ? raw.suppressed : 0,
             budgetCardDay: typeof raw?.budgetCardDay === 'string' ? raw.budgetCardDay : null,
             lastWakeAt: typeof raw?.lastWakeAt === 'number' ? raw.lastWakeAt : null,
+            faults: parseFaultState(raw?.faults),
         }
     } catch { return emptyWakeState(day) }
 }
@@ -215,7 +220,7 @@ export function createWakeEngine(deps: WakeEngineDeps) {
         try { text = await readFile(deps.statePath, 'utf8') } catch { /* first run */ }
         const parsed = parseWakeState(text, day)
         // Day rollover keeps the seen keys (an event never wakes twice), resets the counters.
-        state = state && state.day !== day ? { ...emptyWakeState(day), seen: state.seen, budgetCardDay: state.budgetCardDay, lastWakeAt: state.lastWakeAt } : parsed
+        state = state && state.day !== day ? { ...emptyWakeState(day), seen: state.seen, budgetCardDay: state.budgetCardDay, lastWakeAt: state.lastWakeAt, faults: state.faults } : parsed
         return state
     }
     async function save(s: WakeState): Promise<void> {
@@ -314,9 +319,26 @@ export function createWakeEngine(deps: WakeEngineDeps) {
         await save(s)
     }
 
+    /**
+     * B-989: feed this poll's automation runs (failed and done). Streaks are kept in the state file;
+     * the faults worth a wake are offered like any other event. `baseline` = first start: record only.
+     */
+    async function automationRuns(runs: readonly FaultRun[], ctx: { mutes: readonly MainAgentAutomationMute[]; baseline?: boolean }): Promise<FaultStepResult> {
+        const { quiet } = await deps.config()
+        const s = await load(localDay(deps.now(), quiet.tz))
+        const result = stepAutomationFaults(s.faults, runs, { now: deps.now(), mutes: ctx.mutes, baseline: ctx.baseline, legacySeen: key => s.seen[key] !== undefined })
+        s.faults = result.state
+        await save(s)
+        for (const r of result.recovered) deps.log?.(`[main-agent wake] automation ${r.automationId} recovered after ${r.count} failure(s); no wake`)
+        for (const h of result.held) deps.log?.(`[main-agent wake] automation ${h.automationId} failure held: ${h.reason}`)
+        if (result.events.length && !ctx.baseline) await offer(result.events)
+        return result
+    }
+
     return {
         offer,
         flush,
+        automationRuns,
         remember,
         pending: () => [...pending],
         stop: () => { if (timer) { timer.cancel(); timer = null } },

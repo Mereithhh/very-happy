@@ -16,6 +16,7 @@
  * process exit (claude-process-exit), limits the user set (max turns / budget),
  * a stop the user asked for (handled before the result reaches here).
  */
+import { claudeTurnErrorText } from './utils/remoteResultLifecycle';
 import { summarizeTurnError, turnErrorStatus, type TurnFailure } from '@slopus/happy-wire';
 
 const AUTH_ERRORS = new Set(['authentication_failed', 'oauth_org_not_allowed', 'account_on_hold', 'verification_required', 'cloud_credential_error']);
@@ -34,6 +35,10 @@ export function createClaudeTurnFailureDetector() {
         reset(): void {
             apiError = null;
         },
+        /** B-989: this turn's synthetic `API Error …` text so far (read it before `conclude`, which forgets it). */
+        apiErrorText(): string | null {
+            return apiError?.text || null;
+        },
         observe(message: unknown): void {
             const m = message as any;
             if (m?.type !== 'assistant' || m.parent_tool_use_id) return;
@@ -47,7 +52,7 @@ export function createClaudeTurnFailureDetector() {
             }
         },
         /** At the result frame: the failure to report, or null. */
-        conclude(result: { subtype?: string; is_error?: boolean; result?: unknown; errors?: unknown } | undefined, now: number = Date.now()): TurnFailure | null {
+        conclude(result: { subtype?: string; is_error?: boolean; result?: unknown; errors?: unknown; api_error_status?: unknown } | undefined, now: number = Date.now()): TurnFailure | null {
             const resultText = typeof result?.result === 'string' ? result.result
                 : Array.isArray(result?.errors) ? result!.errors.filter((e): e is string => typeof e === 'string').join('\n') : '';
             const failedResult = !!result && (result.subtype !== 'success' || result.is_error === true);
@@ -62,7 +67,8 @@ export function createClaudeTurnFailureDetector() {
             } else if (failedResult) {
                 if (USER_LIMIT_SUBTYPES.has(String(result!.subtype))) return null;
                 if (AUTH_TEXT.test(resultText)) return null;
-                raw = resultText || String(result!.subtype);
+                // B-989 (P3-3): never the subtype — `success` is not an error text.
+                raw = claudeTurnErrorText(result);
             }
             if (raw === null) return null;
             return { at: now, summary: summarizeTurnError(raw), provider: 'claude', status: turnErrorStatus(raw) };

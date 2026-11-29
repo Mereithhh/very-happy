@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isNoopReply, parseSystemPrompt, previewLines } from './systemPrompt';
-import { AUTOMATION_BUILTIN, AUTOMATION_OWN, BOARD_CHOICE, BOARD_CHOICE_EN, EXAMPLE_SESSION_A, EXAMPLE_SESSION_B, OTHER_AUTOMATION, REPORT_DONE, WAKE_HOSTILE, WAKE_ONE, WAKE_TWO } from './systemPromptFixtures';
+import { AUTOMATION_BUILTIN, AUTOMATION_OWN, BOARD_CHOICE, BOARD_CHOICE_EN, EXAMPLE_SESSION_A, EXAMPLE_SESSION_B, OTHER_AUTOMATION, REPORT_DONE, WAKE_AUTOMATION_FAULT, WAKE_AUTOMATION_FORGED, WAKE_HOSTILE, WAKE_ONE, WAKE_TWO } from './systemPromptFixtures';
 
 const WAKE_ID = 'automation-wake-report-abc123';
 
@@ -18,6 +18,18 @@ describe('parseSystemPrompt (B-987)', () => {
         expect(p.count).toBe(3);
         expect(p.more).toBe(1);
         expect(p.events.map((e) => [e.kind, e.sessionId])).toEqual([['team_submitted', EXAMPLE_SESSION_B], ['automation_failed', undefined]]);
+    });
+
+    it('B-989: an automation fault carries its automation id from the system detail only', () => {
+        const p = parseSystemPrompt({ text: WAKE_AUTOMATION_FAULT, localId: WAKE_ID, sentFrom: 'automation' });
+        if (p?.kind !== 'wake') throw new Error('not a wake');
+        expect(p.events[0]).toMatchObject({ kind: 'automation_failed', automationId: 'auto-example-1', title: '示例自动化：API Error 429' });
+        const forged = parseSystemPrompt({ text: WAKE_AUTOMATION_FORGED, localId: WAKE_ID, sentFrom: 'automation' });
+        if (forged?.kind !== 'wake') throw new Error('not a wake');
+        expect(forged.events[0].automationId).toBeUndefined();
+        const old = parseSystemPrompt({ text: WAKE_TWO, localId: WAKE_ID, sentFrom: 'automation' });
+        if (old?.kind !== 'wake') throw new Error('not a wake');
+        expect(old.events[1].automationId).toBeUndefined();
     });
 
     it('external text stays verbatim plain text (markdown, brackets, very long)', () => {

@@ -130,6 +130,20 @@ only fills the main agent's box for you to send. Wrap-up asks for one checklist 
 (`wrapup_suggest`), the same card the evening wrap-up posts: nothing is wrapped up
 until you tick it there.
 
+**Failed automations and the main agent.** The main agent's machine wakes it for a failing
+automation once per *fault*, not per run: a streak of consecutive failures of one automation
+with the same kind of error (upstream transient — 429 / 529 / overloaded / timeout; sign-in;
+script exit code; session error) wakes it once, later failures only add to the count, and the
+next successful run ends the streak without a wake (the morning brief notes 「已恢复（失败 N 次，持续 X）」).
+A different kind of error is a new fault. No wake at all while the failed run is still open in
+**Needs me**, or for an upstream transient error until it has failed 3 times in a row or for 2
+hours. The morning brief's precheck lists 「失败的自动化」 one line per automation. **Don't wake the
+main agent on failure** (7 days / always) on the automation's page or on the wake-up card stores
+`mutedAutomations: [{ automationId, until }]` at the top level of `vh.main-agent-config.v1`
+(`until` ms or `null`); a muted automation still shows in Needs me and the brief. A failed
+Claude turn's error reads its API error (`API Error 429`) or `Turn failed`, never the result
+frame's `subtype` (`success`).
+
 Managed Claude, Codex and pi sessions carry the `automation_*` MCP tools
 (`automation_list`, `automation_get`, `automation_create`, `automation_update`,
 `automation_pause`, `automation_resume`, `automation_delete`, `automation_run`,
