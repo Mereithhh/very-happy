@@ -15,7 +15,7 @@
 .sp-ext { flex-shrink: 0; padding: 0 4px; border-radius: var(--r-sm); background: var(--bg-3); color: var(--text-faint); font-size: var(--chat-fs-caption); cursor: help; }
 .sp-link { display: inline-flex; align-items: center; gap: 2px; color: var(--accent-2); font-size: var(--chat-fs-secondary); text-decoration: none; }
 .sp-mute { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px var(--chat-space); min-width: 0; color: var(--text-faint); font-size: var(--chat-fs-caption); }
-.sp-mute-btn { display: inline-flex; align-items: center; min-height: 28px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--r-sm); background: none; color: var(--text-dim); font: inherit; cursor: pointer; }
+.sp-mute-btn { display: inline-flex; align-items: center; min-height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-sm); background: none; color: var(--text-dim); font: inherit; cursor: pointer; }
 .sp-mute-btn:disabled { opacity: .5; cursor: default; }
 .sp-preview { color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sp-meta { color: var(--text-faint); font-size: var(--chat-fs-caption); }
