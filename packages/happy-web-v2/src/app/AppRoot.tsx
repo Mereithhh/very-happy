@@ -74,6 +74,9 @@ const AutomationDetailScreen = lazy(() => import('@/screens/automations/Automati
 const AutomationFormScreen = lazy(() => import('@/screens/automations/AutomationFormScreen').then((m) => ({ default: m.AutomationFormScreen })));
 const MainAgentPage = lazy(() => import('@/screens/mainAgent/MainAgentViews').then((m) => ({ default: m.MainAgentPage })));
 const NotesScreen = lazy(() => import('@/screens/notes/NotesScreen').then((m) => ({ default: m.NotesScreen })));
+// B-994 Artifacts v2: global list + one artifact full screen.
+const ArtifactsScreen = lazy(() => import('@/screens/artifacts/ArtifactsScreen').then((m) => ({ default: m.ArtifactsScreen })));
+const ArtifactPage = lazy(() => import('@/screens/artifacts/ArtifactPage').then((m) => ({ default: m.ArtifactPage })));
 // B-873: Issues (spec 2026-11-issues §10). /todos goes through the gate: Issues on → /issues?assignee=none, off → the old page.
 const TodosGate = lazy(() => import('@/screens/issues/TodosGate').then((m) => ({ default: m.TodosGate })));
 const IssuesScreen = lazy(() => import('@/screens/issues/IssuesScreen').then((m) => ({ default: m.IssuesScreen })));
@@ -517,6 +520,8 @@ export const appRoutes: RouteObject[] = [{ errorElement: <RouteError />, childre
             // B-916a: the main agent full screen (phones; desktop opens the drawer)
             { path: 'main-agent', element: <Lazy><MainAgentPage /></Lazy> },
             { path: 'notes', element: <Lazy><NotesScreen /></Lazy> },
+            { path: 'artifacts', element: <Lazy><ArtifactsScreen /></Lazy> },
+            { path: 'artifacts/:id', element: <Lazy fullViewport={false}><ArtifactPage /></Lazy> },
             { path: 'todos', element: <Lazy><TodosGate /></Lazy> },
             { path: 'issues', element: <Lazy><IssuesScreen /></Lazy> },
             { path: 'issues/external', element: <Lazy><ExternalTodosRoute /></Lazy> },

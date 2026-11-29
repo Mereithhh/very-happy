@@ -17,6 +17,7 @@ import { listOutgoingTerminalGrants, revokeTerminalGrant } from '@/sync/apiTermi
 import type { TerminalGrantView } from '@/sync/terminalShareTypes';
 import { useTranslation } from '@/i18n/useTranslation';
 import { formatShareTime, remainingDaysLabel } from '@/screens/session/shareFormat';
+import { ArtifactSharedLinksSection } from '@/screens/artifacts/ArtifactSharedLinksSection';
 
 type T = ReturnType<typeof useTranslation>['t'];
 
@@ -122,6 +123,8 @@ export function SharedSettings() {
                         ))}
                     </ItemGroup>
                 )}
+                {/* B-994: artifact links (hidden on a server without /v2/artifacts) */}
+                <ArtifactSharedLinksSection />
             </ItemList>
         </Page>
     );

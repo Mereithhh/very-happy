@@ -49,4 +49,16 @@ describe('shouldUsePublicRoot', () => {
     expect(shouldUsePublicRoot('/s/a/b', true)).toBe(false);
     expect(shouldUsePublicRoot('/sessions', true)).toBe(false);
   });
+
+  it('B-994: public artifact links always open the anonymous viewer; the owner route /artifacts stays in the app', () => {
+    for (const creds of [false, true]) for (const landing of [false, true]) {
+      expect(shouldUsePublicRoot('/a/cmabc123', creds, landing)).toBe(true);
+      expect(shouldUsePublicRoot('/a/cmabc123/', creds, landing)).toBe(true);
+    }
+    expect(shouldUsePublicRoot('/a', true)).toBe(false);
+    expect(shouldUsePublicRoot('/a/x/y', true)).toBe(false);
+    expect(shouldUsePublicRoot('/artifacts', true)).toBe(false);
+    expect(shouldUsePublicRoot('/artifacts/0b6f8c3e-0000-4000-8000-000000000001', true)).toBe(false);
+    expect(shouldUsePublicRoot('/assistant', true)).toBe(false);
+  });
 });

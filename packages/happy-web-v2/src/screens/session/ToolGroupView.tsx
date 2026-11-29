@@ -12,6 +12,9 @@ import { sameItems } from './rowMemo';
 import { useTranslation } from '@/i18n/useTranslation';
 import { previewToolCall } from './previewTools';
 import { PreviewToolRow } from './PreviewToolRow';
+import { ArtifactToolRow } from '../artifacts/ArtifactToolRow';
+import { artifactCardReceipt } from '../artifacts/artifactReceipt';
+import { useAgentArtifactsStore } from '@/sync/agentArtifacts';
 import { StatusDot, Spinner } from '@/ui';
 import { ToolView } from './ToolView';
 import { toolLabel, toolDetail, toolDetailIsProse } from './toolInfo';
@@ -112,6 +115,9 @@ function ToolRow({
     const { id: sessionId } = useParams();
     // B-145: 带文件路径的工具，头部的 detail 变成可点——点开预览而不是折叠这一行
     const filePath = toolFilePathOf(tool);
+    // B-994: an artifact publish (MCP receipt or the CLI's last line) is a card — unless this server has no `/v2/artifacts`.
+    const artifactsUnsupported = useAgentArtifactsStore((s) => s.support === 'unsupported');
+    const artifactReceipt = artifactsUnsupported ? null : artifactCardReceipt(tool);
     const isStalled = stalled && tool.state === 'running';
     const status = isStalled
         ? 'offline'
@@ -190,6 +196,10 @@ function ToolRow({
                 </button>
             </div>
         );
+    }
+
+    if (artifactReceipt && sessionId) {
+        return <ArtifactToolRow receipt={artifactReceipt} title={messageTimestamp(message.createdAt, lang)} />;
     }
 
     const previewCall = previewToolCall(tool);
