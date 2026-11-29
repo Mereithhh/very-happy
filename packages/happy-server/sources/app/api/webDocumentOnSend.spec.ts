@@ -110,6 +110,7 @@ describe('B-994 /artifact-frame.html', () => {
             expect(res.statusCode).toBe(200);
             expect(res.headers['content-security-policy']).toBe(specCsp());
             expect(res.headers['content-security-policy']).toBe(artifactFrameCsp());
+            expect(res.headers['content-security-policy']).toMatch(/^sandbox allow-scripts allow-popups allow-forms allow-modals allow-downloads; /);
             expect(res.headers['content-security-policy-report-only']).toBeUndefined();
             expect(res.headers['referrer-policy']).toBe('no-referrer');
             expect(res.body).not.toContain('__HAPPY_CONFIG__');

@@ -212,7 +212,7 @@ model AgentArtifactShareLinkAccess {         // 同 SessionShareLinkAccess：10 
   - URL `/a/<linkId>#<secret>`；secret 32 字节随机，只存 sha256，只在创建时返回一次；公开页读 fragment，以 `x-share-secret` 头请求。
   - 服务器解 DEK、解 body，下发明文；不做密钥遮罩（产物是有意给人看的页面）；面板创建前提示「链接持有者可看到全部内容」。
   - 范围：始终最新（默认）或固定版本；有效期 1/7/30 天/永久，默认 30 天；每产物最多 5 条有效链接。
-  - 撤销/过期：每次请求查库；已打开页面每 10 s 请求 `…/status`，410 时清空 iframe 并提示。
+  - 撤销/过期：每次请求查库；已打开页面每 10 s 请求 `…/status`，410（撤销、过期、固定版本被裁）或 404（产物已删，链接随之级联删除）时清空 iframe 并提示。
   - 响应头同 `/s/`：noindex、no-referrer、no-store；按 IP 两档限流；匿名打开审计（ipHash + bot，10 分钟去重，90 天保留）。
   - 设置「已分享」页加一组产物链接（`GET /v2/artifact-share-links`）。
 
@@ -237,7 +237,7 @@ model AgentArtifactShareLinkAccess {         // 同 SessionShareLinkAccess：10 
 - v2 独立资源 `agent_artifact`：1000 个 / 256 MB（历史版本、header、DEK 全计入），写入 120/min；env 见 `AGENT_ARTIFACT_QUOTA`。不读不写 v1 的计数。
 - 超限：CLI/工具把 413/429 翻译成可行动提示（「产物空间已满（256 MB），在 /artifacts 删除旧产物」）。
 - 会话归档不动产物；会话删除 → `AgentArtifact.sessionId` 由外键 SetNull 置空，产物仍在全局列表。
-- 删除产物：级联删除版本、链接和打开记录；已打开的公开页下次轮询即 410。
+- 删除产物：级联删除版本、链接和打开记录；链接行已不存在，已打开的公开页下次轮询得到 404 `share_link_not_found`（与未知链接不可区分），页面按失效处理。
 - 不做自动过期。
 
 ## 接口契约
@@ -262,8 +262,8 @@ model AgentArtifactShareLinkAccess {         // 同 SessionShareLinkAccess：10 
 | `GET /v2/artifacts/:id/share-links` | ✓ | — | `{ items: AgentArtifactShareLinkView[] }`（含已撤销/已过期） | 403；404 |
 | `DELETE /v2/artifacts/:id/share-links/:linkId` | ✓ | — | `{ ok: true }`（撤销，写 `revokedAt`） | 403；404 `share_link_not_found` |
 | `GET /v2/artifact-share-links` | ✓ | — | `{ items: AgentArtifactShareLinkView[] }`（账号全部有效链接，设置「已分享」用） | 403 |
-| `GET /v2/public/artifact-links/:linkId` | 匿名 | 头 `x-share-secret` | `AgentArtifactPublicViewSchema`：`{ title, kind, version, sizeBytes, encoding, mime, content, sharedBy, updatedAt }` | 404 `share_link_not_found`（未知或 secret 错，不区分）；410 `share_link_gone`；429 |
-| `GET /v2/public/artifact-links/:linkId/status` | 匿名 | 头 `x-share-secret` | `{ ok: true, version }` | 404；410 |
+| `GET /v2/public/artifact-links/:linkId` | 匿名 | 头 `x-share-secret` | `AgentArtifactPublicViewSchema`：`{ title, kind, version, sizeBytes, encoding, mime, content, sharedBy, updatedAt }` | 404 `share_link_not_found`（未知、secret 错或产物已删，不区分）；410 `share_link_gone`（撤销、过期、固定版本被裁）；429 |
+| `GET /v2/public/artifact-links/:linkId/status` | 匿名 | 头 `x-share-secret` | `{ ok: true, version }` | 404（同上，含产物已删）；410（撤销、过期、固定版本被裁） |
 
 错误体 `AgentArtifactErrorBodySchema`：`{ error: <code>, currentVersion?, currentHeaderVersion? }`。
 
@@ -282,8 +282,8 @@ model AgentArtifactShareLinkAccess {         // 同 SessionShareLinkAccess：10 
 | `agent_artifact_count_quota_exceeded` | 429 | 账号个数配额 |
 | `agent_artifact_rate_quota_exceeded` | 429 | 写入限频 |
 | `agent_artifact_share_link_limit` | 409 | 已有 5 条有效链接 |
-| `agent_artifact_share_link_not_found` | 404 | 链接未知或 secret 错 |
-| `agent_artifact_share_link_gone` | 410 | 已撤销、已过期，或产物/固定版本已删 |
+| `agent_artifact_share_link_not_found` | 404 | 链接未知、secret 错，或产物已删（链接随产物级联删除） |
+| `agent_artifact_share_link_gone` | 410 | 已撤销、已过期，或固定的版本已被裁掉 |
 | `owner_login_required` | 403 | 机器/会话 token 调人专属路由（沿用现有守卫） |
 
 ### socket 事件
