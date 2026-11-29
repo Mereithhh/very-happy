@@ -58,8 +58,13 @@ export interface HoldToTalkOptions {
     onRecordingStarted?: () => void;
     /** 0..1 mic level while recording (drives the waveform ring) */
     onLevel?: (level: number) => void;
-    /** mic permission / recorder start failed */
-    onMicError?: () => void;
+    /** mic permission / recorder start failed (`error` = the getUserMedia / recorder rejection) */
+    onMicError?: (error?: unknown) => void;
+    /**
+     * B-993: a released press produced no text — 'empty' = nothing heard,
+     * 'failed' = STT / streaming error. (Text results go to `onText`.)
+     */
+    onNoText?: (reason: 'empty' | 'failed') => void;
     /** B-069: streaming ASR (absent = batch only) */
     streaming?: HoldToTalkStreamingOptions;
     disabled?: boolean;
@@ -250,10 +255,15 @@ export function useHoldToTalk(options: HoldToTalkOptions) {
 
     const dispatch = useCallback(
         (event: RecorderEvent) => {
-            const { next, effects } = recorderTransition(snapRef.current, event);
+            const prev = snapRef.current;
+            const { next, effects } = recorderTransition(prev, event);
             snapRef.current = next;
             setState(next.state);
             runEffects(effects);
+            if (prev.state === 'transcribing' && next.state === 'idle') {
+                if (event.type === 'transcribe-failed') optionsRef.current.onNoText?.('failed');
+                else if (event.type === 'transcribed' && !event.text.trim()) optionsRef.current.onNoText?.('empty');
+            }
         },
         [runEffects],
     );
@@ -296,8 +306,8 @@ export function useHoldToTalk(options: HoldToTalkOptions) {
         let stream: MediaStream;
         try {
             stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        } catch {
-            optionsRef.current.onMicError?.();
+        } catch (error) {
+            optionsRef.current.onMicError?.(error);
             dispatch({ type: 'cancel' });
             return;
         }

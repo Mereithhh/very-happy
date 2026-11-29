@@ -1,0 +1,69 @@
+/* B-993: hold-to-talk in the main agent composer */
+.ma-composer {
+  position: relative;
+}
+.ma-voice-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-raised);
+  color: var(--text-dim);
+  cursor: pointer;
+  /* a hold must not scroll, select or pop the long-press callout */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), box-shadow var(--dur-micro) var(--ease-out);
+}
+.ma-voice-btn[data-state='recording'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+  /* live mic level (0..1) from the recorder's meter */
+  box-shadow: 0 0 0 calc(2px + var(--ma-voice-level, 0) * 6px) var(--accent-dim);
+}
+.ma-voice-btn:disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+.ma-voice-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .ma-voice-btn:not(:disabled):not([data-state='recording']):hover {
+    background: var(--fill-hover);
+    color: var(--text);
+  }
+}
+.ma-voice-live {
+  position: absolute;
+  left: var(--sp-3);
+  right: var(--sp-3);
+  bottom: calc(100% + var(--sp-2));
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-popover);
+  box-shadow: var(--shadow-popover);
+  color: var(--text-dim);
+  font-size: var(--chat-fs-secondary);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.ma-voice-live[data-partial='true'] {
+  color: var(--text);
+}
+@media (pointer: coarse) {
+  .ma-voice-btn {
+    width: 44px;
+    height: 44px;
+  }
+}

@@ -1,7 +1,8 @@
 /**
  * MainAgentPanel — the text view of THE main agent (B-916a), shared by the
- * desktop column (B-923) and the phone's /main-agent page. Text only (Owner 11-11: no
- * voice in phase 1 — /assistant keeps its voice form).
+ * desktop column (B-923) and the phone's /main-agent page. B-993: the composer has
+ * hold-to-talk (MainAgentVoiceButton) — the transcript fills the draft, never sends;
+ * /assistant now redirects here.
  *
  * States come from resolveMainAgent: enable (pick a machine; recommended =
  * likely always-on), upgrade (old CLI: hint, never spawn), starting (account
@@ -34,6 +35,8 @@ import { mainAgentToolView } from './toolCards/mainAgentToolView';
 import { MainAgentToolCard } from './toolCards/MainAgentToolCard';
 import { mainAgentToolCopy } from './toolCards/mainAgentToolCopy';
 import { MAIN_AGENT_CHORD_HINT } from '@/screens/command/mainAgentPalette';
+import { MainAgentVoiceButton } from './MainAgentVoiceButton';
+import { mergeTranscript } from './mainAgentVoice';
 import './mainAgent.css';
 
 export function MainAgentPanel({ state, variant, onClose }: {
@@ -234,6 +237,13 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
         inputRef.current?.focus();
     }, [send]);
 
+    // B-993: a transcript joins the draft; the owner edits and sends it
+    const onTranscript = useCallback((text: string) => {
+        setDraft(mergeTranscript(useMainAgentStore.getState().composerDraft, text));
+        // touch: leave the soft keyboard closed — the send button is right there
+        if (!window.matchMedia?.('(pointer: coarse)').matches) inputRef.current?.focus();
+    }, [setDraft]);
+
     const submit = () => {
         if (!draft.trim()) return;
         send(draft);
@@ -300,6 +310,7 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
                         submit();
                     }}
                 />
+                <MainAgentVoiceButton onTranscript={onTranscript} />
                 <button type="submit" className="ma-send-btn" disabled={!draft.trim()} aria-label={copy.send} title={copy.send}><SendHorizontal size={18} /></button>
             </form>
         </>

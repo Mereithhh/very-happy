@@ -522,7 +522,7 @@ See the exact [integration contracts](docs/channels.md).
 |---|---|
 | External Todo list | Add `todoProvider` to the machine's `~/.happy/settings.json`; copy the [provider contract and example](docs/channels.md#inbound-todo-provider-external-task-lists-in-the-web-ui). |
 | Account webhook | Open **Settings → Channels**, save one HTTPS endpoint, and select completion / permission events. Transient failures are retried up to 3 times; **Settings → Diagnostics** shows delivered, retried and failed counts. |
-| Dispatch other sessions | Select an Assistant machine in **Settings → Voice & Assistant**, open **Assistant** (`/assistant`), and review its high-privilege permission setting. See the [Assistant setup](docs/channels.md#inbound-web-assistant--meta-agent). |
+| Dispatch other sessions | Select an Assistant machine in **Settings → Voice & Assistant**, open the **Main agent** (`/main-agent`; `/assistant` redirects there), and review its high-privilege permission setting. See the [Assistant setup](docs/channels.md#inbound-web-assistant--meta-agent). |
 | Script / IM adapter | Run [`very-happy spawn`, `send` and `sessions`](docs/channels.md#inbound-daemon-control-via-the-cli) on the daemon machine — start work, message it, then list / read / stop / archive what you started. |
 
 ## Compose it into a larger agent system
