@@ -179,7 +179,7 @@ export function mainAgentToolView(tool: Pick<ToolCall, 'name' | 'state' | 'input
             return { ...describe(name, input, json, text, true), kind: 'error', status: 'failed', errorCode, errorText: errorMessage, raw };
         }
     }
-    if (name === 'dispatch_approved') return approvedView(base, json, input, text, isError);
+    if (name === 'dispatch_approved') return approvedView(base, json, text, isError);
     if (errorCode === 'not_available') {
         return { ...base, kind: 'unavailable', status: 'not-available', errorCode, errorText: errorMessage };
     }
@@ -206,7 +206,7 @@ function decisionView(base: Omit<ToolCardView, 'kind' | 'status'>, json: Rec, in
     };
 }
 
-function approvedView(base: Omit<ToolCardView, 'kind' | 'status'>, json: Rec | null, input: Rec, text: string | null, isError: boolean): ToolCardView {
+function approvedView(base: Omit<ToolCardView, 'kind' | 'status'>, json: Rec | null, text: string | null, isError: boolean): ToolCardView {
     const approval = { ...base, kind: 'decision' as const, fields: [] as ToolField[], links: [{ kind: 'board' } as ToolLink] };
     const state = str(json?.state);
     const err = str(json?.error);

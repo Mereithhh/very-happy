@@ -12,7 +12,7 @@ import { MAIN_AGENT_TOOL_FIXTURES } from './mainAgentToolFixtures';
 import { mainAgentToolView } from './mainAgentToolView';
 import { decisionFace } from './MainAgentDecision';
 
-const h = vi.hoisted(() => ({ action: vi.fn(), error: vi.fn(), send: vi.fn(async () => undefined) }));
+const h = vi.hoisted(() => ({ action: vi.fn(), error: vi.fn(), send: vi.fn(async (..._args: unknown[]) => undefined) }));
 vi.mock('@/auth/AuthContext', () => ({ getCurrentAuth: () => ({ credentials: { token: 'web-token' } }) }));
 vi.mock('@/sync/serverConfig', () => ({ getServerUrl: () => 'http://server.test' }));
 vi.mock('@/sync/apiSocket', () => ({ getHappyClientId: () => 'web-test' }));
