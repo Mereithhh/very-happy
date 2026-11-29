@@ -1,7 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { applyBrandToManifest, transformIndexHtml, type HtmlBrand } from './htmlConfigInjection';
 import { requestOrigin } from './requestOrigin';
-import { HTML_PREVIEW_CSP, HTML_PREVIEW_PATH, htmlSecurityHeaders, type CspMode } from './securityHeaders';
+import { ARTIFACT_FRAME_PATH, HTML_PREVIEW_CSP, HTML_PREVIEW_PATH, artifactFrameCsp, htmlSecurityHeaders, type CspMode } from './securityHeaders';
 
 export interface WebDocumentOptions {
     /** `<script>` with `window.__HAPPY_CONFIG__`, or null. */
@@ -28,8 +28,15 @@ export function webDocumentOnSend(opts: WebDocumentOptions) {
         const isHtml = contentType.includes('text/html');
         const isManifest = opts.brand !== null && contentType.includes('application/manifest+json');
         if (!isHtml && !isManifest) return payload;
-        if (isHtml && new URL(request.raw.url || '/', 'http://localhost').pathname === HTML_PREVIEW_PATH) {
+        const pathname = isHtml ? new URL(request.raw.url || '/', 'http://localhost').pathname : '';
+        if (pathname === HTML_PREVIEW_PATH) {
             reply.header('content-security-policy', HTML_PREVIEW_CSP);
+            return payload;
+        }
+        // B-994: the artifact frame has its own, narrower policy (no config injection, no app CSP).
+        if (pathname === ARTIFACT_FRAME_PATH) {
+            reply.header('content-security-policy', artifactFrameCsp());
+            reply.header('referrer-policy', 'no-referrer');
             return payload;
         }
         let html: string;
