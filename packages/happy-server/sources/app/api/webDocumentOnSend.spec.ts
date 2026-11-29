@@ -8,7 +8,7 @@ import { spaFallback } from './spaFallback';
 import { webStaticOptions } from './staticCache';
 import { runtimeConfigScript } from './htmlConfigInjection';
 import { webDocumentOnSend } from './webDocumentOnSend';
-import { HTML_PREVIEW_CSP } from './securityHeaders';
+import { HTML_PREVIEW_CSP, artifactFrameCdnHosts, artifactFrameCsp } from './securityHeaders';
 
 const THEME = "document.documentElement.dataset.theme='dark'";
 const sha = (text: string) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
@@ -19,6 +19,7 @@ async function webApp(cspMode: 'enforce' | 'report-only' | 'off' = 'enforce', re
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vh-csp-test-'));
     fs.writeFileSync(path.join(dir, 'index.html'), `<html><head><script>${THEME}</script></head><body>shell</body></html>`);
     fs.writeFileSync(path.join(dir, 'html-preview.html'), '<html><head><script src="html-preview.js"></script></head></html>');
+    fs.writeFileSync(path.join(dir, 'artifact-frame.html'), '<html><head><script>/* frame */</script></head></html>');
     fs.writeFileSync(path.join(dir, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
     const app = Fastify();
     const config = { serverUrl: 'same-origin' };
@@ -88,5 +89,47 @@ describe('B-825 Web documents carry a CSP matching what they contain', () => {
         const page = await app.inject({ url: '/' });
         expect(page.headers['content-security-policy']).toBeUndefined();
         expect(page.headers['content-security-policy-report-only']).toContain(sha(THEME));
+    });
+});
+
+describe('B-994 /artifact-frame.html', () => {
+    /** The CSP line of specs/2026-11-artifacts-v2.md §6 with `<CDN>` = the default allowlist. */
+    function specCsp(): string {
+        const spec = fs.readFileSync(path.join(__dirname, '../../../../../specs/2026-11-artifacts-v2.md'), 'utf8');
+        const line = /^\s*`(sandbox allow-scripts allow-popups allow-forms allow-modals allow-downloads;[^`]+)`\s*$/m.exec(spec);
+        expect(line, 'CSP line in the spec').not.toBeNull();
+        return line![1].split('<CDN>').join('cdnjs.cloudflare.com cdn.jsdelivr.net unpkg.com esm.sh');
+    }
+
+    it('serves the frame with exactly the spec policy, no runtime config and no app CSP', async () => {
+        const previous = process.env.AGENT_ARTIFACT_FRAME_CDN;
+        delete process.env.AGENT_ARTIFACT_FRAME_CDN;
+        try {
+            const { app } = await webApp();
+            const res = await app.inject({ url: '/artifact-frame.html' });
+            expect(res.statusCode).toBe(200);
+            expect(res.headers['content-security-policy']).toBe(specCsp());
+            expect(res.headers['content-security-policy']).toBe(artifactFrameCsp());
+            expect(res.headers['content-security-policy']).toMatch(/^sandbox allow-scripts allow-popups allow-forms allow-modals allow-downloads; /);
+            expect(res.headers['content-security-policy-report-only']).toBeUndefined();
+            expect(res.headers['referrer-policy']).toBe('no-referrer');
+            expect(res.body).not.toContain('__HAPPY_CONFIG__');
+            const csp = String(res.headers['content-security-policy']);
+            for (const absent of ['allow-same-origin', 'allow-top-navigation', 'allow-popups-to-escape-sandbox', "'self' 'unsafe"]) expect(csp).not.toContain(absent);
+            expect(csp).toContain("connect-src 'none'");
+            expect(csp).toContain("form-action 'none'");
+        } finally {
+            if (previous === undefined) delete process.env.AGENT_ARTIFACT_FRAME_CDN; else process.env.AGENT_ARTIFACT_FRAME_CDN = previous;
+        }
+    });
+
+    it('AGENT_ARTIFACT_FRAME_CDN adds (+host / host) and drops (-host) CDNs; anything that is not a plain host is ignored', () => {
+        expect(artifactFrameCdnHosts(undefined)).toEqual(['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com', 'esm.sh']);
+        expect(artifactFrameCdnHosts('-esm.sh, +cdn.example.org ga.jspm.io')).toEqual(['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com', 'cdn.example.org', 'ga.jspm.io']);
+        expect(artifactFrameCdnHosts("x.org;connect-src *, 'unsafe-hashes', *, https:, data:")).toEqual(['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com', 'esm.sh']);
+        const csp = artifactFrameCsp(artifactFrameCdnHosts('-unpkg.com +cdn.example.org'));
+        expect(csp).toContain("script-src 'unsafe-inline' 'unsafe-eval' cdnjs.cloudflare.com cdn.jsdelivr.net esm.sh cdn.example.org;");
+        expect(csp).not.toContain('unpkg.com');
+        expect(csp).toContain("connect-src 'none'");
     });
 });

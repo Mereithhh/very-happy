@@ -4,6 +4,7 @@ import { awaitShutdown, onShutdown } from "@/utils/shutdown";
 import { closeDatabase, db } from './storage/db';
 import { startTimeout } from "./app/presence/timeout";
 import { startShareLinkAccessRetention } from "@/app/session/shareLinks";
+import { startAgentArtifactShareLinkAccessRetention } from "@/app/agentArtifacts/agentArtifactShareLinks";
 import { startModelFeedbackForwarder } from "@/app/modelFeedback/modelFeedbackStore";
 import { startMetricsServer } from "@/app/monitoring/metrics";
 import { activityCache } from "@/app/presence/sessionCache";
@@ -42,6 +43,7 @@ async function main() {
         startDatabaseMetricsUpdater();
         startTimeout();
         startShareLinkAccessRetention();
+        startAgentArtifactShareLinkAccessRetention();
         const stopModelFeedbackForwarder = startModelFeedbackForwarder();
         onShutdown('model-feedback-forwarder', async () => stopModelFeedbackForwarder());
     } catch (startupError) {
