@@ -16,6 +16,7 @@ import {
     type ProgressThrottleState,
 } from './subagentLifecycle';
 import { toolResultPayload } from '@/sessionProtocol/toolResultPayload';
+import { claudeTurnErrorText } from './remoteResultLifecycle';
 
 export type ClaudeSessionProtocolState = {
     currentTurnId: string | null;
@@ -544,6 +545,18 @@ function closeTurn(
     clearSubagentTracking(state);
 }
 
+/** B-989b: the text of a synthetic assistant error frame (`API Error: 529 …`), if it has one. */
+function assistantErrorText(message: RawJSONLines): string {
+    const content = (message as { message?: { content?: unknown } }).message?.content;
+    if (!Array.isArray(content)) return '';
+    return content
+        .filter((block): block is { type: 'text'; text: string } => !!block && block.type === 'text' && typeof block.text === 'string')
+        .map((block) => block.text.trim())
+        .filter(Boolean)
+        .join('\n')
+        .trim();
+}
+
 function toolTitle(name: string, input: unknown): string {
     if (input && typeof input === 'object') {
         const description = (input as { description?: unknown }).description;
@@ -717,7 +730,9 @@ function mapClaudeLogMessageToSessionEnvelopesInternal(
     if (message.type === 'assistant') {
         const assistantError = (message as RawJSONLines & { error?: unknown }).error;
         if (!message.isSidechain && typeof assistantError === 'string' && assistantError.trim()) {
-            state.pendingAssistantError = assistantError.trim();
+            // B-989b: prefer the synthetic message's text (`API Error: 529 …`) over
+            // its bare code (`server_error`), which hides the HTTP status.
+            state.pendingAssistantError = assistantErrorText(message) || assistantError.trim();
         }
         const turnId = ensureTurn(state, envelopes);
         maybeEmitSubagentStart(state, turnId, subagent, envelopes);
@@ -972,11 +987,12 @@ function mapClaudeLogMessageToSessionEnvelopesInternal(
         const status: SessionTurnEndStatus = raw.interrupted === true
             ? 'cancelled'
             : raw.is_error === true ? 'failed' : 'completed';
+        // B-989b: the same chain as remote mode (`claudeTurnErrorText`):
+        // errors → result → this turn's synthetic assistant error text →
+        // `API Error <api_error_status>` → `Turn failed`. Never the subtype —
+        // `{subtype:'success', is_error:true}` used to read as the error "success".
         const error = status === 'failed'
-            ? raw.errors?.filter((item) => typeof item === 'string' && item.trim()).join('\n')
-                || state.pendingAssistantError
-                || raw.subtype
-                || 'Claude turn failed'
+            ? claudeTurnErrorText(raw, state.pendingAssistantError)
             : undefined;
         // Startup/transport failures can produce a result before any
         // assistant frame. Create a minimal turn so the failed lifecycle and
