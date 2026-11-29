@@ -15,6 +15,7 @@ import { useTranslation } from '@/i18n/useTranslation';
 import { useMainAgentStore } from '@/assistant/mainAgentStore';
 import { useMainAgentState } from '@/assistant/useMainAgent';
 import { MainAgentPanel } from './MainAgentPanel';
+import { useNeedsYouSync } from '@/sync/needsYou';
 import { dockKeyboardWidth, dockRawWidthFromPointer, DOCK_MIN, shouldCollapseDock } from './mainAgentDock';
 import { mainAgentToolCopy } from './toolCards/mainAgentToolCopy';
 
@@ -109,6 +110,8 @@ export function MainAgentPage() {
     const { canGoBack, goBack } = useAppBack();
     const ref = useRef<HTMLDivElement | null>(null);
     useKeyboardViewportPin(ref);
+    // B-991: the phone page has no sidebar mounted — keep 「N 件等你」 (quick questions) loaded here
+    useNeedsYouSync();
     return (
         <div className="ma-page" ref={ref}>
             <MainAgentPanel state={state} variant="page" onClose={() => (canGoBack ? void goBack() : navigate('/'))} />

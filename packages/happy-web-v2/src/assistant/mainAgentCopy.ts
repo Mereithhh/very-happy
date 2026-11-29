@@ -66,6 +66,25 @@ export interface MainAgentCopy {
     settingsLoadFailed: string;
     settingsStoredIn: string;
     offlineSuffix: string;
+    // B-991: entries on the home list, sidebar, empty detail, draft page; empty state; settings
+    waiting: (n: number) => string;
+    homeAsk: string;
+    homeOpen: string;
+    emptyDetailTitle: string;
+    emptyDetailPlaceholder: string;
+    draftArrange: string;
+    draftArrangeText: (draft: string, target: string) => string;
+    sessionAsk: string;
+    sessionAskText: string;
+    quickStatus: (n: number) => string;
+    quickWaiting: string;
+    quickAutomations: string;
+    headMenu: string;
+    headMachine: (machine: string) => string;
+    settingsAdvanced: string;
+    settingsAdvancedHint: string;
+    settingsStartup: string;
+    settingsStartupHint: string;
 }
 
 const zh: MainAgentCopy = {
@@ -129,6 +148,24 @@ const zh: MainAgentCopy = {
     settingsLoadFailed: '读取失败',
     settingsStoredIn: '保存在账号配置里，主 agent 下次启动时生效。',
     offlineSuffix: '离线',
+    waiting: (n) => `${n} 件等你`,
+    homeAsk: '问主 agent…',
+    homeOpen: '打开主 agent',
+    emptyDetailTitle: '告诉主 agent 你想做什么',
+    emptyDetailPlaceholder: '比如：把登录页的报错修了，开在最近用的机器上',
+    draftArrange: '让主 agent 安排',
+    draftArrangeText: (d, t) => `帮我安排这件事（我原本打算开在 ${t}）：\n${d}`,
+    sessionAsk: '问主 agent',
+    sessionAskText: '关于这个会话：',
+    quickStatus: (n) => n > 0 ? `现在什么情况（${n} 件等你）` : '现在什么情况',
+    quickWaiting: '等我的有哪些',
+    quickAutomations: '今天跑了哪些自动化',
+    headMenu: '更多',
+    headMachine: (m) => `运行在 ${m}`,
+    settingsAdvanced: '高级',
+    settingsAdvancedHint: '主动程度、skills 目录、出站禁用表、安全、默认自动化。启用后再调也可以。',
+    settingsStartup: '打开 app 先进主 agent',
+    settingsStartupHint: '手机和装到桌面的 app 冷启动时直接打开主 agent，不先进会话列表。',
 };
 
 const en: MainAgentCopy = {
@@ -192,6 +229,24 @@ const en: MainAgentCopy = {
     settingsLoadFailed: 'Could not load',
     settingsStoredIn: 'Stored in your account; applies the next time the main agent starts.',
     offlineSuffix: 'offline',
+    waiting: (n) => `${n} waiting on you`,
+    homeAsk: 'Ask the main agent…',
+    homeOpen: 'Open main agent',
+    emptyDetailTitle: 'Tell the main agent what you want done',
+    emptyDetailPlaceholder: 'e.g. fix the login page error, on the machine I used last',
+    draftArrange: 'Let the main agent arrange it',
+    draftArrangeText: (d, t) => `Please arrange this for me (I was going to start it on ${t}):\n${d}`,
+    sessionAsk: 'Ask main agent',
+    sessionAskText: 'About this session:',
+    quickStatus: (n) => n > 0 ? `What’s going on (${n} waiting)` : 'What’s going on',
+    quickWaiting: 'What’s waiting on me',
+    quickAutomations: 'Which automations ran today',
+    headMenu: 'More',
+    headMachine: (m) => `Runs on ${m}`,
+    settingsAdvanced: 'Advanced',
+    settingsAdvancedHint: 'Proactivity, skills folders, outbound deny list, safety, default automations. You can tune these after enabling.',
+    settingsStartup: 'Open the main agent when the app starts',
+    settingsStartupHint: 'On phones and the installed app, a cold start opens the main agent instead of the session list.',
 };
 
 export function mainAgentCopy(lang: string): MainAgentCopy {

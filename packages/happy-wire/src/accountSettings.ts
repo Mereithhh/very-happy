@@ -205,6 +205,11 @@ export const AccountSettingsSchema = z.object({
     // dismissed on one device stays gone on the others. Newest last, capped at
     // 100 by the writer (app/notices/noticePolicy.ts). NO zod .default().
     dismissedNoticeIds: z.array(z.string()).describe('Ids of operator notices this account dismissed (newest last, at most 100)'),
+    // B-991 「打开 app 先进主 agent」: a cold start on a phone / the installed app opens
+    // /main-agent instead of the session list. Off by default; older clients
+    // never read it and keep it on write (settings are field-merged, unknown
+    // keys preserved). NO zod .default() — default lives in settingsDefaults.
+    mainAgentStartup: z.boolean().describe('Open the main agent on a cold start of the phone / installed app (default off)'),
 });
 
 export type AccountSettings = z.infer<typeof AccountSettingsSchema>;

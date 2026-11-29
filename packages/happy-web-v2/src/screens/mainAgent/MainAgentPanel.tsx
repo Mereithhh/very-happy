@@ -12,8 +12,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Bot, ExternalLink, PanelRightClose, RotateCcw, SendHorizontal, Settings } from 'lucide-react';
-import { Button, Spinner, StatusDot } from '@/ui';
+import { ArrowLeft, Bot, ExternalLink, MoreHorizontal, PanelRightClose, RotateCcw, SendHorizontal, Server, Settings } from 'lucide-react';
+import { ActionDropdownMenu, Button, Spinner, StatusDot, type MenuItemDef } from '@/ui';
+import { useIsDesktop } from '@/app/useMediaQuery';
+import { quickQuestions, useMainAgentWaiting } from '@/assistant/mainAgentEntries';
 import { Summary } from '@/ui/Summary';
 import { Modal } from '@/modal';
 import { useTranslation } from '@/i18n/useTranslation';
@@ -71,6 +73,15 @@ export function MainAgentPanel({ state, variant, onClose }: {
 
     const statusText = { idle: copy.statusIdle, thinking: copy.statusThinking, offline: copy.statusOffline, attention: copy.statusAttention, none: copy.statusNone }[dot];
     const dotStatus = mainAgentStatusDot(dot);
+    // B-991 (P3-1): the phone page keeps the title whole — status as a dot, the machine and the actions in ⋯
+    const isDesktop = useIsDesktop();
+    const compact = variant === 'page' && !isDesktop;
+    const menuItems: MenuItemDef[] = [
+        ...(machine ? [{ key: 'machine', label: copy.headMachine(`${machineLabel(machine)} · ${statusText}`), icon: Server, disabled: true, onSelect: () => {} } satisfies MenuItemDef] : []),
+        ...(session ? [{ key: 'new', label: copy.newConversation, icon: RotateCcw, disabled: actions.spawning, separatorBefore: !!machine, onSelect: () => { void onNewConversation(); } } satisfies MenuItemDef] : []),
+        ...(session ? [{ key: 'open', label: copy.openSession, icon: ExternalLink, onSelect: () => { navigate(`/session/${session.id}`); } } satisfies MenuItemDef] : []),
+        { key: 'settings', label: copy.openSettings, icon: Settings, separatorBefore: !!machine && !session, onSelect: () => { navigate('/settings/main-agent'); } },
+    ];
 
     return (
         <section className="ma-panel" data-variant={variant} aria-label={copy.title}>
@@ -81,7 +92,12 @@ export function MainAgentPanel({ state, variant, onClose }: {
                 <div className="ma-head-title">
                     <Bot size={16} aria-hidden />
                     <span className="ma-head-name">{copy.title}</span>
-                    {state.kind !== 'loading' && (
+                    {state.kind !== 'loading' && compact && (
+                        <span className="ma-head-status" data-compact role="img" aria-label={statusText}>
+                            <StatusDot status={dotStatus} pulse={dot === 'thinking'} title={statusText} />
+                        </span>
+                    )}
+                    {state.kind !== 'loading' && !compact && (
                         <span className="ma-head-status">
                             <StatusDot status={dotStatus} pulse={dot === 'thinking'} title={statusText} />
                             <span className="ma-head-status-text">{statusText}</span>
@@ -90,15 +106,22 @@ export function MainAgentPanel({ state, variant, onClose }: {
                     )}
                 </div>
                 <div className="ma-head-actions">
-                    {session && (
+                    {compact && (
+                        <ActionDropdownMenu items={menuItems} sheetTitle={copy.title}>
+                            <button type="button" className="ma-icon-btn" aria-label={copy.headMenu} title={copy.headMenu} data-main-agent-menu>
+                                {actions.spawning ? <Spinner size={16} /> : <MoreHorizontal size={18} />}
+                            </button>
+                        </ActionDropdownMenu>
+                    )}
+                    {!compact && session && (
                         <button type="button" className="ma-icon-btn" onClick={() => void onNewConversation()} disabled={actions.spawning} aria-label={copy.newConversation} title={copy.newConversation}>
                             {actions.spawning ? <Spinner size={16} /> : <RotateCcw size={16} />}
                         </button>
                     )}
-                    {session && (
+                    {!compact && session && (
                         <button type="button" className="ma-icon-btn" onClick={() => navigate(`/session/${session.id}`)} aria-label={copy.openSession} title={copy.openSession}><ExternalLink size={16} /></button>
                     )}
-                    <button type="button" className="ma-icon-btn" onClick={() => navigate('/settings/main-agent')} aria-label={copy.openSettings} title={copy.openSettings}><Settings size={16} /></button>
+                    {!compact && <button type="button" className="ma-icon-btn" onClick={() => navigate('/settings/main-agent')} aria-label={copy.openSettings} title={copy.openSettings}><Settings size={16} /></button>}
                     {variant === 'dock' && (
                         <button type="button" className="ma-icon-btn" onClick={onClose} aria-label={toolCopy.dockCollapse} title={`${toolCopy.dockCollapse} · ${MAIN_AGENT_CHORD_HINT}`}><PanelRightClose size={17} /></button>
                     )}
@@ -243,6 +266,7 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
         else setDraft(mergeComposerDraft(useMainAgentStore.getState().composerDraft, d.text));
         inputRef.current?.focus();
     }, [send, pendingDraft, setDraft]);
+    const waiting = useMainAgentWaiting();
 
     // B-993: a transcript joins the draft; the owner edits and sends it
     const onTranscript = useCallback((text: string) => {
@@ -292,7 +316,17 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
             )}
             <div className="ma-log" role="log" aria-live="polite" ref={logRef}>
                 {!isLoaded && <div className="ma-center"><Spinner size={18} /></div>}
-                {isLoaded && transcript.length === 0 && <p className="ma-empty">{copy.empty}</p>}
+                {isLoaded && transcript.length === 0 && (
+                    <div className="ma-empty-state">
+                        <p className="ma-empty">{copy.empty}</p>
+                        {/* B-991 (P2-3): one tap asks; the first names how many wait on you */}
+                        <div className="ma-quick" data-main-agent-quick>
+                            {quickQuestions(copy, waiting).map((q) => (
+                                <button key={q.key} type="button" className="ma-quick-btn" data-quick={q.key} onClick={() => send(q.text)}>{q.label}</button>
+                            ))}
+                        </div>
+                    </div>
+                )}
                 {rows.map((row) => row.type === 'noop-wakes'
                     ? <NoopWakeFold key={row.key} wakes={row.wakes.map((w) => ({ id: w.wake.id, count: w.count, createdAt: w.wake.createdAt, body: [w.wake, ...w.turn].map(renderEntry) }))} />
                     : renderEntry(row.entry))}

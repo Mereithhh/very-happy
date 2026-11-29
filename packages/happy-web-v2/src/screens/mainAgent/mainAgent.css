@@ -216,8 +216,42 @@
   flex-direction: column;
   gap: var(--sp-2);
 }
-.ma-empty {
+.ma-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-3);
   margin: auto 0;
+}
+/* B-991 (P2-3): one-tap questions under the empty hint */
+.ma-quick {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+.ma-quick-btn {
+  min-height: 32px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-13);
+  cursor: pointer;
+}
+.ma-quick-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .ma-quick-btn:hover {
+    background: var(--fill-hover);
+  }
+}
+.ma-empty {
+  margin: 0;
   color: var(--text-faint);
   font-size: var(--chat-fs-secondary);
   text-align: center;
@@ -439,6 +473,99 @@
   font-size: var(--fs-11);
 }
 
+/* B-991: 「N 件等你」 on the sidebar row / the phone status line */
+.sb-main-agent-waiting {
+  flex: none;
+  padding: 1px var(--sp-2);
+  border-radius: var(--r-pill);
+  background: var(--warn-dim);
+  color: var(--warn);
+  font-size: var(--fs-11);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* B-991 (P2-1): the phone home list's ask bar + status line */
+.sb-ma-home {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0 var(--sp-3) var(--sp-2);
+}
+.sb-ma-ask {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 44px;
+  padding: 0 0 0 var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+}
+.sb-ma-ask:focus-within {
+  border-color: var(--accent);
+}
+.sb-ma-ask-icon {
+  flex: none;
+  color: var(--text-faint);
+}
+.sb-ma-ask-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 42px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px; /* iOS: no zoom on focus */
+}
+.sb-ma-ask-input::placeholder {
+  color: var(--text-faint);
+}
+.sb-ma-ask-send {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.sb-ma-ask-send:focus-visible,
+.sb-ma-status:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--r-sm);
+}
+.sb-ma-status {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 44px;
+  padding: 0 var(--sp-1);
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--fs-13);
+  text-align: left;
+  cursor: pointer;
+}
+.sb-ma-status-name {
+  color: var(--text);
+}
+.sb-ma-status-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (pointer: coarse) {
   .ma-icon-btn,
   .ma-send-btn {
@@ -446,7 +573,8 @@
     height: 44px;
   }
   .ma-machine-row,
-  .sb-main-agent {
+  .sb-main-agent,
+  .ma-quick-btn {
     min-height: 44px;
   }
   .ma-input {
@@ -517,3 +645,54 @@
 }
 /* B-987: a system prompt card spans the log (not a right-aligned bubble) */
 .ma-system { width: 100%; min-width: 0; }
+
+/* B-991 (P2-2): Settings → Main agent, 「高级」 fold before it is enabled */
+.ma-settings-advanced {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px var(--sp-2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ma-settings-advanced:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .ma-settings-advanced:hover {
+    background: var(--fill-hover);
+  }
+}
+.ma-settings-advanced-title {
+  font-size: var(--fs-14);
+  font-weight: 600;
+}
+.ma-settings-advanced-hint {
+  grid-column: 1;
+  color: var(--text-faint);
+  font-size: var(--fs-12);
+}
+.ma-settings-advanced-chevron {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  color: var(--text-faint);
+  transition: transform var(--dur-snap) ease;
+}
+.ma-settings-advanced[aria-expanded='true'] .ma-settings-advanced-chevron {
+  transform: rotate(180deg);
+}
+/* the fold keeps the list's own rhythm (ItemList is a column with --sp-6 gaps) */
+.ma-settings-advanced-body:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+}

@@ -7,16 +7,23 @@
  * KV `vh.main-agent-config.v1`; unknown fields in that blob are preserved on
  * write (later phases add quietHours etc.). Old CLIs are listed but disabled
  * with the upgrade reason — never a blind spawn.
+ *
+ * B-991 (P2-2): before it is enabled the page is just 「选机器 → 启用」; the
+ * rest folds into 「高级」 (a search / ⌘K deep link to one of those rows opens
+ * it). Once enabled: 「打开 app 先进主 agent」 (synced account setting).
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Server } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import * as Switch from '@radix-ui/react-switch';
+import { Check, ChevronDown, Server } from 'lucide-react';
 import { SettingsPage as Page, SettingsHeader as Header } from './SettingsLayout';
 import { Button, ItemGroup, ItemList, Item, Spinner, toast } from '@/ui';
 import { Modal } from '@/modal';
 import { useAuth } from '@/auth/AuthContext';
 import { useTranslation } from '@/i18n/useTranslation';
-import { useAllMachines } from '@/sync/storage';
+import { useAllMachines, useSetting } from '@/sync/storage';
+import { sync } from '@/sync/sync';
 import { machineLabel } from '@/utils/machineUtils';
 import { mainAgentCopy } from '@/assistant/mainAgentCopy';
 import { checkConfigLines, hasMainAgentGates, mainAgentSupported, rankMainAgentCandidates, DENIED_TOOLS_MAX, SKILL_ROOTS_MAX, type ConfigLinesCheck } from '@/assistant/mainAgent';
@@ -26,6 +33,7 @@ import { MainAgentAutomationsSection } from './MainAgentAutomationsSection';
 import '@/screens/mainAgent/mainAgent.css';
 import { MainAgentSafetySection } from './MainAgentSafetySection';
 import { MainAgentProactiveSettings } from './MainAgentProactiveSettings';
+import { mainAgentAdvancedVisible } from './mainAgentSettingsModel';
 
 export function MainAgentSettings() {
     const { lang } = useTranslation();
@@ -39,6 +47,11 @@ export function MainAgentSettings() {
     const currentMachineId = state.kind === 'ready' ? state.machine?.id ?? state.session.metadata?.machineId ?? null
         : state.kind === 'upgrade' || state.kind === 'starting' ? state.machine.id : null;
     const currentSessionId = state.kind === 'ready' ? state.session.id : null;
+    const [params] = useSearchParams();
+    const [advancedOpen, setAdvancedOpen] = useState(false);
+    const enabled = currentMachineId !== null;
+    const showAdvanced = mainAgentAdvancedVisible({ enabled, open: advancedOpen, target: params.get('setting'), loading: state.kind === 'loading' });
+    const startup = useSetting('mainAgentStartup') === true;
 
     const configStatus = useMainAgentStore((s) => s.configStatus);
     const config = useMainAgentStore((s) => s.config);
@@ -115,6 +128,23 @@ export function MainAgentSettings() {
                     {actions.spawnError && <Item title={<span className="tg-error">{actions.spawnError}</span>} />}
                 </ItemGroup>
 
+
+                {!enabled && state.kind !== 'loading' && (
+                    <button type="button" className="ma-settings-advanced" aria-expanded={showAdvanced} aria-controls="main-agent-advanced-body" data-testid="main-agent-advanced"
+                        onClick={() => setAdvancedOpen((v) => !v)}>
+                        <span className="ma-settings-advanced-title">{copy.settingsAdvanced}</span>
+                        <span className="ma-settings-advanced-hint">{copy.settingsAdvancedHint}</span>
+                        <ChevronDown size={16} aria-hidden className="ma-settings-advanced-chevron" />
+                    </button>
+                )}
+                {/* folded rows stay mounted (search anchors, config load); `hidden` keeps them off screen */}
+                <div id="main-agent-advanced-body" className="ma-settings-advanced-body" hidden={!showAdvanced} data-testid="main-agent-advanced-body">
+                <ItemGroup settingId="mainAgent.startup" title={copy.settingsStartup} footer={copy.settingsStartupHint}>
+                    <Item title={copy.settingsStartup}
+                        right={<Switch.Root className="set-switch vh-hit" checked={startup} aria-label={copy.settingsStartup}
+                            onCheckedChange={(v) => sync.applySettings({ mainAgentStartup: v })}><Switch.Thumb className="set-switch__thumb" /></Switch.Root>} />
+                </ItemGroup>
+
                 <MainAgentProactiveSettings />
 
                 <ItemGroup settingId="mainAgent.skillRoots" title={copy.settingsSkillRoots} footer={copy.settingsSkillRootsHint}>
@@ -144,7 +174,9 @@ export function MainAgentSettings() {
                     <span className="ma-settings-note">{copy.settingsStoredIn}</span>
                     <Button variant="primary" loading={saving} disabled={!dirty || !valid} onClick={() => void onSave()}>{copy.settingsSave}</Button>
                 </div>
+                </div>
             </ItemList>
         </Page>
     );
 }
+

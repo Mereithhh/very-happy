@@ -7,12 +7,13 @@
  *    main row (AppShell `aside`). Measures the row to decide whether the
  *    column fits (mainAgentDock.ts rules) and renders it lazily.
  *  - MainAgentPage: the /main-agent route (MainAgentViews).
- *  - MainAgentEntry: the always-visible sidebar row above 新建会话.
+ *  - MainAgentEntry: the always-visible sidebar row above 新建会话; B-991:
+ *    「N 件等你」 on it, and on phones the home list's ask bar + status line.
  */
 
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Bot } from 'lucide-react';
+import { ArrowUp, Bot } from 'lucide-react';
 import { StatusDot } from '@/ui';
 import { useIsDesktop, useMediaQuery } from '@/app/useMediaQuery';
 import { useTranslation } from '@/i18n/useTranslation';
@@ -22,7 +23,9 @@ import { useMainAgentPointerSync, useMainAgentState } from '@/assistant/useMainA
 import { mainAgentDot, mainAgentStatusDot } from '@/assistant/mainAgent';
 import { isMainAgentChord, MAIN_AGENT_CHORD_HINT } from '@/screens/command/mainAgentPalette';
 import { canDock, DETAIL_RESERVE, DOCK_HANDLE, DOCK_MIN, dockLayout, dockMaxWidth, NOTES_HANDLE, NOTES_MIN } from './mainAgentDock';
-import { useLocalSetting } from '@/sync/storage';
+import { storage, useLocalSetting, useSetting } from '@/sync/storage';
+import { askOrOpenMainAgent, shouldStartOnMainAgent, useMainAgentWaiting } from '@/assistant/mainAgentEntries';
+import { useImeGuard } from '@/utils/ime';
 import { resolveNotesPanelWidth } from '@/screens/notes/notesPanelWidth';
 import './mainAgent.css';
 
@@ -35,6 +38,15 @@ export function mainAgentPath(rootPath = '/'): string {
     return `${rootPath.replace(/\/$/, '')}${MAIN_AGENT_PATH}`;
 }
 
+/** B-991: the cold-start decision is taken once per page load (a remounted shell never redirects again). */
+let startupDecided = false;
+/** Tests only. */
+export function resetMainAgentStartupForTest() { startupDecided = false; }
+
+function isInstalledApp(): boolean {
+    return typeof window !== 'undefined' && window.matchMedia?.('(display-mode: standalone)').matches === true;
+}
+
 export function MainAgentHost({ rootPath = '/' }: { rootPath?: string } = {}) {
     useMainAgentPointerSync();
     const navigate = useNavigate();
@@ -43,6 +55,18 @@ export function MainAgentHost({ rootPath = '/' }: { rootPath?: string } = {}) {
     const pagePath = mainAgentPath(rootPath);
     const onPage = location.pathname === pagePath;
     const handled = useRef(openRequest);
+    const isDesktop = useIsDesktop();
+    const dataReady = storage((s) => s.isDataReady);
+    const startup = useSetting('mainAgentStartup');
+
+    // B-991 「打开 app 先进主 agent」: phones / the installed app, cold start on the root only
+    useEffect(() => {
+        if (startupDecided || !dataReady) return;
+        const go = shouldStartOnMainAgent({ setting: startup, dataReady, pathname: location.pathname, rootPath, phoneOrInstalled: !isDesktop || isInstalledApp(), decided: startupDecided });
+        startupDecided = true;
+        if (go) navigate(pagePath);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- decided once, when the synced settings arrive
+    }, [dataReady]);
 
     // an open request: dock the column when this window can, else the full-screen page
     useEffect(() => {
@@ -137,16 +161,63 @@ export function MainAgentEntry() {
     const state = useMainAgentState();
     const showing = useMainAgentStore(mainAgentDockShowing);
     const location = useLocation();
+    const isDesktop = useIsDesktop();
+    const waiting = useMainAgentWaiting();
     const dot = mainAgentDot(state);
     const statusText = { idle: copy.statusIdle, thinking: copy.statusThinking, offline: copy.statusOffline, attention: copy.statusAttention, none: copy.statusNone }[dot];
     const current = showing || location.pathname.endsWith(MAIN_AGENT_PATH);
+    if (!isDesktop) return <MainAgentHomeBar copy={copy} lang={lang} state={state} dot={dot} statusText={statusText} waiting={waiting} />;
     return (
         <button type="button" className="sb-main-agent" data-main-agent-entry aria-expanded={current}
             title={`${copy.title} · ${MAIN_AGENT_CHORD_HINT}`} onClick={toggleMainAgent}>
             <Bot size={16} aria-hidden />
             <span className="sb-main-agent-name">{copy.title}</span>
-            {state.kind !== 'loading' && dot !== 'idle' && <span className="sb-main-agent-status">{statusText}</span>}
+            {waiting > 0
+                ? <span className="sb-main-agent-waiting" data-main-agent-waiting>{copy.waiting(waiting)}</span>
+                : state.kind !== 'loading' && dot !== 'idle' && <span className="sb-main-agent-status">{statusText}</span>}
             {state.kind === 'ready' && <StatusDot status={mainAgentStatusDot(dot)} pulse={dot === 'thinking'} title={statusText} />}
         </button>
+    );
+}
+
+/**
+ * B-991 (P2-1): the phone's home list opens with an ask bar — type, ↑ hands
+ * the text to the main agent page (prefilled, not sent) — and one status line
+ * under it: the main agent's state and 「N 件等你」. Tapping the line opens it.
+ */
+function MainAgentHomeBar({ copy, lang, state, dot, statusText, waiting }: {
+    copy: ReturnType<typeof mainAgentCopy>;
+    lang: string;
+    state: ReturnType<typeof useMainAgentState>;
+    dot: ReturnType<typeof mainAgentDot>;
+    statusText: string;
+    waiting: number;
+}) {
+    const [text, setText] = useState('');
+    const ime = useImeGuard();
+    const submit = () => {
+        askOrOpenMainAgent(text, lang);
+        setText('');
+    };
+    return (
+        <div className="sb-ma-home" data-main-agent-entry>
+            <form className="sb-ma-ask" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+                <Bot size={16} aria-hidden className="sb-ma-ask-icon" />
+                <input className="sb-ma-ask-input" type="text" enterKeyHint="send" value={text}
+                    placeholder={copy.homeAsk} aria-label={copy.homeAsk}
+                    onChange={(e) => setText(e.target.value)}
+                    onCompositionStart={ime.onCompositionStart} onCompositionEnd={ime.onCompositionEnd}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && ime.isGuarded(e.nativeEvent)) e.preventDefault(); }} />
+                <button type="submit" className="sb-ma-ask-send" aria-label={text.trim() ? copy.send : copy.homeOpen} title={text.trim() ? copy.send : copy.homeOpen}>
+                    <ArrowUp size={18} aria-hidden />
+                </button>
+            </form>
+            <button type="button" className="sb-ma-status" onClick={() => askOrOpenMainAgent('', lang)} aria-label={`${copy.homeOpen} · ${statusText}${waiting > 0 ? ` · ${copy.waiting(waiting)}` : ''}`}>
+                {state.kind === 'ready' && <StatusDot status={mainAgentStatusDot(dot)} pulse={dot === 'thinking'} />}
+                <span className="sb-ma-status-name">{copy.title}</span>
+                {state.kind !== 'loading' && <span className="sb-ma-status-text">· {statusText}</span>}
+                {waiting > 0 && <span className="sb-main-agent-waiting" data-main-agent-waiting>{copy.waiting(waiting)}</span>}
+            </button>
+        </div>
     );
 }

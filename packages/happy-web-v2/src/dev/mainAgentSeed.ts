@@ -4,21 +4,30 @@
  *  `#main-agent-upgrade` — the pointed machine runs an old CLI (upgrade hint, no spawn);
  *  `#main-agent-oldcli` — a live session whose wrapper lacks `main-agent-gates-v1` (update banner);
  *  `#main-agent-open` / `#main-agent-cards` (B-923) — the desktop column open; `-cards` adds tool cards.
+ *  `#main-agent-front` / `#main-agent-front-open` (B-991) — a fresh conversation (one-tap questions) and three
+ *  汇报板 items waiting on you (「3 件等你」); `-open` docks the column.
  *  Neutral local example data; nothing is sent. */
 import { storage } from '@/sync/storage';
 import type { NormalizedMessage } from '@/sync/typesRaw';
 import type { Machine, Session } from '@/sync/storageTypes';
 import { useMainAgentStore } from '@/assistant/mainAgentStore';
+import { useAttentionStore } from '@/sync/attentionStore';
+import type { AttentionItem } from '@slopus/happy-wire';
 import { MAIN_AGENT_TOOL_FIXTURE } from '@/screens/mainAgent/toolCards/mainAgentToolFixtures';
 
 export const MAIN_AGENT_SESSION_ID = 'dev-main-agent';
 const ZH = typeof navigator === 'undefined' || navigator.language.toLowerCase().startsWith('zh');
 const L = (zh: string, en: string) => (ZH ? zh : en);
 
+/** A CLI new enough for the main agent (its daemon reports the `mainAgentGates` RPC, what mainAgentSupported reads). */
+const CURRENT_CLI = '0.2.234';
+
 function machine(id: string, host: string, platform: string, version: string, createdAt: number, now: number): Machine {
+    // B-991: support is the daemon's `mainAgentGates` flag, not the version string — new CLIs report it
+    const gates = version === CURRENT_CLI ? { startedAt: now - 60_000, mainAgentGates: { rpcAvailable: true, detectedAt: now - 30_000 } } : null;
     return { id, seq: 2, createdAt, updatedAt: now, active: true, activeAt: now,
         metadata: { host, platform, happyCliVersion: version, happyHomeDir: '~/.happy', homeDir: '~', teamLaunchVersion: 1 },
-        metadataVersion: 1, daemonState: null, daemonStateVersion: 1 } as unknown as Machine;
+        metadataVersion: 1, daemonState: gates, daemonStateVersion: 1 } as unknown as Machine;
 }
 
 function transcript(base: number, cards: boolean): NormalizedMessage[] {
@@ -65,8 +74,8 @@ function transcript(base: number, cards: boolean): NormalizedMessage[] {
 export function seedMainAgentScene(hash: string): void {
     if (!hash.startsWith('#main-agent')) return;
     const now = Date.now();
-    const box = machine('dev-machine', 'dev-box', 'linux', '0.2.209', now - 90 * 86400_000, now);
-    const laptop = machine('dev-laptop', 'laptop', 'darwin', '0.2.209', now - 200 * 86400_000, now);
+    const box = machine('dev-machine', 'dev-box', 'linux', CURRENT_CLI, now - 90 * 86400_000, now);
+    const laptop = machine('dev-laptop', 'laptop', 'darwin', CURRENT_CLI, now - 200 * 86400_000, now);
     const old = machine('dev-old', 'old-box', 'linux', '0.2.10', now - 300 * 86400_000, now);
     storage.getState().applyMachines([box, laptop, old]);
     const st = useMainAgentStore.getState();
@@ -86,7 +95,9 @@ export function seedMainAgentScene(hash: string): void {
         metadataVersion: 1, agentState: { controlledByUser: false, requests: {} }, agentStateVersion: 1,
         thinking: false, presence: 'online',
     } as unknown as Session]);
-    storage.getState().applyMessages(MAIN_AGENT_SESSION_ID, transcript(base, hash === '#main-agent-cards'));
+    const front = hash.startsWith('#main-agent-front');
+    storage.getState().applyMessages(MAIN_AGENT_SESSION_ID, front ? [] : transcript(base, hash === '#main-agent-cards'));
+    if (front) seedWaitingItems(now);
     storage.getState().applyMessagesLoaded(MAIN_AGENT_SESSION_ID);
     useMainAgentStore.setState({
         pointerStatus: 'ready',
@@ -95,6 +106,19 @@ export function seedMainAgentScene(hash: string): void {
         config: { skillRoots: ['~/skills', '~/work/team-skills'], deniedTools: ['mcp__*__*send*'] },
         configRaw: { skillRoots: ['~/skills', '~/work/team-skills'], deniedTools: ['mcp__*__*send*'] },
         // the column's open state is this device's (persisted); the two scenes only force it open
-        ...(hash === '#main-agent-open' || hash === '#main-agent-cards' ? { dockOpen: true } : {}),
+        ...(hash === '#main-agent-open' || hash === '#main-agent-cards' || hash === '#main-agent-front-open' ? { dockOpen: true } : {}),
     });
+}
+
+/** B-991: three open needs-owner items on two sessions (the 「N 件等你」 count). */
+function seedWaitingItems(now: number): void {
+    const item = (id: string, sessionId: string, title: string): AttentionItem => ({
+        id, sessionId, accountId: 'dev', kind: 'decision', state: 'open', needsOwner: true, title, body: '', options: [],
+        source: 'agent', version: 1, createdAt: now - 3_600_000, updatedAt: now - 3_600_000,
+    } as unknown as AttentionItem);
+    // the device harness answers /v1/ with 404 → keep the board on and the seed in place
+    useAttentionStore.setState({ disabled: false, bySession: {
+        'dev-board-a': [item('w1', 'dev-board-a', L('要不要合并', 'Merge it?')), item('w2', 'dev-board-a', L('选一个发布时间', 'Pick a release time'))],
+        'dev-board-b': [item('w3', 'dev-board-b', L('批准对外回复', 'Approve the reply'))],
+    } });
 }

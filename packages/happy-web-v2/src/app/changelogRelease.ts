@@ -158,6 +158,14 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-11-29-main-agent-front-door',
+    date: '2026-11-29',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.nov29e.title',
+    summaryKey: 'changelog.releases.nov29e.summary',
+    itemKeys: ['changelog.releases.nov29e.phone', 'changelog.releases.nov29e.desktop', 'changelog.releases.nov29e.empty', 'changelog.releases.nov29e.settings'],
+  },
+  {
     id: '2026-11-29-artifacts',
     cliVersion: '0.2.235',
     date: '2026-11-29',

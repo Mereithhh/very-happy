@@ -390,6 +390,14 @@ goes below any unsent draft. Without a main agent yet, it waits on the enable
 page. A file on another machine than the main agent's is flagged in the
 question, because the main agent cannot read it there.
 
+Other ways in (none of them sends anything until you press send): on a phone
+the session list opens with an **Ask the main agent…** bar and a line showing
+how many Briefing items wait on you; a session's **⋯** menu has **Ask main
+agent**; the empty pane on desktop has **Tell the main agent what you want
+done**; a new session's draft page has **Let the main agent arrange it**, which
+hands over your draft. In **Settings → Main agent**, **Open the main agent when
+the app starts** (off by default) makes a phone or installed app start there.
+
 ### Hand a local file to the terminal
 
 While a Web terminal is focused, paste a clipboard image/file or drag a file
