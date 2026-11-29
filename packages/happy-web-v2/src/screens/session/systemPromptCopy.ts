@@ -21,6 +21,7 @@ export interface SystemPromptCopy {
     hideRaw: string;
     copyRaw: string;
     noopFold: (n: number) => string;
+    noopRun: (n: number) => string;
 }
 
 const zh: SystemPromptCopy = {
@@ -50,6 +51,7 @@ const zh: SystemPromptCopy = {
     hideRaw: '收起原文',
     copyRaw: '复制全文',
     noopFold: (n) => `主动唤醒：${n} 件事 · 已看过，无需处理`,
+    noopRun: (n) => `${n} 次主动唤醒，均无需处理`,
 };
 
 const en: SystemPromptCopy = {
@@ -79,6 +81,7 @@ const en: SystemPromptCopy = {
     hideRaw: 'Hide the text',
     copyRaw: 'Copy full text',
     noopFold: (n) => `Wake-up: ${n} ${n === 1 ? 'event' : 'events'} · Seen, nothing to do`,
+    noopRun: (n) => `${n} wake-ups, nothing to do`,
 };
 
 export function systemPromptCopy(lang: string): SystemPromptCopy {

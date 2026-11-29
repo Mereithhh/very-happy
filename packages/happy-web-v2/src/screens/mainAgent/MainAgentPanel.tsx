@@ -276,8 +276,8 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
             <div className="ma-log" role="log" aria-live="polite" ref={logRef}>
                 {!isLoaded && <div className="ma-center"><Spinner size={18} /></div>}
                 {isLoaded && transcript.length === 0 && <p className="ma-empty">{copy.empty}</p>}
-                {rows.map((row) => row.type === 'noop-wake'
-                    ? <NoopWakeFold key={row.key} count={row.count} createdAt={row.wake.createdAt}>{[row.wake, ...row.turn].map(renderEntry)}</NoopWakeFold>
+                {rows.map((row) => row.type === 'noop-wakes'
+                    ? <NoopWakeFold key={row.key} wakes={row.wakes.map((w) => ({ id: w.wake.id, count: w.count, createdAt: w.wake.createdAt, body: [w.wake, ...w.turn].map(renderEntry) }))} />
                     : renderEntry(row.entry))}
                 {session?.thinking && <div className="ma-thinking" aria-label={copy.statusThinking}><Spinner size={14} /> {copy.statusThinking}</div>}
             </div>

@@ -8,6 +8,8 @@
  *    synonyms, ≤ 24 chars) — a reply with any content of its own keeps the turn open;
  *  - none of its tool calls is a main agent action card (board post, dispatch, session send …: `isActionTool`).
  *    Read-only lookups (session_read and other generic rows) do not stop the fold.
+ * Back-to-back folded wake-ups merge into ONE row with a visible count (「3 次主动唤醒，均无需处理」); an owner
+ * prompt, a wake-up with content or any other row between them ends the run and the count starts again.
  * Pure.
  */
 import type { TranscriptEntry } from '@/assistant/assistantView';
@@ -15,7 +17,9 @@ import { isNoopReply } from '@/screens/session/systemPrompt';
 
 export type MainAgentRow =
     | { type: 'entry'; entry: TranscriptEntry }
-    | { type: 'noop-wake'; key: string; wake: TranscriptEntry; count: number; turn: TranscriptEntry[] };
+    | { type: 'noop-wakes'; key: string; wakes: NoopWake[] };
+
+export type NoopWake = { wake: TranscriptEntry; count: number; turn: TranscriptEntry[] };
 
 export function groupNoopWakes(entries: readonly TranscriptEntry[], opts: { live: boolean; isActionTool: (entry: TranscriptEntry) => boolean }): MainAgentRow[] {
     const rows: MainAgentRow[] = [];
@@ -30,7 +34,10 @@ export function groupNoopWakes(entries: readonly TranscriptEntry[], opts: { live
             const replies = turn.filter((e) => e.role === 'assistant');
             const finished = end < entries.length || !opts.live;
             if (finished && replies.length > 0 && replies.every((e) => isNoopReply(e.text)) && !turn.some((e) => e.role === 'tool' && opts.isActionTool(e))) {
-                rows.push({ type: 'noop-wake', key: `noop-${entry.id}`, wake: entry, count: wake.count, turn });
+                const item: NoopWake = { wake: entry, count: wake.count, turn };
+                const last = rows[rows.length - 1];
+                if (last?.type === 'noop-wakes') last.wakes.push(item);
+                else rows.push({ type: 'noop-wakes', key: `noop-${entry.id}`, wakes: [item] });
                 i = end;
                 continue;
             }

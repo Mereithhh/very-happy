@@ -3762,7 +3762,7 @@ export const en = {
                 title: 'System prompts in the chat show as cards',
                 summary: 'Wake-ups, automation runs, system notices and Briefing-board choices sent into a chat no longer fill the screen as long messages: each is a card with what happened and links to the sessions it names.',
                 cards: 'The full text sent to the agent is one click away, with a copy button. Text quoted from cards or sessions stays plain and is marked External. Your own automation\'s card shows the first three lines of its prompt.',
-                fold: 'In the main agent, a wake-up it answered only with “seen, nothing to do” folds into one line; open it to see the details.',
+                fold: 'In the main agent, a wake-up it answered only with “seen, nothing to do” folds into one line, and several in a row merge into one line with a count; open it to see each one.',
             },
             nov29a: {
                 title: 'Teams can run up to 32 tasks in parallel',

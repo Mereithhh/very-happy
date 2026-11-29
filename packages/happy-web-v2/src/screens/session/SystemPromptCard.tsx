@@ -112,21 +112,31 @@ export function SystemPromptCard({ prompt, createdAt, footer }: { prompt: System
     );
 }
 
-/** B-987: a wake-up the main agent only acknowledged — one line; open it for the card and the reply. */
-export function NoopWakeFold({ count, createdAt, children }: { count: number; createdAt?: number | null; children: ReactNode }) {
+export type FoldedWake = { id: string; count: number; createdAt?: number | null; body: ReactNode };
+
+/**
+ * B-987: wake-ups the main agent only acknowledged — one line with a visible count. One wake-up opens to its
+ * card and reply; a run of them (「3 次主动唤醒，均无需处理」) opens to one such line per wake-up.
+ */
+export function NoopWakeFold({ wakes }: { wakes: readonly FoldedWake[] }) {
     const { lang } = useTranslation();
     const copy = systemPromptCopy(lang);
     const [open, setOpen] = useState(false);
     const id = useId();
+    if (wakes.length === 0) return null;
+    const single = wakes.length === 1 ? wakes[0] : null;
+    const label = single ? copy.noopFold(single.count) : copy.noopRun(wakes.length);
     return (
-        <div className="sp-fold" data-open={open || undefined}>
+        <div className="sp-fold" data-open={open || undefined} data-count={wakes.length}>
             <button type="button" className="sp-fold-toggle vh-disclosure-trigger" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
                 <BellRing size={13} aria-hidden />
-                <span className="sp-fold-label">{copy.noopFold(count)}</span>
+                <span className="sp-fold-label">{label}</span>
                 <ChevronDown size={13} className={`vh-disclosure-icon${open ? ' is-open' : ''}`} aria-hidden />
             </button>
-            {!open && <MessageTime createdAt={createdAt} />}
-            {open && <div id={id} className="sp-fold-body vh-disclosure-panel">{children}</div>}
+            {!open && <MessageTime createdAt={wakes[wakes.length - 1].createdAt} />}
+            {open && <div id={id} className="sp-fold-body vh-disclosure-panel">
+                {single ? single.body : wakes.map((w) => <NoopWakeFold key={w.id} wakes={[w]} />)}
+            </div>}
         </div>
     );
 }

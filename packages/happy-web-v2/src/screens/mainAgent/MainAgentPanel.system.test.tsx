@@ -15,6 +15,8 @@ const t0 = 1_800_000_000_000;
 const messages = [
     { kind: 'user-text', id: 'w1', localId: 'automation-wake-report-1', meta: { sentFrom: 'automation' }, text: WAKE_ONE, createdAt: t0 },
     { kind: 'agent-text', id: 'a1', text: NOOP_REPLY, createdAt: t0 + 1 },
+    { kind: 'user-text', id: 'w1b', localId: 'automation-wake-report-1b', meta: { sentFrom: 'automation' }, text: WAKE_ONE, createdAt: t0 + 1.2 },
+    { kind: 'agent-text', id: 'a1b', text: '无需处理。', createdAt: t0 + 1.4 },
     { kind: 'user-text', id: 'w2', localId: 'automation-wake-report-2', meta: { sentFrom: 'automation' }, text: WAKE_TWO, createdAt: t0 + 2 },
     { kind: 'agent-text', id: 'a2', text: '示例任务等你验收，我发了一张卡。', createdAt: t0 + 3 },
     { kind: 'user-text', id: 'r1', localId: 'r-1', meta: { sentFrom: 'cli' }, text: REPORT_DONE, createdAt: t0 + 4 },
@@ -47,7 +49,7 @@ for (const variant of ['dock', 'page'] as const) {
     it(`${variant}: cards, one folded no-op wake-up, the owner's look-alike stays a bubble`, async () => {
         host = document.createElement('div'); document.body.append(host); root = createRoot(host);
         await act(async () => root!.render(<MemoryRouter><MainAgentPanel state={ready} variant={variant} onClose={() => {}} /></MemoryRouter>));
-        const folds = host.querySelectorAll('.sp-fold');
+        const folds = host.querySelectorAll('.ma-log > .sp-fold');
         expect(folds).toHaveLength(1);
         expect(folds[0].querySelector('.sp-card')).toBeNull();
         expect([...host.querySelectorAll('.ma-log > .ma-system .sp-card')].map((c) => c.getAttribute('data-kind'))).toEqual(['wake', 'report']);
@@ -55,8 +57,14 @@ for (const variant of ['dock', 'page'] as const) {
         const bubbles = [...host.querySelectorAll('.ma-msg[data-role="user"]')];
         expect(bubbles).toHaveLength(1);
         expect(bubbles[0].textContent).toBe(WAKE_ONE);
+        // two back-to-back no-op wake-ups: one row with a visible count; opening it lists one line per wake-up
+        expect(folds[0].getAttribute('data-count')).toBe('2');
+        expect(folds[0].textContent).toContain('2');
         await act(async () => { folds[0].querySelector<HTMLButtonElement>('.sp-fold-toggle')!.click(); });
-        expect(folds[0].querySelector('.sp-card')).not.toBeNull();
-        expect(folds[0].textContent).toContain(NOOP_REPLY);
+        const inner = folds[0].querySelectorAll('.sp-fold-body > .sp-fold');
+        expect(inner).toHaveLength(2);
+        await act(async () => { inner[0].querySelector<HTMLButtonElement>('.sp-fold-toggle')!.click(); });
+        expect(inner[0].querySelector('.sp-card')).not.toBeNull();
+        expect(inner[0].textContent).toContain(NOOP_REPLY);
     });
 }
