@@ -88,10 +88,10 @@
 /* ---- share dialog ---- */
 .art-share-overlay { position: fixed; inset: 0; z-index: 4200; }
 .art-share {
-  position: fixed; z-index: 4201; top: 50%; left: calc(50% + (var(--sa-l, 0px) - var(--sa-r, 0px)) / 2);
+  position: fixed; z-index: 4201; top: 50%; left: calc(50% + (var(--sa-l) - var(--sa-r)) / 2);
   transform: translate(-50%, -50%);
   display: flex; flex-direction: column; gap: var(--sp-3);
-  width: min(480px, calc(100vw - 32px)); max-height: min(720px, calc(100dvh - 32px));
+  width: min(480px, calc(100vw - 32px - var(--sa-l) - var(--sa-r))); max-height: min(720px, calc(100dvh - 32px));
 }
 @media (max-width: 600px) {
   .art-share { top: auto; right: 0; bottom: 0; left: 0; width: 100%; transform: none; }

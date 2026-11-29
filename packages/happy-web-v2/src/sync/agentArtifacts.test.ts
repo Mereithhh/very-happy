@@ -52,10 +52,8 @@ describe('handleAgentArtifactUpdate (socket, before ApiUpdateSchema)', () => {
 
     it('upserts a summary, decrypts its title and marks the server supported', async () => {
         expect(handleAgentArtifactUpdate({ t: 'agent-artifact', artifact: summary() })).toBe(true);
-        await flush(); await flush();
-        const s = useAgentArtifactsStore.getState();
-        expect(s.support).toBe('supported');
-        expect(s.items[ID].header?.title).toBe('Weekly board');
+        expect(useAgentArtifactsStore.getState().support).toBe('supported');
+        await vi.waitFor(() => expect(useAgentArtifactsStore.getState().items[ID].header?.title).toBe('Weekly board'));
     });
 
     it('a stale (lower seq) update does not overwrite a newer summary', async () => {
@@ -123,7 +121,7 @@ describe('body and rename', () => {
 
     it('rename merges the title into the header (unknown fields survive) and retries once on header_version_mismatch', async () => {
         handleAgentArtifactUpdate({ t: 'agent-artifact', artifact: summary() });
-        await flush(); await flush();
+        await vi.waitFor(() => expect(useAgentArtifactsStore.getState().items[ID].header).not.toBeNull());
         request
             .mockResolvedValueOnce(res(409, { error: 'agent_artifact_header_version_mismatch', currentHeaderVersion: 2 }))
             .mockResolvedValueOnce(res(200, summary({ headerVersion: 2, seq: 2 })))
@@ -135,8 +133,7 @@ describe('body and rename', () => {
                 return res(200, summary({ headerVersion: 3, seq: 3, header: body.header }));
             });
         await renameAgentArtifact(ID, '  Renamed  ');
-        await flush(); await flush();
-        expect(useAgentArtifactsStore.getState().items[ID].header?.title).toBe('Renamed');
+        await vi.waitFor(() => expect(useAgentArtifactsStore.getState().items[ID].header?.title).toBe('Renamed'));
     });
 });
 
