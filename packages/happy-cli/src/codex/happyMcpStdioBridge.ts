@@ -4,6 +4,7 @@ import { registerSessionPeerTools } from '@/sessions/peerTools';
 import { registerIdleRestartTool, IDLE_RESTART_TOOL_NAME } from '@/sessions/idleRestartTool';
 import { registerProjectTools } from '@/projects/tools';
 import { registerIssueTools } from '@/issues/tools';
+import { registerArtifactTools } from '@/artifacts/tools';
 import { registerWrapupTools } from '@/wrapup/tools';
 import { registerReportProgressTool } from '@/claude/utils/reportProgressTool';
 import { REPORT_PROGRESS_TOOL_NAME } from '@/claude/utils/agentGuidance';
@@ -207,6 +208,9 @@ async function main() {
     if (response.isError) throw new Error(text || 'Issue request failed');
     return { text };
   });
+  // B-994c: artifact_* execute in the owning session process (its session id, cwd and login);
+  // the whole result is passed through so `structuredContent` (the Web card's receipt) survives.
+  registerArtifactTools(server, async (name, args) => (await ensureHttpClient()).callTool({ name, arguments: args }) as any);
   // B-915: wrapup_report / handoff_send / session_wrapup / session_handoff execute in the
   // owning session process (it owns the running card and the archive); forwarded by name.
   registerWrapupTools(server, (name, args) => forwardTeam(name, args as Record<string, unknown>));

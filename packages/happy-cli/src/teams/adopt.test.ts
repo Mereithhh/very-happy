@@ -158,7 +158,8 @@ describe('session adoption', () => {
             expect(registerHandler).toHaveBeenCalledWith('teams-adopt', expect.any(Function));
             // B-766: this test's catch-all fetch also answers the briefing-board probe (`owner-board-v1`, async);
             // B-915: `wrapup-v1` is advertised with it.
-            expect(metadata.capabilities.filter((c: string) => c !== 'owner-board-v1' && c !== 'wrapup-v1')).toEqual(['existing', 'teams-adopt-v1']);
+            // B-994c: `artifact-v2` is advertised by every happy server (artifact_* tools).
+            expect(metadata.capabilities.filter((c: string) => c !== 'owner-board-v1' && c !== 'wrapup-v1')).toEqual(['existing', 'artifact-v2', 'teams-adopt-v1']);
         } finally { server.stop(); }
         expect(unregisterHandler).toHaveBeenCalledWith('teams-adopt');
         registerHandler.mockClear();

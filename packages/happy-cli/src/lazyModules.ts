@@ -40,6 +40,7 @@ export const LAZY_MODULES: ReadonlyArray<readonly [name: string, load: () => Pro
     ['agentProfiles/daemonAccounts', () => import('@/agentProfiles/daemonAccounts')],
     ['commands/spawn', () => import('@/commands/spawn')],
     ['commands/teams', () => import('@/commands/teams')],
+    ['commands/artifact', () => import('@/commands/artifact')],
     ['commands/todo', () => import('@/commands/todo')],
     ['commands/mainAgent', () => import('@/commands/mainAgent')],
     ['commands/issue', () => import('@/commands/issue')],
