@@ -393,7 +393,7 @@ describe('mapClaudeLogMessageToSessionEnvelopes', () => {
         expect(failed.envelopes[0].ev).toEqual({
             t: 'turn-end',
             status: 'failed',
-            error: 'Claude turn failed',
+            error: 'Turn failed',
         });
     });
 });
@@ -454,6 +454,51 @@ describe('Claude SDK failure mapping', () => {
             type: 'result', subtype: 'error_during_execution', is_error: true, errors: [],
         } as any, state);
         expect(result.envelopes[0].ev).toEqual({ t: 'turn-end', status: 'failed', error: 'rate_limit' });
+    });
+});
+
+describe('B-989b turn-end error uses the claudeTurnErrorText chain', () => {
+    const frames = (name: string) => readFileSync(join(__dirname, '__fixtures__', name), 'utf8')
+        .split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    const turnEnd = (rows: any[]) => {
+        const state = { currentTurnId: null as string | null };
+        let last: any;
+        for (const row of rows) {
+            for (const env of mapClaudeLogMessageToSessionEnvelopes(row, state).envelopes) {
+                if (env.ev.t === 'turn-end') last = env.ev;
+            }
+        }
+        return last;
+    };
+
+    it('raw 529 frames: the result text, not the assistant code server_error', () => {
+        const ev = turnEnd(frames('b989b-raw-529.jsonl'));
+        expect(ev.status).toBe('failed');
+        expect(ev.error).toMatch(/^API Error: 529 /);
+        expect(ev.error).not.toBe('server_error');
+    });
+
+    it('raw 429 frames: the result text, not rate_limit', () => {
+        const ev = turnEnd(frames('b989b-raw-429.jsonl'));
+        expect(ev.error).toBe('API Error: Request rejected (429) · stub: rate_limit_error');
+    });
+
+    it('raw 529 result without the assistant frame or result text: API Error 529, never success', () => {
+        const result = frames('b989b-raw-529.jsonl').find((row) => row.type === 'result');
+        delete result.result;
+        expect(result.subtype).toBe('success');
+        const ev = turnEnd([result]);
+        expect(ev).toEqual(expect.objectContaining({ t: 'turn-end', status: 'failed', error: 'API Error 529' }));
+    });
+
+    it('result without text keeps the synthetic assistant API Error text over its code', () => {
+        const rows = frames('b989b-raw-529.jsonl');
+        delete rows[1].result;
+        expect(turnEnd(rows).error).toMatch(/^API Error: 529 stub: overloaded_error/);
+    });
+
+    it('{subtype:success, is_error:true} with nothing else reads Turn failed', () => {
+        expect(turnEnd([{ type: 'result', subtype: 'success', is_error: true }]).error).toBe('Turn failed');
     });
 });
 

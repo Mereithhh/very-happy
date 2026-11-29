@@ -71,7 +71,8 @@ export function parseFaultState(raw: unknown): FaultState {
     return out
 }
 
-const TRANSIENT = /\b(?:429|500|502|503|504|529)\b|overloaded|rate[ _-]?limit|too many requests|time(?:d)?[ _-]?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|socket hang up|network error|upstream/i
+// B-989b: also the Anthropic error codes a synthetic assistant frame carries (`server_error` for a 529).
+const TRANSIENT = /\b(?:429|500|502|503|504|529)\b|\b(?:server_error|overloaded_error|rate_limit_error|api_error)\b|overloaded|rate[ _-]?limit|too many requests|time(?:d)?[ _-]?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|socket hang up|network error|upstream/i
 const AUTH = /\b40[13]\b|authenticat|unauthori[sz]ed|forbidden|invalid api key|oauth|please run \/login|credential/i
 
 /** The failure's text: the run's error, unless it is empty or the old `success` mislabel (P1-1) — then attentionReason. */

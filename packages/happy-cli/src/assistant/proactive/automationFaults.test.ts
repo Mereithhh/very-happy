@@ -63,6 +63,17 @@ describe('B-989 automation fault wakes', () => {
         expect(three.held.filter(h => h.reason === 'transient_early')).toHaveLength(2)
     })
 
+    it('B-989b: a 529 (server_error or API Error 529) is transient — wakes on the 3rd, not as 会话异常', () => {
+        for (const error of ['server_error', 'API Error 529']) {
+            const t = (at: number) => run({ at, error, exitCode: null })
+            expect(feed([t(T0), t(T0 + 60_000)]).events).toHaveLength(0)
+            const three = feed([t(T0), t(T0 + 60_000), t(T0 + 120_000)])
+            expect(three.events).toHaveLength(1)
+            expect(three.events[0].detail).toContain('上游临时错误')
+            expect(three.state.entries['auto-a'].streak?.category).toBe('transient')
+        }
+    })
+
     it('…or once the transient streak is 2 hours old', () => {
         const t = (at: number) => run({ at, error: 'overloaded_error', exitCode: null })
         expect(feed([t(T0), t(T0 + 2 * H)]).events).toHaveLength(1)
@@ -135,5 +146,10 @@ describe('B-989 error text and categories', () => {
         expect(classifyRunFailure({ error: 'Failed to authenticate', attentionReason: null, exitCode: null })).toBe('auth')
         expect(classifyRunFailure({ error: 'exit 2', attentionReason: null, exitCode: 2 })).toBe('exit')
         expect(classifyRunFailure({ error: 'success', attentionReason: 'turn_failed', exitCode: null })).toBe('session')
+        // B-989b: Anthropic error codes a synthetic assistant frame carries.
+        for (const code of ['server_error', 'overloaded_error', 'rate_limit_error', 'api_error']) {
+            expect(classifyRunFailure({ error: code, attentionReason: null, exitCode: null })).toBe('transient')
+        }
+        expect(classifyRunFailure({ error: 'API Error 529', attentionReason: null, exitCode: null })).toBe('transient')
     })
 })
