@@ -205,7 +205,7 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
     buildVersion: __APP_VERSION__,
     titleKey: 'changelog.releases.nov29c.title',
     summaryKey: 'changelog.releases.nov29c.summary',
-    itemKeys: ['changelog.releases.nov29c.once', 'changelog.releases.nov29c.quiet', 'changelog.releases.nov29c.mute', 'changelog.releases.nov29c.label'],
+    itemKeys: ['changelog.releases.nov29c.once', 'changelog.releases.nov29c.quiet', 'changelog.releases.nov29c.mute', 'changelog.releases.nov29c.label', 'changelog.releases.nov29c.notOn'],
   },
   {
     id: '2026-11-29-system-prompt-cards',

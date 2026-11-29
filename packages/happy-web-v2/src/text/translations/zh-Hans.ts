@@ -3948,6 +3948,7 @@ export const zhHans: TranslationStructure = {
                 quiet: '还在「需要我决策」里没处理的失败不唤醒；429、529、overloaded、超时这类上游临时错误，连续 3 次或持续 2 小时才唤醒。',
                 mute: '自动化详情页和唤醒卡上新增「失败时不叫主 agent」，可选 7 天或一直。失败仍会出现在「需要我决策」和早报里。',
                 label: '失败的回合不再显示成「success」，改为显示 API 错误（如 API Error 429）或「Turn failed」。需要 CLI 0.2.235。',
+                notOn: '没开启过主 agent 的账号，遇到会话异常退出、自动化失败或团队任务待验收时，daemon 不再自己拉起主 agent、替你花模型费用。需要 CLI 0.2.235。',
             },
             nov29b: {
                 title: '系统发进对话的长消息改成卡片',

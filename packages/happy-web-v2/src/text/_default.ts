@@ -3799,6 +3799,7 @@ export const en = {
                 quiet: 'No wake-up for a failed run that is still waiting in Needs me, or for a short upstream hiccup (429, 529, overloaded, timeout) until it fails 3 times in a row or lasts 2 hours.',
                 mute: 'New “Don\'t wake the main agent on failure” on an automation\'s page and on the wake-up card: for 7 days or always. Failures still show in Needs me and the brief.',
                 label: 'A failed turn no longer reads “success”: it shows the API error, such as API Error 429, or “Turn failed”. Needs CLI 0.2.235.',
+                notOn: 'If you have never turned on the main agent, the daemon no longer starts one by itself when a session crashes, an automation fails or a team task waits for review, so it no longer spends model tokens for you. Needs CLI 0.2.235.',
             },
             nov29b: {
                 title: 'System prompts in the chat show as cards',

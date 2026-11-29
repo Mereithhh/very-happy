@@ -8,7 +8,7 @@ import { createMainAgentProactive } from './mainAgentProactive'
 
 const b64 = (v: unknown) => Buffer.from(JSON.stringify(v), 'utf8').toString('base64')
 
-async function harness(opts: { config?: unknown; board?: any[]; runs?: any[]; teams?: any[]; pointerMachine?: string; firstRun?: boolean; sessionTitles?: Record<string, string> } = {}) {
+async function harness(opts: { config?: unknown; board?: any[]; runs?: any[]; teams?: any[]; pointerMachine?: string | null; live?: string | null; firstRun?: boolean; sessionTitles?: Record<string, string> } = {}) {
     const home = await mkdtemp(join(tmpdir(), 'vh-proactive-'))
     // Not the first start unless asked: the first start only takes a baseline.
     if (!opts.firstRun) await writeFile(join(home, 'proactive-state.json'), '{}')
@@ -18,10 +18,11 @@ async function harness(opts: { config?: unknown; board?: any[]; runs?: any[]; te
     const nudges: Array<{ sessionId: string; text: string; localId: string }> = []
     const timers: Array<() => void> = []
     const busy = new Set<string>()
+    const starts: number[] = []
     const p = createMainAgentProactive({
         home, machineId: 'm-here', now: () => now,
         kv: {
-            get: async (key) => key === 'vh.main-agent.v1' ? { value: b64({ machineId: opts.pointerMachine ?? 'm-here', sessionId: 'MAIN' }), version: 1 }
+            get: async (key) => key === 'vh.main-agent.v1' ? (opts.pointerMachine === null ? null : { value: b64({ machineId: opts.pointerMachine ?? 'm-here', sessionId: 'MAIN' }), version: 1 })
                 : key === 'vh.main-agent-config.v1' && opts.config ? { value: b64(opts.config), version: 1 } : null,
             set: async () => 'ok',
         },
@@ -29,8 +30,8 @@ async function harness(opts: { config?: unknown; board?: any[]; runs?: any[]; te
         recentRuns: async () => state.runs,
         listTeams: async () => state.teams,
         issue: { status: async () => 'in_progress', comment: async () => {} },
-        liveMainAgent: () => 'MAIN',
-        startMainAgent: async () => 'MAIN',
+        liveMainAgent: () => opts.live === undefined ? 'MAIN' : opts.live,
+        startMainAgent: async () => { starts.push(now); return 'MAIN' },
         sendWake: async (sessionId, text, localId) => { wakes.push({ sessionId, text, localId }) },
         nudge: async (sessionId, text, localId) => { nudges.push({ sessionId, text, localId }); return true },
         busy: (id) => busy.has(id),
@@ -38,7 +39,7 @@ async function harness(opts: { config?: unknown; board?: any[]; runs?: any[]; te
         schedule: (fn) => { timers.push(fn); return { cancel: () => {} } },
     })
     const settle = async () => { await p.engine.flush(); await new Promise(r => setTimeout(r, 10)) }
-    return { p, home, state, wakes, nudges, busy, timers, settle, advance: (ms: number) => { now += ms }, now: () => now }
+    return { p, home, state, wakes, nudges, busy, timers, starts, settle, advance: (ms: number) => { now += ms }, now: () => now }
 }
 
 const fu = (over: Partial<Followup>): Followup => ({ id: 'fu-0000000a', kind: 'spawn', title: 'Investigate the slow build', createdAt: Date.UTC(2026, 10, 11, 4) - 60_000, updatedAt: 0, dueAt: Date.UTC(2026, 10, 11, 4) + 30 * 60_000, state: 'open', nudges: 0, sessionId: 'worker-1', ...over })
@@ -153,6 +154,53 @@ describe('proactive main agent (daemon side)', () => {
         await h.p.tick(); await h.settle()
         expect(h.wakes).toHaveLength(0)
         expect(h.p.active()).toBe(false)
+    })
+
+    describe('B-995: where the main agent lives (KV pointer)', () => {
+        const card = { id: 'card-1', sessionId: 'lead-s', teamId: 'T', source: 'team', kind: 'decision', key: 'team-submit:t1', title: 'B-1 ready', state: 'open', createdAt: 0, repostCount: 0 }
+        const crash = { sessionId: 'crashy', pid: 7, title: 'Build fixer', code: 1, signal: null, requested: false, hibernated: false, autoRestart: false, isMainAgent: false }
+        const failed = (at: number) => ({ id: 'r1', automationId: 'auto-1', automationName: 'hourly-sync', status: 'failed', error: 'boom', attentionReason: 'turn_failed', exitCode: null, needsAttention: false, ackedAt: null, sessionId: null, finishedAt: at, updatedAt: at })
+        async function drive(pointerMachine: string | null) {
+            // No live main agent: a wake has to start one — the call this bug made without being asked.
+            const h = await harness({ pointerMachine, live: null, board: [card] })
+            h.state.runs = [failed(h.now())]
+            await recordFollowup(h.p.ledgerPath, fu({}))
+            h.p.onSessionExit(crash)
+            h.p.onTurnEvent('worker-1', 'turn_started'); h.p.onTurnEvent('worker-1', 'turn_ended')
+            await h.p.tick()
+            h.advance(31 * 60_000)
+            await h.p.tick()
+            await new Promise(r => setTimeout(r, 50)); await h.settle()
+            return h
+        }
+
+        it('no pointer (main agent never turned on): no wake, no start, no message, ledger untouched', async () => {
+            const h = await drive(null)
+            expect(h.starts).toHaveLength(0)
+            expect(h.wakes).toHaveLength(0)
+            expect(h.nudges).toHaveLength(0)
+            expect(h.timers).toHaveLength(0)
+            expect(h.p.active()).toBe(false)
+            const [item] = await readFollowups(h.p.ledgerPath)
+            expect(item.state).toBe('open')
+            expect(item.nudges).toBe(0)
+        })
+
+        it('pointer on this machine: unchanged — starts the main agent and wakes it', async () => {
+            const h = await drive('m-here')
+            expect(h.p.active()).toBe(true)
+            expect(h.starts.length).toBeGreaterThan(0)
+            expect(h.wakes.length).toBeGreaterThan(0)
+            expect(h.wakes.map(w => w.text).join('\n')).toContain('会话异常结束')
+        })
+
+        it('pointer on another machine: no wake, no start, no message here', async () => {
+            const h = await drive('m-other')
+            expect(h.p.active()).toBe(false)
+            expect(h.starts).toHaveLength(0)
+            expect(h.wakes).toHaveLength(0)
+            expect(h.nudges).toHaveLength(0)
+        })
     })
 
     it('the first start takes a baseline: cards already open do not wake', async () => {
