@@ -17,6 +17,8 @@ import { PwaInstallPrompt } from './PwaInstallPrompt';
 
 // B-701: the share-link viewer pulls in the transcript renderer; keep it out of the landing chunk.
 const SharedLinkScreen = lazy(() => import('@/screens/public/SharedLinkScreen').then((m) => ({ default: m.SharedLinkScreen })));
+// B-994: public artifact links; the viewer and its sandbox frame load only here.
+const ArtifactPublicScreen = lazy(() => import('@/screens/public/ArtifactPublicScreen').then((m) => ({ default: m.ArtifactPublicScreen })));
 
 const publicRouter = createBrowserRouter(
   [{ errorElement: <RouteError />, children: [
@@ -27,6 +29,7 @@ const publicRouter = createBrowserRouter(
     { path: '/privacy', element: <PrivacyScreen /> },
     { path: '/terms', element: <TermsScreen /> },
     { path: '/s/:linkId', element: <Suspense fallback={null}><SharedLinkScreen /></Suspense> },
+    { path: '/a/:linkId', element: <Suspense fallback={null}><ArtifactPublicScreen /></Suspense> },
   ] }],
   { basename: import.meta.env.BASE_URL.replace(/\/$/, '') || '/' },
 );
@@ -35,8 +38,8 @@ export function PublicRoot() {
   return (
     <ThemeProvider>
       <RouterProvider router={publicRouter} />
-      {/* B-701: a share-link viewer came to read one conversation, not to install the app. */}
-      {!/^\/s\//.test(window.location.pathname) && <PwaInstallPrompt />}
+      {/* B-701 / B-994: a share-link viewer came to read one conversation or artifact, not to install the app. */}
+      {!/^\/[sa]\//.test(window.location.pathname) && <PwaInstallPrompt />}
     </ThemeProvider>
   );
 }

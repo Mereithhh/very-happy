@@ -1,0 +1,61 @@
+/* B-994 public artifact page: fixed host chrome (anti-phishing bar + header) over a full-bleed sandbox frame. */
+.apub {
+  height: var(--app-h);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-0);
+  color: var(--text);
+  overflow: hidden;
+}
+.apub-banner {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  padding-top: max(var(--sp-2), var(--sa-t, 0px));
+  background: var(--warn-dim);
+  color: var(--text);
+  font-size: var(--fs-13);
+  line-height: 1.4;
+  border-bottom: var(--hairline) solid var(--line);
+}
+.apub-banner svg { flex: 0 0 auto; color: var(--warn); }
+.apub-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-4);
+  min-height: 44px;
+  background: var(--bg-0);
+  border-bottom: var(--hairline) solid var(--line);
+}
+.apub-brand { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin-left: calc(-1 * var(--sp-2)); flex: 0 0 auto; color: var(--text); }
+.apub-meta { flex: 1; min-width: 0; }
+.apub-title {
+  margin: 0;
+  font-size: var(--fs-15);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.apub-sub {
+  margin: 2px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--sp-2);
+  font-size: var(--fs-12);
+  color: var(--text-dim);
+  min-width: 0;
+}
+.apub-sub > span { min-width: 0; overflow-wrap: anywhere; }
+.apub-note { color: var(--text-faint); }
+.apub-body { flex: 1; min-height: 0; display: flex; }
+.apub-frame { flex: 1; width: 100%; height: 100%; border: 0; display: block; background: var(--bg-0); }
+.apub-state { flex: 1; display: flex; align-items: center; justify-content: center; padding: var(--sp-6) var(--sp-4); }
+@media (max-width: 600px) {
+  .apub-note { display: none; }
+}

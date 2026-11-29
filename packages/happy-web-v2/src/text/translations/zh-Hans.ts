@@ -3907,6 +3907,12 @@ export const zhHans: TranslationStructure = {
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
             },
+            nov29h: {
+                title: '产物：agent 发布的页面',
+                summary: 'agent 现在可以把 HTML、Markdown、SVG 或图片文件发布成「产物」：聊天里出现卡片，点开在右侧面板查看（手机全屏），保留最近 20 个版本，机器离线也能看。',
+                find: '在会话的「产物」tab 和侧栏「产物」里都能找回；查看时可以改标题、删除，也能从版本菜单切回旧版本。',
+                share: '「分享」可建只读公开链接（始终最新或固定版本，有效期 1/7/30 天或永久），随时撤销；设置 →「已分享」列出有效链接。页面在隔离沙箱里运行，不能联网。',
+            },
             nov29d: {
                 title: '在哪儿都能把事交给主 agent',
                 summary: '汇报板卡片、失败的自动化运行、Issue、团队页、从通知点进来的页面、文件预览，都多了一个按钮：打开主 agent，问题和相关的 id 已经写好。',
