@@ -4,6 +4,9 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
+    settleWithin,
+    AUDIO_SETUP_TIMEOUT_MS,
+    startAsrStream,
     createDownsampler,
     floatToPcm16,
     pcm16ToBase64,
@@ -260,5 +263,68 @@ describe('createAsrSocket', () => {
         expect(ws.closed).toBe(true);
         socket.sendAudio(new Int16Array([1]));
         expect(ws.sent).toHaveLength(0);
+    });
+});
+
+describe('B-993: a suspended capture context falls back to batch', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+    });
+
+    it('settleWithin is false when the promise is still pending at the timeout', async () => {
+        vi.useFakeTimers();
+        let result: boolean | null = null;
+        void settleWithin(new Promise<void>(() => {}), 800).then((v) => { result = v; });
+        await vi.advanceTimersByTimeAsync(799);
+        expect(result).toBe(null);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(result).toBe(false);
+    });
+
+    it('settleWithin is true on resolve and false on reject, right away', async () => {
+        await expect(settleWithin(Promise.resolve(), 60_000)).resolves.toBe(true);
+        await expect(settleWithin(Promise.reject(new Error('no')), 60_000)).resolves.toBe(false);
+    });
+
+    it('startAsrStream returns null (no token minted) when the context stays suspended', async () => {
+        vi.useFakeTimers();
+        const close = vi.fn(() => Promise.resolve());
+        class SuspendedCtx {
+            state = 'suspended';
+            sampleRate = 48000;
+            audioWorklet = { addModule: () => Promise.resolve() };
+            resume = () => new Promise<void>(() => {});
+            close = close;
+            createMediaStreamSource = vi.fn();
+        }
+        vi.stubGlobal('AudioContext', SuspendedCtx);
+        vi.stubGlobal('AudioWorkletNode', class {});
+        vi.stubGlobal('WebSocket', class {});
+        const mintToken = vi.fn(async () => 'tok');
+        const pending = startAsrStream({ stream: {} as MediaStream, mintToken, onPartial: () => {} });
+        await vi.advanceTimersByTimeAsync(AUDIO_SETUP_TIMEOUT_MS);
+        await expect(pending).resolves.toBeNull();
+        expect(mintToken).not.toHaveBeenCalled();
+        expect(close).toHaveBeenCalled();
+    });
+
+    it('startAsrStream returns null when the worklet load hangs', async () => {
+        vi.useFakeTimers();
+        class HungCtx {
+            state = 'running';
+            sampleRate = 48000;
+            audioWorklet = { addModule: () => new Promise<void>(() => {}) };
+            resume = () => Promise.resolve();
+            close = () => Promise.resolve();
+        }
+        vi.stubGlobal('AudioContext', HungCtx);
+        vi.stubGlobal('AudioWorkletNode', class {});
+        vi.stubGlobal('WebSocket', class {});
+        const mintToken = vi.fn(async () => 'tok');
+        const pending = startAsrStream({ stream: {} as MediaStream, mintToken, onPartial: () => {} });
+        await vi.advanceTimersByTimeAsync(AUDIO_SETUP_TIMEOUT_MS);
+        await expect(pending).resolves.toBeNull();
+        expect(mintToken).not.toHaveBeenCalled();
     });
 });

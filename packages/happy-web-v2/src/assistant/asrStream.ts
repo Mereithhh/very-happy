@@ -330,6 +330,22 @@ export function createAsrSocket(opts: {
 // ── browser glue: worklet tap + session ─────────────────────────────────────
 
 /** Feature probe — any miss means the caller should use the batch path. */
+/**
+ * B-993: how long the capture graph (worklet load + context resume) may take
+ * before the press goes batch. Without user activation (a first touch hold:
+ * touch grants it only on release) `resume()` never settles, and with no
+ * audio device the worklet load can hang too.
+ */
+export const AUDIO_SETUP_TIMEOUT_MS = 800;
+
+/** Resolve true when `p` settles OK within `ms`, false when it rejects or is still pending. */
+export function settleWithin(p: Promise<unknown>, ms: number): Promise<boolean> {
+    return new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(false), ms);
+        p.then(() => resolve(true), () => resolve(false)).finally(() => clearTimeout(timer));
+    });
+}
+
 export function isAsrStreamSupported(): boolean {
     return (
         typeof WebSocket !== 'undefined' &&
@@ -410,8 +426,10 @@ export async function startAsrStream(opts: {
     };
 
     try {
-        await ctx.audioWorklet.addModule(workletUrl);
-        if (ctx.state !== 'running') await ctx.resume().catch(() => undefined);
+        // B-993: bounded — a hung worklet load or resume falls back to the batch path
+        if (!(await settleWithin(ctx.audioWorklet.addModule(workletUrl), AUDIO_SETUP_TIMEOUT_MS))) throw new Error('worklet load');
+        if (ctx.state !== 'running') await settleWithin(ctx.resume(), AUDIO_SETUP_TIMEOUT_MS);
+        if (ctx.state !== 'running') throw new Error('audio context suspended');
         sourceNode = ctx.createMediaStreamSource(opts.stream);
         node = new AudioWorkletNode(ctx, 'vh-pcm-tap', { numberOfInputs: 1, numberOfOutputs: 0 });
     } catch {

@@ -15,6 +15,7 @@ vi.mock('@/sync/storage', () => ({
     useSessionMessages: () => ({ messages: [], isLoaded: true }),
     useLocalSetting: () => null,
 }));
+vi.mock('./MainAgentVoiceButton', () => ({ MainAgentVoiceButton: () => null }));
 vi.mock('@/sync/sync', () => ({ sync: { onSessionEnter: vi.fn(), sendMessage: vi.fn() } }));
 vi.mock('@/screens/session/Markdown', () => ({ Markdown: () => null }));
 vi.mock('@/assistant/useMainAgent', () => ({ useMainAgentActions: () => ({ spawning: false, spawnError: null, enable: vi.fn(), replace: vi.fn() }) }));

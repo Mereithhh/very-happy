@@ -169,3 +169,15 @@
   font-size: var(--chat-fs-code);
   color: var(--text-dim);
 }
+
+/* B-992: answer a 「等批准」 card in place (the 汇报板 card's own options) */
+.ma-tc-decide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.ma-tc-decide-note {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--chat-fs-caption);
+}

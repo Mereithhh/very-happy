@@ -16,6 +16,7 @@ vi.mock('@/sync/storage', () => ({
     useSessionMessages: () => ({ messages: [{ kind: 'agent-text', id: 'a1', text: '要交给 t5 吗？' }], isLoaded: true }),
     useLocalSetting: () => null,
 }));
+vi.mock('./MainAgentVoiceButton', () => ({ MainAgentVoiceButton: () => null }));
 vi.mock('@/sync/sync', () => ({ sync: { onSessionEnter: vi.fn(), sendMessage: mock.sendMessage } }));
 // the chip renderer: one button that calls onOption with the agent's text
 vi.mock('@/screens/session/Markdown', () => ({
