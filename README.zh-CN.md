@@ -340,6 +340,7 @@ Agent Client Protocol 与同样缩写为 ACP 的旧 Agent Communication Protocol
 - 结构化 Claude 对话：工具调用、Diff、权限、用量、附件与恢复。
 - 真实 tmux 浏览器终端：重连、回滚记录、搜索、移动端输入、归档会话、文件访问与自动恢复。
 - [项目](docs/projects.md)：侧栏按项目分组，项目里的会话开局就带共享说明和已做的决定，项目页一览各会话状态；`very-happy spawn --project`。
+- [产物](docs/artifacts.md)：agent 把 HTML、Markdown、SVG 或图片文件发布成账号里的页面（`artifact_publish` 或 `very-happy artifact publish`）；从聊天卡片、会话「产物」tab 或 `/artifacts` 在任何设备打开，保留最近 20 个版本，可建能撤销的公开链接；页面在沙箱里渲染，不能联网（CLI 0.2.235）。
 - 一个搜索入口（`Command/Ctrl+K`，`Command/Ctrl+Shift+F` 同一面板）：一处搜命令、标题、项目、标签和每台在线机器上的对话历史，点命中片段直接打开到那条消息。
 - 消息框里的 `@` 文件引用，以及可编辑草稿：Agent 写给你去发的文案可以就地修改、复制，下一条消息会把最终版本交回给 Agent；草稿上的「发送」等同回复「发」，真正的发送仍由 Agent 按自己的规则执行。
 - 会话菜单里的 **收尾** 和 **交接给…**（输入框里也可以用 `/wrapup`）：agent 按你的收尾模板（设置 → 快捷指令）作答，汇报板出卡片，列出摘要、文件、提交和待确认项，在卡片上直接归档；交接会把带产物路径的摘要送到你任何一台机器上的另一个会话，确认送达后才归档源会话。脚本和 agent 用 `very-happy sessions wrapup|handoff`，或 `session_wrapup` / `session_handoff` 工具（[说明](docs/channels.md#sessions-wrapup--handoff--收尾-and-交接-b-915)）。
@@ -374,8 +375,8 @@ Very Happy 会向托管会话注入一个小型 MCP 能力面，让 Agent 不只
 
 | 运行路径 | 今天已交付的 MCP 工具 |
 |---|---|
-| 基础托管 Claude 会话 | `change_title`、`copy_to_clipboard`、`open_preview`、`report_progress`、`request_human`、`request_idle_restart` |
-| 托管 Codex / Gemini / ACP 桥接 | `change_title`、`copy_to_clipboard`、`open_preview`、`report_progress`、`request_idle_restart` |
+| 基础托管 Claude 会话 | `change_title`、`copy_to_clipboard`、`open_preview`、`report_progress`、`request_human`、`request_idle_restart`、`artifact_publish`、`artifact_get`、`artifact_list` |
+| 托管 Codex / Gemini / ACP 桥接 | `change_title`、`copy_to_clipboard`、`open_preview`、`report_progress`、`request_idle_restart`、`artifact_publish`、`artifact_get`、`artifact_list` |
 | Assistant/meta-agent 变体额外能力 | `sessions_list`、`session_read`、`session_send`、`session_spawn`、`session_kill`、`session_archive`、`terminals_list`、`terminal_read`、`terminal_send`、`memory_update`、`journal_append` |
 | 主 agent（不在团队里的 assistant）额外能力 | `teams_list`、`lead_delegate`、`lead_message`、`issue_list`、`issue_create`、`issue_assign`、`issue_comment`、`todo_list`、`todo_add`、`todo_complete`、`project_list`、`project_context`、`project_note`、`session_wrapup`、`session_handoff`、`session_restart`、`owner_board_*`；所有返回都有上限（写 400 / 列表 4K / 正文 8K 字符，超出用 `cursor` 续读） |
 | 用户级普通 `claude`（主动启用后） | 仅 `copy_to_clipboard` |
