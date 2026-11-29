@@ -32,6 +32,7 @@ describe('B-994 /v2/artifacts (pglite, real routes)', { timeout: 60_000 }, () =>
     let other = '';
     let human = '';
     let machine = '';
+    let sessionToken = '';
     let otherHuman = '';
     let crypto: typeof import('@/app/session/sessionCrypto');
     let ownerKey: { publicKey: Uint8Array };
@@ -110,6 +111,7 @@ describe('B-994 /v2/artifacts (pglite, real routes)', { timeout: 60_000 }, () =>
         human = (await auth.createLoginToken(owner)).token;
         otherHuman = (await auth.createLoginToken(other)).token;
         machine = await auth.createToken(owner);
+        sessionToken = await auth.createToken(owner, { session: 'b994-session-token' });
 
         const { enableAuthentication } = await import('@/app/api/utils/enableAuthentication');
         const { agentArtifactRoutes } = await import('@/app/api/routes/agentArtifactRoutes');
@@ -305,6 +307,19 @@ describe('B-994 /v2/artifacts (pglite, real routes)', { timeout: 60_000 }, () =>
                 expect((await publish(id, 2)).body.prunedVersions).toEqual([1]);
                 expect((await call('GET', `/v2/artifacts/${id}/versions`)).body.items.map((v: any) => v.version)).toEqual([3, 2]);
             });
+        });
+
+        it('D3: machine and session tokens cannot delete (403 owner_login_required, artifact kept); the Web login can', async () => {
+            const { id } = await create();
+            updates.length = 0;
+            for (const token of [machine, sessionToken]) {
+                expect(await call('DELETE', `/v2/artifacts/${id}`, undefined, token)).toMatchObject({ status: 403, body: { error: 'owner_login_required' } });
+            }
+            expect(await db.agentArtifact.count({ where: { id } })).toBe(1);
+            expect(await db.agentArtifactVersion.count({ where: { artifactId: id } })).toBe(1);
+            expect(updates).toHaveLength(0);
+            expect(await call('DELETE', `/v2/artifacts/${id}`, undefined, human)).toMatchObject({ status: 200, body: { ok: true } });
+            expect(await db.agentArtifact.count({ where: { id } })).toBe(0);
         });
 
         it('delete cascades versions, links and opens, emits agent-artifact-delete, then 404', async () => {

@@ -1,7 +1,7 @@
 /**
  * B-994 Artifacts v2 owner routes (specs/2026-11-artifacts-v2.md「接口契约」).
  *
- *   GET/POST /v2/artifacts, GET/PATCH/DELETE /v2/artifacts/:id,
+ *   GET/POST /v2/artifacts, GET/PATCH /v2/artifacts/:id, DELETE /v2/artifacts/:id (human only),
  *   GET/POST /v2/artifacts/:id/versions, GET /v2/artifacts/:id/versions/:version
  *   share links (human only): POST/GET /v2/artifacts/:id/share-links,
  *   DELETE /v2/artifacts/:id/share-links/:linkId, GET /v2/artifact-share-links
@@ -121,7 +121,8 @@ export function agentArtifactRoutes(app: Fastify) {
         return artifact;
     }));
 
-    app.delete('/v2/artifacts/:id', auth, async (request, reply) => handle(reply, async () => {
+    // D3: agents never delete artifacts; deleting is the signed-in person's, on the Web.
+    app.delete('/v2/artifacts/:id', human('agent_artifact.delete'), async (request, reply) => handle(reply, async () => {
         const id = artifactId(request);
         await deleteAgentArtifact(request.userId, id);
         await emitAgentArtifactUpdate(request.userId, (seq, updateId) => buildAgentArtifactDeleteUpdate(id, seq, updateId));
