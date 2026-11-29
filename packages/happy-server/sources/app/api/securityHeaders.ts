@@ -151,6 +151,41 @@ export const HTML_PREVIEW_PATH = '/html-preview.html';
 export const HTML_PREVIEW_CSP = "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; frame-ancestors 'self'";
 
 /**
+ * B-994 Artifacts v2 frame (web-v2 public/artifact-frame.html, spec
+ * specs/2026-11-artifacts-v2.md §6). Narrower than the HTML preview: an
+ * artifact can reach strangers through a public link. Opaque origin
+ * (`sandbox` without allow-same-origin / allow-top-navigation /
+ * allow-popups-to-escape-sandbox); scripts and styles only inline or from the
+ * CDN allowlist; `connect-src 'none'` and `form-action 'none'` so a page
+ * cannot send anything anywhere (an https image beacon stays possible and is
+ * disclosed on the public page).
+ */
+export const ARTIFACT_FRAME_PATH = '/artifact-frame.html';
+export const ARTIFACT_FRAME_CDN_DEFAULT = ['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com', 'esm.sh'] as const;
+/** Operator override: `-host` drops a default, `host` / `+host` adds one (comma or space separated). */
+export const ARTIFACT_FRAME_CDN_ENV = 'AGENT_ARTIFACT_FRAME_CDN';
+const CDN_HOST_RE = /^(?:https:\/\/)?(?:\*\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?::\d{1,5})?$/i;
+
+export function artifactFrameCdnHosts(raw: string | undefined = process.env[ARTIFACT_FRAME_CDN_ENV]): string[] {
+    const hosts: string[] = [...ARTIFACT_FRAME_CDN_DEFAULT];
+    for (const token of (raw ?? '').split(/[\s,]+/).filter(Boolean)) {
+        const remove = token.startsWith('-');
+        const host = token.replace(/^[+-]/, '').toLowerCase();
+        // A source token that is not a plain host could inject a directive (`;`) or a keyword; skip it.
+        if (!CDN_HOST_RE.test(host)) continue;
+        const at = hosts.indexOf(host);
+        if (remove && at >= 0) hosts.splice(at, 1);
+        if (!remove && at < 0) hosts.push(host);
+    }
+    return hosts;
+}
+
+export function artifactFrameCsp(cdnHosts: readonly string[] = artifactFrameCdnHosts()): string {
+    const cdn = cdnHosts.map((host) => ` ${host}`).join('');
+    return `sandbox allow-scripts allow-popups allow-forms allow-modals allow-downloads; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'${cdn}; style-src 'unsafe-inline'${cdn} fonts.googleapis.com; font-src data: fonts.gstatic.com${cdn}; img-src data: blob: https:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`;
+}
+
+/**
  * Header map for an HTML document. `existing` holds headers a route already
  * chose (a share page keeps its `Referrer-Policy: no-referrer`).
  */

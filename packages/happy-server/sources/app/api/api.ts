@@ -60,6 +60,8 @@ import { sessionShareLinkRoutes } from './routes/sessionShareLinkRoutes';
 import { connectionDiagnosticsRoutes } from './routes/connectionDiagnosticsRoutes';
 import { cspReportRoutes } from './routes/cspReportRoutes';
 import { pluginRoutes } from './routes/pluginRoutes';
+import { agentArtifactRoutes } from './routes/agentArtifactRoutes';
+import { agentArtifactPublicRoutes } from './routes/agentArtifactPublicRoutes';
 import { handlePluginHostRequest, handlePluginHostUpgrade } from '@/app/plugins/pluginGateway';
 import { relayFeatureConfig } from '@/app/relay/relayConfig';
 
@@ -197,6 +199,9 @@ export async function startApi(opts: StartApiOptions = {}) {
     connectionDiagnosticsRoutes(typed);
     cspReportRoutes(typed);
     pluginRoutes(typed);
+    // B-994 Artifacts v2 (new tables and /v2 routes; /v1/artifacts above is unchanged).
+    agentArtifactRoutes(typed);
+    agentArtifactPublicRoutes(typed);
 
     // Static webapp (self-host mode)
     if (opts.staticDir) {

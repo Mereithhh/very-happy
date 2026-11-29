@@ -177,6 +177,17 @@ export type UpdateEvent = {
         value: string | null; // null indicates deletion
         version: number; // -1 for deleted keys
     }>;
+} | {
+    /** B-994 Artifacts v2 (app/agentArtifacts/agentArtifactEvents.ts): create, publish, rename. */
+    type: 'agent-artifact';
+    artifact: unknown;
+    version?: unknown;
+} | {
+    type: 'agent-artifact-delete';
+    artifactId: string;
+} | {
+    type: 'agent-artifact-share-link';
+    link: unknown;
 };
 
 // === EPHEMERAL EVENT TYPES (Transient) ===

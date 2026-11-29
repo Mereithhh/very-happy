@@ -11,6 +11,7 @@ import { startMetricsServer } from "./app/monitoring/metrics";
 import { startDatabaseMetricsUpdater } from "./app/monitoring/metrics2";
 import { startTimeout } from "./app/presence/timeout";
 import { startShareLinkAccessRetention } from "./app/session/shareLinks";
+import { startAgentArtifactShareLinkAccessRetention } from "./app/agentArtifacts/agentArtifactShareLinks";
 import { startModelFeedbackForwarder } from "@/app/modelFeedback/modelFeedbackStore";
 import { onShutdown } from "./utils/shutdown";
 
@@ -50,6 +51,7 @@ export async function startServer(opts: StartServerOptions): Promise<{ port: num
         startDatabaseMetricsUpdater();
         startTimeout();
         startShareLinkAccessRetention();
+        startAgentArtifactShareLinkAccessRetention();
         const stopModelFeedbackForwarder = startModelFeedbackForwarder();
         onShutdown('model-feedback-forwarder', async () => stopModelFeedbackForwarder());
 

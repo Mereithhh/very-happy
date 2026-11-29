@@ -78,6 +78,7 @@ model Account {
     ModelFeedback         ModelFeedback[]
     Issues                Issue[]
     IssueSequences        IssueSequence[]
+    AgentArtifacts        AgentArtifact[]
     IssueWorkers          IssueWorker[]
     PluginInstalls        PluginInstall[]
 }
@@ -288,6 +289,7 @@ model Session {
     projectMember     ProjectMember?
     attentionItems    AttentionItem[]
     pluginWidgets     PluginWidget[]
+    agentArtifacts    AgentArtifact[]
 
     @@unique([accountId, tag])
     @@index([accountId, updatedAt(sort: Desc)])
@@ -1465,4 +1467,81 @@ model PluginAudit {
 
     @@index([installId, createdAt])
     @@index([accountId, createdAt])
+}
+
+// B-994 Artifacts v2 (specs/2026-11-artifacts-v2.md). New tables only: the v1 `Artifact`
+// model above is untouched and nothing here references it.
+model AgentArtifact {
+    id                String                   @id
+    accountId         String
+    account           Account                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+    /// Plaintext session link for the session tab; SetNull when the session is deleted.
+    sessionId         String?
+    session           Session?                 @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+    /// Latest version's kind and plaintext source size (lists and the public page need them).
+    kind              String
+    sizeBytes         Int
+    latestVersion     Int
+    /// Encrypted `{ v:1, title, source? }`.
+    header            Bytes
+    headerVersion     Int
+    /// Wrapped DEK (0x00 || ephPub || nonce || box).
+    dataEncryptionKey Bytes
+    seq               Int                      @default(0)
+    createdAt         DateTime                 @default(now())
+    updatedAt         DateTime                 @updatedAt
+    versions          AgentArtifactVersion[]
+    shareLinks        AgentArtifactShareLink[]
+
+    @@index([accountId, updatedAt(sort: Desc)])
+    @@index([accountId, sessionId, updatedAt(sort: Desc)])
+}
+
+model AgentArtifactVersion {
+    artifactId String
+    artifact   AgentArtifact @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+    version    Int
+    kind       String
+    sizeBytes  Int
+    /// Encrypted AgentArtifactBody.
+    body       Bytes
+    /// Session that published this version (display only, no foreign key).
+    sessionId  String?
+    createdAt  DateTime      @default(now())
+
+    @@id([artifactId, version])
+}
+
+model AgentArtifactShareLink {
+    id                 String                         @id @default(cuid())
+    artifactId         String
+    artifact           AgentArtifact                  @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+    createdByAccountId String
+    /// sha256(secret); the secret itself is returned once and never stored.
+    tokenHash          Bytes                          @unique
+    /// null = always the latest version.
+    pinnedVersion      Int?
+    expiresAt          DateTime?
+    revokedAt          DateTime?
+    accessCount        Int                            @default(0)
+    lastAccessedAt     DateTime?
+    createdAt          DateTime                       @default(now())
+    updatedAt          DateTime                       @updatedAt
+    accesses           AgentArtifactShareLinkAccess[]
+
+    @@index([artifactId])
+    @@index([createdByAccountId])
+}
+
+/// Anonymous opens (salted ipHash + bot flag), deduped per 10 minutes, kept 90 days.
+model AgentArtifactShareLinkAccess {
+    id     String                 @id @default(cuid())
+    linkId String
+    link   AgentArtifactShareLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+    at     DateTime               @default(now())
+    ipHash Bytes
+    bot    Boolean                @default(false)
+
+    @@index([linkId, at])
+    @@index([at])
 }
