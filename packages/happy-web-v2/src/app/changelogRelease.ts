@@ -159,7 +159,7 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
     id: '2026-11-29-artifacts',
-    cliVersion: '0.2.234',
+    cliVersion: '0.2.236',
     date: '2026-11-29',
     buildVersion: __APP_VERSION__,
     titleKey: 'changelog.releases.nov29h.title',

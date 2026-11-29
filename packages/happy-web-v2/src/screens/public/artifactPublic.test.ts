@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARTIFACT_PUBLIC_POLL_MS, artifactPhaseForStatus, artifactPollFailureClears, artifactSecretFromHash, artifactShouldPoll, artifactShouldReload } from './artifactPublic';
+import { ARTIFACT_PUBLIC_POLL_MS, artifactPhaseForStatus, artifactPollFailureClears, artifactPollPhase, artifactSecretFromHash, artifactShouldPoll, artifactShouldReload } from './artifactPublic';
 
 describe('B-994 public artifact page', () => {
     it('reads the secret from the fragment only when it looks like one', () => {
@@ -19,6 +19,10 @@ describe('B-994 public artifact page', () => {
         expect(artifactPhaseForStatus(410)).toBe('gone');
         expect(artifactPhaseForStatus(429)).toBe('rateLimited');
         expect(artifactPhaseForStatus(500)).toBe('error');
+        // B-994b: a deleted artifact's link answers /status with 404 — after load that is「链接已失效」, not「链接无效」.
+        expect(artifactPollPhase(404)).toBe('gone');
+        expect(artifactPollPhase(410)).toBe('gone');
+        expect(artifactPollPhase(429)).toBe('rateLimited');
     });
 
     it('only 404 / 410 on a poll clear the shown page', () => {

@@ -68,7 +68,7 @@ const zh = {
     // public page
     publicBanner: '这是用户分享的内容，不是 Very Happy 官方页面；不要在里面输入密码。',
     publicSharedBy: (name: string) => `分享者：${name}`,
-    publicGone: '这个链接已被撤销或已过期。',
+    publicGone: '链接已失效：已被撤销、已过期，或产物已删除。',
     publicNotFound: '链接无效。请确认复制了完整链接（包括 # 后面的部分）。',
     publicRateLimited: '打开太频繁，请稍后再试。',
     publicPixelNote: '页面内的外部图片可能让对方知道你打开过。',
@@ -141,7 +141,7 @@ const en: Copy = {
     settingsEmpty: 'No live artifact links.',
     publicBanner: 'Shared by a user — not an official Very Happy page. Do not enter passwords here.',
     publicSharedBy: (name: string) => `Shared by ${name}`,
-    publicGone: 'This link was revoked or has expired.',
+    publicGone: 'This link is no longer valid: it was revoked, expired, or the artifact was deleted.',
     publicNotFound: 'Invalid link. Make sure you copied all of it, including the part after #.',
     publicRateLimited: 'Too many opens; try again shortly.',
     publicPixelNote: 'External images in the page may tell the sharer that you opened it.',

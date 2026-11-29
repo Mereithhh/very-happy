@@ -359,10 +359,20 @@ try {
     const revoke = await fetch(`${APP}/v2/artifacts/${ids.board}/share-links/${linkId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
     check(revoke.ok, 'owner revoked the link', String(revoke.status));
     const t0 = Date.now();
-    const gone = await pub.getByText('已被撤销或已过期').waitFor({ timeout: 13_000 }).then(() => true, () => false);
+    const gone = await pub.getByText('链接已失效').waitFor({ timeout: 13_000 }).then(() => true, () => false);
     check(gone, 'open public page cleared after revoke', `${((Date.now() - t0) / 1000).toFixed(1)}s`);
     check(!pub.frames().some((f) => f.url().includes('/artifact-frame.html')), 'frame removed after revoke');
     await shot(pub, 'd8-desktop-public-revoked');
+    // B-994b: deleting the artifact turns its link's /status into 404 — the open page must clear the same way.
+    const made = await fetch(`${APP}/v2/artifacts/${ids.logo}/share-links`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: '{}' });
+    const madeBody = await made.json();
+    const pub2 = await anon.newPage();
+    await pub2.goto(`${APP}${madeBody.path}`);
+    check(!!(await artifactFrame(pub2)), 'second link (logo) renders');
+    const del = await fetch(`${APP}/v2/artifacts/${ids.logo}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+    check(del.ok, 'owner deleted the artifact', String(del.status));
+    const t1 = Date.now();
+    check(await pub2.getByText('链接已失效').waitFor({ timeout: 13_000 }).then(() => true, () => false), 'open public page cleared after the artifact was deleted', `${((Date.now() - t1) / 1000).toFixed(1)}s`);
     await anon.close();
 
     step('390 coarse: card → full-screen page');

@@ -25,6 +25,15 @@ export function artifactPhaseForStatus(status: number): ArtifactPublicPhase {
 }
 
 /**
+ * B-994b: once the page has shown content, a 404 from `/status` (or the reload)
+ * means the artifact was deleted — the link is gone, not mistyped. Only the
+ * first load's 404 reads as an invalid link.
+ */
+export function artifactPollPhase(status: number): ArtifactPublicPhase {
+    return status === 404 || status === 410 ? 'gone' : artifactPhaseForStatus(status);
+}
+
+/**
  * A failed status poll clears what is shown only when the server says the link
  * is gone or unknown. A network blip, 429 or 5xx keeps the page; the next poll retries.
  */

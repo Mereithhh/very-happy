@@ -21,6 +21,7 @@ import {
     ARTIFACT_PUBLIC_POLL_MS,
     artifactPhaseForStatus,
     artifactPollFailureClears,
+    artifactPollPhase,
     artifactSecretFromHash,
     artifactShouldPoll,
     artifactShouldReload,
@@ -66,10 +67,11 @@ export function ArtifactPublicScreen() {
     useEffect(() => ensureArtifactLinkMeta(document), []);
 
     // Any 404/410 after load wipes the page: a revoked link must not leave content behind.
-    const fail = useCallback((error: unknown) => {
+    const fail = useCallback((error: unknown, afterLoad = false) => {
         shownVersion.current = 0;
         setView(null);
-        setPhase(error instanceof LinkHttpError ? artifactPhaseForStatus(error.status) : 'error');
+        const phaseOf = afterLoad ? artifactPollPhase : artifactPhaseForStatus;
+        setPhase(error instanceof LinkHttpError ? phaseOf(error.status) : 'error');
     }, []);
 
     const load = useCallback(async () => {
@@ -97,7 +99,7 @@ export function ArtifactPublicScreen() {
             fetchPublic(`${base}/status`, secret, (v) => AgentArtifactPublicStatusSchema.parse(v))
                 // A pinned link answers its own version, so only an always-latest link ever reloads.
                 .then((status) => (artifactShouldReload(shownVersion.current, status.version, false) ? load() : undefined))
-                .catch((error) => { if (artifactPollFailureClears(error instanceof LinkHttpError ? error.status : null)) fail(error); })
+                .catch((error) => { if (artifactPollFailureClears(error instanceof LinkHttpError ? error.status : null)) fail(error, true); })
                 .finally(() => { busy = false; });
         };
         const timer = window.setInterval(tick, ARTIFACT_PUBLIC_POLL_MS);
