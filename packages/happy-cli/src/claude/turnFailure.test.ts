@@ -95,4 +95,20 @@ describe('B-913 remote launcher wiring', () => {
         expect(onReady).toMatch(/if \(idle\) \{\s*session\.api\.push\(\)\.sendTurnFailedNotification/);
         expect(onReady).toContain('session.client.clearTurnFailure();');
     });
+
+    it('B-989 (P3-3): a success-subtype error frame never summarizes as "success"', () => {
+        const d = createClaudeTurnFailureDetector();
+        const f = d.conclude({ subtype: 'success', is_error: true, api_error_status: 429 } as any, 5);
+        expect(f?.summary).not.toMatch(/^success$/i);
+        expect(f?.summary).toContain('429');
+        expect(d.conclude({ subtype: 'success', is_error: true } as any, 6)?.summary).toBe('Turn failed');
+    });
+
+    it('B-989: apiErrorText exposes the synthetic API Error text until conclude', () => {
+        const d = createClaudeTurnFailureDetector();
+        d.observe({ type: 'assistant', error: 'rate_limit', message: { model: '<synthetic>', content: [{ type: 'text', text: 'API Error: 429 too many' }] } });
+        expect(d.apiErrorText()).toBe('API Error: 429 too many');
+        d.conclude({ subtype: 'success', is_error: true });
+        expect(d.apiErrorText()).toBeNull();
+    });
 });

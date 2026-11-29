@@ -137,6 +137,20 @@ describe('B-924 brief precheck', () => {
         expect(formatBrief(await briefSnapshot(deps()), NOW)).toContain('Teams (0)')
     })
 
+    it('B-989: 「失败的自动化」 groups failures per automation, never shows "success", adds tracked streaks', async () => {
+        const r = (id: string, automationId: string, name: string, at: number, over: Record<string, unknown> = {}) => ({ id, automationId, automationName: name, status: 'failed', error: 'success', attentionReason: 'turn_failed', summary: null, finishedAt: at, updatedAt: at, needsAttention: true, ackedAt: null, ...over }) as any
+        const d = deps({
+            failedRuns: async () => [r('1', 'a', 'hourly-sync', NOW - 3 * H), r('2', 'a', 'hourly-sync', NOW - 2 * H), r('3', 'a', 'hourly-sync', NOW - H, { error: 'API Error 429', ackedAt: NOW }), r('4', 'b', 'export', NOW - H, { needsAttention: false, error: 'exit 2' })],
+            faultLines: async () => ['- hourly-sync (a): 仍在失败，上游临时错误，连续 3 次，持续 2 小时'],
+        })
+        const text = formatBrief(await briefSnapshot(d), NOW)
+        expect(text).toContain('失败的自动化（近 24 小时')
+        expect(text).toContain('- hourly-sync: 3 次失败 · 最近：API Error 429 · 2 条仍在「需要我决策」')
+        expect(text).toContain('- export: 1 次失败 · 最近：exit 2')
+        expect(text).toContain('仍在失败，上游临时错误')
+        expect(text).not.toMatch(/：success|: success/)
+    })
+
     it('a file ledger round-trips', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'b924-'))
         try {

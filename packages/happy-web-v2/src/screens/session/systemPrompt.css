@@ -14,6 +14,9 @@
 .sp-event--more { color: var(--text-faint); font-size: var(--chat-fs-secondary); }
 .sp-ext { flex-shrink: 0; padding: 0 4px; border-radius: var(--r-sm); background: var(--bg-3); color: var(--text-faint); font-size: var(--chat-fs-caption); cursor: help; }
 .sp-link { display: inline-flex; align-items: center; gap: 2px; color: var(--accent-2); font-size: var(--chat-fs-secondary); text-decoration: none; }
+.sp-mute { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px var(--chat-space); min-width: 0; color: var(--text-faint); font-size: var(--chat-fs-caption); }
+.sp-mute-btn { display: inline-flex; align-items: center; min-height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-sm); background: none; color: var(--text-dim); font: inherit; cursor: pointer; }
+.sp-mute-btn:disabled { opacity: .5; cursor: default; }
 .sp-preview { color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sp-meta { color: var(--text-faint); font-size: var(--chat-fs-caption); }
 .sp-actions { display: flex; align-items: center; flex-wrap: wrap; gap: calc(var(--chat-space) * 2); min-width: 0; }
@@ -29,7 +32,7 @@
 .sp-fold-body { display: flex; flex-direction: column; gap: calc(var(--chat-space) * 2); width: 100%; min-width: 0; }
 
 @media (pointer: coarse) {
-  .sp-raw-toggle, .sp-fold-toggle, .sp-link, .sp-copy { min-height: 44px; }
+  .sp-raw-toggle, .sp-fold-toggle, .sp-link, .sp-copy, .sp-mute-btn { min-height: 44px; }
   .sp-copy { min-width: 44px; }
 }
 .msg--system-prompt { min-width: 0; }

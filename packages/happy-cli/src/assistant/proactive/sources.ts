@@ -17,6 +17,7 @@
 import { isAttentionActive, type AttentionItem, type AutomationRun } from '@slopus/happy-wire'
 import type { Followup, FollowupEventKind } from './ledger'
 import { oneLine } from './ledger'
+import { runErrorText } from './automationFaults'
 import type { WakeEvent } from './wake'
 
 export function eventsFromBoard(items: ReadonlyArray<Pick<AttentionItem, 'id' | 'sessionId' | 'teamId' | 'source' | 'kind' | 'key' | 'title' | 'state' | 'createdAt' | 'repostCount'>>, ctx: { mainAgentSessionId: string | null; now: number; requestHumanMs: number }): WakeEvent[] {
@@ -38,7 +39,8 @@ export function eventsFromRuns(runs: ReadonlyArray<Pick<AutomationRun, 'id' | 'a
         .filter(r => r.status === 'failed' && (r.finishedAt ?? r.updatedAt) >= ctx.since)
         .map(r => ({
             key: `run:${r.id}`, kind: 'automation_failed' as const,
-            title: `${r.automationName}：${oneLine(r.error ?? r.attentionReason ?? 'failed', 90)}`,
+            // B-989: never 「…：success」 — an empty / `success` error shows the attention reason.
+            title: `${r.automationName}：${oneLine(runErrorText(r), 90)}`,
             detail: `run ${r.id}${r.sessionId ? ` · 会话 ${r.sessionId}` : ''}`, sessionId: r.sessionId ?? null, at: ctx.now,
         }))
 }

@@ -971,6 +971,7 @@ export async function claudeRemoteLauncher(
                         // B-913: a model / upstream API error ended this turn — say so
                         // (agentState turnFailure → banner + sidebar marker) and push
                         // once, unless the next prompt is already waiting to run.
+                        const apiErrorText = turnFailures.apiErrorText();
                         const failure = turnFailures.conclude(result);
                         if (failure) {
                             session.client.setTurnFailure(failure);
@@ -1014,7 +1015,7 @@ export async function claudeRemoteLauncher(
                                     });
                                 }
                             },
-                        });
+                        }, apiErrorText);
                     },
                     signal: abortController.signal,
                     onStartArgsUsed: () => { startArgsUsed = true; },
