@@ -69,7 +69,8 @@ import { Activity, Bot, Contact, FolderPlus, Zap } from 'lucide-react';
 import { mainAgentDockShowing, openMainAgent, toggleMainAgent, useMainAgentStore } from '@/assistant/mainAgentStore';
 import { mainAgentToolCopy } from '@/screens/mainAgent/toolCards/mainAgentToolCopy';
 import { mainAgentCopy } from '@/assistant/mainAgentCopy';
-import { MAIN_AGENT_ASK_KEY, mainAgentAskTrigger } from './mainAgentPalette';
+import { MAIN_AGENT_ASK_KEY, mainAgentAskTrigger, placeMainAgentAsk } from './mainAgentPalette';
+import { useMediaQuery } from '@/app/useMediaQuery';
 import { useAutomations } from '@/sync/automationsStore';
 import { automationsEntryVisible } from '@/sync/automationsPoll';
 import { requestNewProject } from '@/screens/sessions/sidebarEvents';
@@ -765,6 +766,8 @@ function CommandPalettePanel({ onClose: close, dialogs }: { onClose: () => void;
   // ── filter (B-895: searchMatch — AND terms, title > project/team/people >
   // tag > machine/path, ties by recency), then one display order shared by
   // rendering and ↑↓/Enter ──
+  // B-991: the phone search page is this palette — no ⌘↩ there
+  const touch = useMediaQuery('(pointer: coarse)');
   const filtered = useMemo<CommandItem[]>(() => {
     const trimmed = query.trim();
     if (!trimmed) {
@@ -851,13 +854,13 @@ function CommandPalettePanel({ onClose: close, dialogs }: { onClose: () => void;
       group: 'create' as const,
       title: mainAgentCopy(lang).paletteAsk(query.trim()),
       icon: <Bot size={16} />,
-      hint: IS_MAC ? '⌘↩' : 'Ctrl+↩',
+      ...(touch ? {} : { hint: IS_MAC ? '⌘↩' : 'Ctrl+↩' }),
       run: () => openMainAgent({ text: query.trim(), send: true }),
     }] : [];
     const draft = newChatDraftFor(query, matched);
-    if (draft == null) return [...matched, ...ask, ...issueCreate];
+    if (draft == null) return [...placeMainAgentAsk(matched, ask, touch), ...issueCreate];
     const createTitle = t('commandPalette.actionNewChatWithQuery', { query: draft });
-    return [...matched, ...ask, {
+    return [...placeMainAgentAsk(matched, ask, touch), {
       key: CREATE_ROW_KEY,
       group: 'create' as const,
       title: createTitle,
@@ -867,7 +870,7 @@ function CommandPalettePanel({ onClose: close, dialogs }: { onClose: () => void;
       // on its own.
       run: () => void createChatOrConfigure(navigate, (target) => dialogs.newChat(target, draft), { location, draft }),
     }, ...issueCreate];
-  }, [items, entityItems, parsedQuery.text, needsYouItems, query, t, lang, navigate, dialogs, location, settingsIndex, search.rows, close, openHit, openSearchRow, issuesEnabled, issuesMap, issueCopy]);
+  }, [items, entityItems, parsedQuery.text, needsYouItems, query, t, lang, navigate, dialogs, location, settingsIndex, search.rows, close, openHit, openSearchRow, issuesEnabled, issuesMap, issueCopy, touch]);
 
   const keys = useMemo(() => filtered.map((it) => it.key), [filtered]);
   const activeIndex = resolveActiveIndex(keys, active);
@@ -981,7 +984,10 @@ function CommandPalettePanel({ onClose: close, dialogs }: { onClose: () => void;
     // header still stands where the rows will arrive.
     if (contentStatus && !out.some((g) => g.group === 'content')) {
       const rank = (g: PaletteGroup) => PALETTE_GROUP_ORDER.indexOf(g);
-      const at = out.findIndex((g) => rank(g.group) > rank('content'));
+      // B-991: after the last group that ranks before it (the touch ask row may sit above later groups)
+      let lastBefore = -1;
+      out.forEach((g, i) => { if (rank(g.group) < rank('content')) lastBefore = i; });
+      const at = lastBefore >= 0 ? lastBefore + 1 : out.findIndex((g) => rank(g.group) > rank('content'));
       const placeholder = { group: 'content' as const, label: labels.content, rows: [] };
       if (at < 0) out.push(placeholder);
       else out.splice(at, 0, placeholder);

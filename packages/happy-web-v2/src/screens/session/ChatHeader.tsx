@@ -4,6 +4,8 @@ import { useTeamNavigation } from '@/screens/sessions/useTeamNavigation';
 import { useLocalSetting } from '@/sync/storage';
 import { useNavigate } from 'react-router-dom';
 import { Bot, Info, Moon, LogOut } from 'lucide-react';
+import { mainAgentCopy } from '@/assistant/mainAgentCopy';
+import { askMainAgent } from '@/assistant/mainAgentStore';
 import { SessionInfoDialog } from './SessionInfoDialog';
 import { claudeRunningModelLabel } from '@/components/modelModeOptions';
 import { normalizeAgentKey } from '@/sync/agentDefaults';
@@ -230,6 +232,8 @@ export function ChatHeader({
     const issueMenuItem = useSessionIssueMenuItem(foldIdentity ? sessionIssue : null);
     const infoItems: MenuItemDef[] = foldIdentity ? [{ key: 'session-info', label: t('session.infoTitle'), icon: Info, onSelect: () => setInfoOpen(true) }] : [];
     if (issueMenuItem) infoItems.unshift(issueMenuItem);
+    // B-991 (P2-1): from any session, two taps to the main agent — prefilled with this session as a reference (not sent)
+    infoItems.push({ key: 'ask-main-agent', label: mainAgentCopy(lang).sessionAsk, icon: Bot, onSelect: () => { askMainAgent({ prompt: mainAgentCopy(lang).sessionAskText, refs: [{ kind: 'session', id: sessionId, label: title }] }, lang); } });
     const overflowHasActive = plan.overflow.some(
         (key) => (key === 'btw' && btwOpen) || (key === 'files' && filesOpen),
     );

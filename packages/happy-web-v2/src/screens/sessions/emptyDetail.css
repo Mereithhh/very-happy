@@ -8,3 +8,13 @@
    copy keeps title/description/buttons AA however dense the field gets. */
 .empty-detail > .ascii-field { z-index: 0; }
 .empty-detail__content::before { position: absolute; inset: calc(-1 * var(--sp-8)) calc(-1 * var(--sp-10)); z-index: -1; border-radius: var(--r-pill); background: radial-gradient(closest-side, var(--bg-0) 72%, color-mix(in srgb, var(--bg-0) 70%, transparent) 88%, transparent); pointer-events: none; content: ''; }
+/* B-991: 「告诉主 agent 你想做什么」 under the actions */
+.empty-detail__ask { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-6); text-align: left; }
+.empty-detail__ask-label { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--text-dim); font-size: var(--fs-13); }
+.empty-detail__ask-row { display: flex; align-items: center; min-height: 44px; padding-left: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-raised); }
+.empty-detail__ask-row:focus-within { border-color: var(--accent); }
+.empty-detail__ask-input { flex: 1 1 auto; min-width: 0; min-height: 42px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-14); }
+.empty-detail__ask-input::placeholder { color: var(--text-faint); }
+.empty-detail__ask-send { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; background: transparent; color: var(--text-dim); cursor: pointer; }
+.empty-detail__ask-send:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
+@media (pointer: coarse) { .empty-detail__ask-input { font-size: 16px; } }

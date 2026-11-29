@@ -89,6 +89,7 @@ export const settingsDefaults: Settings = {
     feedbackPromptOptOut: false,
     feedbackLastSubmittedAt: null,
     dismissedNoticeIds: [],
+    mainAgentStartup: false,
 };
 Object.freeze(settingsDefaults);
 

@@ -3907,6 +3907,14 @@ export const zhHans: TranslationStructure = {
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
             },
+            nov29e: {
+                title: '主 agent 随手就能问',
+                summary: '手机打开会话列表，最上面就是「问主 agent…」输入条，下面一行写着几件等你；桌面侧栏的「主 agent」那一行也显示件数，没选会话时的空白区可以直接告诉主 agent 你想做什么。',
+                phone: '手机：在输入条里打字，点 ↑ 打开主 agent，文字已经填好，你确认后再发。会话的 ⋯ 菜单里有「问主 agent」，搜索结果里「问主 agent：…」排在最匹配的一项下面。主 agent 页头不再把标题挤断：机器名挪进了 ⋯ 菜单。',
+                desktop: '桌面：新建会话的草稿页多了「让主 agent 安排」，不确定开在哪台机器、哪个目录时，把草稿交给主 agent。',
+                empty: '主 agent 的新对话里有三个一键问题：现在什么情况（带等你的件数）、等我的有哪些、今天跑了哪些自动化。',
+                settings: '设置 → 主 agent：还没启用时只需要选机器，其余设置收进「高级」。新开关「打开 app 先进主 agent」默认关，打开后手机和装到桌面的 app 一打开就进主 agent。',
+            },
             nov29d: {
                 title: '在哪儿都能把事交给主 agent',
                 summary: '汇报板卡片、失败的自动化运行、Issue、团队页、从通知点进来的页面、文件预览，都多了一个按钮：打开主 agent，问题和相关的 id 已经写好。',

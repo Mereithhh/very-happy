@@ -6,14 +6,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { projectSettingsPath } from '@/screens/projects/projectSettings';
 import { useNavigate } from 'react-router-dom';
-import { ListEnd, Paperclip, Trash2 } from 'lucide-react';
+import { Bot, ListEnd, Paperclip, Trash2 } from 'lucide-react';
 import { BackButton } from '@/app/BackButton';
 import { storage, useAllMachines, useSetting } from '@/sync/storage';
 import { Button, Combobox, Spinner, SuggestInput } from '@/ui';
 import type { SelectOption } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
 import type { PendingAgent, PendingSessionRecord } from '@/sync/pendingSessions';
-import { pendingSessions, useAdoptableSession } from '@/sync/pendingSessionsRuntime';
+import { pendingDraft, pendingSessions, useAdoptableSession } from '@/sync/pendingSessionsRuntime';
+import { mainAgentCopy } from '@/assistant/mainAgentCopy';
+import { askOrOpenMainAgent, draftArrangeText } from '@/assistant/mainAgentEntries';
 import { isMachineOnline } from '@/utils/machineUtils';
 import { agentUnavailableReason, isAgentOffered, resolveAgentAvailability, SESSION_AGENTS } from '@/utils/agentAvailability';
 import { resolveNewSessionPermissionMode } from '@/sync/agentDefaults';
@@ -248,6 +250,11 @@ function DraftTarget({ record }: { record: PendingSessionRecord }) {
             <p className="ps-card-text ps-draft-landing" data-testid="draft-landing">{t('pendingSession.draftLanding', { machine: machineName })}</p>
             {machine && machineVersion && oldCli(machine) && <p className="ps-card-text ps-draft-warn" role="status" data-testid="draft-old-cli">{t('pendingSession.draftOldCli', { machine: machineName, version: machineVersion })}</p>}
             {projectHint && <p className="ps-card-text ps-draft-project" data-testid="draft-project-hint">{projectHint}</p>}
+            {/* B-991: not sure where to start it — hand the draft to the main agent (prefilled, not sent) */}
+            <button type="button" className="ps-draft-arrange" data-testid="draft-arrange"
+                onClick={() => askOrOpenMainAgent(draftArrangeText(mainAgentCopy(lang), pendingDraft(id), { agent: record.agent, machine: machineName, path: record.path }), lang)}>
+                <Bot size={14} aria-hidden />{mainAgentCopy(lang).draftArrange}
+            </button>
         </section>
     );
 }

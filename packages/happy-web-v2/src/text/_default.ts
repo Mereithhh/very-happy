@@ -3758,6 +3758,14 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            nov29e: {
+                title: 'The main agent is one tap away',
+                summary: 'On your phone the session list opens with an “Ask the main agent…” bar and a line showing how many things wait on you; on desktop the sidebar row shows the same count, and the empty pane has a box to tell the main agent what you want done.',
+                phone: 'Phone: type in the bar and tap ↑ to open the main agent with your text filled in (it is not sent until you send it). A session’s ⋯ menu has “Ask main agent”, and in search the “Ask main agent: …” row sits right under the best match. The main agent page header keeps the title whole: the machine name moved into its ⋯ menu.',
+                desktop: 'Desktop: a new session’s draft page has “Let the main agent arrange it”, which hands your draft over when you are not sure which machine or folder to use.',
+                empty: 'A new main agent conversation offers three one-tap questions: what’s going on (with the waiting count), what’s waiting on me, and which automations ran today.',
+                settings: 'Settings → Main agent: before it is enabled the page only asks you to pick a machine; everything else is under Advanced. New switch “Open the main agent when the app starts” (off by default) makes a phone or installed app open straight into it.',
+            },
             nov29d: {
                 title: 'Hand things to the main agent from where you are',
                 summary: 'A Briefing-board card, a failed automation run, an issue, a team page, a page you opened from a notification and a file preview each have a button that opens the main agent with a ready-made question and the ids it is about.',

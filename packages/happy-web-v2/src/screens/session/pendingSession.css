@@ -142,3 +142,8 @@
   .ps-draft-grid { grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); }
   .ps-draft-label:not(:first-child) { padding-top: var(--sp-1); }
 }
+/* B-991: 「让主 agent 安排」 — a quiet link under the target, 44px on touch */
+.ps-draft-arrange { display: inline-flex; align-items: center; gap: var(--sp-1); align-self: flex-start; min-height: 32px; margin-top: var(--sp-1); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--accent); font: inherit; font-size: var(--fs-13); cursor: pointer; }
+.ps-draft-arrange:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (hover: hover) { .ps-draft-arrange:hover { background: var(--fill-hover); } }
+@media (pointer: coarse) { .ps-draft-arrange { min-height: 44px; } }

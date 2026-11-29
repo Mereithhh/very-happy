@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MessageSquarePlus, PanelLeftOpen, TerminalSquare } from 'lucide-react';
+import { ArrowUp, Bot, MessageSquarePlus, PanelLeftOpen, TerminalSquare } from 'lucide-react';
 import { Button } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
 import { prefetchSessionDetail } from '@/app/prefetchSessionDetail';
@@ -9,6 +9,9 @@ import { createTerminalOrPick } from '@/app/newTerminal';
 import { useSidebarPrefs } from '@/app/useSidebarPrefs';
 import { NewSessionModal } from './NewSessionModal';
 import { AsciiField } from '@/ui/asciiField/AsciiField';
+import { mainAgentCopy } from '@/assistant/mainAgentCopy';
+import { askOrOpenMainAgent } from '@/assistant/mainAgentEntries';
+import { useImeGuard } from '@/utils/ime';
 import './emptyDetail.css';
 
 /** B-798 P2-12: 「在左侧选择」 only holds while the list is on screen. In the
@@ -20,7 +23,7 @@ export function emptyDetailListHidden(prefs: { drawer: boolean; collapsed: boole
 
 export function EmptyDetail() {
   const navigate = useNavigate();
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const [showNewChat, setShowNewChat] = useState(false);
   const listHidden = useSidebarPrefs((s) => emptyDetailListHidden(s));
   const showList = useSidebarPrefs((s) => s.toggleCollapsed);
@@ -36,8 +39,31 @@ export function EmptyDetail() {
           {listHidden && <Button variant="secondary" leftIcon={<PanelLeftOpen size={16} />} onClick={showList}>{t('emptyState.showList')}</Button>}
           <Button variant="secondary" leftIcon={<TerminalSquare size={16} />} onClick={() => createTerminalOrPick(navigate)}>{t('emptyState.openWebTerminal')}</Button>
         </div>
+        <EmptyDetailAsk copy={mainAgentCopy(lang)} lang={lang} />
       </div>
       {showNewChat && <NewSessionModal onClose={() => setShowNewChat(false)} />}
     </main>
+  );
+}
+
+/**
+ * B-991: 「告诉主 agent 你想做什么」 — for when the user knows the job but not the
+ * machine / folder. ↵ hands the text to the main agent (prefilled, not sent).
+ */
+function EmptyDetailAsk({ copy, lang }: { copy: ReturnType<typeof mainAgentCopy>; lang: string }) {
+  const [text, setText] = useState('');
+  const ime = useImeGuard();
+  return (
+    <form className="empty-detail__ask" data-testid="empty-detail-ask" onSubmit={(e) => { e.preventDefault(); askOrOpenMainAgent(text, lang); setText(''); }}>
+      <label className="empty-detail__ask-label" htmlFor="empty-detail-ask-input"><Bot size={14} aria-hidden />{copy.emptyDetailTitle}</label>
+      <div className="empty-detail__ask-row">
+        <input id="empty-detail-ask-input" className="empty-detail__ask-input" type="text" enterKeyHint="send" value={text}
+          placeholder={copy.emptyDetailPlaceholder}
+          onChange={(e) => setText(e.target.value)}
+          onCompositionStart={ime.onCompositionStart} onCompositionEnd={ime.onCompositionEnd}
+          onKeyDown={(e) => { if (e.key === 'Enter' && ime.isGuarded(e.nativeEvent)) e.preventDefault(); }} />
+        <button type="submit" className="empty-detail__ask-send" aria-label={copy.homeOpen} title={copy.homeOpen}><ArrowUp size={18} aria-hidden /></button>
+      </div>
+    </form>
   );
 }
