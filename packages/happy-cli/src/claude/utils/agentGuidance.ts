@@ -19,7 +19,8 @@
 import { trimIdent } from '@/utils/trimIdent';
 
 /** 指引文本的字符上限——它每个会话无条件进 context，必须有个天花板。 */
-export const GUIDANCE_MAX_CHARS = 1200;
+// B-994c: 1200 → 1400 for the one artifact_publish line (spec §3「agentGuidance.ts 同步一句」).
+export const GUIDANCE_MAX_CHARS = 1400;
 
 /**
  * 工具面的行为边界。刻意写成判断依据而不是命令式规则：
@@ -32,6 +33,7 @@ export const AGENT_GUIDANCE = (() => trimIdent(`
     - Terminal output is not a good delivery channel. When the user asks for a piece of text ("copy that", "give me X", "复制给我", "发我"), hand it over with mcp__happy__copy_to_clipboard instead of printing it for them to select by hand.
     - When you produce or want to show a FILE (a document you wrote, a report, an image, a PDF, a diff), call mcp__happy__open_preview with its path instead of cat-ing it. Their client opens the rendered file.
     - If the user wants to GET a file (any type: zip, docx, binary), pass download: true to mcp__happy__open_preview. Zip a directory first.
+    - A page to open off this machine or keep (report, dashboard): mcp__happy__artifact_publish a self-contained file; artifact_id updates it; only the user can share it.
 
     Judgement, not reflex: use these when the user's goal is to RECEIVE something. If they are asking a question you can just answer, answer it. Do not preview a file you only read for your own reasoning, and do not preview the same file repeatedly within a turn.
 

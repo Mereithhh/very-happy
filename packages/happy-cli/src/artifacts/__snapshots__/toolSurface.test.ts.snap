@@ -1,0 +1,101 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`B-994c artifact tools on every harness > Claude (http MCP): registered, auto-allowed, capability advertised; schema snapshot 1`] = `
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "artifact_id": {
+          "description": "Publish a new version of this artifact",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "type": "string",
+        },
+        "kind": {
+          "description": "Override the kind inferred from the extension",
+          "enum": [
+            "html",
+            "markdown",
+            "svg",
+            "image",
+          ],
+          "type": "string",
+        },
+        "path": {
+          "description": "File to publish, relative to the session working directory",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string",
+        },
+        "title": {
+          "description": "Name, not a sentence. Defaults to the file name; kept on later versions unless given",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "path",
+      ],
+      "type": "object",
+    },
+    "name": "artifact_publish",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "artifact_id": {
+          "description": "Artifact id",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "type": "string",
+        },
+        "version": {
+          "description": "A retained version (latest 20); default latest",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer",
+        },
+      },
+      "required": [
+        "artifact_id",
+      ],
+      "type": "object",
+    },
+    "name": "artifact_get",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "session_only": {
+          "description": "Only artifacts published from this session (default true)",
+          "type": "boolean",
+        },
+      },
+      "type": "object",
+    },
+    "name": "artifact_list",
+  },
+]
+`;

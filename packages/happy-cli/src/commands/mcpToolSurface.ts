@@ -36,6 +36,7 @@
 import { CLIPBOARD_TOOL_NAME } from '@/clipboard/limits'
 import { PREVIEW_TOOL_NAME } from '@/claude/utils/agentGuidance'
 import { ASSISTANT_SESSION_TOOL_NAMES } from '@/assistant/assistantTools'
+import { AGENT_ARTIFACT_TOOL_NAMES } from '@slopus/happy-wire'
 
 export type McpToolSurface = 'clipboard' | 'assistant'
 
@@ -55,10 +56,21 @@ export function resolveMcpToolSurface(env: McpSurfaceEnv): McpToolSurface {
     return 'assistant'
 }
 
-export function mcpToolNamesForSurface(surface: McpToolSurface, terminalId: string | null = null): readonly string[] {
+/**
+ * B-994c: `artifact_publish / get / list` on this server only inside a session
+ * (HAPPY_SESSION_ID) whose agent did not get the in-process happy MCP server
+ * (HAPPY_MANAGED=1 / HAPPY_MCP_URL already carry them). Outside a session:
+ * `very-happy artifact`.
+ */
+export function artifactToolsEnabled(env: { HAPPY_SESSION_ID?: string; HAPPY_MANAGED?: string; HAPPY_MCP_URL?: string }): boolean {
+    return Boolean(env.HAPPY_SESSION_ID) && env.HAPPY_MANAGED !== '1' && !env.HAPPY_MCP_URL
+}
+
+export function mcpToolNamesForSurface(surface: McpToolSurface, terminalId: string | null = null, artifacts = false): readonly string[] {
     return [
         CLIPBOARD_TOOL_NAME,
         ...(terminalId ? [PREVIEW_TOOL_NAME, TERMINAL_TITLE_TOOL_NAME] : []),
         ...(surface === 'assistant' ? ASSISTANT_SESSION_TOOL_NAMES : []),
+        ...(artifacts ? AGENT_ARTIFACT_TOOL_NAMES : []),
     ]
 }

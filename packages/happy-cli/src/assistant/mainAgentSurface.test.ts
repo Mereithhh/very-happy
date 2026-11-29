@@ -230,6 +230,8 @@ function fakeSession(id: string) {
 /** Arguments that take each tool down its success path (the backends above answer huge). */
 const ARGS: Record<string, Record<string, unknown>> = {
     dispatch_approved: { approvalId: '00000000-0000-0000-0000-000000000000' },
+    // B-994c: valid arguments; the call answers with a (capped) receipt or a readable refusal.
+    artifact_publish: { path: '/tmp/b994c-surface-missing.html' }, artifact_get: { artifact_id: '00000000-0000-4000-8000-000000000000' }, artifact_list: {},
     session_read: { sessionId: 'sess-1' }, session_send: { sessionId: 'sess-1', text: 'go' },
     session_spawn: { directory: '/tmp/b916b-surface', prompt: 'do Y', title: 'Do Y in X', agent: 'codex', projectId: 'p1' },
     session_kill: { sessionId: 'sess-1' }, session_archive: { sessionId: 'sess-1' },

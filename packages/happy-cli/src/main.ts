@@ -632,6 +632,10 @@ Conversation history is preserved on the server, but in-flight tool calls are in
       process.exitCode = 1;
     }
     return;
+  } else if (subcommand === 'artifact' || subcommand === 'artifacts') {
+    const { handleArtifactCommand } = await import('./commands/artifact');
+    await handleArtifactCommand(args.slice(1));
+    return;
   } else if (subcommand === 'todo') {
     try {
       const { handleTodoCommand } = await import('./commands/todo');
@@ -1024,6 +1028,7 @@ ${chalk.bold('Usage:')}
   very-happy connect           Connect AI vendor API keys
   very-happy skill             What Very Happy can do, for agents (skill <area>)
   very-happy main-agent        Main agent default automations and their prechecks (main-agent --help)
+  very-happy artifact          Publish HTML/Markdown/SVG/image pages to your account (artifact --help)
   very-happy todo              Built-in Todos and official agent skill (todo --help)
   very-happy issue             Issues: list, show, create, assign to an agent, comment (issue --help)
   very-happy auto              Scheduled / triggered automations: spawn, sticky
