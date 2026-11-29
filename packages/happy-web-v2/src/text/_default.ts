@@ -3771,7 +3771,7 @@ export const en = {
                 once: 'When the automation succeeds again it does not wake the main agent; the brief notes that it recovered, after how many failures and how long. A different kind of failure (upstream error, sign-in, script exit code, session error) counts as a new problem.',
                 quiet: 'No wake-up for a failed run that is still waiting in Needs me, or for a short upstream hiccup (429, 529, overloaded, timeout) until it fails 3 times in a row or lasts 2 hours.',
                 mute: 'New “Don\'t wake the main agent on failure” on an automation\'s page and on the wake-up card: for 7 days or always. Failures still show in Needs me and the brief.',
-                label: 'A failed turn no longer reads “success”: it shows the API error, such as API Error 429, or “Turn failed”. Needs CLI 0.2.233.',
+                label: 'A failed turn no longer reads “success”: it shows the API error, such as API Error 429, or “Turn failed”. Needs CLI 0.2.235.',
             },
             nov29b: {
                 title: 'System prompts in the chat show as cards',
