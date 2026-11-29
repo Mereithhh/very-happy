@@ -86,7 +86,16 @@
 .art-card-actions { display: flex; gap: var(--chat-space); margin-left: auto; flex: none; }
 
 /* ---- share dialog ---- */
-.art-share { display: flex; flex-direction: column; gap: var(--sp-3); width: min(480px, calc(100vw - 32px)); }
+.art-share-overlay { position: fixed; inset: 0; z-index: 4200; }
+.art-share {
+  position: fixed; z-index: 4201; top: 50%; left: calc(50% + (var(--sa-l, 0px) - var(--sa-r, 0px)) / 2);
+  transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; gap: var(--sp-3);
+  width: min(480px, calc(100vw - 32px)); max-height: min(720px, calc(100dvh - 32px));
+}
+@media (max-width: 600px) {
+  .art-share { top: auto; right: 0; bottom: 0; left: 0; width: 100%; transform: none; }
+}
 .art-share-sub { margin: 2px 0 0; font-size: var(--fs-13); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 36ch; }
 .art-share-warning { display: flex; gap: var(--sp-2); align-items: flex-start; margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--warn-dim); color: var(--text); font-size: var(--fs-13); line-height: 1.5; }
 .art-share-warning svg { flex: none; margin-top: 2px; color: var(--warn); }
@@ -95,6 +104,7 @@
 .art-share-label { font-size: var(--fs-12); color: var(--text-dim); }
 .art-share-created { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-13); color: var(--text-dim); }
 .art-share-url { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.art-share-copy { flex: none; white-space: nowrap; }
 .art-share-url code { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--surface-code); font-family: var(--font-mono); font-size: var(--fs-12); color: var(--text); }
 .art-share-error { margin: 0; color: var(--danger); font-size: var(--fs-13); }
 .art-share-heading { margin: var(--sp-2) 0 0; font-size: var(--fs-13); font-weight: 600; color: var(--text); }

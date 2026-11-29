@@ -3,7 +3,7 @@
  * server (machine tokens get 403 owner_login_required). The secret is returned
  * once, at creation; the dialog shows the full URL right then and never again.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { AlertTriangle, X } from 'lucide-react';
 import { AGENT_ARTIFACT_HUMAN_ONLY_ERROR, AGENT_ARTIFACT_SHARE_EXPIRY_DAYS, type AgentArtifactShareLinkView } from '@slopus/happy-wire';
@@ -45,7 +45,9 @@ export function ArtifactShareDialog({ open, onOpenChange, artifactId, title, lat
     viewingVersion: number | null;
 }) {
     const c = useArtifactCopy();
-    const links = useAgentArtifactsStore((s) => Object.values(s.links).filter((l) => l.artifactId === artifactId).sort((a, b) => b.createdAt - a.createdAt));
+    // Select the map (stable) and derive here: a selector returning a fresh array loops useSyncExternalStore.
+    const allLinks = useAgentArtifactsStore((s) => s.links);
+    const links = useMemo(() => Object.values(allLinks).filter((l) => l.artifactId === artifactId).sort((a, b) => b.createdAt - a.createdAt), [allLinks, artifactId]);
     const pinCandidate = viewingVersion ?? latestVersion;
     const [scope, setScope] = useState<'latest' | 'pinned'>('latest');
     const [expiry, setExpiry] = useState<Expiry>('30');
@@ -88,7 +90,7 @@ export function ArtifactShareDialog({ open, onOpenChange, artifactId, title, lat
     return (
         <Dialog.Root open={open} onOpenChange={onOpenChange}>
             <Dialog.Portal>
-                <Dialog.Overlay className="vh-dialog-overlay" />
+                <Dialog.Overlay className="vh-dialog-overlay art-share-overlay" />
                 <DialogContent className="vh-dialog art-share" aria-describedby={undefined}>
                     <div className="vh-dialog-head">
                         <div>

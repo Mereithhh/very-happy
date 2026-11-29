@@ -38,7 +38,7 @@ type Load =
     | { state: 'ready'; version: number; body: AgentArtifactBody }
     | { state: 'error'; message: string; retry: boolean };
 
-export function ArtifactViewer({ artifactId, mode, onClose }: { artifactId: string; mode: 'panel' | 'page'; onClose?: () => void }) {
+export function ArtifactViewer({ artifactId, mode, onClose, showClose = true }: { artifactId: string; mode: 'panel' | 'page'; onClose?: () => void; showClose?: boolean }) {
     const c = useArtifactCopy();
     const navigate = useNavigate();
     const desktop = useIsDesktop();
@@ -139,7 +139,7 @@ export function ArtifactViewer({ artifactId, mode, onClose }: { artifactId: stri
                 <div className="art-bar">
                     {mode === 'page' && <BackButton label={c.back} onClick={() => navigate('/artifacts')} />}
                     <span className="art-bar-title">{c.title}</span>
-                    {mode === 'panel' && onClose && <IconButton label={c.close} onClick={onClose}><X size={16} /></IconButton>}
+                    {mode === 'panel' && onClose && showClose && <IconButton label={c.close} onClick={onClose}><X size={16} /></IconButton>}
                 </div>
                 <p className="art-state">{c.notFound}</p>
             </div>
@@ -179,7 +179,7 @@ export function ArtifactViewer({ artifactId, mode, onClose }: { artifactId: stri
                 <ActionDropdownMenu items={menu} sheetTitle={title || c.title}>
                     <button type="button" className="art-icon-btn" aria-label={c.more} title={c.more} disabled={!item}><MoreHorizontal size={18} /></button>
                 </ActionDropdownMenu>
-                {mode === 'panel' && onClose && <IconButton label={c.close} onClick={onClose}><X size={16} /></IconButton>}
+                {mode === 'panel' && onClose && showClose && <IconButton label={c.close} onClick={onClose}><X size={16} /></IconButton>}
             </div>
             <div className="art-body">
                 {load.state === 'loading' && <div className="art-state"><Spinner size={18} /> {c.loading}</div>}

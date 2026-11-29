@@ -264,6 +264,12 @@ function ToolGroupViewImpl({
         : null;
     const elapsed = useElapsedSeconds(running ? runningStarted : null);
 
+    // B-994: a published artifact is a deliverable — its card stays visible under a collapsed group.
+    const artifactsUnsupported = useAgentArtifactsStore((s) => s.support === 'unsupported');
+    const pinnedArtifacts = artifactsUnsupported ? [] : tools.flatMap((m) => {
+        const receipt = artifactCardReceipt(m.tool);
+        return receipt ? [{ id: m.id, receipt, createdAt: m.createdAt }] : [];
+    });
     const commandRun = tools.every(m => isTerminalToolName(normalizePiToolCall(m.tool).name));
     const summary = commandRun
         ? getTerminalToolCommand(normalizePiToolCall(tools[tools.length - 1].tool)) ?? ''
@@ -336,6 +342,9 @@ function ToolGroupViewImpl({
                         ))}
                     </>}
                 </div>
+                {!expanded && pinnedArtifacts.map((a) => (
+                    <ArtifactToolRow key={a.id} receipt={a.receipt} title={messageTimestamp(a.createdAt, lang)} />
+                ))}
             </div>
         </div>
     );
