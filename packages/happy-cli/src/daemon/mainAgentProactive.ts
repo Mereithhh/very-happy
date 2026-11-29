@@ -67,7 +67,7 @@ export function createMainAgentProactive(deps: MainAgentProactiveDeps) {
     const now = deps.now ?? Date.now
     const log = deps.log ?? (() => {})
     const ledger = followupsPath(deps.home)
-    let cached: { at: number; proactive: MainAgentProactiveConfig; quiet: QuietHours; here: boolean; mainSessionId: string | null; mutes: MainAgentAutomationMute[] } | null = null
+    let cached: { at: number; proactive: MainAgentProactiveConfig; quiet: QuietHours; here: boolean; pointed: boolean; mainSessionId: string | null; mutes: MainAgentAutomationMute[] } | null = null
     let runsSince = now() - RUNS_LOOKBACK_MS
     let timer: ReturnType<typeof setInterval> | null = null
     let ticking = false
@@ -82,9 +82,10 @@ export function createMainAgentProactive(deps: MainAgentProactiveDeps) {
         try { pointer = parseMainAgentPointer((await deps.kv.get(MAIN_AGENT_KV_KEY))?.value) } catch { pointer = null }
         const proactive = readMainAgentProactive(raw)
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-        // No pointer (old server / never set) = the main agent of this machine, if any.
-        const here = pointer ? pointer.machineId === deps.machineId : true
-        cached = { at: now(), proactive, quiet: readQuietHours(raw, tz), here, mainSessionId: pointer?.sessionId ?? null, mutes: readMainAgentMutedAutomations(raw) }
+        // B-995: no pointer (main agent never turned on, KV unreachable, broken value) = no main
+        // agent anywhere. Treating it as "here" made the daemon start one on its own and spend tokens.
+        const here = pointer ? pointer.machineId === deps.machineId : false
+        cached = { at: now(), proactive, quiet: readQuietHours(raw, tz), here, pointed: pointer !== null, mainSessionId: pointer?.sessionId ?? null, mutes: readMainAgentMutedAutomations(raw) }
         void writeProactiveConfigCache(deps.home, proactive).catch(() => {})
         return cached
     }
@@ -136,6 +137,8 @@ export function createMainAgentProactive(deps: MainAgentProactiveDeps) {
     async function signal(sig: FollowupSignal): Promise<void> {
         try {
             const c = await config()
+            // B-995: without a main agent there is nobody to follow up for — leave the ledger alone.
+            if (!c.pointed) return
             const { events } = await step(item => applyFollowupSignal(item, sig, c.proactive.followupMinutes * 60_000))
             await offer(events)
         } catch (error) { log(`[main-agent proactive] signal failed: ${error instanceof Error ? error.message : String(error)}`) }
