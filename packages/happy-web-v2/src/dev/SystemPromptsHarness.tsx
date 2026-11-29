@@ -39,7 +39,7 @@ export function SystemPromptsHarness() {
                 {noop && (
                     <section data-fixture="noop-fold" style={{ width, maxWidth: '100%', background: 'var(--bg-1)', padding: 'var(--sp-2)' }}>
                         <h2 style={{ margin: '0 0 var(--sp-1)', fontSize: 'var(--fs-11)', fontWeight: 500, color: 'var(--text-faint)' }}>无事可做的唤醒（单次 / 连续合并）</h2>
-                        <div className="ma-log" style={{ padding: 0 }}>
+                        <div className="ma-log">
                             <NoopWakeFold wakes={[{ id: 'n0', count: 1, createdAt: NOW - 3_600_000, body: <><div className="ma-system"><SystemPromptCard prompt={noop} createdAt={NOW - 3_600_000} /></div><div className="ma-msg" data-role="assistant">{NOOP_REPLY}</div></> }]} />
                             <p style={{ margin: 0, color: 'var(--text-faint)', fontSize: 'var(--fs-11)' }}>连续 3 次（合并计数）</p>
                             <NoopWakeFold wakes={[{ id: 'r3', count: 1, createdAt: NOW - 3_200_000, body: <><div className="ma-system"><SystemPromptCard prompt={noop} createdAt={NOW - 3_200_000} /></div><div className="ma-msg" data-role="assistant">{NOOP_REPLY}</div></> },{ id: 'r2', count: 1, createdAt: NOW - 2_200_000, body: <><div className="ma-system"><SystemPromptCard prompt={noop} createdAt={NOW - 2_200_000} /></div><div className="ma-msg" data-role="assistant">{NOOP_REPLY}</div></> },{ id: 'r1', count: 1, createdAt: NOW - 1_200_000, body: <><div className="ma-system"><SystemPromptCard prompt={noop} createdAt={NOW - 1_200_000} /></div><div className="ma-msg" data-role="assistant">{NOOP_REPLY}</div></> }]} />
@@ -51,7 +51,7 @@ export function SystemPromptsHarness() {
                     return (
                         <section key={f.id} data-fixture={f.id} style={{ width, maxWidth: '100%', background: 'var(--bg-1)', padding: 'var(--sp-2)' }}>
                             <h2 style={{ margin: '0 0 var(--sp-1)', fontSize: 'var(--fs-11)', fontWeight: 500, color: 'var(--text-faint)' }}>{f.title}</h2>
-                            <div className="ma-log" style={{ padding: 0 }}>
+                            <div className="ma-log">
                                 {prompt ? <div className="ma-system"><SystemPromptCard prompt={prompt} createdAt={NOW - 600_000} /></div> : <span data-unrecognized>bubble</span>}
                             </div>
                         </section>
