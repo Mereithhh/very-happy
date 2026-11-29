@@ -3907,6 +3907,11 @@ export const zhHans: TranslationStructure = {
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
             },
+            nov29a: {
+                title: '团队最多可以同时跑 32 个任务',
+                summary: '团队设置里的并行任务上限从 16 放宽到 32，和一个团队最多的成员数一致。',
+                limit: '每多一个并行任务，团队所在电脑上就多一个 agent 会话和 worktree，按那台机器的内存和磁盘来调。不用升级 CLI。',
+            },
             nov28a: {
                 title: 'Codex、DeepSeek Harness 和 pi 的回答也能打分了',
                 summary: '每轮回答下面的 👍 / 👎，以及把评分对上网关请求记录的 request id，现在在 Codex、DeepSeek Harness、pi 会话里同样可用，不再只有 Claude。',

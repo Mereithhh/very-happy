@@ -10,7 +10,9 @@ export const TeamAssistantSchema = z.enum(['claude', 'codex', 'pi-acp']);
 export const TeamModelSchema = z.string().trim().min(1).max(256);
 /** B-850d: `agentProfile` everywhere below = the account (id + label, no secret; null = machine login; absent = not chosen). */
 export const TeamLaunchSchema = z.object({ goal: text, directory: z.string().min(1).max(4096), assistant: TeamAssistantSchema, model: TeamModelSchema.optional(), agentProfile: AgentProfileChoiceSchema.optional() });
-export const TeamDefaultsSchema = z.object({ assistant: TeamAssistantSchema.optional(), model: TeamModelSchema.optional(), maxParallel: z.number().int().min(1).max(16).optional(), agentProfile: AgentProfileChoiceSchema.optional() });
+/** Upper bound of a team's parallel task limit; matches the 32-member limit (server `team_bot_limit`). */
+export const TEAM_MAX_PARALLEL = 32;
+export const TeamDefaultsSchema = z.object({ assistant: TeamAssistantSchema.optional(), model: TeamModelSchema.optional(), maxParallel: z.number().int().min(1).max(TEAM_MAX_PARALLEL).optional(), agentProfile: AgentProfileChoiceSchema.optional() });
 export type TeamLaunch = z.infer<typeof TeamLaunchSchema>;
 export type TeamDefaults = z.infer<typeof TeamDefaultsSchema>;
 export const TeamActionSchema = z.discriminatedUnion('type', [
