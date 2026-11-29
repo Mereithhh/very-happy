@@ -32,8 +32,15 @@ import {
     type MainAgentPointer,
 } from './mainAgent';
 import { readDockPrefs, writeDockPrefs } from '@/screens/mainAgent/mainAgentDock';
+import { formatAskText, normalizeRefs, type AskMainAgentRequest, type MainAgentRef } from './askMainAgent';
 
 type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
+
+export interface PendingDraft {
+    text: string;
+    send: boolean;
+    refs?: MainAgentRef[];
+}
 
 interface MainAgentStoreState {
     pointerStatus: LoadStatus;
@@ -51,15 +58,15 @@ interface MainAgentStoreState {
     dockAvailable: boolean;
     /** B-923: bumped by openMainAgent — the shell docks the column or routes to the page */
     openRequest: number;
-    /** text to put in (or send from) the composer when the main agent opens */
-    pendingDraft: { text: string; send: boolean } | null;
+    /** text to put in (or send from) the composer when the main agent opens; `refs` = what a B-990 hand-over is about */
+    pendingDraft: PendingDraft | null;
     /** B-923: the composer's unsent text — outlives the column (hide / narrow window) and is shared with the /main-agent page */
     composerDraft: string;
 
     setDockOpen: (open: boolean) => void;
     setDockWidth: (width: number | null) => void;
     setComposerDraft: (text: string) => void;
-    takePendingDraft: () => { text: string; send: boolean } | null;
+    takePendingDraft: () => PendingDraft | null;
     reset: () => void;
 }
 
@@ -102,8 +109,21 @@ export const useMainAgentStore = create<MainAgentStoreState>((set, get) => ({
 }));
 
 /** Open the main agent: the desktop column when this window can dock it, else the /main-agent page (MainAgentHost routes). */
-export function openMainAgent(draft?: { text: string; send: boolean }) {
+export function openMainAgent(draft?: PendingDraft) {
     useMainAgentStore.setState((s) => ({ openRequest: s.openRequest + 1, ...(draft ? { pendingDraft: draft } : {}) }));
+}
+
+/**
+ * B-990: hand something over to the main agent from any surface — opens it
+ * (column / page) with the question and the referenced ids in the composer.
+ * Never sent automatically. Not enabled yet → the panel shows the enable gate
+ * and keeps the draft until the conversation starts. `lang` = the caller's UI
+ * language (useTranslation) — the store stays free of the i18n runtime.
+ */
+export function askMainAgent(req: AskMainAgentRequest, lang: string): PendingDraft {
+    const draft: PendingDraft = { text: formatAskText(req, lang), send: false, refs: normalizeRefs(req.refs) };
+    openMainAgent(draft);
+    return draft;
 }
 
 /** Sidebar entry / ⌘K / ⌘⇧E: close the docked column when it is showing, open the main agent otherwise. */

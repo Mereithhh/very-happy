@@ -15,6 +15,7 @@ import { wrapupView } from './wrapupModel';
 import { SelectChecklist } from './SelectChecklist';
 import { useTeamNavigationSnapshot } from '@/screens/sessions/useTeamNavigation';
 import { TEAM_SUBMIT_ACCEPT, teamSubmitOpenTasks } from './teamSubmitGuard';
+import { BoardItemAskMainAgent } from '@/assistant/askMainAgentEntries';
 
 export function boardTime(ts: number): string {
     try { return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); } catch { return ''; }
@@ -132,6 +133,8 @@ export const BoardCard = forwardRef<HTMLDivElement, {
                         {issueLinkOf(item) && <IssueItemActions item={item} />}
                         {resolve && <button type="button" onClick={() => actions.onResolve(item)}>{copy.resolve[resolve]}</button>}
                         <button type="button" onClick={() => actions.onFollowUp(item)}><CornerDownLeft size={13} aria-hidden />{copy.followUp}</button>
+                        {/* B-990: hand the card to the main agent (prefilled, not sent) */}
+                        <BoardItemAskMainAgent item={item} title={title} />
                     </div>
                 </div>
             )}

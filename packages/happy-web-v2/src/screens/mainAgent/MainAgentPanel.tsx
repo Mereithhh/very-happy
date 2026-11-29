@@ -30,6 +30,7 @@ import { hasMainAgentGates, mainAgentDot, mainAgentStatusDot, MAIN_AGENT_OTHER_M
 import { mainAgentCopy, type MainAgentCopy } from '@/assistant/mainAgentCopy';
 import { useMainAgentActions } from '@/assistant/useMainAgent';
 import { useMainAgentStore } from '@/assistant/mainAgentStore';
+import { mergeComposerDraft } from '@/assistant/askMainAgent';
 import type { Machine } from '@/sync/storageTypes';
 import { mainAgentToolView } from './toolCards/mainAgentToolView';
 import { MainAgentToolCard } from './toolCards/MainAgentToolCard';
@@ -153,11 +154,14 @@ function SpawnError({ error, copy }: { error: string; copy: MainAgentCopy }) {
 function MainAgentEnable({ candidates, recommended, copy, actions }: { candidates: Machine[]; recommended: Machine | null; copy: MainAgentCopy; actions: ReturnType<typeof useMainAgentActions> }) {
     const navigate = useNavigate();
     const [picked, setPicked] = useState<string | null>(recommended?.id ?? null);
+    // B-990: a hand-over waits here until the main agent runs, then fills the composer
+    const heldDraft = useMainAgentStore((st) => !!st.pendingDraft && !st.pendingDraft.send);
     const chosen = picked && candidates.some((m) => m.id === picked) ? picked : recommended?.id ?? null;
     return (
         <div className="ma-gate">
             <h2 className="ma-gate-title">{copy.enableTitle}</h2>
             <p className="ma-gate-body">{copy.enableBody}</p>
+            {heldDraft && <p className="ma-gate-body ma-gate-held" role="status" data-testid="main-agent-held-draft">{copy.heldDraft}</p>}
             {candidates.length === 0 ? (
                 <>
                     <p className="ma-gate-body">{copy.noMachine}</p>
@@ -228,14 +232,17 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
         void sync.sendMessage(sessionId, v, { localId: suggestionOptionLocalId() });
     }, [sessionId]);
 
-    // ⌘K hand-over: a pending draft is sent (send: true) or put in the composer
+    // ⌘K / B-990 hand-over: a pending draft is sent (send: true) or put in the composer below any unsent text.
+    // Subscribed, so a hand-over while the column is already open lands too.
+    const pendingDraft = useMainAgentStore((st) => st.pendingDraft);
     useEffect(() => {
+        if (!pendingDraft) return;
         const d = useMainAgentStore.getState().takePendingDraft();
         if (!d) return;
         if (d.send) send(d.text);
-        else setDraft(d.text);
+        else setDraft(mergeComposerDraft(useMainAgentStore.getState().composerDraft, d.text));
         inputRef.current?.focus();
-    }, [send]);
+    }, [send, pendingDraft, setDraft]);
 
     // B-993: a transcript joins the draft; the owner edits and sends it
     const onTranscript = useCallback((text: string) => {

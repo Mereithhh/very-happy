@@ -307,6 +307,9 @@ const MainAgentVoiceHarness = import.meta.env.DEV
 const MainAgentToolsHarness = import.meta.env.DEV
   ? lazy(() => import('@/dev/MainAgentToolsHarness').then((m) => ({ default: m.MainAgentToolsHarness })))
   : null;
+const AskMainAgentHarness = import.meta.env.DEV
+  ? lazy(() => import('@/dev/AskMainAgentHarness').then((m) => ({ default: m.AskMainAgentHarness })))
+  : null;
 const SystemPromptsHarness = import.meta.env.DEV
   ? lazy(() => import('@/dev/SystemPromptsHarness').then((m) => ({ default: m.SystemPromptsHarness })))
   : null;
@@ -396,6 +399,9 @@ export const appRoutes: RouteObject[] = [{ errorElement: <RouteError />, childre
       : []),
     ...(MainAgentVoiceHarness
       ? [{ path: '/dev/main-agent-voice', element: <Lazy fullViewport><MainAgentVoiceHarness /></Lazy> }]
+      : []),
+    ...(AskMainAgentHarness
+      ? [{ path: '/dev/ask-main-agent', element: <Lazy><AskMainAgentHarness /></Lazy> }]
       : []),
     ...(SystemPromptsHarness
       ? [{ path: '/dev/system-prompts', element: <Lazy><SystemPromptsHarness /></Lazy> }]
