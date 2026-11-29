@@ -23,6 +23,8 @@ export type ToolStatus =
     | 'running' | 'delivered' | 'stored' | 'sent' | 'spawned' | 'done' | 'recorded' | 'posted' | 'updated' | 'resolved'
     | 'queued' | 'in-progress' | 'scheduled-idle' | 'scheduled-now' | 'already'
     | 'awaiting' | 'approved' | 'draft-only' | 'dropped' | 'not-approved'
+    /** B-992: the board card behind an `awaiting` receipt was settled — approved there or here, or closed without a choice */
+    | 'owner-approved' | 'closed'
     | 'blocked' | 'not-available' | 'failed';
 
 export type ToolTone = 'live' | 'ok' | 'warn' | 'danger' | 'neutral';
@@ -57,6 +59,10 @@ export interface ToolCardView {
     errorCode?: string;
     /** free text from the receipt or the tool's error line */
     errorText?: string;
+    /** B-992: gate 2 — the risk the gate settled on (shown in words, never as the code) */
+    risk?: 'none' | 'external' | 'production';
+    /** B-992: gate 2 — the 汇报板 decision card behind this call, so the card can be approved in place */
+    boardItemId?: string;
     /** raw input + result for the expandable details */
     raw: { input: unknown; result: string | null };
 }
@@ -64,7 +70,7 @@ export interface ToolCardView {
 export const STATUS_TONE: Record<ToolStatus, ToolTone> = {
     running: 'live', delivered: 'ok', stored: 'neutral', sent: 'ok', spawned: 'ok', done: 'ok', recorded: 'ok', posted: 'ok', updated: 'ok', resolved: 'ok',
     queued: 'neutral', 'in-progress': 'live', 'scheduled-idle': 'neutral', 'scheduled-now': 'ok', already: 'neutral',
-    awaiting: 'warn', approved: 'ok', 'draft-only': 'neutral', dropped: 'neutral', 'not-approved': 'danger',
+    awaiting: 'warn', approved: 'ok', 'draft-only': 'neutral', dropped: 'neutral', 'not-approved': 'danger', 'owner-approved': 'ok', closed: 'neutral',
     blocked: 'danger', 'not-available': 'neutral', failed: 'danger',
 };
 
@@ -173,7 +179,7 @@ export function mainAgentToolView(tool: Pick<ToolCall, 'name' | 'state' | 'input
             return { ...describe(name, input, json, text, true), kind: 'error', status: 'failed', errorCode, errorText: errorMessage, raw };
         }
     }
-    if (name === 'dispatch_approved') return approvedView(base, json, input, text, isError);
+    if (name === 'dispatch_approved') return approvedView(base, json, text, isError);
     if (errorCode === 'not_available') {
         return { ...base, kind: 'unavailable', status: 'not-available', errorCode, errorText: errorMessage };
     }
@@ -184,21 +190,27 @@ export function mainAgentToolView(tool: Pick<ToolCall, 'name' | 'state' | 'input
     return view;
 }
 
+const RISKS = new Set(['none', 'external', 'production']);
+
+/** B-992: the face says what would happen in words; the approval id / risk code stay in the raw details. */
 function decisionView(base: Omit<ToolCardView, 'kind' | 'status'>, json: Rec, input: Rec): ToolCardView {
     const payload = str(input.goal) ?? str(input.body) ?? str(input.prompt) ?? str(input.text);
+    const risk = str(json.risk);
+    const boardItemId = str(json.boardItemId);
     return {
         ...base, kind: 'decision', status: 'awaiting',
-        fields: [...field('risk', json.risk), ...field('approval', json.approvalId, true)],
+        ...(risk && RISKS.has(risk) ? { risk: risk as ToolCardView['risk'] } : {}),
+        ...(boardItemId ? { boardItemId } : {}),
         preview: payload,
         links: [{ kind: 'board' }],
     };
 }
 
-function approvedView(base: Omit<ToolCardView, 'kind' | 'status'>, json: Rec | null, input: Rec, text: string | null, isError: boolean): ToolCardView {
-    const approval = { ...base, kind: 'decision' as const, fields: [...field('approval', json?.approvalId ?? input.approvalId ?? input.boardItemId, true)], links: [{ kind: 'board' } as ToolLink] };
+function approvedView(base: Omit<ToolCardView, 'kind' | 'status'>, json: Rec | null, text: string | null, isError: boolean): ToolCardView {
+    const approval = { ...base, kind: 'decision' as const, fields: [] as ToolField[], links: [{ kind: 'board' } as ToolLink] };
     const state = str(json?.state);
     const err = str(json?.error);
-    if (state === 'dispatched') return { ...approval, status: 'approved', fields: [...approval.fields, ...field('choice', json?.choice)], preview: str(json?.result) };
+    if (state === 'dispatched') return { ...approval, status: 'approved', preview: str(json?.result) };
     if (state === 'draft_only') return { ...approval, status: 'draft-only' };
     if (state === 'dropped') return { ...approval, status: 'dropped' };
     if (state === 'already_dispatched') return { ...approval, status: 'already', preview: str(json?.result) };

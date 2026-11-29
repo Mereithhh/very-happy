@@ -113,7 +113,22 @@ sessions it names. **Show the text sent to the agent** unfolds the full prompt
 plain and is tagged **External**. In the main agent's panel, a wake-up it answered
 only with 「已看过，无需处理」 (seen, nothing to do) folds into one line, and
 back-to-back ones merge into one counted line (「3 次主动唤醒，均无需处理」); a message
-of yours or a wake-up with a real answer starts a new count.
+of yours or a wake-up with a real answer starts a new count. A wake-up folds
+only when every tool it used is one of Very Happy's own lookups (`mcp__happy__…`) or
+Read / Grep / Glob, and a 系统通报 shows as a card only when the daemon sent it.
+
+When the main agent's gate parks a step for you (「等批准」, waiting for approval),
+its card in the main agent's panel says in plain words why it waits and carries the
+Briefing-board card's own buttons (**Approve**, **Draft only**, **Decline**). A
+click is the same owner choice as on the board: it needs you signed in yourself, and
+a card answered on the board shows the result in the panel too.
+
+To hand several sessions over at once, choose **Select multiple…** from a session's
+⋯ menu in the session list (right-click or long-press works too), tick the sessions,
+then **Ask main agent to summarize** or **Hand wrap-up to main agent**. Either one
+only fills the main agent's box for you to send. Wrap-up asks for one checklist card
+(`wrapup_suggest`), the same card the evening wrap-up posts: nothing is wrapped up
+until you tick it there.
 
 Managed Claude, Codex and pi sessions carry the `automation_*` MCP tools
 (`automation_list`, `automation_get`, `automation_create`, `automation_update`,

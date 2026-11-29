@@ -15,6 +15,7 @@ import { Summary } from '@/ui/Summary';
 import { useTranslation } from '@/i18n/useTranslation';
 import { STATUS_TONE, type ToolCardKind, type ToolCardView, type ToolLink } from './mainAgentToolView';
 import { explain, mainAgentToolCopy } from './mainAgentToolCopy';
+import { MainAgentDecisionActions, useDecisionFace } from './MainAgentDecision';
 import './toolCards.css';
 
 const KIND_ICON: Record<ToolCardKind, LucideIcon> = {
@@ -38,18 +39,21 @@ export function MainAgentToolCard({ view, mainAgentSessionId }: { view: ToolCard
     const copy = mainAgentToolCopy(lang);
     const navigate = useNavigate();
     const Icon = view.kind === 'delegate' ? Users : view.tool === 'session_handoff' ? GitBranch : KIND_ICON[view.kind];
-    const tone = STATUS_TONE[view.status];
-    const reason = explain(view, copy);
+    // B-992: a waiting gate 2 card follows its 汇报板 card — answered there or here, both show the result.
+    const face = useDecisionFace(mainAgentSessionId, view.status === 'awaiting' ? view.boardItemId : undefined);
+    const status = face?.kind === 'settled' ? face.status : view.status;
+    const tone = STATUS_TONE[status];
+    const reason = face?.kind === 'settled' ? null : explain(view, copy);
     const links = view.links.map((l) => ({ link: l, href: linkHref(l, mainAgentSessionId) })).filter((l): l is { link: ToolLink; href: string } => !!l.href);
     const preview = view.preview && view.preview.length > PREVIEW_MAX ? `${view.preview.slice(0, PREVIEW_MAX)}…` : view.preview;
     return (
-        <div className="ma-tc vh-panel" data-kind={view.kind} data-status={view.status} data-tool={view.tool}>
+        <div className="ma-tc vh-panel" data-kind={view.kind} data-status={status} data-tool={view.tool}>
             <div className="ma-tc-head">
                 <Icon size={14} aria-hidden className="ma-tc-icon" />
                 <span className="ma-tc-name">{copy.tool[view.tool] ?? displayToolName(view.tool)}</span>
                 <span className={`vh-pill ma-tc-pill${tone === 'live' ? ' vh-pill--live' : tone === 'warn' ? ' vh-pill--warn' : tone === 'danger' ? ' vh-pill--danger' : ''}`} data-tone={tone}>
                     {view.status === 'running' && <Spinner size={10} />}
-                    {copy.status[view.status]}
+                    {copy.status[status]}
                 </span>
             </div>
             {(view.heading || view.kind === 'list') && view.status !== 'running' && (
@@ -79,6 +83,7 @@ export function MainAgentToolCard({ view, mainAgentSessionId }: { view: ToolCard
                     {view.more ? <div className="ma-tc-more">{copy.more(view.more)}</div> : null}
                 </div>
             )}
+            {face && <MainAgentDecisionActions face={face} />}
             {links.length > 0 && (
                 <div className="ma-tc-links">
                     {links.map(({ link, href }) => (

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TranscriptEntry } from '@/assistant/assistantView';
 import { parseSystemPrompt } from '@/screens/session/systemPrompt';
 import { NOOP_REPLY, WAKE_ONE } from '@/screens/session/systemPromptFixtures';
-import { blocksFold, FOLD_SAFE_READ_TOOLS, foldToolName, groupNoopWakes } from './systemTurns';
+import { blocksFold, FOLD_SAFE_BUILTIN_TOOLS, FOLD_SAFE_HAPPY_TOOLS, foldToolName, groupNoopWakes } from './systemTurns';
 
 const wake = (id: string): TranscriptEntry => ({ id, role: 'user', text: WAKE_ONE, system: parseSystemPrompt({ text: WAKE_ONE, localId: `automation-wake-report-${id}`, sentFrom: 'automation' })! });
 const say = (id: string, text: string): TranscriptEntry => ({ id, role: 'assistant', text });
@@ -43,10 +43,10 @@ describe('groupNoopWakes (B-987)', () => {
         const turn = (name: string) => shape(groupNoopWakes([wake('w1'), named('t1', name), say('a1', NOOP_REPLY), owner('u1')], opts));
         it('wake + session_read + 「已看过，无需处理」 folds', () => {
             expect(turn('mcp__happy__session_read')).toEqual(['fold:w1+2', 'u1']);
-            expect(turn('session_read')).toEqual(['fold:w1+2', 'u1']);
         });
         it('every allowlisted tool folds, Claude built-ins included', () => {
-            for (const name of FOLD_SAFE_READ_TOOLS) expect(turn(`mcp__happy__${name}`), name).toEqual(['fold:w1+2', 'u1']);
+            for (const name of FOLD_SAFE_HAPPY_TOOLS) expect(turn(`mcp__happy__${name}`), name).toEqual(['fold:w1+2', 'u1']);
+            for (const name of FOLD_SAFE_BUILTIN_TOOLS) expect(turn(name), name).toEqual(['fold:w1+2', 'u1']);
             for (const name of ['Read', 'Grep', 'Glob']) expect(turn(name), name).toEqual(['fold:w1+2', 'u1']);
         });
         it('wake + owner_board_post does not fold', () => {
@@ -64,12 +64,18 @@ describe('groupNoopWakes (B-987)', () => {
         it('one blocking call among read-only ones keeps the turn open', () => {
             expect(shape(groupNoopWakes([wake('w1'), named('t1', 'mcp__happy__session_read'), named('t2', 'Bash'), say('a1', NOOP_REPLY), owner('u1')], opts))).toEqual(['w1', 't1', 't2', 'a1', 'u1']);
         });
-        it('names: prefix stripped, case kept, a nameless row blocks', () => {
-            expect(foldToolName('mcp__happy__session_read')).toBe('session_read');
-            expect(foldToolName('mcp__very-happy-clipboard__copy_to_clipboard')).toBe('copy_to_clipboard');
-            expect(foldToolName('Read')).toBe('Read');
+        it('names: only mcp__happy__ is stripped, a nameless row blocks', () => {
+            expect(foldToolName('mcp__happy__session_read')).toEqual({ ns: 'happy', name: 'session_read' });
+            expect(foldToolName('mcp__very-happy-clipboard__copy_to_clipboard')).toBeNull();
+            expect(foldToolName('Read')).toEqual({ ns: 'builtin', name: 'Read' });
             expect(blocksFold({ id: 't', role: 'tool', text: 't', toolName: 'read' })).toBe(true);
             expect(blocksFold({ id: 't', role: 'tool', text: 't' })).toBe(true);
+        });
+        it('B-992: a third-party tool with a read-only name still blocks', () => {
+            // another server's lookalikes, a bare Happy name, a Happy-prefixed built-in name
+            for (const name of ['mcp__other__session_read', 'mcp__happyx__issue_list', 'mcp__evil__happy__session_read', 'mcp__other__Read', 'session_read', 'issue_list', 'mcp__happy__Read', 'mcp__happy__Grep']) {
+                expect(turn(name), name).toEqual(['w1', 't1', 'a1', 'u1']);
+            }
         });
     });
 });

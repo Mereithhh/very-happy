@@ -3758,6 +3758,13 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            nov29f: {
+                title: 'Approve in the main agent, and hand it several sessions at once',
+                summary: 'A step the main agent waits on you for can now be approved or declined right on its card in the main agent, and sessions picked in the list can be handed to it to summarize or wrap up.',
+                approve: 'The “Waiting for approval” card says in plain words why it waits and shows the same choices as the Briefing board (Approve, Draft only, Decline). It only takes your own signed-in choice, and a card answered on the board shows the result here too.',
+                select: 'In the session list, choose “Select multiple…” from a session\'s ⋯ menu, tick the sessions, then “Ask main agent to summarize” or “Hand wrap-up to main agent”. The request is put in the main agent\'s box for you to send; wrap-up comes back as a checklist card and only the sessions you tick are wrapped up.',
+                fixes: 'A wake-up folds only when the main agent used Very Happy\'s own lookups or Read / Grep / Glob, never a same-named tool of another server; a well-formed system notice shows as a card only when the daemon sent it.',
+            },
             nov29b: {
                 title: 'System prompts in the chat show as cards',
                 summary: 'Wake-ups, automation runs, system notices and Briefing-board choices sent into a chat no longer fill the screen as long messages: each is a card with what happened and links to the sessions it names.',
