@@ -7,7 +7,7 @@ import { BrandIcon, BrandEnvBadge } from '@/ui/BrandMark';
 import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { isAppChord } from '@/app/appChord';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Search, Plus, CircleHelp, TerminalSquare, HardDrive, MoreHorizontal, MessageSquare, MessagesSquare, PanelLeftClose, LayoutGrid, SlidersHorizontal, ChevronRight, X, UsersRound, ArrowDownWideNarrow, ListOrdered, FolderOpen, Clock3, Crown, Bot, RotateCcw, Cable, Trash2, History, CircleAlert, CircleHelp as UnknownStatus, Unplug, CodeXml, Asterisk, Pi, Zap, LocateFixed, FolderX, Eye, Moon, FolderKanban, FolderPlus, Tags, TriangleAlert } from 'lucide-react';
+import { Search, Plus, CircleHelp, TerminalSquare, HardDrive, MoreHorizontal, MessageSquare, MessagesSquare, PanelLeftClose, LayoutGrid, SlidersHorizontal, ChevronRight, X, UsersRound, ArrowDownWideNarrow, ListOrdered, FolderOpen, Clock3, Crown, Bot, RotateCcw, Cable, Trash2, History, CircleAlert, CircleHelp as UnknownStatus, Unplug, CodeXml, Asterisk, Pi, Zap, LocateFixed, FolderX, Eye, Moon, FolderKanban, FolderPlus, Tags, TriangleAlert, ListChecks, Check } from 'lucide-react';
 import { useSessions, useSetting, useLocalSetting, useLocalSettingMutable, useAllMachines, storage } from '@/sync/storage';
 import { sync } from '@/sync/sync';
 import { createTerminalAt, createTerminalHere } from '@/app/newTerminal';
@@ -30,6 +30,8 @@ import { buildSidebarTree, entryDepth, listShowsRow, ownerChipResolver, projectD
 import { groupRowsByTag } from './sidebarTagGroups';
 import { applyLocalMembership, projectsApi, refreshProjects, useProjects } from '@/sync/projects';
 import { toast } from '@/ui/Toast';
+import { useSessionSelect } from './sessionSelect';
+import { SessionSelectBar } from './SessionSelectBar';
 import { MoveTerminalToProjectModal, MoveToProjectModal } from '@/screens/projects/MoveToProjectModal';
 import { NewProjectDialog } from '@/screens/projects/NewProjectDialog';
 import type { ProjectView } from '@slopus/happy-wire';
@@ -2014,6 +2016,8 @@ export function Sidebar() {
       </div>
       </div>
 
+      {/* B-992: 多选 → hand the picked sessions to the main agent */}
+      <SessionSelectBar />
       {/* B-555: tightest subscription window (renders nothing until reported) */}
       <SidebarRateLimit />
       {/* B-715: unread big updates — persistent entry above the footer (B-713 owns the footer row). */}
@@ -2224,8 +2228,16 @@ function SidebarRow({
   const slotLabel = [turnFailure ? t('sidebar.rowTurnFailed', { summary: turnFailure.summary }) : status ? statusLabel : '', progressLabel].filter(Boolean).join(' · ');
   const slotClass = turnFailure ? 'failed' : status;
 
+  // B-992: 多选 — a chat session of mine ticks instead of opening while the mode is on.
+  const pickable = !isTerminal && !!s && !row.share && !row.teamHistoryLink;
+  const selecting = useSessionSelect((st) => st.active) && pickable;
+  const picked = useSessionSelect((st) => !!s && st.picked.some((p) => p.id === s.id));
+  const pick = () => useSessionSelect.getState().toggle({ id: s!.id, title: row.title });
   // B-946: remember THIS row as the one the list comes back to (see listScrollMemory).
-  const open = () => { rememberOpenedRow(row.key); navigate(row.href); };
+  const open = () => {
+    if (selecting) { pick(); return; }
+    rememberOpenedRow(row.key); navigate(row.href);
+  };
 
   // recoverability: an inactive session (archived OR merely offline) is
   // restorable; if its machine is offline the action shows but disabled.
@@ -2351,6 +2363,11 @@ function SidebarRow({
     menuItems.unshift({ key: 'peek', label: t('sessionPeek.preview'), icon: Eye, onSelect: peek.openExplicit });
   }
 
+  // B-992: pick several sessions and hand them to the main agent (sessionSelect.ts).
+  if (pickable && !selecting) {
+    menuItems.push({ key: 'multi-select', label: zh ? '多选…' : 'Select multiple…', icon: ListChecks, separatorBefore: true, onSelect: () => useSessionSelect.getState().start({ id: s!.id, title: row.title }) });
+  }
+
   if (canKillAttached) {
     menuItems.push({
       key: 'kill-attached',
@@ -2370,7 +2387,7 @@ function SidebarRow({
     <ActionContextMenu items={menuItems} sheetTitle={sheetTitle}>
     <div
       ref={rowRef}
-      className={`sb-row${selected ? ' is-selected' : ''}${
+      className={`sb-row${selected ? ' is-selected' : ''}${selecting ? ' sb-row--selecting' : ''}${picked && selecting ? ' is-picked' : ''}${
         signal === 'attention' ? ' sb-row--attention' : signal === 'unread' ? ' sb-row--unread' : ''
       }${flash ? ' sb-row--flash' : ''}`}
       {...(peekable ? { ...peek.rowHandlers, onKeyDown: peek.onKeyDown } : {})}
@@ -2397,13 +2414,15 @@ function SidebarRow({
         data-href={row.href}
         onClick={open}
         aria-current={selected ? 'page' : undefined}
+        aria-pressed={selecting ? picked : undefined}
         // B-588: the preview is this row's disclosure (menu / Alt+Enter / hover).
         aria-expanded={peekable ? peek.open !== null : undefined}
         aria-describedby={peekable && peek.open !== null ? peekDomId(row.session!.id) : undefined}
       >
+        {selecting ? <span className="sb-row-icon sb-row-check" data-checked={picked || undefined} aria-hidden>{picked && <Check size={12} strokeWidth={3} />}</span> : (
         <span className="sb-row-icon sb-row-icon--neutral" title={`${agentLabel} · ${isTerminal ? t('sidebar.kindTerminal') : t('sidebar.kindChat')}`} aria-label={`${agentLabel} · ${isTerminal ? t('sidebar.kindTerminal') : t('sidebar.kindChat')}`}>
           {row.teamRole === 'lead' ? <Crown size={14} /> : row.teamRole === 'member' ? <Bot size={14} /> : !isTerminal ? <MessageSquare size={15} /> : terminalAgent === 'claude' ? <Asterisk size={16} /> : terminalAgent === 'codex' ? <CodeXml size={16} /> : terminalAgent === 'pi' ? <Pi size={16} /> : <TerminalSquare size={16} />}
-        </span>
+        </span>)}
         <span className="sb-row-text">
           <span className={`sb-row-title-line${row.teamRole ? ' sb-row-title-line--team' : ''}`}>
             {/* B-762: the lead carries a 「负责人」 tag; a member reads 「名字 · 任务」 with the task faint.

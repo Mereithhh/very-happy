@@ -1013,3 +1013,61 @@
     animation-range: calc(100% - var(--vh-scroll-fade-size)) 100%;
   }
 }
+
+/* B-992: 多选 — a box in the icon slot (same look as ui/Checkbox), the bar above the footer */
+.sb-row-check::before {
+  content: '';
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--line-heavy);
+  border-radius: 4px;
+  background: var(--bg-1);
+  box-sizing: border-box;
+}
+.sb-row-check { position: relative; color: var(--bg-0); }
+.sb-row-check > svg { position: relative; }
+.sb-row-check[data-checked]::before { border-color: var(--text); background: var(--text); }
+.sb-select-bar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0 var(--sp-2);
+  padding: var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg-1);
+}
+.sb-select-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.sb-select-bar-count {
+  min-width: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-13);
+}
+.sb-select-bar-cancel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 4px var(--sp-1);
+  border-radius: var(--r-sm);
+  color: var(--text-dim);
+  font-size: var(--fs-13);
+}
+@media (hover: hover) {
+  .sb-select-bar-cancel:hover { color: var(--text); background: var(--bg-2); }
+}
+.sb-select-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.sb-select-bar-actions > .vh-btn { flex: 1 1 auto; }
+@media (pointer: coarse) {
+  .sb-select-bar-cancel { min-height: 44px; }
+}
