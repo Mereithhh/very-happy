@@ -10,7 +10,8 @@ export function shouldUsePublicRoot(routePath: string, hasStoredCredentials: boo
   // Self-contained (no module-level constants): build/startupPreload.ts
   // inlines this function into index.html to pick which root to preload.
   // B-701: `/s/<linkId>` share links open the anonymous viewer even in a signed-in browser.
-  const ALWAYS_PUBLIC_PATH = /^\/(?:welcome\/?$|s\/[^/]+\/?$)/;
+  // B-994: so do `/a/<linkId>` public artifact links.
+  const ALWAYS_PUBLIC_PATH = /^\/(?:welcome\/?$|s\/[^/]+\/?$|a\/[^/]+\/?$)/;
   const ANONYMOUS_PUBLIC_PATH = /^\/(?:$|docs(?:\/|$)|privacy\/?$|terms\/?$)/;
   if (!landingEnabled && (/^\/welcome\/?$/.test(routePath) || /^\/?$/.test(routePath))) {
     // B-624: no marketing page — `/` and `/welcome` belong to the app root, which sends anonymous visitors to login.

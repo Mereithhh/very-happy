@@ -27,6 +27,15 @@ describe('sidebarNavEntries (B-641)', () => {
     expect(keys).toEqual(['todos', 'people', 'feedback']);
   });
 
+  it('B-994: 产物 appears only once /v2/artifacts answered, after 联系人, and leaves the default pinned rows alone', () => {
+    expect(sidebarNavEntries(all).map((e) => e.key)).not.toContain('artifacts');
+    const withArtifacts = sidebarNavEntries({ ...all, artifactsVisible: true });
+    expect(withArtifacts.map((e) => [e.key, e.path])).toEqual([
+      ['teams', '/teams'], ['automations', '/automations'], ['todos', '/todos'], ['people', '/people'], ['artifacts', '/artifacts'], ['feedback', '/settings/feedback'],
+    ]);
+    expect(splitNavEntries(withArtifacts, null).pinned.map((e) => e.key)).toEqual(splitNavEntries(sidebarNavEntries(all), null).pinned.map((e) => e.key));
+  });
+
   it('a folded entry never hides a pending decision: the ⋯ total sums every count', () => {
     const entries = sidebarNavEntries({ ...all, automationAttention: 2, incomingPeople: 1 });
     expect(navAttentionTotal(entries)).toBe(3);

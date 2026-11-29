@@ -61,6 +61,7 @@ describe('B-823 startup preload (B-816 Q3)', () => {
         expect(run(sets, { path: '/', creds: false }).map((l) => l.href)).toEqual(sets.public.map((f) => `/${f}`));
         expect(run(sets, { path: '/welcome', creds: true }).map((l) => l.href)).toEqual(sets.public.map((f) => `/${f}`));
         expect(run(sets, { path: '/s/link1', creds: true }).map((l) => l.href)).toEqual(sets.public.map((f) => `/${f}`));
+        expect(run(sets, { path: '/a/link1', creds: true }).map((l) => l.href)).toEqual(sets.public.map((f) => `/${f}`));
     });
 
     it('same choice as main.tsx for a relay without a landing page, and under a base path', () => {

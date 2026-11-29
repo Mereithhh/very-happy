@@ -29,6 +29,7 @@ import { markSendConfirmed } from './sendConfirmations';
 import { isHiddenSession } from '@/assistant/assistantSession';
 import { ApiEphemeralUpdateSchema, ApiMessage, ApiUpdateContainerSchema } from './apiTypes';
 import { handlePluginUpdate } from './pluginStore';
+import { handleAgentArtifactUpdate } from './agentArtifacts';
 import { applyAttentionItem } from './attentionStore';
 import { applyIssueCommentUpdate, applyIssueRunUpdate, applyIssueUpdate } from './issuesStore';
 import type { ApiEphemeralActivityUpdate } from './apiTypes';
@@ -3672,6 +3673,7 @@ class Sync {
     private handleUpdate = async (update: unknown) => {
         // B-974d: plugin updates are parsed leniently by their own store (not in ApiUpdateSchema).
         if (handlePluginUpdate((update as { body?: unknown } | null)?.body)) return;
+        if (handleAgentArtifactUpdate((update as { body?: unknown } | null)?.body)) return; // B-994: Artifacts v2, lenient like plugins
         const validatedUpdate = ApiUpdateContainerSchema.safeParse(update);
         if (!validatedUpdate.success) {
             console.log('❌ Sync: Invalid update received:', validatedUpdate.error);

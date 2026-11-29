@@ -2,9 +2,9 @@
  *  drawer (B-317), the preview / clipboard history (B-602) and the 汇报板
  *  (B-766). One aside,
  *  several tenants — the tab lives in `?panel=`. */
-export type SessionPanelTab = 'changed' | 'all' | 'browse' | 'btw' | 'subagent' | 'notes' | 'web' | 'machine-panel' | 'previews' | 'clipboard' | 'board';
+export type SessionPanelTab = 'changed' | 'all' | 'browse' | 'btw' | 'subagent' | 'notes' | 'web' | 'machine-panel' | 'previews' | 'clipboard' | 'board' | 'artifacts';
 export type SessionHistoryTab = 'previews' | 'clipboard';
-export type SessionFilesTab = Exclude<SessionPanelTab, 'btw' | 'subagent' | 'notes' | 'web' | 'machine-panel' | 'board' | SessionHistoryTab>;
+export type SessionFilesTab = Exclude<SessionPanelTab, 'btw' | 'subagent' | 'notes' | 'web' | 'machine-panel' | 'board' | 'artifacts' | SessionHistoryTab>;
 
 /** B-602: the preview / clipboard records the composer dock used to expand inline. */
 export function isHistoryPanel(tab: string | null): tab is SessionHistoryTab {
@@ -28,6 +28,7 @@ const QUERY_TO_TAB: Record<string, SessionPanelTab> = {
   previews: 'previews',
   clipboard: 'clipboard',
   board: 'board',
+  artifacts: 'artifacts',
 };
 
 const TAB_TO_QUERY: Record<SessionPanelTab, string> = {
@@ -42,12 +43,15 @@ const TAB_TO_QUERY: Record<SessionPanelTab, string> = {
   previews: 'previews',
   clipboard: 'clipboard',
   board: 'board',
+  artifacts: 'artifacts',
 };
 
 /** Which tool-call message the sub-agent drawer is pointed at. */
 const TARGET_PARAM = 'sub';
 /** B-510: which machine web panel the `machine` panel shows. */
 const MACHINE_PANEL_PARAM = 'wp';
+/** B-994: which artifact the 「产物」 tab shows (absent = the session's list). */
+const ARTIFACT_PARAM = 'art';
 
 export function readSessionPanel(value: string | null): SessionPanelTab | null {
   return value ? QUERY_TO_TAB[value] ?? null : null;
@@ -65,7 +69,20 @@ export function withSessionPanel(params: URLSearchParams, tab: SessionPanelTab |
   // the URL would resurrect a stale card the next time the drawer opens.
   if (tab !== 'subagent') next.delete(TARGET_PARAM);
   if (tab !== 'machine-panel') next.delete(MACHINE_PANEL_PARAM);
+  if (tab !== 'artifacts') next.delete(ARTIFACT_PARAM);
   return next;
+}
+
+/** B-994: open the 「产物」 tab, on one artifact or (null) on the session's list. */
+export function withArtifactPanel(params: URLSearchParams, artifactId: string | null): URLSearchParams {
+  const next = withSessionPanel(params, 'artifacts');
+  if (artifactId) next.set(ARTIFACT_PARAM, artifactId);
+  else next.delete(ARTIFACT_PARAM);
+  return next;
+}
+
+export function readArtifactTarget(params: URLSearchParams): string | null {
+  return params.get(ARTIFACT_PARAM);
 }
 
 /** B-510: open one of the session machine's web panels in the workspace. */

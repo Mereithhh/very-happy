@@ -166,6 +166,15 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
     itemKeys: ['changelog.releases.nov29e.phone', 'changelog.releases.nov29e.desktop', 'changelog.releases.nov29e.empty', 'changelog.releases.nov29e.settings'],
   },
   {
+    id: '2026-11-29-artifacts',
+    cliVersion: '0.2.235',
+    date: '2026-11-29',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.nov29h.title',
+    summaryKey: 'changelog.releases.nov29h.summary',
+    itemKeys: ['changelog.releases.nov29h.find', 'changelog.releases.nov29h.share'],
+  },
+  {
     id: '2026-11-29-ask-main-agent',
     date: '2026-11-29',
     buildVersion: __APP_VERSION__,

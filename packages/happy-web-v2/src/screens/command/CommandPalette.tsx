@@ -65,7 +65,8 @@ import { ImportHistoryModal, type ImportHistoryAgent } from '@/screens/sessions/
 import { openClipboardHistory } from '@/screens/clipboard/ClipboardHistoryPanel';
 import { toggleNotesPanel } from '@/screens/notes/notesPanelState';
 import { FileSearch, ListTodo } from 'lucide-react';
-import { Activity, Bot, Contact, FolderPlus, Zap } from 'lucide-react';
+import { Activity, Bot, Contact, FolderPlus, Shapes, Zap } from 'lucide-react';
+import { useAgentArtifactsSupported } from '@/sync/agentArtifacts';
 import { mainAgentDockShowing, openMainAgent, toggleMainAgent, useMainAgentStore } from '@/assistant/mainAgentStore';
 import { mainAgentToolCopy } from '@/screens/mainAgent/toolCards/mainAgentToolCopy';
 import { mainAgentCopy } from '@/assistant/mainAgentCopy';
@@ -302,6 +303,7 @@ const PALETTE_NAV_ICON: Record<PaletteNavAction['icon'], React.ReactNode> = {
   projects: <FolderKanban size={16} />,
   automations: <Zap size={16} />,
   people: <Contact size={16} />,
+  artifacts: <Shapes size={16} />,
   'new-project': <FolderPlus size={16} />,
   'new-team': <UsersRound size={16} />,
 };
@@ -338,6 +340,7 @@ function CommandPalettePanel({ onClose: close, dialogs }: { onClose: () => void;
   // B-873: Issues in ⌘K only once the server answered `/v1/issues` (off = the palette exactly as before).
   const issuesEnabled = useIssuesEnabled();
   const automationsVisible = useAutomations((st) => automationsEntryVisible(st.enabled));
+  const artifactsVisible = useAgentArtifactsSupported();
   const issuesMap = useIssuesStore((s) => s.issues);
   const issueCopy = issuesCopyFor(lang);
   const terminalProject = useMemo(() => terminalProjectResolver(projectsSnap.projects, projectsSnap.members, []), [projectsSnap.projects, projectsSnap.members]);
@@ -585,7 +588,7 @@ function CommandPalettePanel({ onClose: close, dialogs }: { onClose: () => void;
       run: () => navigate('/teams'),
     });
     // B-896: the sidebar's icon-strip entries and 新建项目 / 新建团队, searchable by name.
-    for (const a of paletteNavigationActions({ zh: lang.startsWith('zh'), issuesVisible: issuesEnabled, projectsVisible: projectsSnap.status === 'ready', automationsVisible, teamsVisible: happyBotEntryVisible })) {
+    for (const a of paletteNavigationActions({ zh: lang.startsWith('zh'), issuesVisible: issuesEnabled, projectsVisible: projectsSnap.status === 'ready', automationsVisible, teamsVisible: happyBotEntryVisible, artifactsVisible })) {
       const target = a.target;
       out.push({
         key: a.key,
@@ -711,6 +714,7 @@ function CommandPalettePanel({ onClose: close, dialogs }: { onClose: () => void;
     issuesEnabled,
     issueCopy,
     automationsVisible,
+    artifactsVisible,
     projectsSnap.status,
   ]);
 

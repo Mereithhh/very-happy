@@ -50,6 +50,7 @@ import { useTerminalAgentStates } from '@/sync/terminalAgentState';
 import { useBoardItems } from '@/screens/board/useBoardItems';
 import { fmtDuration } from '@/screens/board/boardItems';
 import { boardProgressView } from '@/sync/boardProgress';
+import { ensureAgentArtifactsSupport, useAgentArtifactsSupported } from '@/sync/agentArtifacts';
 import { AUTOMATIONS_SIDEBAR_POLL_MS, useAutomations, useAutomationsPoll } from '@/sync/automationsStore';
 import { automationsEntryVisible } from '@/sync/automationsPoll';
 import { openSessionSearch, SESSION_SEARCH_HINT } from '@/screens/search/sessionSearchEvents';
@@ -246,6 +247,9 @@ export function Sidebar() {
   // 404 automations_disabled (the feature is open to everyone); the badge is
   // the count of runs waiting for a decision. One slow poll here feeds both.
   const automationsEnabled = useAutomations((s) => automationsEntryVisible(s.enabled));
+  // B-994: 产物 shows only once `/v2/artifacts` answered (an old server 404s → no entry).
+  const artifactsVisible = useAgentArtifactsSupported();
+  useEffect(() => { void ensureAgentArtifactsSupport().catch(() => { /* stays hidden */ }); }, []);
   const automationAttentionRuns = useAutomations((s) => s.attention);
   const automationAttention = automationAttentionRuns.length;
   // B-508: sessions some flagged run is about (its own or payload-named) get a marker on their row.
@@ -1491,7 +1495,7 @@ export function Sidebar() {
     projectCount: projectsSnap.status === 'ready' ? projectsSnap.projects.length : null,
     teamCount: isTeamNavigationLoaded(teams) ? teams.length : null,
   });
-  const navEntries = sidebarNavEntries({ projectsVisible: projectsSnap.status === 'ready', projectAttention: projectBadgeTotal, teamsVisible: happyBotEntryVisible, automationsVisible: automationsEnabled, automationAttention, incomingPeople, issuesVisible: issuesEnabled, issueAttention });
+  const navEntries = sidebarNavEntries({ projectsVisible: projectsSnap.status === 'ready', projectAttention: projectBadgeTotal, teamsVisible: happyBotEntryVisible, automationsVisible: automationsEnabled, automationAttention, incomingPeople, issuesVisible: issuesEnabled, issueAttention, artifactsVisible });
   const navName: Record<SidebarNavKey, string> = {
     issues: issuesCopy.title,
     board: issuesCopy.sidebarRunning,
@@ -1500,6 +1504,7 @@ export function Sidebar() {
     automations: t('automations.sidebarEntry'),
     todos: t('todos.title'),
     people: t('people.title'),
+    artifacts: lang.startsWith('zh') ? '产物' : 'Artifacts',
     // B-926: a visible row label, so the short word (the page keeps 发送反馈 / Send feedback)
     feedback: lang.startsWith('zh') ? '反馈' : 'Feedback',
   };
