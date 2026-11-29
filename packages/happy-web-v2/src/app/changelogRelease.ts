@@ -158,6 +158,14 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-11-30-codex-sandbox-hint',
+    date: '2026-11-30',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.nov30.title',
+    summaryKey: 'changelog.releases.nov30.summary',
+    itemKeys: ['changelog.releases.nov30.card'],
+  },
+  {
     id: '2026-11-29-main-agent-front-door',
     date: '2026-11-29',
     buildVersion: __APP_VERSION__,

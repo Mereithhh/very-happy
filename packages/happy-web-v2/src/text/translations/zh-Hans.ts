@@ -1446,6 +1446,7 @@ export const zhHans: TranslationStructure = {
             requests: ({ tool }: { tool: string }) => `${tool} 请求运行`,
             approve: '批准',
             approveForSession: '本次会话都批准',
+            codexSandboxHint: ({ sandboxMode, autoMode }: { sandboxMode: string; autoMode: string }) => `「${sandboxMode}」下，联网和改工作区外的文件需要你批准。不想再被问，可以在下方把模式切到「${autoMode}」。`,
             deny: '拒绝',
             approveAll: '全部批准',
             denyAll: '全部拒绝',
@@ -2177,7 +2178,7 @@ export const zhHans: TranslationStructure = {
         },
         permissionMode: {
             autoRunDescription: "自动执行工具，不逐次请求审批；仍受宿主策略限制。",
-            sandboxDescription: "在工作区沙箱内自动执行；需要越界访问时请求审批。",
+            sandboxDescription: "在工作区沙箱内自动执行；联网或改工作区外的文件时请求审批。",
             fullAccessDescription: "跳过工具审批并关闭 Codex 沙箱，可读写工作区外的文件。",
 
             title: '权限模式',
@@ -3906,6 +3907,11 @@ export const zhHans: TranslationStructure = {
                 summary: 'Claude 会话的模型列表里新增 Kimi K3.1 Pro 和 DeepSeek V4.1 Flash，不用再手动填自定义模型。',
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
+            },
+            nov30: {
+                title: 'Codex 沙箱模式下的审批写明原因',
+                summary: '「沙箱内自动执行」下，Codex 联网或改工作区外的文件仍要你批准；模式说明里现在写明了这一点。',
+                card: '这个模式下弹出的 Codex 审批卡会多一行说明为什么要批，切到「自动执行」就不再询问。',
             },
             nov29e: {
                 title: '主 agent 随手就能问',

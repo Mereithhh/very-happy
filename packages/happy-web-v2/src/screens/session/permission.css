@@ -56,6 +56,12 @@
   font-size: var(--chat-fs-caption);
   color: var(--text-dim);
 }
+.perm-hint {
+  margin: 0;
+  font-size: var(--chat-fs-caption);
+  line-height: 1.5;
+  color: var(--text-dim);
+}
 .perm-actions,
 .perm-batch {
   display: flex;

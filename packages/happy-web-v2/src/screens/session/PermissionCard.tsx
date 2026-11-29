@@ -33,6 +33,7 @@ import {
     usePermissionDockFolded,
 } from './permissionDock';
 import { describeArgs, isCommandTool } from './permissionArgs';
+import { showCodexSandboxHint } from './codexSandboxHint';
 import './permission.css';
 
 type Pending = {
@@ -52,6 +53,12 @@ function PermissionRequestRow({ sessionId, req }: { sessionId: string; req: Pend
     const isElicitation = req.kind === 'elicitation';
     const isUserDialog = req.kind === 'user_dialog';
     const sessionApproval = sessionApprovalPolicy(req, isMutableTool(req.tool));
+    const sandboxHint = showCodexSandboxHint({
+        flavor: session?.metadata?.flavor,
+        reportedMode: session?.metadata?.permissionMode,
+        localMode: session?.permissionMode,
+        tool: req.tool,
+    });
 
     // ExitPlanMode: show the plan as Markdown, not an arguments JSON blob.
     // AskUserQuestion: show the actual options — picking one approves the
@@ -123,6 +130,14 @@ function PermissionRequestRow({ sessionId, req }: { sessionId: string; req: Pend
                 <ElicitationRequestView request={req.arguments ?? {}} disabled={!!busy} submitLabel={t('session.permission.approve')} onSubmit={(content) => void answerElicitation(content)} />
             ) : (
                 detail && <CodeView code={detail} lang={isCommandTool(req.tool) ? 'bash' : null} />
+            )}
+            {sandboxHint && (
+                <p className="perm-hint">
+                    {t('session.permission.codexSandboxHint', {
+                        sandboxMode: t('agentInput.codexPermissionMode.safeYolo'),
+                        autoMode: t('agentInput.codexPermissionMode.yolo'),
+                    })}
+                </p>
             )}
             <div className="perm-actions">
                 {!isAskUserQuestion && !isElicitation && (
