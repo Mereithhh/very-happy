@@ -241,7 +241,7 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
     };
 
     // B-987: system prompts render as cards; a wake-up the agent only acknowledged folds into one line
-    const rows = useMemo(() => groupNoopWakes(transcript, { live: !!session?.thinking, isActionTool: (e) => !!(e.tool && mainAgentToolView(e.tool)) }), [transcript, session?.thinking]);
+    const rows = useMemo(() => groupNoopWakes(transcript, { live: !!session?.thinking }), [transcript, session?.thinking]);
     const renderEntry = (e: TranscriptEntry) => {
         if (e.role === 'thinking') return null;
         if (e.role === 'tool') {
