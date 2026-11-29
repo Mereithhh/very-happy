@@ -130,3 +130,14 @@ describe('registerMcpTools', () => {
         expect(names).toContain('change_title')
     })
 })
+
+describe('B-994c artifact tools on `very-happy mcp`', () => {
+    it('only inside a session that has no in-process happy server', async () => {
+        const { artifactToolsEnabled } = await import('./mcpToolSurface')
+        expect(artifactToolsEnabled({ HAPPY_SESSION_ID: 's1' })).toBe(true)
+        expect(artifactToolsEnabled({})).toBe(false)
+        expect(artifactToolsEnabled({ HAPPY_SESSION_ID: 's1', HAPPY_MANAGED: '1' })).toBe(false)
+        expect(artifactToolsEnabled({ HAPPY_SESSION_ID: 's1', HAPPY_MCP_URL: 'http://127.0.0.1:1/' })).toBe(false)
+        expect(mcpToolNamesForSurface('clipboard', null, true)).toEqual(['copy_to_clipboard', 'artifact_publish', 'artifact_get', 'artifact_list'])
+    })
+})
