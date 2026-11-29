@@ -12,7 +12,7 @@ export type PaletteNavTarget = { kind: 'path'; path: string } | { kind: 'new-pro
 
 export interface PaletteNavAction {
   key: string;
-  icon: 'issues' | 'board' | 'projects' | 'automations' | 'people' | 'new-project' | 'new-team';
+  icon: 'issues' | 'board' | 'projects' | 'automations' | 'people' | 'artifacts' | 'new-project' | 'new-team';
   title: string;
   search: PreparedSearch;
   target: PaletteNavTarget;
@@ -22,7 +22,7 @@ function navSearch(title: string, keywords: string): PreparedSearch {
   return prepareSearch({ title, fields: [{ kind: 'keyword', text: keywords }] });
 }
 
-export function paletteNavigationActions(input: { zh: boolean; issuesVisible: boolean; projectsVisible: boolean; automationsVisible: boolean; teamsVisible: boolean }): PaletteNavAction[] {
+export function paletteNavigationActions(input: { zh: boolean; issuesVisible: boolean; projectsVisible: boolean; automationsVisible: boolean; teamsVisible: boolean; artifactsVisible?: boolean }): PaletteNavAction[] {
   const { zh } = input;
   const out: PaletteNavAction[] = [];
   const add = (key: PaletteNavAction['icon'], zhTitle: string, enTitle: string, words: string, target: PaletteNavTarget) =>
@@ -34,6 +34,8 @@ export function paletteNavigationActions(input: { zh: boolean; issuesVisible: bo
   if (input.projectsVisible) add('projects', '项目', 'Projects', 'project 项目列表', { kind: 'path', path: '/projects' });
   if (input.automationsVisible) add('automations', '自动化', 'Automations', 'automation schedule 定时 触发', { kind: 'path', path: '/automations' });
   add('people', '联系人', 'Contacts', 'people contacts friends 好友 联系人', { kind: 'path', path: '/people' });
+  // B-994: only once `/v2/artifacts` answered (same gate as the sidebar row).
+  if (input.artifactsVisible) add('artifacts', '产物', 'Artifacts', 'artifact artifacts page report 页面 报告 产物 分享', { kind: 'path', path: '/artifacts' });
   if (input.projectsVisible) add('new-project', '新建项目', 'New project', 'new project create 创建项目', { kind: 'new-project' });
   if (input.teamsVisible) add('new-team', '新建团队', 'New team', 'new team create 创建团队 happy bot', { kind: 'path', path: '/teams?new=1' });
   return out;

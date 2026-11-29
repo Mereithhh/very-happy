@@ -31,4 +31,11 @@ describe('⌘K reaches every sidebar entry (B-896)', () => {
     const keys = paletteNavigationActions({ zh: true, issuesVisible: false, projectsVisible: false, automationsVisible: false, teamsVisible: false }).map((a) => a.key);
     expect(keys).toEqual(['action:go-people']);
   });
+  it('B-994: 产物 only when the server supports /v2/artifacts', () => {
+    expect(paletteNavigationActions({ zh: true, ...all }).map((a) => a.key)).not.toContain('action:go-artifacts');
+    const on = paletteNavigationActions({ zh: false, ...all, artifactsVisible: true });
+    expect(Object.fromEntries(on.map((a) => [a.key, a.target]))['action:go-artifacts']).toEqual({ kind: 'path', path: '/artifacts' });
+    const hit = filterPaletteItems(on.map((a) => ({ ...a, group: 'actions' as const })), '产物');
+    expect(hit[0].it.key).toBe('action:go-artifacts');
+  });
 });

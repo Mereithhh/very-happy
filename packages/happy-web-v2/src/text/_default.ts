@@ -3758,6 +3758,12 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            nov29h: {
+                title: 'Artifacts: pages your agents publish',
+                summary: 'An agent can now publish an HTML, Markdown, SVG or image file as an artifact: it shows up as a card in the chat, opens in the side panel (full screen on phones), keeps its last 20 versions and stays viewable when the machine is offline.',
+                find: 'Find them in the session\'s Artifacts tab and under Artifacts in the sidebar. Rename or delete from the viewer; pick an older version from the version menu.',
+                share: 'Share creates a read-only public link (latest or a fixed version, 1/7/30 days or never) that you can revoke at any time; Settings → Shared lists your live links. Pages run in an isolated sandbox with no network access.',
+            },
             nov29d: {
                 title: 'Hand things to the main agent from where you are',
                 summary: 'A Briefing-board card, a failed automation run, an issue, a team page, a page you opened from a notification and a file preview each have a button that opens the main agent with a ready-made question and the ids it is about.',

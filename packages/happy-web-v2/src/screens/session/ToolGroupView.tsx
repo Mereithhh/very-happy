@@ -12,6 +12,9 @@ import { sameItems } from './rowMemo';
 import { useTranslation } from '@/i18n/useTranslation';
 import { previewToolCall } from './previewTools';
 import { PreviewToolRow } from './PreviewToolRow';
+import { ArtifactToolRow } from '../artifacts/ArtifactToolRow';
+import { artifactCardReceipt } from '../artifacts/artifactReceipt';
+import { useAgentArtifactsStore } from '@/sync/agentArtifacts';
 import { StatusDot, Spinner } from '@/ui';
 import { ToolView } from './ToolView';
 import { toolLabel, toolDetail, toolDetailIsProse } from './toolInfo';
@@ -112,6 +115,9 @@ function ToolRow({
     const { id: sessionId } = useParams();
     // B-145: 带文件路径的工具，头部的 detail 变成可点——点开预览而不是折叠这一行
     const filePath = toolFilePathOf(tool);
+    // B-994: an artifact publish (MCP receipt or the CLI's last line) is a card — unless this server has no `/v2/artifacts`.
+    const artifactsUnsupported = useAgentArtifactsStore((s) => s.support === 'unsupported');
+    const artifactReceipt = artifactsUnsupported ? null : artifactCardReceipt(tool);
     const isStalled = stalled && tool.state === 'running';
     const status = isStalled
         ? 'offline'
@@ -192,6 +198,10 @@ function ToolRow({
         );
     }
 
+    if (artifactReceipt && sessionId) {
+        return <ArtifactToolRow receipt={artifactReceipt} title={messageTimestamp(message.createdAt, lang)} />;
+    }
+
     const previewCall = previewToolCall(tool);
     if (previewCall && sessionId && tool.state === 'completed') {
         return <PreviewToolRow call={previewCall} sessionId={sessionId} title={messageTimestamp(message.createdAt, lang)} />;
@@ -254,6 +264,12 @@ function ToolGroupViewImpl({
         : null;
     const elapsed = useElapsedSeconds(running ? runningStarted : null);
 
+    // B-994: a published artifact is a deliverable — its card stays visible under a collapsed group.
+    const artifactsUnsupported = useAgentArtifactsStore((s) => s.support === 'unsupported');
+    const pinnedArtifacts = artifactsUnsupported ? [] : tools.flatMap((m) => {
+        const receipt = artifactCardReceipt(m.tool);
+        return receipt ? [{ id: m.id, receipt, createdAt: m.createdAt }] : [];
+    });
     const commandRun = tools.every(m => isTerminalToolName(normalizePiToolCall(m.tool).name));
     const summary = commandRun
         ? getTerminalToolCommand(normalizePiToolCall(tools[tools.length - 1].tool)) ?? ''
@@ -326,6 +342,9 @@ function ToolGroupViewImpl({
                         ))}
                     </>}
                 </div>
+                {!expanded && pinnedArtifacts.map((a) => (
+                    <ArtifactToolRow key={a.id} receipt={a.receipt} title={messageTimestamp(a.createdAt, lang)} />
+                ))}
             </div>
         </div>
     );
