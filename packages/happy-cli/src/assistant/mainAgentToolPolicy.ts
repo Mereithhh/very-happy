@@ -113,6 +113,9 @@ export const MAIN_AGENT_TOOL_POLICY = {
     request_human: ['allow', 'pushes to the owner'],
     copy_to_clipboard: ['allow', 'owner\'s clipboard'],
     open_preview: ['allow', 'owner\'s preview panel'],
+    artifact_publish: ['allow', 'B-994c: a private artifact in the owner\'s account (only the owner can share it)'],
+    artifact_get: ['allow', 'read'],
+    artifact_list: ['allow', 'read'],
 } as const satisfies Record<string, Entry>
 
 export type MainAgentToolName = keyof typeof MAIN_AGENT_TOOL_POLICY

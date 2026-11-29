@@ -15,6 +15,7 @@ import { ISSUE_HELP } from '@/commands/issue';
 import { TODO_HELP } from '@/commands/todo';
 import { ACCOUNT_HELP } from '@/commands/account';
 import { AGENT_HOME_HELP } from '@/commands/agentHome';
+import { ARTIFACT_HELP } from '@/commands/artifact';
 
 export const SKILL_NAME = 'very-happy';
 
@@ -188,6 +189,26 @@ Sharing is configured in the Web (session menu / project page), not by agents:
 Sharing exposes the user's work to other people. Do not create, widen or revoke shares on your own; tell the user where to do it in the Web.`,
     },
     {
+        id: 'artifacts',
+        title: 'Artifacts',
+        summary: 'publish an HTML / Markdown / SVG / image page the user can open on any device, new versions, read and list',
+        body: () => `# Artifacts
+
+An artifact is a page stored (encrypted) in the user's account: they open it from the chat card, the session's 产物 tab or /artifacts on any device, even when this machine is off. Every publish of the same artifact is a new version; the latest 20 are kept.
+
+- Use \`artifact_publish\` for something to hand over: a report, dashboard or small tool to open away from this machine, keep, or share. Use \`open_preview\` just to show a local file now.
+- Iterate on ONE artifact: pass \`artifact_id\` (from the receipt or \`artifact_list\`) for a new version instead of creating another.
+- The page must be self-contained: inline CSS/JS, or scripts from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com, esm.sh. It cannot fetch, submit forms or store data; ≤ 6 MB; usable at phone width.
+- Never put secrets, tokens, internal addresses or personal data in it.
+- It is private. Only the user can create a public link, in the Web; never say it is shared.
+- \`artifact_get\` reads one (content cut at 64 KB); \`artifact_list\` lists this session's (session_only=false: all). Team workers may publish and read; list stays on their session and delete is refused.
+- Without the MCP tools (pi, dsh, a terminal agent): \`very-happy artifact publish <file>\`. Its last line \`artifact: <id> v<n>\` becomes the card in the chat; keep it as the last line of your shell output.
+- Needs CLI 0.2.234 and a server with artifacts; an old server answers "does not support artifacts yet" (nothing is published). An artifact made on another device may not be updatable here: publish then creates a new one and says so.
+
+## \`very-happy artifact --help\`
+${block(ARTIFACT_HELP)}`,
+    },
+    {
         id: 'notifications-attention',
         title: 'Notifications and attention',
         summary: 'push notifications, ask a person to step in, the decision board',
@@ -304,7 +325,7 @@ export function renderSkill(): string {
     const rows = SKILL_AREAS.map((area) => `| \`${area.id}\` | ${area.title}: ${area.summary} |`).join('\n');
     return `---
 name: ${SKILL_NAME}
-description: What Very Happy can do and how to operate it from an agent (sessions, terminals, projects, teams, automations, Issues and todos, accounts, machines, sharing, notifications, panels, settings). Use when asked about or asked to change Very Happy itself.
+description: What Very Happy can do and how to operate it from an agent (sessions, terminals, projects, teams, automations, Issues and todos, accounts, machines, sharing, artifacts, notifications, panels, settings). Use when asked about or asked to change Very Happy itself.
 ---
 
 # Very Happy
