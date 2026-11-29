@@ -36,10 +36,10 @@ export function truncateUtf8(value: string, max: number): { content: string; tru
 }
 
 /** Lead (B-994c): agents must know up front that only this machine's artifacts take new versions. */
-export const ARTIFACT_MACHINE_NOTE = 'New versions (artifact_id) work only for artifacts published from this machine; for any other artifact a new one is created and the receipt says so.';
+export const ARTIFACT_MACHINE_NOTE = 'artifact_id adds a version to any artifact only on a machine that holds the account key (legacy login or agent.key); elsewhere only to artifacts published from this machine, and for any other a new artifact is created and the receipt says so.';
 
-export function publishText(receipt: AgentArtifactPublishReceipt & { replacedArtifactId?: string }): string {
-    const lines = [`Published "${receipt.title}" v${receipt.version} (${KIND_LABEL[receipt.kind] ?? receipt.kind}, ${formatSize(receipt.sizeBytes)}). Artifact id ${receipt.artifactId}. Only the user can share it. Later versions: artifact_id ${receipt.artifactId}, from this machine only.`];
+export function publishText(receipt: AgentArtifactPublishReceipt & { replacedArtifactId?: string; updatesAnyArtifact?: boolean }): string {
+    const lines = [`Published "${receipt.title}" v${receipt.version} (${KIND_LABEL[receipt.kind] ?? receipt.kind}, ${formatSize(receipt.sizeBytes)}). Artifact id ${receipt.artifactId}. Only the user can share it. ${receipt.updatesAnyArtifact ? `Later versions: artifact_id ${receipt.artifactId} (this machine can update any of the account's artifacts).` : `Later versions: artifact_id ${receipt.artifactId}; this machine can only update artifacts published from it.`}`];
     if (receipt.replacedArtifactId) lines.push(`Artifact ${receipt.replacedArtifactId} was created on another device and cannot be updated from this machine, so this is a NEW artifact; publish later versions with artifact_id ${receipt.artifactId}.`);
     if (receipt.prunedVersions.length) lines.push(`Old versions removed (only the latest ${AGENT_ARTIFACT_LIMITS.versionsKept} are kept): ${receipt.prunedVersions.join(', ')}.`);
     return lines.join('\n');
@@ -57,7 +57,7 @@ export function createArtifactToolExecutor(context: () => Promise<ArtifactContex
                     ...(typeof args.artifact_id === 'string' ? { artifactId: args.artifact_id } : {}),
                     ...(typeof args.kind === 'string' ? { kind: args.kind as AgentArtifactKind } : {}),
                 }, ctx);
-                const { replacedArtifactId: _replaced, ...receipt } = result;
+                const { replacedArtifactId: _replaced, updatesAnyArtifact: _any, ...receipt } = result;
                 return { content: [{ type: 'text', text: publishText(result) }], structuredContent: receipt satisfies AgentArtifactPublishReceipt, isError: false };
             }
             if (name === 'artifact_get') {

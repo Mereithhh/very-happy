@@ -73,7 +73,7 @@ describe('B-994c artifact tools on every harness', () => {
         expect(httpSnapshot).toMatchSnapshot();
         expect((httpSnapshot as unknown[]).length).toBe(3);
         // Lead: the agent learns before publishing that only this machine's artifacts take new versions.
-        expect((tools as ListedTool[]).find(t => t.name === 'artifact_publish')!.description).toContain('only for artifacts published from this machine');
+        expect((tools as ListedTool[]).find(t => t.name === 'artifact_publish')!.description).toContain('only on a machine that holds the account key (legacy login or agent.key); elsewhere only to artifacts published from this machine');
         for (const name of AGENT_ARTIFACT_TOOL_NAMES) expect(server.toolNames).toContain(name);
         const patch = updateMetadata.mock.calls.map(([fn]) => fn({ capabilities: [] })).find((m: { capabilities: string[] }) => m.capabilities.includes(AGENT_ARTIFACT_SESSION_CAPABILITY));
         expect(patch).toBeTruthy();
@@ -84,7 +84,7 @@ describe('B-994c artifact tools on every harness', () => {
         expect(res.isError).toBe(false);
         const receipt = AgentArtifactPublishReceiptSchema.parse(res.structuredContent);
         expect(receipt).toMatchObject({ version: 1, title: 'Report', kind: 'html', created: true });
-        expect((res.content as Array<{ text: string }>)[0].text).toMatch(/^Published "Report" v1 \(HTML, 26 B\)\. Artifact id .+\. Only the user can share it\. Later versions: artifact_id .+, from this machine only\.$/);
+        expect((res.content as Array<{ text: string }>)[0].text).toMatch(/^Published "Report" v1 \(HTML, 26 B\)\. Artifact id .+\. Only the user can share it\. Later versions: artifact_id .+; this machine can only update artifacts published from it\.$/);
         // Linked to this session; the agent flavor is in the encrypted header only.
         expect(fake.artifacts.get(receipt.artifactId)!.summary.sessionId).toBe('b994c-session');
         const denied = await http.callTool({ name: 'artifact_publish', arguments: { path: '.env' } });

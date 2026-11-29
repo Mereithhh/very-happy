@@ -148,6 +148,22 @@ describe('B-994c publish → new version → get → list', () => {
         expect(result.replacedArtifactId).toBeUndefined();
     });
 
+    it('Lead: agent.key of the same account opens another machine\'s DEK; a mismatching one falls back to a new artifact', async () => {
+        const first = await publishArtifact({ path: 'report.html' }, ctx);
+        const dataKeyCreds = { token: 't', encryption: { type: 'dataKey' as const, publicKey: account.publicKey, machineKey: new Uint8Array(32) } };
+        // Machine B: dataKey login + agent.key whose content public key matches the account.
+        const matching = context({ keyCachePath: join(dir, 'b-home', 'keys.json'), keys: artifactKeyMaterial(dataKeyCreds, () => ({ contentKeyPair: account })) });
+        const updated = await publishArtifact({ path: 'report.html', artifactId: first.artifactId }, matching);
+        expect(updated).toMatchObject({ artifactId: first.artifactId, version: 2, updatesAnyArtifact: true });
+        expect(updated.replacedArtifactId).toBeUndefined();
+        // Machine C: agent.key of ANOTHER account → not used; only this machine's artifacts can be updated.
+        const foreign = context({ keyCachePath: join(dir, 'c-home', 'keys.json'), keys: artifactKeyMaterial(dataKeyCreds, () => ({ contentKeyPair: tweetnacl.box.keyPair() })) });
+        expect(foreign.keys.contentSecretKey).toBeNull();
+        const fallback = await publishArtifact({ path: 'report.html', artifactId: first.artifactId }, foreign);
+        expect(fallback).toMatchObject({ version: 1, created: true, replacedArtifactId: first.artifactId, updatesAnyArtifact: false });
+        expect(fake.artifacts.get(first.artifactId)!.summary.latestVersion).toBe(2);
+    });
+
     it('artifactKeyMaterial: legacy derives the pair; dataKey uses agent.key only when it is the same account', () => {
         const secret = new Uint8Array(32).fill(7);
         const legacy = artifactKeyMaterial({ token: 't', encryption: { type: 'legacy', secret } });

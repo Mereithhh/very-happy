@@ -179,9 +179,15 @@ export type PublishInput = { path: string; title?: string; artifactId?: string; 
 export type PublishResult = AgentArtifactPublishReceipt & {
     /** Set when artifact_id could not be opened on this machine and a new artifact was published instead. */
     replacedArtifactId?: string;
+    /** This machine holds the account content key (legacy login or same-account agent.key): it can version any artifact. */
+    updatesAnyArtifact?: boolean;
 };
 
 export async function publishArtifact(input: PublishInput, ctx: ArtifactContext): Promise<PublishResult> {
+    return { ...(await publishArtifactInner(input, ctx)), updatesAnyArtifact: ctx.keys.contentSecretKey !== null };
+}
+
+async function publishArtifactInner(input: PublishInput, ctx: ArtifactContext): Promise<PublishResult> {
     const file = await loadArtifactFile(input.path, { cwd: ctx.cwd, kind: input.kind, home: ctx.home });
     try {
         if (input.artifactId) {
