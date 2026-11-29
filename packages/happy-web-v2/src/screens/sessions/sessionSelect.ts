@@ -11,6 +11,7 @@
  * the evening wrap-up automation posts) and forbids `session_wrapup`; only what the owner ticks on that card is
  * wrapped up (`wrapup_selected`).
  */
+import type { AskMainAgentRequest, MainAgentRef } from '@/assistant/askMainAgent';
 import { create } from 'zustand';
 
 export type PickedSession = { id: string; title: string };
@@ -51,18 +52,39 @@ function listLines(picked: readonly PickedSession[], zh: boolean): string {
     return picked.map((p) => (zh ? `- 「${oneLine(p.title) || '未命名'}」（${p.id}）` : `- "${oneLine(p.title) || 'Untitled'}" (${p.id})`)).join('\n');
 }
 
+function summarizeHead(n: number, zh: boolean): string {
+    return zh
+        ? `请总结这 ${n} 个会话：用 session_read 看一下，各写一两句现在到哪了、有没有卡住或在等我的事。`
+        : `Summarize these ${n} sessions: read each with session_read and say in a line or two where it stands and whether it is stuck or waiting on me.`;
+}
+
+function wrapupHead(n: number, zh: boolean): string {
+    return zh
+        ? `请帮我收尾这 ${n} 个会话：先用 session_read 看一下各自的状态，再调用一次 wrapup_suggest，给每个会话写一句理由，发一张收尾勾选卡。不要自己调用 session_wrapup，等我在卡上勾选后再收尾。`
+        : `Help me wrap up these ${n} sessions: read each with session_read, then call wrapup_suggest once with a one-line reason per session to post one wrap-up checklist card. Do not call session_wrapup yourself; wait until I tick them on the card.`;
+}
+
 /** Pure: the 「总结」 prompt. */
 export function summarizePrompt(picked: readonly PickedSession[], zh: boolean): string {
-    const head = zh
-        ? `请总结这 ${picked.length} 个会话：用 session_read 看一下，各写一两句现在到哪了、有没有卡住或在等我的事。`
-        : `Summarize these ${picked.length} sessions: read each with session_read and say in a line or two where it stands and whether it is stuck or waiting on me.`;
-    return `${head}\n${listLines(picked, zh)}`;
+    return `${summarizeHead(picked.length, zh)}\n${listLines(picked, zh)}`;
 }
 
 /** Pure: the 「收尾」 prompt — one checklist card, nothing wrapped up until the owner ticks it. */
 export function wrapupPrompt(picked: readonly PickedSession[], zh: boolean): string {
-    const head = zh
-        ? `请帮我收尾这 ${picked.length} 个会话：先用 session_read 看一下各自的状态，再调用一次 wrapup_suggest，给每个会话写一句理由，发一张收尾勾选卡。不要自己调用 session_wrapup，等我在卡上勾选后再收尾。`
-        : `Help me wrap up these ${picked.length} sessions: read each with session_read, then call wrapup_suggest once with a one-line reason per session to post one wrap-up checklist card. Do not call session_wrapup yourself; wait until I tick them on the card.`;
-    return `${head}\n${listLines(picked, zh)}`;
+    return `${wrapupHead(picked.length, zh)}\n${listLines(picked, zh)}`;
+}
+
+/** B-990: the picked sessions as askMainAgent refs (`session:<id>`, the title as one plain line). */
+export function pickedRefs(picked: readonly PickedSession[], zh: boolean): MainAgentRef[] {
+    return picked.map((p) => ({ kind: 'session', id: p.id, label: oneLine(p.title) || (zh ? '未命名' : 'Untitled') }));
+}
+
+/** B-990: 「让主 agent 总结」 as an askMainAgent request — the question, the sessions as refs. */
+export function summarizeAsk(picked: readonly PickedSession[], zh: boolean): AskMainAgentRequest {
+    return { prompt: summarizeHead(picked.length, zh), refs: pickedRefs(picked, zh) };
+}
+
+/** B-990: 「交给主 agent 收尾」 as an askMainAgent request. */
+export function wrapupAsk(picked: readonly PickedSession[], zh: boolean): AskMainAgentRequest {
+    return { prompt: wrapupHead(picked.length, zh), refs: pickedRefs(picked, zh) };
 }

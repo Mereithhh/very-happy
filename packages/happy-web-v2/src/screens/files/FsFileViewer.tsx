@@ -38,6 +38,7 @@ import { SpreadsheetPreview } from './SpreadsheetPreview';
 import { HtmlPreviewFrame } from './HtmlPreviewFrame';
 import { fsFailureText } from './fsFailureText';
 import { DownloadFeedback, FileDownloadAction } from './FileDownloadAction';
+import { FileAskMainAgent } from '@/assistant/askMainAgentEntries';
 import { useFileDownload } from './useFileDownload';
 import { consumeDownloadIntent, useDownloadIntent } from './downloadIntent';
 import { useMachine, useSession, useSessionMessages } from '@/sync/storage';
@@ -410,6 +411,8 @@ function FsFileViewerContent({ machineId, path, onClose, fullscreen, onToggleFul
                 {state.phase === 'text' && !state.truncated && <CopyButton icon={ClipboardCopy} text={state.text} label={zh ? '复制文件内容' : 'Copy file contents'} showLabel className="fsb-iconbtn fsb-copy-content" size={14}/>}
                 <button type="button" className="fsb-iconbtn" disabled={downloading} onClick={() => void download()} title={zh ? '下载文件' : 'Download file'} aria-label={zh ? '下载文件' : 'Download file'}>{downloading ? <Spinner size={14}/> : <Download size={14}/>}</button>
                 {onPin && <button type="button" className="fsb-iconbtn" onClick={onPin} title={zh ? '固定到侧边栏' : 'Pin to side panel'} aria-label={zh ? '固定到侧边栏' : 'Pin to side panel'}><PanelRightOpen size={14}/></button>}
+                {/* B-990 */}
+                <FileAskMainAgent machineId={machineId} path={path} sessionId={sessionId} />
                 <CopyButton text={path} label={t('fsBrowser.copyPath')} className="fsb-iconbtn" size={14} />
                 <button
                     type="button"

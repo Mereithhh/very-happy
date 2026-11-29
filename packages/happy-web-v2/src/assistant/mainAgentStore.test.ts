@@ -6,7 +6,7 @@ const kvMutate = vi.fn();
 vi.mock('@/sync/apiKv', () => ({ kvGet: (...a: unknown[]) => kvGet(...a), kvMutate: (...a: unknown[]) => kvMutate(...a) }));
 
 import { decodeKvJson, encodeKvJson, MAIN_AGENT_CONFIG_KEY, MAIN_AGENT_POINTER_KEY } from './mainAgent';
-import { loadMainAgentConfig, mainAgentDockShowing, openMainAgent, toggleMainAgent, refreshMainAgentPointer, saveMainAgentConfig, useMainAgentStore, writeMainAgentPointer } from './mainAgentStore';
+import { askMainAgent, loadMainAgentConfig, mainAgentDockShowing, openMainAgent, toggleMainAgent, refreshMainAgentPointer, saveMainAgentConfig, useMainAgentStore, writeMainAgentPointer } from './mainAgentStore';
 
 const creds = { token: 't', secret: 's' } as never;
 
@@ -74,6 +74,14 @@ describe('mainAgentStore', () => {
         expect(useMainAgentStore.getState().openRequest).toBe(before + 1);
         expect(useMainAgentStore.getState().takePendingDraft()).toEqual({ text: 'hi', send: true });
         expect(useMainAgentStore.getState().takePendingDraft()).toBeNull();
+    });
+
+    it('B-990 askMainAgent: opens with question + refs as a draft that is not sent', () => {
+        const before = useMainAgentStore.getState().openRequest;
+        const d = askMainAgent({ prompt: 'why?', refs: [{ kind: 'run', id: 'r1', label: 'nightly' }, { kind: 'run', id: 'r1' }] }, 'en');
+        expect(useMainAgentStore.getState().openRequest).toBe(before + 1);
+        expect(d).toEqual({ text: 'why?\n\nReferences:\n- Automation run run:r1 (nightly)', send: false, refs: [{ kind: 'run', id: 'r1', label: 'nightly' }] });
+        expect(useMainAgentStore.getState().takePendingDraft()).toEqual(d);
     });
 
     it('B-923 toggle: closes a showing column, otherwise asks to open (persisted per device)', () => {
