@@ -112,6 +112,9 @@ function FireCard({ name }: { name: string }) {
   );
 }
 
+// B-990: a failed run row offers 「让主 agent 查」 (run id, automation name, error)
+import { RunAskMainAgent } from '@/assistant/askMainAgentEntries';
+
 function RunRow({
   run,
   now,
@@ -170,7 +173,13 @@ function RunRow({
                 <X size={13} /> {t('automations.cancelRun')}
               </button>
             )}
+            <RunAskMainAgent run={run} />
           </div>
+        </div>
+      )}
+      {!run.needsAttention && run.status === 'failed' && (
+        <div className="au-run-attn-actions">
+          <RunAskMainAgent run={run} />
         </div>
       )}
       {!run.needsAttention && isRunOpen(run.status) && (

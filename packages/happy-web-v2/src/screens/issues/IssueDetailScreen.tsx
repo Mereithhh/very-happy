@@ -30,6 +30,7 @@ import { AssigneeDialog, priorityOptions, projectOptions, statusOptions } from '
 import { confirmReturn } from './IssueDecisions';
 import { useIssuesCopy, type IssuesCopy } from './issuesCopy';
 import { issueErrorText } from './issueErrors';
+import { IssueAskMainAgent } from '@/assistant/askMainAgentEntries';
 import './issues.css';
 
 export function IssueDetailScreen() {
@@ -73,7 +74,10 @@ function IssueDetail({ issue, comments, children }: { issue: IssueView; comments
         <main className="is-screen is-detail" data-testid="issue-detail" data-issue={issue.key}>
             <header className="is-head">
                 <div className="vh-back-row"><BackButton /><span className="is-key mono">{issue.key}</span><StatusGlyph status={issue.status} /><span className="is-muted">{copy.statuses[issue.status] ?? issue.status}</span></div>
-                <ActionDropdownMenu items={menu}><button type="button" className="is-icon-btn" aria-label={copy.more} title={copy.more}><MoreHorizontal size={16} /></button></ActionDropdownMenu>
+                <span className="is-head-actions">
+                    <IssueAskMainAgent issue={issue} />
+                    <ActionDropdownMenu items={menu}><button type="button" className="is-icon-btn" aria-label={copy.more} title={copy.more}><MoreHorizontal size={16} /></button></ActionDropdownMenu>
+                </span>
             </header>
             <TitleEditor issue={issue} copy={copy} />
             {issue.status === 'in_review' && (

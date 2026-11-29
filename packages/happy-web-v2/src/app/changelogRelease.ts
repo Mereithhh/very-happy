@@ -174,6 +174,14 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
     itemKeys: ['changelog.releases.nov29f.approve', 'changelog.releases.nov29f.select', 'changelog.releases.nov29f.fixes'],
   },
   {
+    id: '2026-11-29-ask-main-agent',
+    date: '2026-11-29',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.nov29d.title',
+    summaryKey: 'changelog.releases.nov29d.summary',
+    itemKeys: ['changelog.releases.nov29d.entries', 'changelog.releases.nov29d.draft', 'changelog.releases.nov29d.file'],
+  },
+  {
     id: '2026-11-29-automation-failure-wakes',
     cliVersion: '0.2.235',
     date: '2026-11-29',

@@ -25,6 +25,8 @@ export interface MainAgentCopy {
     permissionOpen: string;
     enableTitle: string;
     enableBody: string;
+    /** B-990: a hand-over is waiting for the main agent to be enabled */
+    heldDraft: string;
     enableMachine: string;
     recommended: string;
     enable: string;
@@ -88,6 +90,7 @@ const zh: MainAgentCopy = {
     permissionOpen: '去批准',
     enableTitle: '还没有主 agent',
     enableBody: '主 agent 是整个账号唯一的一个常驻会话，跑在一台机器上。选一台常在线的机器启用。',
+    heldDraft: '你要交给主 agent 的内容已经留好了：启用后会填进输入框，改好再发。',
     enableMachine: '运行在',
     recommended: '推荐',
     enable: '启用',
@@ -150,6 +153,7 @@ const en: MainAgentCopy = {
     permissionOpen: 'Review',
     enableTitle: 'No main agent yet',
     enableBody: 'The main agent is the one always-on session for your whole account, running on one machine. Pick a machine that stays online.',
+    heldDraft: 'What you handed over is kept: once the main agent is enabled it goes into the composer for you to edit and send.',
     enableMachine: 'Run on',
     recommended: 'Recommended',
     enable: 'Enable',

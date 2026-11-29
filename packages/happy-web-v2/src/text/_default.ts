@@ -3771,6 +3771,13 @@ export const en = {
                 select: 'In the session list, choose “Select multiple…” from a session\'s ⋯ menu, tick the sessions, then “Ask main agent to summarize” or “Hand wrap-up to main agent”. The request is put in the main agent\'s box for you to send; wrap-up comes back as a checklist card and only the sessions you tick are wrapped up.',
                 fixes: 'A wake-up folds only when the main agent used Very Happy\'s own lookups or Read / Grep / Glob, never a same-named tool of another server; a well-formed system notice shows as a card only when the daemon sent it.',
             },
+            nov29d: {
+                title: 'Hand things to the main agent from where you are',
+                summary: 'A Briefing-board card, a failed automation run, an issue, a team page, a page you opened from a notification and a file preview each have a button that opens the main agent with a ready-made question and the ids it is about.',
+                entries: 'Board card: “Hand to main agent”. Failed run: “Ask main agent why”, with the automation name and error. Issue: “Let main agent plan it”. Team page: “Ask main agent about this team”. After a notification tap, a bar at the top: “Ask main agent what this is”. File preview: the main agent button next to copy path.',
+                draft: 'Nothing is sent for you: the question goes into the main agent\'s input box, below anything you had not sent yet, so you can edit it first. Without a main agent yet, it waits on the enable page and appears once you enable one.',
+                file: 'A file on another computer than the main agent\'s says so in the question, since the main agent cannot read it there. No CLI update needed.',
+            },
             nov29c: {
                 title: 'A failing automation wakes the main agent once, not every run',
                 summary: 'An automation that keeps failing used to wake the main agent on every failed run. Now one run of failures wakes it once; later failures only add to the count, and the morning brief lists them per automation.',
