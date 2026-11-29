@@ -19,6 +19,8 @@ import { CLIPBOARD_TOOL_NAME } from '@/clipboard/limits';
 import { PREVIEW_TOOL_NAME, REPORT_PROGRESS_TOOL_NAME } from '@/claude/utils/agentGuidance';
 import { REQUEST_HUMAN_TOOL_NAME } from '@/claude/utils/requestHuman';
 import { TERMINAL_TITLE_TOOL_NAME } from '@/commands/mcpToolSurface';
+import { AGENT_ARTIFACT_TOOL_NAMES } from '@/artifacts/tools';
+import { ARTIFACT_HELP } from '@/commands/artifact';
 
 const SRC = join(__dirname, '..');
 const corpus = () => [renderSkill(), ...SKILL_AREAS.map((area) => renderReference(area.id)!)].join('\n');
@@ -28,7 +30,7 @@ export function topLevelCommands(mainSource: string): string[] {
     return [...new Set([...mainSource.matchAll(/subcommand === '([a-z][a-z-]*)'/g)].map((match) => match[1]))].sort();
 }
 /** Aliases that dispatch to the same handler; documenting either spelling covers both. */
-const ALIASES: Record<string, string> = { accounts: 'account', issues: 'issue', session: 'sessions', plugins: 'plugin' };
+const ALIASES: Record<string, string> = { accounts: 'account', issues: 'issue', session: 'sessions', plugins: 'plugin', artifacts: 'artifact' };
 /** Not a capability (prints "Bye!"). Anything else added to main.ts must be documented. */
 const HIDDEN = new Set(['bye']);
 
@@ -46,7 +48,7 @@ function agentToolNames(): string[] {
     return [...new Set([
         ...TEAM_TOOL_NAMES, ...AUTOMATION_TOOL_NAMES, ...ISSUE_TOOL_NAMES, ...PROJECT_TOOL_NAMES, ...SESSION_PEER_TOOL_NAMES,
         ...OWNER_BOARD_TOOL_NAMES, ...ASSISTANT_TOOL_NAMES, CLIPBOARD_TOOL_NAME, PREVIEW_TOOL_NAME, REPORT_PROGRESS_TOOL_NAME,
-        REQUEST_HUMAN_TOOL_NAME, TERMINAL_TITLE_TOOL_NAME, ...literal,
+        REQUEST_HUMAN_TOOL_NAME, TERMINAL_TITLE_TOOL_NAME, ...AGENT_ARTIFACT_TOOL_NAMES, ...literal,
     ])].sort();
 }
 
@@ -92,7 +94,9 @@ describe('B-917 very-happy skill coverage (CI guard against a stale skill)', () 
     it('maps every area exactly once and links todos to the official todo skill', () => {
         const ids = SKILL_AREAS.map((area) => area.id);
         expect(new Set(ids).size).toBe(ids.length);
-        for (const id of ['sessions', 'terminals', 'projects', 'teams', 'automations', 'issues-todos', 'accounts-models', 'machines-daemon', 'sharing', 'notifications-attention', 'panels', 'plugins', 'settings']) expect(ids).toContain(id);
+        for (const id of ['sessions', 'terminals', 'projects', 'teams', 'automations', 'issues-todos', 'accounts-models', 'machines-daemon', 'sharing', 'artifacts', 'notifications-attention', 'panels', 'plugins', 'settings']) expect(ids).toContain(id);
+        // B-994c: `very-happy skill artifact` finds the page too.
+        expect(renderReference('artifact')).toBe(renderReference('artifacts'));
         for (const id of ids) expect(renderSkill()).toContain(`| \`${id}\` |`);
         expect(renderReference('issues-todos')).toContain('`very-happy todo skill`');
         expect(renderReference('nope')).toBeNull();
@@ -105,7 +109,7 @@ describe('B-917 very-happy skill coverage (CI guard against a stale skill)', () 
     });
 
     it('uses only flags that the command help documents', () => {
-        const helps: Record<string, string> = { auto: AUTO_HELP, issue: ISSUE_HELP, todo: TODO_HELP, account: ACCOUNT_HELP, sessions: SESSIONS_HELP };
+        const helps: Record<string, string> = { auto: AUTO_HELP, issue: ISSUE_HELP, todo: TODO_HELP, account: ACCOUNT_HELP, sessions: SESSIONS_HELP, artifact: ARTIFACT_HELP };
         const problems: string[] = [];
         for (const span of corpus().matchAll(/`very-happy ([a-z-]+)([^`]*)`/g)) {
             const help = helps[span[1]];

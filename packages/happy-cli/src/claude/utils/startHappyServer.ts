@@ -1,5 +1,6 @@
 import { registerProjectTools, createProjectToolExecutor, PROJECT_TOOL_NAMES } from '@/projects/tools';
 import { registerIssueTools, createIssueToolExecutor, ISSUE_TOOL_NAMES } from '@/issues/tools';
+import { AGENT_ARTIFACT_TOOL_NAMES, createArtifactToolExecutor, registerArtifactTools, sessionArtifactContext } from '@/artifacts/tools';
 import { registerIdleRestartTool, idleRestartToolResult, IDLE_RESTART_TOOL_NAMES } from '@/sessions/idleRestartTool';
 import { requestIdleRestartViaDaemon } from '@/daemon/controlClient';
 import { PiContextReportSchema, type PiContextReport } from '@/agent/acp/piContextUsage';
@@ -42,7 +43,7 @@ import { readSettings } from "@/persistence";
 import { getSessionNotificationBody } from "@/api/pushNotifications";
 import { checkPreviewPath } from "./previewPath";
 import { checkPreviewTarget } from "./downloadTarget";
-import { ATTENTION_SESSION_CAPABILITY, WRAPUP_SESSION_CAPABILITY } from "@slopus/happy-wire";
+import { AGENT_ARTIFACT_SESSION_CAPABILITY, ATTENTION_SESSION_CAPABILITY, WRAPUP_SESSION_CAPABILITY } from "@slopus/happy-wire";
 import { sharedAttentionClient } from "@/attention/client";
 import { attachLeadBoard, createLeadBoard, resolveTeamLead } from "@/attention/leadBoard";
 import { OWNER_BOARD_TOOL_NAMES, registerOwnerBoardTools } from "@/attention/tools";
@@ -168,6 +169,12 @@ function createMcpServer(handlers: HappyMcpHandlers, options?: StartHappyServerO
     }), replaced);
     // B-874: issue_get / issue_update / issue_comment / issue_list — always registered; "issue_not_bound" outside an issue run.
     if (client) registerIssueTools(mcp, createIssueToolExecutor(() => client.sessionId), replaced);
+    // B-994c: artifact_publish / artifact_get / artifact_list — publish to the account, card in this session.
+    if (client) registerArtifactTools(mcp, createArtifactToolExecutor(sessionArtifactContext({
+        sessionId: () => client.sessionId,
+        cwd: () => client.getMetadata?.()?.path || process.cwd(),
+        agent: () => client.getMetadata?.()?.flavor ?? undefined,
+    })));
     // B-911: the agent asks the daemon to restart its own session once idle (the daemon matches this wrapper's pid).
     // B-924f: owner_only tools go through the gate as well (taint check in the owner's turn; dispatchGate.ts).
     if (client) registerIdleRestartTool(dispatchRegistrar, async () => idleRestartToolResult(await requestIdleRestartViaDaemon(client.sessionId, process.pid)));
@@ -604,6 +611,9 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
         });
     });
 
+    // B-994c: every session served here has the artifact_* tools (createMcpServer registers them with a client).
+    client.updateMetadata?.(metadata => ({ ...metadata, capabilities: [...new Set([...(metadata.capabilities ?? []), AGENT_ARTIFACT_SESSION_CAPABILITY])] }));
+
     const adoptionEnabled = !process.env.VH_TEAM_SCOPE_FILE;
     if (adoptionEnabled) {
         client.rpcHandlerManager.registerHandler('teams-adopt', createTeamAdoption(client.sessionId));
@@ -627,6 +637,7 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
             ...SESSION_PEER_TOOL_NAMES,
             ...PROJECT_TOOL_NAMES,
             ...ISSUE_TOOL_NAMES,
+            ...AGENT_ARTIFACT_TOOL_NAMES,
             ...IDLE_RESTART_TOOL_NAMES,
             ...WRAPUP_TOOL_NAMES,
             // Auto-allow only; the tools themselves appear for a lead on a board server.

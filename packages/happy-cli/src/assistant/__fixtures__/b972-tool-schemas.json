@@ -1,5 +1,83 @@
 {
  "main": {
+  "artifact_get": {
+   "type": "object",
+   "properties": {
+    "artifact_id": {
+     "type": "string",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+     "description": "Artifact id"
+    },
+    "version": {
+     "description": "A retained version (latest 20); default latest",
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 9007199254740991
+    },
+    "cursor": {
+     "description": "Continue a truncated answer: pass the cursor named in its \"[truncated: … cursor=…]\" line",
+     "type": "string",
+     "maxLength": 16
+    }
+   },
+   "required": [
+    "artifact_id"
+   ],
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "artifact_list": {
+   "type": "object",
+   "properties": {
+    "session_only": {
+     "description": "Only artifacts published from this session (default true)",
+     "type": "boolean"
+    },
+    "cursor": {
+     "description": "Continue a truncated answer: pass the cursor named in its \"[truncated: … cursor=…]\" line",
+     "type": "string",
+     "maxLength": 16
+    }
+   },
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "artifact_publish": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 4096,
+     "description": "File to publish, relative to the session working directory"
+    },
+    "title": {
+     "description": "Name, not a sentence. Defaults to the file name; kept on later versions unless given",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "artifact_id": {
+     "description": "Publish a new version of this artifact",
+     "type": "string",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "kind": {
+     "description": "Override the kind inferred from the extension",
+     "type": "string",
+     "enum": [
+      "html",
+      "markdown",
+      "svg",
+      "image"
+     ]
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
   "automation_ack": {
    "type": "object",
    "properties": {
@@ -3009,6 +3087,74 @@
   }
  },
  "normal": {
+  "artifact_get": {
+   "type": "object",
+   "properties": {
+    "artifact_id": {
+     "type": "string",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+     "description": "Artifact id"
+    },
+    "version": {
+     "description": "A retained version (latest 20); default latest",
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 9007199254740991
+    }
+   },
+   "required": [
+    "artifact_id"
+   ],
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "artifact_list": {
+   "type": "object",
+   "properties": {
+    "session_only": {
+     "description": "Only artifacts published from this session (default true)",
+     "type": "boolean"
+    }
+   },
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "artifact_publish": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 4096,
+     "description": "File to publish, relative to the session working directory"
+    },
+    "title": {
+     "description": "Name, not a sentence. Defaults to the file name; kept on later versions unless given",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "artifact_id": {
+     "description": "Publish a new version of this artifact",
+     "type": "string",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "kind": {
+     "description": "Override the kind inferred from the extension",
+     "type": "string",
+     "enum": [
+      "html",
+      "markdown",
+      "svg",
+      "image"
+     ]
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
   "automation_ack": {
    "type": "object",
    "properties": {
