@@ -197,13 +197,13 @@ Sharing exposes the user's work to other people. Do not create, widen or revoke 
 An artifact is a page stored (encrypted) in the user's account: they open it from the chat card, the session's 产物 tab or /artifacts on any device, even when this machine is off. Every publish of the same artifact is a new version; the latest 20 are kept.
 
 - Use \`artifact_publish\` for something to hand over: a report, dashboard or small tool to open away from this machine, keep, or share. Use \`open_preview\` just to show a local file now.
-- Iterate on ONE artifact: pass \`artifact_id\` (from the receipt or \`artifact_list\`) for a new version instead of creating another. A machine with the account key (legacy login or \`agent.key\`) can version any artifact; other machines only those they published.
+- Iterate on ONE artifact: pass \`artifact_id\` (from the receipt or \`artifact_list\`) for a new version instead of creating another. Across machines it depends on the account key: a machine that holds it (legacy login, or an \`agent.key\` of the same account) can version any artifact; any other machine only versions artifacts it published itself, and for one published elsewhere it creates a NEW artifact and the receipt says so (use the new id from then on).
 - The page must be self-contained: inline CSS/JS, or scripts from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com, esm.sh. It cannot fetch, submit forms or store data; ≤ 6 MB; usable at phone width.
 - Never put secrets, tokens, internal addresses or personal data in it.
 - It is private. Only the user can create a public link, in the Web; never say it is shared.
-- \`artifact_get\` reads one (content cut at 64 KB); \`artifact_list\` lists this session's (session_only=false: all). Team workers may publish and read; list stays on their session. Agents never delete: deleting is done by the user in the Web.
+- \`artifact_get\` reads one (content cut at 64 KB); \`artifact_list\` lists this session's (session_only=false: all). Team workers may publish and read; list stays on their session. Agents cannot delete artifacts or create links (no tool, no CLI command; the server refuses machine tokens): only the user deletes, in the Web.
 - Without the MCP tools (pi, dsh, a terminal agent): \`very-happy artifact publish <file>\`. Its last line \`artifact: <id> v<n>\` becomes the card in the chat; keep it as the last line of your shell output.
-- Needs CLI 0.2.236 and a server with artifacts; an old server answers "does not support artifacts yet" (nothing is published). Where this machine cannot update an artifact, publish creates a new one and says so.
+- Needs CLI 0.2.235 and a server with artifacts; an old server answers "does not support artifacts yet" (nothing is published).
 
 ## \`very-happy artifact --help\`
 ${block(ARTIFACT_HELP)}`,

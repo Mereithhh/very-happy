@@ -415,6 +415,12 @@ structured parity with Claude.
 - [Projects](docs/projects.md): the sidebar groups sessions by project, project
   sessions start with shared instructions and decisions, and a project page
   shows each session's status; `very-happy spawn --project`.
+- [Artifacts](docs/artifacts.md): an agent publishes an HTML, Markdown, SVG or
+  image file as a page in your account (`artifact_publish` or
+  `very-happy artifact publish`); open it from the chat card, the session's
+  Artifacts tab or `/artifacts` on any device, keep its last 20 versions, and
+  share a revocable public link. Pages render in a sandbox without network
+  access (CLI 0.2.235).
 - One search entry (`Command/Ctrl+K`; `Command/Ctrl+Shift+F` opens the same
   palette) across commands, titles, projects, tags and every online machine's
   conversation history, opening the session on the hit.
@@ -497,8 +503,8 @@ progress. The exact tools deliberately follow the runner:
 
 | Runtime path | MCP tools shipped today |
 |---|---|
-| Base managed Claude session | `change_title`, `copy_to_clipboard`, `open_preview`, `report_progress`, `request_human`, `request_idle_restart` |
-| Managed Codex / Gemini / ACP bridge | `change_title`, `copy_to_clipboard`, `open_preview`, `report_progress`, `request_idle_restart` |
+| Base managed Claude session | `change_title`, `copy_to_clipboard`, `open_preview`, `report_progress`, `request_human`, `request_idle_restart`, `artifact_publish`, `artifact_get`, `artifact_list` |
+| Managed Codex / Gemini / ACP bridge | `change_title`, `copy_to_clipboard`, `open_preview`, `report_progress`, `request_idle_restart`, `artifact_publish`, `artifact_get`, `artifact_list` |
 | Assistant/meta-agent variant additions | `sessions_list`, `session_read`, `session_send`, `session_spawn`, `session_kill`, `session_archive`, `terminals_list`, `terminal_read`, `terminal_send`, `memory_update`, `journal_append` |
 | Main agent (assistant outside a team) additions | `teams_list`, `lead_delegate`, `lead_message`, `issue_list`, `issue_create`, `issue_assign`, `issue_comment`, `todo_list`, `todo_add`, `todo_complete`, `project_list`, `project_context`, `project_note`, `session_wrapup`, `session_handoff`, `session_restart`, `owner_board_*`; every answer capped (write 400 / list 4K / body 8K characters, `cursor` to continue) |
 | User-scoped plain `claude`, after opt-in | `copy_to_clipboard` only |
