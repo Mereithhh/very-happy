@@ -22,7 +22,9 @@ import { useSession, useSessionMessages } from '@/sync/storage';
 import { sync } from '@/sync/sync';
 import { Markdown } from '@/screens/session/Markdown';
 import { suggestionOptionLocalId } from '@slopus/happy-wire';
-import { derivePendingPermission, deriveTranscript } from '@/assistant/assistantView';
+import { derivePendingPermission, deriveTranscript, type TranscriptEntry } from '@/assistant/assistantView';
+import { NoopWakeFold, SystemPromptCard } from '@/screens/session/SystemPromptCard';
+import { groupNoopWakes } from './systemTurns';
 import { hasMainAgentGates, mainAgentDot, mainAgentStatusDot, MAIN_AGENT_OTHER_MACHINE_ERROR, type MainAgentState } from '@/assistant/mainAgent';
 import { mainAgentCopy, type MainAgentCopy } from '@/assistant/mainAgentCopy';
 import { useMainAgentActions } from '@/assistant/useMainAgent';
@@ -238,6 +240,29 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
         setDraft('');
     };
 
+    // B-987: system prompts render as cards; a wake-up the agent only acknowledged folds into one line
+    const rows = useMemo(() => groupNoopWakes(transcript, { live: !!session?.thinking, isActionTool: (e) => !!(e.tool && mainAgentToolView(e.tool)) }), [transcript, session?.thinking]);
+    const renderEntry = (e: TranscriptEntry) => {
+        if (e.role === 'thinking') return null;
+        if (e.role === 'tool') {
+            // B-923: main agent tools render as semantic cards; anything else keeps the generic row
+            const card = e.tool ? mainAgentToolView(e.tool) : null;
+            if (card) return <MainAgentToolCard key={e.id} view={card} mainAgentSessionId={sessionId} />;
+            return e.detail ? (
+                <details key={e.id} className="ma-tool">
+                    <Summary className="ma-tool-summary"><span className="mono">{e.toolName}</span>{e.toolState && e.toolState !== 'completed' && <span className="ma-tool-state">· {e.toolState}</span>}</Summary>
+                    <pre className="ma-tool-body mono">{e.detail}</pre>
+                </details>
+            ) : (
+                <div key={e.id} className="ma-tool"><span className="mono">{e.toolName}</span></div>
+            );
+        }
+        if (e.role === 'user') return e.system
+            ? <div key={e.id} className="ma-system"><SystemPromptCard prompt={e.system} createdAt={e.createdAt} /></div>
+            : <div key={e.id} className="ma-msg" data-role="user">{e.text}</div>;
+        return <div key={e.id} className="ma-msg" data-role="assistant"><Markdown text={e.text} onOption={sendOption} /></div>;
+    };
+
     return (
         <>
             {offlineMachine && <div className="ma-banner" role="status">{copy.offlineBanner(offlineMachine)}</div>}
@@ -251,24 +276,9 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
             <div className="ma-log" role="log" aria-live="polite" ref={logRef}>
                 {!isLoaded && <div className="ma-center"><Spinner size={18} /></div>}
                 {isLoaded && transcript.length === 0 && <p className="ma-empty">{copy.empty}</p>}
-                {transcript.map((e) => {
-                    if (e.role === 'thinking') return null;
-                    if (e.role === 'tool') {
-                        // B-923: main agent tools render as semantic cards; anything else keeps the generic row
-                        const card = e.tool ? mainAgentToolView(e.tool) : null;
-                        if (card) return <MainAgentToolCard key={e.id} view={card} mainAgentSessionId={sessionId} />;
-                        return e.detail ? (
-                            <details key={e.id} className="ma-tool">
-                                <Summary className="ma-tool-summary"><span className="mono">{e.toolName}</span>{e.toolState && e.toolState !== 'completed' && <span className="ma-tool-state">· {e.toolState}</span>}</Summary>
-                                <pre className="ma-tool-body mono">{e.detail}</pre>
-                            </details>
-                        ) : (
-                            <div key={e.id} className="ma-tool"><span className="mono">{e.toolName}</span></div>
-                        );
-                    }
-                    if (e.role === 'user') return <div key={e.id} className="ma-msg" data-role="user">{e.text}</div>;
-                    return <div key={e.id} className="ma-msg" data-role="assistant"><Markdown text={e.text} onOption={sendOption} /></div>;
-                })}
+                {rows.map((row) => row.type === 'noop-wakes'
+                    ? <NoopWakeFold key={row.key} wakes={row.wakes.map((w) => ({ id: w.wake.id, count: w.count, createdAt: w.wake.createdAt, body: [w.wake, ...w.turn].map(renderEntry) }))} />
+                    : renderEntry(row.entry))}
                 {session?.thinking && <div className="ma-thinking" aria-label={copy.statusThinking}><Spinner size={14} /> {copy.statusThinking}</div>}
             </div>
             <form className="ma-composer" onSubmit={(ev) => { ev.preventDefault(); submit(); }}>

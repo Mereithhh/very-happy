@@ -105,6 +105,16 @@ Switch them in **Settings → Main agent** or with
 (off = paused, never deleted). Quiet hours there (set to 00:30–08:30 in the machine's zone on first install) keep the
 main agent's cards on the board without a push.
 
+In the chat, a prompt the system sent — a wake-up, an automation run, a 系统通报
+(system notice) or a Briefing-board choice — shows as a card: one title line, the
+events or the first three lines of your own automation's prompt, and links to the
+sessions it names. **Show the text sent to the agent** unfolds the full prompt
+(the copy button copies all of it). Text quoted from cards, sessions or logs stays
+plain and is tagged **External**. In the main agent's panel, a wake-up it answered
+only with 「已看过，无需处理」 (seen, nothing to do) folds into one line, and
+back-to-back ones merge into one counted line (「3 次主动唤醒，均无需处理」); a message
+of yours or a wake-up with a real answer starts a new count.
+
 Managed Claude, Codex and pi sessions carry the `automation_*` MCP tools
 (`automation_list`, `automation_get`, `automation_create`, `automation_update`,
 `automation_pause`, `automation_resume`, `automation_delete`, `automation_run`,

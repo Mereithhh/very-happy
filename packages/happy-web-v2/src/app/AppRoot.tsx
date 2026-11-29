@@ -302,6 +302,9 @@ const BuiltinToolsHarness = import.meta.env.DEV
 const MainAgentToolsHarness = import.meta.env.DEV
   ? lazy(() => import('@/dev/MainAgentToolsHarness').then((m) => ({ default: m.MainAgentToolsHarness })))
   : null;
+const SystemPromptsHarness = import.meta.env.DEV
+  ? lazy(() => import('@/dev/SystemPromptsHarness').then((m) => ({ default: m.SystemPromptsHarness })))
+  : null;
 const ToolCardsHarness = import.meta.env.DEV
   ? lazy(() => import('@/dev/ToolCardsHarness').then((m) => ({ default: m.ToolCardsHarness })))
   : null;
@@ -385,6 +388,9 @@ export const appRoutes: RouteObject[] = [{ errorElement: <RouteError />, childre
       : []),
     ...(MainAgentToolsHarness
       ? [{ path: '/dev/main-agent-tools', element: <Lazy><MainAgentToolsHarness /></Lazy> }]
+      : []),
+    ...(SystemPromptsHarness
+      ? [{ path: '/dev/system-prompts', element: <Lazy><SystemPromptsHarness /></Lazy> }]
       : []),
     ...(ToolCardsHarness
       ? [{ path: '/dev/tool-cards/:id', element: <Lazy><ToolCardsHarness /></Lazy> }]

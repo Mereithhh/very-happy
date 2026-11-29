@@ -46,6 +46,8 @@ import { presentSharedMessage } from './sharedMessage';
 import { PenLine, Users } from 'lucide-react';
 import './shared.css';
 import { SessionPeerMessageCard } from './SessionPeerMessageCard';
+import { parseSystemPrompt } from './systemPrompt';
+import { SystemPromptCard } from './SystemPromptCard';
 import { AnsweredChip } from './LeadView';
 import { isMirrorSession } from '@/assistant/assistantSession';
 import { composerGate } from '@/app/sessionRestoreRules';
@@ -73,6 +75,10 @@ function UserText({ message, sessionId, attachments }: { message: UserTextMessag
     // daemon's edit-conflict notice — a source card with a link to that session.
     const peerContent = presentSessionPeerMessage(message);
     if (peerContent) return <SessionPeerMessageCard content={peerContent} sessionId={sessionId} createdAt={message.createdAt} footer={cardNote} />;
+    // B-987: a prompt the system sent (wake-up, automation run, 系统通报, board choice) — a card with the
+    // human part on top and the full text folded; recognised by localId / sentFrom + fixed format.
+    const systemPrompt = parseSystemPrompt({ text: message.text, localId: message.localId, sentFrom: message.meta?.sentFrom });
+    if (systemPrompt) return <div className="msg msg--system-prompt" data-message-id={message.id}><SystemPromptCard prompt={systemPrompt} createdAt={message.createdAt} footer={cardNote} /></div>;
     // B-619: a message another person wrote into this (shared) session — an
     // ordinary user bubble with the sender's name above it.
     const shared = presentSharedMessage(message);

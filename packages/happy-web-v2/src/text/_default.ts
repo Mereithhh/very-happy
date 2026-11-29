@@ -3758,6 +3758,12 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            nov29b: {
+                title: 'System prompts in the chat show as cards',
+                summary: 'Wake-ups, automation runs, system notices and Briefing-board choices sent into a chat no longer fill the screen as long messages: each is a card with what happened and links to the sessions it names.',
+                cards: 'The full text sent to the agent is one click away, with a copy button. Text quoted from cards or sessions stays plain and is marked External. Your own automation\'s card shows the first three lines of its prompt.',
+                fold: 'In the main agent, a wake-up it answered only with “seen, nothing to do” folds into one line, and several in a row merge into one line with a count; open it to see each one.',
+            },
             nov29a: {
                 title: 'Teams can run up to 32 tasks in parallel',
                 summary: 'The parallel task limit in team settings now goes up to 32 (was 16), the same as the most members a team can have.',
