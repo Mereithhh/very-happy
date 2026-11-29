@@ -89,6 +89,7 @@ export function forgetCachedArtifactDek(artifactId: string, path: string = artif
     delete cache.keys[artifactId];
     const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
     writeFileSync(tmp, JSON.stringify(cache), { mode: 0o600 });
+    chmodSync(tmp, 0o600);
     renameSync(tmp, path);
 }
 

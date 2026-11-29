@@ -35,8 +35,11 @@ export function truncateUtf8(value: string, max: number): { content: string; tru
     return { content: bytes.subarray(0, end).toString('utf8'), truncated: true };
 }
 
+/** Lead (B-994c): agents must know up front that only this machine's artifacts take new versions. */
+export const ARTIFACT_MACHINE_NOTE = 'New versions (artifact_id) work only for artifacts published from this machine; for any other artifact a new one is created and the receipt says so.';
+
 export function publishText(receipt: AgentArtifactPublishReceipt & { replacedArtifactId?: string }): string {
-    const lines = [`Published "${receipt.title}" v${receipt.version} (${KIND_LABEL[receipt.kind] ?? receipt.kind}, ${formatSize(receipt.sizeBytes)}). Artifact id ${receipt.artifactId}. Only the user can share it.`];
+    const lines = [`Published "${receipt.title}" v${receipt.version} (${KIND_LABEL[receipt.kind] ?? receipt.kind}, ${formatSize(receipt.sizeBytes)}). Artifact id ${receipt.artifactId}. Only the user can share it. Later versions: artifact_id ${receipt.artifactId}, from this machine only.`];
     if (receipt.replacedArtifactId) lines.push(`Artifact ${receipt.replacedArtifactId} was created on another device and cannot be updated from this machine, so this is a NEW artifact; publish later versions with artifact_id ${receipt.artifactId}.`);
     if (receipt.prunedVersions.length) lines.push(`Old versions removed (only the latest ${AGENT_ARTIFACT_LIMITS.versionsKept} are kept): ${receipt.prunedVersions.join(', ')}.`);
     return lines.join('\n');
@@ -90,7 +93,7 @@ export function registerArtifactTools(server: AssistantToolRegistrar, execute: A
     for (const name of AGENT_ARTIFACT_TOOL_NAMES) {
         const spec = AGENT_ARTIFACT_TOOL_SCHEMAS[name];
         server.registerTool(name, {
-            description: spec.description, title: spec.title, inputSchema: spec.inputSchema,
+            description: name === 'artifact_publish' ? `${spec.description} ${ARTIFACT_MACHINE_NOTE}` : spec.description, title: spec.title, inputSchema: spec.inputSchema,
             annotations: { readOnlyHint: spec.readOnly, idempotentHint: spec.readOnly, openWorldHint: false, destructiveHint: false },
         }, async (args: any) => {
             try { return await execute(name, args ?? {}); }

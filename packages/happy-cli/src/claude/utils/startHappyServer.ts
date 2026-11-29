@@ -612,7 +612,7 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
     });
 
     // B-994c: every session served here has the artifact_* tools (createMcpServer registers them with a client).
-    client.updateMetadata(metadata => ({ ...metadata, capabilities: [...new Set([...(metadata.capabilities ?? []), AGENT_ARTIFACT_SESSION_CAPABILITY])] }));
+    client.updateMetadata?.(metadata => ({ ...metadata, capabilities: [...new Set([...(metadata.capabilities ?? []), AGENT_ARTIFACT_SESSION_CAPABILITY])] }));
 
     const adoptionEnabled = !process.env.VH_TEAM_SCOPE_FILE;
     if (adoptionEnabled) {

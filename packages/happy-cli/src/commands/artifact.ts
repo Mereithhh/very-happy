@@ -26,6 +26,8 @@ export const ARTIFACT_HELP = `very-happy artifact — publish pages the user can
 publish uploads one self-contained HTML, Markdown, SVG or PNG/JPEG/GIF/WebP
 file (≤ 6 MB), encrypted, to your account. --id publishes a new version of
 that artifact (the latest 20 are kept); without it a new artifact is created.
+Only artifacts published from this machine take new versions: for any other
+--id a new artifact is created and the output says so.
 The last line of publish is always \`artifact: <id> v<n>\`. Inside a session
 the artifact is linked to it (HAPPY_SESSION_ID); list defaults to --session
 there and to --all elsewhere. get prints text content; --out writes the full
@@ -142,6 +144,7 @@ export async function runArtifactCommand(args: string[], io: ArtifactIo = defaul
                 if (command.json) io.out(JSON.stringify(result));
                 else {
                     io.out(`Published "${result.title}" v${result.version} (${KIND_LABEL[result.kind] ?? result.kind}, ${formatSize(result.sizeBytes)}): ${web}${result.url}`);
+                    io.out(`New versions: --id ${result.artifactId} (from this machine only).`);
                     if (result.replacedArtifactId) io.out(`Note: ${result.replacedArtifactId} was created on another device and cannot be updated from this machine; this is a new artifact.`);
                     if (result.prunedVersions.length) io.out(`Removed old versions: ${result.prunedVersions.join(', ')}`);
                 }

@@ -4,7 +4,7 @@
  * artifact → new artifact), path checks (.env, private keys, symlinks), kind
  * and size limits, the old-server 404 and quota texts, the 0600 key cache.
  */
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, rmSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import tweetnacl from 'tweetnacl';
@@ -13,7 +13,7 @@ import { decodeBase64 } from '@/api/encryption';
 import { createArtifactsClient } from './client';
 import { decryptArtifactBody, decryptArtifactHeader, unwrapArtifactDek } from './crypto';
 import { ArtifactError, deleteArtifact, listArtifacts, loadArtifactFile, publishArtifact, readArtifact, UNREADABLE_TITLE, type ArtifactContext } from './core';
-import { artifactKeyMaterial, readCachedArtifactDek } from './keys';
+import { artifactKeyMaterial, readCachedArtifactDek, writeCachedArtifactDek } from './keys';
 import { createFakeArtifactServer, type FakeArtifactServer } from './__fixtures__/fakeArtifactServer';
 
 let dir: string;
@@ -114,6 +114,30 @@ describe('B-994c publish → new version → get → list', () => {
         expect(fake.artifacts.get(first.artifactId)!.summary.latestVersion).toBe(1);
         await expect(readArtifact({ artifactId: first.artifactId }, otherMachine)).rejects.toMatchObject({ code: 'key_unavailable' });
         expect((await listArtifacts({ sessionOnly: false }, otherMachine)).find(i => i.artifactId === first.artifactId)!.title).toBe(UNREADABLE_TITLE);
+    });
+
+    it('Lead: a corrupt or lost keys.json falls back to a new artifact instead of failing', async () => {
+        const first = await publishArtifact({ path: 'report.html' }, ctx);
+        writeFileSync(ctx.keyCachePath!, '{"v":1,"keys":{"' + first.artifactId + '":{"dek":"not base64!!"');
+        const afterCorrupt = await publishArtifact({ path: 'report.html', artifactId: first.artifactId }, ctx);
+        expect(afterCorrupt).toMatchObject({ version: 1, created: true, replacedArtifactId: first.artifactId });
+        // The corrupt cache was replaced by a valid one holding the new key.
+        expect(readCachedArtifactDek(afterCorrupt.artifactId, ctx.keyCachePath)).not.toBeNull();
+        rmSync(ctx.keyCachePath!);
+        const afterLoss = await publishArtifact({ path: 'report.html', artifactId: afterCorrupt.artifactId }, ctx);
+        expect(afterLoss).toMatchObject({ version: 1, replacedArtifactId: afterCorrupt.artifactId });
+    });
+
+    it('Lead: keys.json is written atomically (temp file + rename), 0600, earlier keys kept', () => {
+        const path = join(dir, 'atomic', 'keys.json');
+        writeCachedArtifactDek('a', new Uint8Array(32).fill(1), path);
+        writeCachedArtifactDek('b', new Uint8Array(32).fill(2), path);
+        expect(readdirSync(join(dir, 'atomic'))).toEqual(['keys.json']);
+        expect(statSync(path).mode & 0o777).toBe(0o600);
+        expect(readCachedArtifactDek('a', path)).toEqual(new Uint8Array(32).fill(1));
+        expect(readCachedArtifactDek('b', path)).toEqual(new Uint8Array(32).fill(2));
+        const source = readFileSync(join(__dirname, 'keys.ts'), 'utf8');
+        expect(source).toMatch(/writeFileSync\(tmp, [^;]+;\n\s+chmodSync\(tmp, 0o600\);\n\s+renameSync\(tmp, path\);/);
     });
 
     it('a login holding the content secret (legacy / agent.key) updates an artifact made on another machine', async () => {
