@@ -1249,6 +1249,7 @@ export const en = {
             requests: ({ tool }: { tool: string }) => `${tool} wants to run`,
             approve: 'Approve',
             approveForSession: 'Approve for session',
+            codexSandboxHint: ({ sandboxMode, autoMode }: { sandboxMode: string; autoMode: string }) => `In "${sandboxMode}", network access and changes outside the workspace need your approval. To stop being asked, switch the mode below to "${autoMode}".`,
             deny: 'Deny',
             approveAll: 'Approve all',
             denyAll: 'Deny all',
@@ -2014,7 +2015,7 @@ export const en = {
         },
         permissionMode: {
             autoRunDescription: "Run tools without individual approvals; host policies still apply.",
-            sandboxDescription: "Run automatically in the workspace sandbox; request approval for access outside it.",
+            sandboxDescription: "Run automatically in the workspace sandbox; network access and changes outside the workspace ask for approval.",
             fullAccessDescription: "Skip tool approvals and disable the Codex sandbox, allowing access outside the workspace.",
 
             title: 'PERMISSION MODE',
@@ -3757,6 +3758,11 @@ export const en = {
                 summary: 'Claude sessions can pick Kimi K3.1 Pro and DeepSeek V4.1 Flash straight from the model list, without typing a custom model.',
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
+            },
+            nov30: {
+                title: 'Codex sandbox approvals explain themselves',
+                summary: 'In "Auto-run in sandbox", Codex still asks before network access or changes outside the workspace. The mode description now says so.',
+                card: 'A Codex approval card in that mode adds one line explaining why it asks, and that switching to "Auto-run" stops the prompts.',
             },
             nov29e: {
                 title: 'The main agent is one tap away',

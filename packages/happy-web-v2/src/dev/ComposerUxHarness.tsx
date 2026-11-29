@@ -4,7 +4,7 @@
  * same `sd-foot` order SessionDetailScreen uses — fed by the real store.
  *
  * Controls on `window.__composerUx`:
- *   setRequests('bash' | 'ask' | 'both' | 'none')
+ *   setRequests('bash' | 'ask' | 'both' | 'codex' | 'none')  — 'codex': CodexBash in safe-yolo (B-995 hint)
  *   setSocket('connected' | 'disconnected')
  *   setTheme('light' | 'dark')
  *   setThinking(bool, requestsKind?)
@@ -33,11 +33,13 @@ const ASK = {
     },
 };
 const BASH = { tool: 'Bash', arguments: { command: 'git push origin feat/orca3-composer --force-with-lease' } };
+const CODEX_BASH = { tool: 'CodexBash', arguments: { command: ["/bin/bash -lc 'curl -LsS --max-time 20 -o /tmp/page https://example.com/'"], cwd: '/repo' } };
 
 function requestsFor(kind: string): Record<string, unknown> {
     const now = Date.now();
     if (kind === 'bash') return { 'req-bash': { ...BASH, createdAt: now } };
     if (kind === 'ask') return { 'req-ask': { ...ASK, createdAt: now } };
+    if (kind === 'codex') return { 'req-codex': { ...CODEX_BASH, createdAt: now } };
     if (kind === 'both') return { 'req-bash': { ...BASH, createdAt: now }, 'req-ask': { ...ASK, createdAt: now + 1 } };
     return {};
 }
@@ -65,9 +67,10 @@ function seed(kind: string) {
         active: true,
         activeAt: now,
         metadata: {
-            machineId: 'dev-machine', path: '/repo', host: 'dev', flavor: 'claude',
-            claudeSessionId: '11111111-1111-4111-8111-111111111111',
-            capabilities: ['claude-steer-v1', 'claude-live-permission-v1'],
+            machineId: 'dev-machine', path: '/repo', host: 'dev',
+            ...(kind === 'codex'
+                ? { flavor: 'codex', permissionMode: 'safe-yolo' }
+                : { flavor: 'claude', claudeSessionId: '11111111-1111-4111-8111-111111111111', capabilities: ['claude-steer-v1', 'claude-live-permission-v1'] }),
         },
         metadataVersion: 1,
         agentState: { controlledByUser: false, requests: requestsFor(kind) },
