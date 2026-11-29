@@ -379,6 +379,17 @@ stop, and archive sessions. Your account has one main agent; it currently dispat
 machine; automatic cross-provider/cross-machine routing is not implied. See
 [Channels: Web Assistant](channels.md#inbound-web-assistant--meta-agent).
 
+**Hand something to the main agent from where you are.** A Briefing-board card
+(**Hand to main agent**), a failed automation run (**Ask main agent why**), an
+issue (**Let main agent plan it**), a team page (**Ask main agent about this
+team**), the bar shown after a notification tap (**Ask main agent what this
+is**) and a file preview each open the main agent with a default question and a
+`References:` list of the ids it is about (`session:…`, `board:…`, `run:…`,
+`issue:…`, `team:…`, `file:…`). Nothing is sent until you press send; the text
+goes below any unsent draft. Without a main agent yet, it waits on the enable
+page. A file on another machine than the main agent's is flagged in the
+question, because the main agent cannot read it there.
+
 ### Hand a local file to the terminal
 
 While a Web terminal is focused, paste a clipboard image/file or drag a file

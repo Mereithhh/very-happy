@@ -19,6 +19,7 @@ import { TeamSchedules } from "./TeamSchedules";
 import { t as tr } from "@/text";
 import { Bot, UsersRound, Settings2, Clock3, LayoutDashboard, Plus, RefreshCw, Archive, Check, FolderInput, MoreHorizontal, LogOut } from "lucide-react";
 import { confirmExitTeamMode, teamLeadSessionId } from "./teamExit";
+import { TeamAskMainAgent } from "@/assistant/askMainAgentEntries";
 import { Markdown } from "@/screens/session/Markdown";
 import { TeamWorkspace, TeamListCard } from "./TeamWorkspace";
 import { refreshTeamNavigation } from "@/screens/sessions/useTeamNavigation";
@@ -249,6 +250,7 @@ function TeamsContent() {
         </div>
         <div className="teams-heading-actions">
           <Link to="/help">{c.guide}</Link>
+          {team && <TeamAskMainAgent team={team} leadSessionId={teamLeadSessionId(team)} />}
           {team && team.archivedAt === undefined && <button disabled={disabled} onClick={() => void confirmArchive()}><Archive size={16}/>{tr('teams.archive')}</button>}
           {team && <TeamHeadingMenu label={tr("common.moreActions")} items={[
             ...(teamProjectMenu(team, projectsSnap, { zh }) ? [{ key: "change-project", label: teamProjectMenu(team, projectsSnap, { zh })!, icon: FolderInput, onSelect: () => setChangingProject(true) }] : []),

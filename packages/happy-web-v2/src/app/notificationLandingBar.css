@@ -1,0 +1,50 @@
+/* B-990: 「问主 agent 这是怎么回事」 row after a notification tap (NotificationLandingBar.tsx).
+   Same row model as the network bar: fixed at the top, the shell moves down by
+   its height; under the network bar when both show. */
+:root { --land-bar-h: 36px; }
+@media (pointer: coarse) { :root { --land-bar-h: 48px; } }
+
+.land-bar {
+  position: fixed;
+  z-index: 1049; /* just under the network bar */
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(var(--sa-t) + var(--land-bar-h));
+  padding: var(--sa-t) calc(var(--sa-r) + 8px) 0 calc(var(--sa-l) + 12px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-12);
+  color: var(--text-dim);
+  background: var(--bg-1);
+  border-bottom: 1px solid var(--line);
+}
+html[data-net-bar] .land-bar { top: calc(var(--sa-t) + var(--net-bar-h)); height: var(--land-bar-h); padding-top: 0; }
+.land-bar-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.land-bar-ask, .land-bar-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
+  border: 0;
+  border-radius: var(--r-btn);
+  font: inherit;
+  cursor: pointer;
+}
+.land-bar-ask { padding: 4px 10px; background: var(--accent-dim); color: var(--accent); font-weight: 600; }
+.land-bar-close { width: 28px; height: 28px; background: transparent; color: var(--text-dim); }
+@media (hover: hover) {
+  .land-bar-ask:hover { filter: brightness(1.08); }
+  .land-bar-close:hover { background: var(--fill-hover); color: var(--text); }
+}
+@media (pointer: coarse) {
+  .land-bar-ask { min-height: 44px; padding: 0 12px; }
+  .land-bar-close { width: 44px; height: 44px; }
+}
+
+html[data-land-bar] .app-shell { padding-top: var(--land-bar-h); }
+html[data-land-bar] .app-sidebar--drawer { top: var(--land-bar-h); }
+html[data-net-bar][data-land-bar] .app-shell { padding-top: calc(var(--net-bar-h) + var(--land-bar-h)); }
+html[data-net-bar][data-land-bar] .app-sidebar--drawer { top: calc(var(--net-bar-h) + var(--land-bar-h)); }

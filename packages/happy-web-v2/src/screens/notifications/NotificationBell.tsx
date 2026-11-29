@@ -32,6 +32,7 @@ import { useTranslation } from '@/i18n/useTranslation';
 import type { SimpleTranslationKey } from '@/text';
 import { useInbox } from './useInbox';
 import type { InboxEntry, InboxCategory, LocalNotifKind } from '@/sync/notificationInbox';
+import { noteNotificationLanding } from '@/app/notificationLanding';
 import './notifications.css';
 
 const CATEGORY_ICON: Record<InboxCategory, typeof Bell> = {
@@ -107,6 +108,8 @@ export function NotificationBell({ className }: { className?: string }) {
     const openEntry = (entry: InboxEntry) => {
         markEntryRead(entry);
         close();
+        // B-990: the landing page offers 「问主 agent 这是怎么回事」
+        noteNotificationLanding(entry.href, { title: entry.title, detail: entry.detail });
         navigate(entry.href);
     };
 

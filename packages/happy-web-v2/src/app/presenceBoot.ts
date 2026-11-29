@@ -14,6 +14,7 @@
  * Imported for its side effect by main.tsx, before the router exists.
  */
 import { ensurePresenceTracking, notePresenceInput } from '@/sync/userPresence';
+import { noteNotificationLanding } from './notificationLanding';
 
 export const PRESENCE_URL_MARKER = 'vh_presence';
 
@@ -33,6 +34,8 @@ export function bootPresence(win: Window | undefined = typeof window !== 'undefi
     if (!marked) return;
     // the notification tap the SW saw — equivalent to one trusted input
     notePresenceInput({ isTrusted: true });
+    // B-990: the page this tap opened gets 「问主 agent 这是怎么回事」 (NotificationLandingBar)
+    noteNotificationLanding(win.location.pathname);
     try {
         win.history.replaceState(win.history.state, '', `${win.location.pathname}${search}${win.location.hash}`);
     } catch {

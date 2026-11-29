@@ -42,6 +42,7 @@ import { useTranslation } from '@/i18n/useTranslation';
 import { useRootScrollLock } from '@/app/viewportVars';
 import { NetworkBanner } from '@/app/NetworkBanner';
 import { MainAgentDockSlot, MainAgentHost } from '@/screens/mainAgent/MainAgentShell';
+import { NotificationLandingBar } from '@/app/NotificationLandingBar';
 
 /** `rootPath`: where the phone list lives — `/` in the app; the DEV device harness mounts the shell elsewhere. */
 export function AppLayout({ rootPath = '/' }: { rootPath?: string } = {}) {
@@ -175,6 +176,8 @@ export function AppLayout({ rootPath = '/' }: { rootPath?: string } = {}) {
         {/* B-651 ②: 「等你处理」 → opened latency (renders nothing). */}
         <AttentionOpenReporter />
       </AppShell>
+      {/* B-990: after a notification tap — 「问主 agent 这是怎么回事」, fixed row above the shell like the network bar */}
+      <NotificationLandingBar />
       {/* B-559: inbox unread → PWA app-icon badge (mounted once; the bell is mounted twice) */}
       <AppBadgeSync />
       {/* B-974d: plugin installs (sidebar, panels, badges); renders nothing */}
