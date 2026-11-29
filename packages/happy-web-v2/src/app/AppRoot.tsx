@@ -72,7 +72,6 @@ const TaskBoardScreen = lazy(() => import('@/screens/board/TaskBoardScreen').the
 const AutomationsScreen = lazy(() => import('@/screens/automations/AutomationsScreen').then((m) => ({ default: m.AutomationsScreen })));
 const AutomationDetailScreen = lazy(() => import('@/screens/automations/AutomationDetailScreen').then((m) => ({ default: m.AutomationDetailScreen })));
 const AutomationFormScreen = lazy(() => import('@/screens/automations/AutomationFormScreen').then((m) => ({ default: m.AutomationFormScreen })));
-const AssistantScreen = lazy(() => import('@/screens/assistant/AssistantScreen').then((m) => ({ default: m.AssistantScreen })));
 const MainAgentPage = lazy(() => import('@/screens/mainAgent/MainAgentViews').then((m) => ({ default: m.MainAgentPage })));
 const NotesScreen = lazy(() => import('@/screens/notes/NotesScreen').then((m) => ({ default: m.NotesScreen })));
 // B-873: Issues (spec 2026-11-issues §10). /todos goes through the gate: Issues on → /issues?assignee=none, off → the old page.
@@ -299,6 +298,9 @@ const MultiAgentTeamsHarness = import.meta.env.DEV
 const BuiltinToolsHarness = import.meta.env.DEV
   ? lazy(() => import('@/dev/BuiltinToolsHarness').then((m) => ({ default: m.BuiltinToolsHarness })))
   : null;
+const MainAgentVoiceHarness = import.meta.env.DEV
+  ? lazy(() => import('@/dev/MainAgentVoiceHarness').then((m) => ({ default: m.MainAgentVoiceHarness })))
+  : null;
 const MainAgentToolsHarness = import.meta.env.DEV
   ? lazy(() => import('@/dev/MainAgentToolsHarness').then((m) => ({ default: m.MainAgentToolsHarness })))
   : null;
@@ -388,6 +390,9 @@ export const appRoutes: RouteObject[] = [{ errorElement: <RouteError />, childre
       : []),
     ...(MainAgentToolsHarness
       ? [{ path: '/dev/main-agent-tools', element: <Lazy><MainAgentToolsHarness /></Lazy> }]
+      : []),
+    ...(MainAgentVoiceHarness
+      ? [{ path: '/dev/main-agent-voice', element: <Lazy fullViewport><MainAgentVoiceHarness /></Lazy> }]
       : []),
     ...(SystemPromptsHarness
       ? [{ path: '/dev/system-prompts', element: <Lazy><SystemPromptsHarness /></Lazy> }]
@@ -483,11 +488,9 @@ export const appRoutes: RouteObject[] = [{ errorElement: <RouteError />, childre
       element: <RequireAuth />,
       children: [
         { path: 'terminal/connect', element: <TerminalConnectScreen /> },
-        // Full-screen voice form — a SIBLING of the AppLayout tree on purpose:
-        // AppLayout always renders the sidebar/rail chrome on desktop, and the
-        // assistant is designed as a chromeless second form (mobile-first,
-        // logo-centered). Sits inside RequireAuth so sync is restored.
-        { path: '/assistant', element: <Lazy fullViewport><AssistantScreen /></Lazy> },
+        // B-993: the old full-screen voice form is folded into the main agent
+        // (hold-to-talk in its composer) — old links and home-screen shortcuts land there.
+        { path: '/assistant', element: <Navigate to="/main-agent" replace /> },
         {
           element: <AppLayout />,
           children: [
