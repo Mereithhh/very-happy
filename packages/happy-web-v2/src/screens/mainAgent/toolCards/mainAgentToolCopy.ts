@@ -26,6 +26,10 @@ export interface MainAgentToolCopy {
     blocked: string;
     unavailable: string;
     awaiting: string;
+    /** B-992: why this call waits, by the gate's risk */
+    awaitingRisk: Record<'none' | 'external' | 'production', string>;
+    /** B-992: the inline answer on a gate 2 card */
+    decide: { approve: string; drop: string; draft: string; chosen: (label: string) => string; closed: string; loading: string };
     firstPromptFailed: string;
     // dock
     dockResize: string;
@@ -122,7 +126,7 @@ const zh: MainAgentToolCopy = {
     status: {
         running: '进行中', delivered: '已送达', stored: '已存，对方上线后读', sent: '已发送', spawned: '已开启', done: '完成', recorded: '已记录', posted: '已发出', updated: '已更新', resolved: '已关闭',
         queued: '已排队', 'in-progress': '正在进行', 'scheduled-idle': '空闲后重启', 'scheduled-now': '立即重启', already: '已在队列，未重复发送',
-        awaiting: '等批准', approved: '已批准并执行', 'draft-only': '只出草稿', dropped: '已拒绝', 'not-approved': '未批准',
+        awaiting: '等批准', approved: '已批准并执行', 'draft-only': '只出草稿', dropped: '已拒绝', 'not-approved': '未批准', 'owner-approved': '已批准', closed: '已关闭',
         blocked: '已拦下', 'not-available': '暂不可用', failed: '失败',
     },
     field: {
@@ -171,7 +175,18 @@ const zh: MainAgentToolCopy = {
     detail: zhDetail,
     blocked: '主 agent 不能直接对外发送消息或写生产环境，这次调用被安全阀拦下了。要做这件事，请让它派活给会话并标明风险，由你在汇报板批准。',
     unavailable: '当前 Very Happy 版本还不支持这个操作，升级 CLI 后可用。',
-    awaiting: '这次派活会对外可见或改生产，已放到汇报板等你决定。',
+    awaiting: '这一步要你同意后才会执行。',
+    awaitingRisk: {
+        none: '这一轮不是你本人发起的，主 agent 执行前先问你。',
+        external: '这一步会被 Very Happy 以外的人看到，要你同意后才会执行。',
+        production: '这一步会改动生产环境，要你同意后才会执行。',
+    },
+    decide: {
+        approve: '批准', drop: '拒绝', draft: '只出草稿',
+        chosen: (label) => `你已选择「${label}」，主 agent 会接着处理。`,
+        closed: '这张决定卡已经关闭，没有执行。',
+        loading: '正在读取决定卡…',
+    },
     firstPromptFailed: '会话已开启，但第一条消息没发出去。',
     dockResize: '调整主 agent 栏宽度',
     dockResizeHint: '拖动调整宽度 · 双击恢复默认',
@@ -200,7 +215,7 @@ const en: MainAgentToolCopy = {
     status: {
         running: 'Running', delivered: 'Delivered', stored: 'Stored for its next turn', sent: 'Sent', spawned: 'Started', done: 'Done', recorded: 'Recorded', posted: 'Posted', updated: 'Updated', resolved: 'Closed',
         queued: 'Queued', 'in-progress': 'In progress', 'scheduled-idle': 'Restarts when idle', 'scheduled-now': 'Restarting now', already: 'Already queued, not sent twice',
-        awaiting: 'Waiting for approval', approved: 'Approved and run', 'draft-only': 'Draft only', dropped: 'Declined', 'not-approved': 'Not approved',
+        awaiting: 'Waiting for approval', approved: 'Approved and run', 'draft-only': 'Draft only', dropped: 'Declined', 'not-approved': 'Not approved', 'owner-approved': 'Approved', closed: 'Closed',
         blocked: 'Stopped', 'not-available': 'Not available', failed: 'Failed',
     },
     field: {
@@ -249,7 +264,18 @@ const en: MainAgentToolCopy = {
     detail: (text) => text,
     blocked: 'The main agent cannot send anything outside Very Happy or write to production directly, so the safety gate stopped this call. To do it, have it hand the work to a session with a risk level and approve it on the board.',
     unavailable: 'This Very Happy version does not support this yet; update the CLI to use it.',
-    awaiting: 'This work would be visible outside or change production, so it is on the board waiting for your decision.',
+    awaiting: 'This step runs only after you agree.',
+    awaitingRisk: {
+        none: 'You did not start this turn yourself, so the main agent asks before it does this.',
+        external: 'People outside Very Happy would see this, so it runs only after you agree.',
+        production: 'This changes production, so it runs only after you agree.',
+    },
+    decide: {
+        approve: 'Approve', drop: 'Decline', draft: 'Draft only',
+        chosen: (label) => `You chose “${label}”; the main agent takes it from here.`,
+        closed: 'This decision card was closed; nothing was run.',
+        loading: 'Loading the decision card…',
+    },
     firstPromptFailed: 'The session started, but its first message was not sent.',
     dockResize: 'Resize the main agent column',
     dockResizeHint: 'Drag to resize · double-click to reset',
@@ -266,7 +292,7 @@ export function mainAgentToolCopy(lang: string): MainAgentToolCopy {
 export function explain(view: ToolCardView, copy: MainAgentToolCopy): string | null {
     if (view.kind === 'blocked') return copy.blocked;
     if (view.kind === 'unavailable') return copy.unavailable;
-    if (view.status === 'awaiting') return copy.awaiting;
+    if (view.status === 'awaiting') return view.risk ? copy.awaitingRisk[view.risk] : copy.awaiting;
     const known = copy.error(view.errorCode);
     if (known) return known;
     if (view.status === 'failed' || view.status === 'not-approved') return view.errorText ? copy.detail(view.errorText) : null;

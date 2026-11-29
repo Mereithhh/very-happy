@@ -10,7 +10,7 @@
  * |------------|-------------------------------|-----------------------|---------------------------------------------------------|
  * | wake       | `automation-wake-`            | `automation`          | `[主动唤醒] 系统汇总了 N 件值得 Owner 知道的事：`         |
  * | automation | `automation-` (not wake)      | `automation`          | `[Very Happy automation "<name>" run <id>; finish with automation_report…` |
- * | report     | any                           | not an owner client   | `[系统通报] 会话「…」已完成|等待输入（<id>）。请用 session_read…` |
+ * | report     | any                           | `cli` (the daemon)    | `[系统通报] 会话「…」已完成|等待输入（<id>）。请用 session_read…` |
  * | board      | `board-`                      | any (the Web sends it)| `［汇报板 · 决定］<card> → <choice>` / `[Briefing · decision] …` |
  * | other      | any                           | `automation`          | anything else                                           |
  *
@@ -19,7 +19,7 @@
  * (the PRECHECK block, the report's `（<id>）`). Pure; parsed from the existing fixed formats, so history and
  * older CLIs work too.
  */
-import { ATTENTION_BOARD_LOCAL_ID_PREFIX, MAIN_AGENT_WAKE_LOCAL_ID_PREFIX, OWNER_SENT_FROM, mainAgentAutomationKindOf, type MainAgentAutomationKind } from '@slopus/happy-wire';
+import { ATTENTION_BOARD_LOCAL_ID_PREFIX, MAIN_AGENT_WAKE_LOCAL_ID_PREFIX, mainAgentAutomationKindOf, type MainAgentAutomationKind } from '@slopus/happy-wire';
 
 export type WakeEventKind = 'team_submitted' | 'session_error' | 'request_human_stale' | 'automation_failed' | 'followup_done' | 'followup_stuck' | 'followup_blocked' | 'unknown';
 
@@ -68,9 +68,8 @@ const BOARD_PREFIXES = ['［汇报板 · 决定］', '[Briefing · decision] '];
 /** boardActions.ts choiceMessage: the id suffix written for the main agent. */
 const BOARD_SUFFIX = / \((?:dispatch_approved|wrapup_selected|very-happy settings set)\b[^\n]*\)$/;
 
-function isOwnerClient(sentFrom: string | null | undefined): boolean {
-    return typeof sentFrom === 'string' && (OWNER_SENT_FROM as readonly string[]).includes(sentFrom);
-}
+/** `meta.sentFrom` of the daemon's own sends (happy-cli commands/sessionMessage.ts default). */
+const DAEMON_SENT_FROM = 'cli';
 
 function wakeKindOf(label: string): WakeEventKind {
     for (const [kind, text] of Object.entries(WAKE_KIND_LABEL)) if (text === label) return kind as WakeEventKind;
@@ -157,7 +156,10 @@ export function parseSystemPrompt(input: SystemPromptInput): SystemPrompt | null
             return { kind: 'automation', name: head[1], runId: head[2], builtin: mainAgentAutomationKindOf(head[1]), body: newline < 0 ? '' : text.slice(newline + 1).trim(), raw: text };
         }
     }
-    if (!isOwnerClient(sentFrom) && !text.includes('\n')) {
+    // B-992: the daemon's B-069 report goes through sendUserMessage, which stamps `cli` (commands/sessionMessage.ts,
+    // since the report existed). Nothing else counts — a missing sentFrom (another client, a hand-built envelope) or
+    // an owner client stays an ordinary bubble.
+    if (sentFrom === DAEMON_SENT_FROM && !text.includes('\n')) {
         const report = REPORT.exec(text);
         if (report) return { kind: 'report', title: report[1], state: report[2] === '已完成' ? 'completed' : 'waiting', sessionId: report[3], raw: text };
     }

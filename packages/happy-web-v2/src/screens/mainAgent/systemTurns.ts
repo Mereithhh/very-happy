@@ -6,7 +6,7 @@
  *  - the turn is over: another user row follows, or the session is not working on it any more;
  *  - it has at least one reply and EVERY reply is a no-op (`isNoopReply`: 「已看过，无需处理」 and short
  *    synonyms, ≤ 24 chars) — a reply with any content of its own keeps the turn open;
- *  - EVERY tool call in it is on the read-only allowlist `FOLD_SAFE_READ_TOOLS` (B-987b). Anything else — a
+ *  - EVERY tool call in it is on the read-only allowlists `FOLD_SAFE_HAPPY_TOOLS` / `FOLD_SAFE_BUILTIN_TOOLS` (B-987b, B-992). Anything else — a
  *    board post, a dispatch, journal_append, Bash/Edit, an unknown third-party MCP tool, a row without a name —
  *    keeps the turn open: better to leave a no-op turn unfolded than to hide one that did something.
  * Back-to-back folded wake-ups merge into ONE row with a visible count (「3 次主动唤醒，均无需处理」); an owner
@@ -18,26 +18,36 @@ import { isNoopReply } from '@/screens/session/systemPrompt';
 
 /**
  * B-987b: tools that only read, so calling them does not stop a no-op wake-up from folding. An allowlist on
- * purpose — a new or unknown tool blocks the fold until someone adds it here. Compared after stripping an
- * `mcp__<server>__` prefix (`foldToolName`). Happy main agent lookups + Claude's built-in Read / Grep / Glob.
+ * purpose — a new or unknown tool blocks the fold until someone adds it here. Two namespaces, never mixed
+ * (B-992): Very Happy's own lookups count only as `mcp__happy__<name>`, and only Claude's built-in Read / Grep /
+ * Glob count without a prefix. A third-party server's tool of the same name (`mcp__other__session_read`), a bare
+ * `session_read` or `mcp__happy__Read` all block.
  */
-export const FOLD_SAFE_READ_TOOLS: ReadonlySet<string> = new Set([
+export const FOLD_SAFE_HAPPY_TOOLS: ReadonlySet<string> = new Set([
     'teams_list', 'issue_list', 'issue_get', 'todo_list', 'project_list', 'project_context',
     'sessions_list', 'session_read', 'session_peers', 'terminals_list', 'terminal_read',
     'owner_board_list', 'followups_list', 'automation_list', 'automation_runs', 'automation_get',
-    'Read', 'Grep', 'Glob',
 ]);
+export const FOLD_SAFE_BUILTIN_TOOLS: ReadonlySet<string> = new Set(['Read', 'Grep', 'Glob']);
 
-/** `mcp__happy__session_read` → `session_read`; built-in names pass through. */
-export function foldToolName(name: string): string {
-    const m = /^mcp__.+?__(.+)$/.exec(name);
-    return m ? m[1] : name;
+const HAPPY_PREFIX = 'mcp__happy__';
+
+/**
+ * The name to look up in the allowlists: `mcp__happy__session_read` → `{ ns: 'happy', name: 'session_read' }`;
+ * a bare name → `{ ns: 'builtin' }`; any other `mcp__<server>__…` → null (never folds).
+ */
+export function foldToolName(name: string): { ns: 'happy' | 'builtin'; name: string } | null {
+    if (name.startsWith(HAPPY_PREFIX)) return { ns: 'happy', name: name.slice(HAPPY_PREFIX.length) };
+    if (name.startsWith('mcp__')) return null;
+    return { ns: 'builtin', name };
 }
 
-/** A tool row that keeps a wake-up turn open: anything not on `FOLD_SAFE_READ_TOOLS`, nameless rows included. */
+/** A tool row that keeps a wake-up turn open: anything not on the allowlists, nameless rows included. */
 export function blocksFold(entry: TranscriptEntry): boolean {
     const name = entry.tool?.name ?? entry.toolName;
-    return !name || !FOLD_SAFE_READ_TOOLS.has(foldToolName(name));
+    const key = name ? foldToolName(name) : null;
+    if (!key) return true;
+    return !(key.ns === 'happy' ? FOLD_SAFE_HAPPY_TOOLS : FOLD_SAFE_BUILTIN_TOOLS).has(key.name);
 }
 
 export type MainAgentRow =

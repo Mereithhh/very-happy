@@ -67,8 +67,10 @@ describe('mainAgentToolView (B-923)', () => {
 
     it('gate 2: awaiting decision, approved, draft only, declined, still waiting, refusals', () => {
         const parked = view('session_send-awaiting');
-        expect(parked).toMatchObject({ kind: 'decision', status: 'awaiting', links: [{ kind: 'board' }], fields: expect.arrayContaining([{ key: 'risk', value: 'external' }]) });
-        expect(explain(parked, zh)).toMatch(/汇报板等你决定/);
+        expect(parked).toMatchObject({ kind: 'decision', status: 'awaiting', links: [{ kind: 'board' }], risk: 'external', boardItemId: 'item-1', fields: [] });
+        expect(explain(parked, zh)).toBe('这一步会被 Very Happy 以外的人看到，要你同意后才会执行。');
+        expect(explain({ ...parked, risk: 'production' }, en)).toMatch(/changes production/);
+        expect(explain({ ...parked, risk: undefined }, zh)).toBe('这一步要你同意后才会执行。');
         expect(view('dispatch_approved-ok')).toMatchObject({ kind: 'decision', status: 'approved', links: [{ kind: 'board' }] });
         expect(view('dispatch_approved-draft').status).toBe('draft-only');
         expect(view('dispatch_approved-dropped').status).toBe('dropped');

@@ -42,9 +42,13 @@ describe('parseSystemPrompt (B-987)', () => {
         if (own?.kind === 'automation') expect(previewLines(own.body)).toEqual({ lines: ['检查示例仓库的待办列表。', '把超过三天没动的条目列出来。', '给每条写一句建议。'], more: true });
     });
 
-    it('系统通报 from the daemon (sentFrom cli / none)', () => {
-        for (const sentFrom of ['cli', undefined]) {
-            expect(parseSystemPrompt({ text: REPORT_DONE, localId: 'f7d0c4f2-0000-4000-8000-000000000000', sentFrom })).toMatchObject({ kind: 'report', title: '示例：重构登录页', state: 'completed', sessionId: EXAMPLE_SESSION_A });
+    it('系统通报 from the daemon (sentFrom cli)', () => {
+        expect(parseSystemPrompt({ text: REPORT_DONE, localId: 'f7d0c4f2-0000-4000-8000-000000000000', sentFrom: 'cli' })).toMatchObject({ kind: 'report', title: '示例：重构登录页', state: 'completed', sessionId: EXAMPLE_SESSION_A });
+    });
+
+    it('B-992: a well-formed 系统通报 without sentFrom cli is an ordinary bubble', () => {
+        for (const sentFrom of [undefined, null, '', 'assistant', 'session-peer', 'team', 'web']) {
+            expect(parseSystemPrompt({ text: REPORT_DONE, localId: 'f7d0c4f2-0000-4000-8000-000000000000', sentFrom }), String(sentFrom)).toBeNull();
         }
     });
 
