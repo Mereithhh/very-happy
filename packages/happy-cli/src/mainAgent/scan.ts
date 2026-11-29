@@ -20,6 +20,7 @@ import {
 } from '@slopus/happy-wire'
 import type { LogEntry } from '@/sessions/turnState'
 import { analyzeLatestTurn } from '@/sessions/turnState'
+import { runErrorText, runInDecisions } from '@/assistant/proactive/automationFaults'
 
 const HOUR = 3_600_000
 
@@ -56,6 +57,8 @@ export type ScanDeps = {
     boardItems: () => Promise<AttentionItem[]>
     /** Automation runs that failed in the last day. */
     failedRuns: () => Promise<AutomationRun[]>
+    /** B-989: the daemon's tracked failure streaks and recoveries (proactive-state.json), as brief lines; absent = none. */
+    faultLines?: () => Promise<string[]>
 }
 
 export const SCAN_LIMITS = { logReads: 60, logWindow: 60, stuck: 20, wrapup: 20, concurrency: 6 } as const
@@ -166,11 +169,14 @@ export type BriefSnapshot = {
     stuck: StuckSession[]
     wrapup: WrapupCandidate[]
     failedRuns: Array<{ automation: string; error: string }>
+    /** B-989: 「失败的自动化」 — one line per automation (count, last error, still in 「需要我决策」), plus tracked streaks / recoveries. */
+    failedAutomations?: string[]
 }
 
 export async function briefSnapshot(deps: ScanDeps): Promise<BriefSnapshot> {
-    const [teams, items, runs, stuck, wrapup] = await Promise.all([
+    const [teams, items, runs, stuck, wrapup, faults] = await Promise.all([
         deps.teams(), deps.boardItems(), deps.failedRuns().catch(() => [] as AutomationRun[]), findStuckSessions(deps), findWrapupCandidates(deps),
+        deps.faultLines ? deps.faultLines().catch(() => [] as string[]) : Promise.resolve([] as string[]),
     ])
     const live = teams.filter(t => t.archivedAt === undefined || t.archivedAt === null)
     return {
@@ -186,7 +192,8 @@ export async function briefSnapshot(deps: ScanDeps): Promise<BriefSnapshot> {
         }),
         waitingOwner: items.filter(i => i.needsOwner).slice(0, 15).map(i => ({ id: i.id, title: oneLine(i.title, 100), kind: i.kind })),
         stuck, wrapup,
-        failedRuns: runs.slice(0, 10).map(r => ({ automation: r.automationName, error: oneLine(r.error ?? r.summary ?? 'failed', 100) })),
+        failedRuns: runs.slice(0, 10).map(r => ({ automation: r.automationName, error: oneLine(runErrorText({ error: r.error ?? r.summary, attentionReason: r.attentionReason }), 100) })),
+        failedAutomations: [...failedAutomationLines(runs), ...faults],
     }
 }
 
@@ -219,9 +226,25 @@ export function formatBrief(snapshot: BriefSnapshot, now: number): string {
     for (const t of snapshot.teams) lines.push(`- ${t.name} (${t.id}) | open ${t.open} | board ${t.boardOpen} (${t.waitingOwner}) | ${t.submitted.length ? t.submitted.join(' ; ') : '-'}`)
     lines.push(`Waiting for the owner (${snapshot.waitingOwner.length}):`, ...snapshot.waitingOwner.map(i => `- [${i.kind}] ${i.title} (${i.id})`))
     lines.push(formatStuck(snapshot.stuck, now))
-    lines.push(`Failed automation runs, last 24h (${snapshot.failedRuns.length}):`, ...snapshot.failedRuns.map(r => `- ${r.automation}: ${r.error}`))
+    if (snapshot.failedAutomations) lines.push(`失败的自动化（近 24 小时，按自动化汇总；失败不再逐次唤醒主 agent，在这里统一看）(${snapshot.failedAutomations.length}):`, ...snapshot.failedAutomations)
+    else lines.push(`Failed automation runs, last 24h (${snapshot.failedRuns.length}):`, ...snapshot.failedRuns.map(r => `- ${r.automation}: ${r.error}`))
     lines.push(formatWrapup(snapshot.wrapup))
     return clipLines(lines.flatMap(l => l.split('\n')))
+}
+
+/** B-989: failed runs grouped per automation — `- name: N 次失败 · 最近：error · M 条仍在「需要我决策」`. Pure. */
+export function failedAutomationLines(runs: readonly AutomationRun[]): string[] {
+    const groups = new Map<string, { name: string; count: number; last: AutomationRun; open: number }>()
+    for (const r of runs) {
+        const key = r.automationId || r.automationName
+        const g = groups.get(key) ?? { name: r.automationName, count: 0, last: r, open: 0 }
+        g.count++
+        if ((r.finishedAt ?? r.updatedAt) > (g.last.finishedAt ?? g.last.updatedAt)) g.last = r
+        if (runInDecisions(r)) g.open++
+        groups.set(key, g)
+    }
+    return [...groups.values()].sort((a, b) => b.count - a.count).slice(0, 15).map(g =>
+        `- ${g.name}: ${g.count} 次失败 · 最近：${oneLine(runErrorText({ error: g.last.error ?? g.last.summary, attentionReason: g.last.attentionReason }), 80)}${g.open ? ` · ${g.open} 条仍在「需要我决策」` : ''}`)
 }
 
 /** Order-independent fingerprint of a scan result (what "nothing changed" compares). */

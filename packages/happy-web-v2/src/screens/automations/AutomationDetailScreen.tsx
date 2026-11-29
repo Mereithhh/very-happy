@@ -31,6 +31,7 @@ import {
 import { fireSnippets } from './automationForm';
 import { MachineTag, reportAutomationError, RunStatusBadge, SessionLink, useAttentionReason, useNow, useSkipReason, useSourceLabel } from './AutomationShared';
 import './automations.css';
+import { AutomationMuteControl } from './AutomationMuteControl';
 import { useMachine } from '@/sync/storage';
 import { readMachineAgentProfiles } from '@/sync/agentProfiles';
 import { accountChoiceLabel } from '@/sync/accountChoice';
@@ -393,6 +394,7 @@ export function AutomationDetailScreen() {
 
         <ActionCard automation={automation} />
         <PrecheckCard automation={automation} />
+        <AutomationMuteControl automationId={automation.id} variant="section" />
 
         <section className="au-section">
           <h2 className="au-section-title">{t('automations.stickies')}</h2>

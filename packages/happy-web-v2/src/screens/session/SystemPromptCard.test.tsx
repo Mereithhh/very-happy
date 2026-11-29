@@ -1,9 +1,11 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { installBrowserTestGlobals } from '@/testing/browserTestGlobals';
 import { parseSystemPrompt, type SystemPrompt } from './systemPrompt';
-import { AUTOMATION_BUILTIN, AUTOMATION_OWN, EXAMPLE_SESSION_A, REPORT_DONE, WAKE_HOSTILE } from './systemPromptFixtures';
+import { AUTOMATION_BUILTIN, AUTOMATION_OWN, EXAMPLE_SESSION_A, REPORT_DONE, WAKE_AUTOMATION_FAULT, WAKE_HOSTILE, WAKE_TWO } from './systemPromptFixtures';
+
+vi.mock('@/auth/AuthContext', () => ({ useAuth: () => ({ credentials: null }) }));
 
 let SystemPromptCard: typeof import('./SystemPromptCard').SystemPromptCard;
 beforeAll(async () => {
@@ -22,6 +24,13 @@ describe('SystemPromptCard (B-987)', () => {
         expect(html.match(/<a /g)?.length).toBe(1);
         expect(html).toContain(`href="/session/${EXAMPLE_SESSION_A}"`);
         expect(html).toContain('sp-ext');
+    });
+
+    it('B-989: an automation fault line offers 「失败时不叫主 agent」 7 天 / 一直; older wake text does not', () => {
+        const html = render(parse(WAKE_AUTOMATION_FAULT, 'automation-wake-report-1'));
+        expect(html).toContain('data-testid="automation-mute-inline"');
+        expect(html).toMatch(/sp-mute-btn[^>]*>(7 天|7 days)</);
+        expect(render(parse(WAKE_TWO, 'automation-wake-report-1'))).not.toContain('automation-mute-inline');
     });
 
     it('the text sent to the agent starts folded', () => {

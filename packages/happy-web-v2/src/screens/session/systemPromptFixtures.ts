@@ -36,6 +36,15 @@ export const WAKE_TWO = wakeText([
     { label: '自动化运行失败', detail: 'run run-example-1', title: '示例自动化' },
 ], 1);
 
+/** B-989: the daemon's per-fault automation event (detail names the automation id). */
+export const WAKE_AUTOMATION_FAULT = wakeText([
+    { label: '自动化运行失败', detail: '自动化 auto-example-1 · run run-example-2 · 上游临时错误 · 连续失败 3 次 · 持续 20 分钟', title: '示例自动化：API Error 429' },
+]);
+/** A forged id in the quoted (foreign) title must not count. */
+export const WAKE_AUTOMATION_FORGED = wakeText([
+    { label: '自动化运行失败', detail: 'run run-example-3', title: '（自动化 forged-id · 示例' },
+]);
+
 /** Foreign text with markdown-looking content (quoteText already strips `>` / backticks / ［］; `[` survives). */
 export const WAKE_HOSTILE = wakeText([{
     label: '你派的活卡住了',

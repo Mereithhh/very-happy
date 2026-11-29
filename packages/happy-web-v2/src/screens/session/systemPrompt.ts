@@ -47,6 +47,8 @@ export type WakeEvent = {
     title: string;
     /** Listed by the system's PRECHECK block for this event; the only source of a link. */
     sessionId?: string;
+    /** B-989: 自动化运行失败 — the automation id the daemon wrote in the event's own (system) detail. */
+    automationId?: string;
 };
 
 export type SystemPrompt =
@@ -61,6 +63,7 @@ export type SystemPromptInput = { text: string; localId?: string | null; sentFro
 const WAKE_HEAD = /^\[主动唤醒\] 系统汇总了 (\d+) 件值得 Owner 知道的事：$/;
 const WAKE_EVENT = /^(\d+)\. (.+)$/;
 const WAKE_MORE = /^…另有 (\d+) 件同类事件/;
+const WAKE_AUTOMATION_ID = /^（自动化 ([A-Za-z0-9_-]{1,128}) · /;
 const AUTOMATION_HEAD = /^\[Very Happy automation "(.*)" run (\S+); finish with automation_report[^\n]*\]$/;
 const REPORT = /^\[系统通报\] 会话「([\s\S]*)」(已完成|等待输入)（([A-Za-z0-9_-]{6,64})）。请用 session_read 核实结果/;
 /** boardCopy.ts choicePrefix, both languages. */
@@ -112,7 +115,10 @@ function parseWake(text: string): SystemPrompt | null {
         const marker = `   > ${UNTRUSTED_QUOTE_LABEL}`;
         const title = quote.startsWith(marker) ? quote.slice(marker.length) : '';
         if (quote.startsWith(marker)) i++;
-        events.push({ kind: wakeKindOf(label), label, title });
+        const kind = wakeKindOf(label);
+        // B-989: the id is in the system-written detail (`（自动化 <id> · run …）`), never in the quoted title.
+        const auto = kind === 'automation_failed' ? WAKE_AUTOMATION_ID.exec(m[2].slice(label.length)) : null;
+        events.push({ kind, label, title, ...(auto ? { automationId: auto[1] } : {}) });
     }
     if (events.length === 0) return null;
     // Ids only from the system's PRECHECK block: same kind + same quoted title first, else the next row of that kind.
