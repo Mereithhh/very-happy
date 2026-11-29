@@ -32,6 +32,17 @@ describe('SPA fallback', () => {
     fs.writeFileSync(path.join(dir, 'index.html'), '<html><head></head><body>shell</body></html>');
     app.setNotFoundHandler(spaFallback(dir, null));
     try {
+      // B-994: an artifact link page (`/a/<linkId>`) gets the same treatment.
+      for (const url of ['/a/cmartifactlink1', '/a/x']) {
+        const page = await app.inject({ url });
+        expect(page.statusCode, url).toBe(200);
+        expect(page.headers['x-robots-tag'], url).toBe('noindex, nofollow');
+        expect(page.headers['referrer-policy'], url).toBe('no-referrer');
+        expect(page.headers['cache-control'], url).toBe('no-store');
+      }
+      for (const url of ['/artifacts', '/artifacts/abc', '/about']) {
+        expect((await app.inject({ url })).headers['x-robots-tag'], url).toBeUndefined();
+      }
       const share = await app.inject({ url: '/s/cmlink123' });
       expect(share.statusCode).toBe(200);
       expect(share.headers['x-robots-tag']).toBe('noindex, nofollow');

@@ -60,6 +60,9 @@ import { sessionShareLinkRoutes } from './routes/sessionShareLinkRoutes';
 import { connectionDiagnosticsRoutes } from './routes/connectionDiagnosticsRoutes';
 import { cspReportRoutes } from './routes/cspReportRoutes';
 import { pluginRoutes } from './routes/pluginRoutes';
+import { CORS_OPTIONS } from './corsOptions';
+import { agentArtifactRoutes } from './routes/agentArtifactRoutes';
+import { agentArtifactPublicRoutes } from './routes/agentArtifactPublicRoutes';
 import { handlePluginHostRequest, handlePluginHostUpgrade } from '@/app/plugins/pluginGateway';
 import { relayFeatureConfig } from '@/app/relay/relayConfig';
 
@@ -103,11 +106,7 @@ export async function startApi(opts: StartApiOptions = {}) {
     startBusinessAudit();
     app.addHook('onResponse', async (request, reply) => { auditLoginFailure(request, reply.statusCode); });
     app.addHook('onClose', async () => { stopBusinessAudit(); });
-    app.register(import('@fastify/cors'), {
-        origin: '*',
-        allowedHeaders: '*',
-        methods: ['GET', 'POST', 'PUT', 'DELETE']
-    });
+    app.register(import('@fastify/cors'), CORS_OPTIONS);
 
     // B-818: JSON API responses go out br/gzip (responseCompression.ts).
     enableResponseCompression(app);
@@ -197,6 +196,9 @@ export async function startApi(opts: StartApiOptions = {}) {
     connectionDiagnosticsRoutes(typed);
     cspReportRoutes(typed);
     pluginRoutes(typed);
+    // B-994 Artifacts v2 (new tables and /v2 routes; /v1/artifacts above is unchanged).
+    agentArtifactRoutes(typed);
+    agentArtifactPublicRoutes(typed);
 
     // Static webapp (self-host mode)
     if (opts.staticDir) {

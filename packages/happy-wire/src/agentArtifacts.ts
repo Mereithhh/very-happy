@@ -75,7 +75,7 @@ export const AGENT_ARTIFACT_ERRORS = {
     shareLinkLimit: 'agent_artifact_share_link_limit',
     /** 404 unknown link, or wrong / missing secret (indistinguishable on purpose). */
     shareLinkNotFound: 'agent_artifact_share_link_not_found',
-    /** 410 revoked, expired, or its artifact / pinned version is gone. */
+    /** 410 revoked, expired, its pinned version was pruned, or the server cannot open its key / body (a deleted artifact takes its links with it: 404 shareLinkNotFound). */
     shareLinkGone: 'agent_artifact_share_link_gone',
 } as const;
 export type AgentArtifactErrorCode = typeof AGENT_ARTIFACT_ERRORS[keyof typeof AGENT_ARTIFACT_ERRORS];

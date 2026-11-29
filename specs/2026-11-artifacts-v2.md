@@ -193,7 +193,7 @@ model AgentArtifactShareLinkAccess {         // 同 SessionShareLinkAccess：10 
 
 **密钥来源**：用 CLI 已有的 `access.key`。dataKey 模式：新建时随机 DEK，用内容公钥包裹；更新时要解开已有 DEK——实现第一项核实「dataKey 凭据能否解开同账号其他机器创建的 DEK」；不能时，退路是 v2 限定 agent 只更新本机创建的产物（本机缓存 DEK，路径 `$HAPPY_HOME_DIR/artifacts/keys.json`，0600），其余情况新建一个产物并在回执里说明。legacy 模式按 `localHappyAgentAuth.ts` 从 secret 派生内容密钥对。不新增服务端明文写入口。
 
-**团队 scope**：团队 worker 允许 publish/get；`list` 强制 `session_only`；CLI `delete` 拒绝（仿 `assertAccountTodosAllowed`）。产物写入登录账号，卡片在 worker 会话里。
+**团队 scope**：团队 worker 允许 publish/get；`list` 强制 `session_only`；没有删除入口（CLI 无 `delete`，server 的删除路由是 humanOnly）。产物写入登录账号，卡片在 worker 会话里。
 
 **内置 skill**：`skill/content.ts` 新增 area `artifacts`（嵌入 CLI 帮助），工具清单加三个工具。要点：交付给人看、要离开本机也能看或要分享的页面用 `artifact_publish`，只是让用户看一眼本机文件用 `open_preview`；迭代同一产物传 `artifact_id`；页面自包含（内联或白名单 CDN，不能 fetch、不能存储，≤ 6 MB，手机宽度可用）；不要写入密钥、内网地址、个人信息；只有用户能建公开链接，agent 不要声称已分享。`agentGuidance.ts` 同步一句。
 
@@ -212,7 +212,15 @@ model AgentArtifactShareLinkAccess {         // 同 SessionShareLinkAccess：10 
   - URL `/a/<linkId>#<secret>`；secret 32 字节随机，只存 sha256，只在创建时返回一次；公开页读 fragment，以 `x-share-secret` 头请求。
   - 服务器解 DEK、解 body，下发明文；不做密钥遮罩（产物是有意给人看的页面）；面板创建前提示「链接持有者可看到全部内容」。
   - 范围：始终最新（默认）或固定版本；有效期 1/7/30 天/永久，默认 30 天；每产物最多 5 条有效链接。
-  - 撤销/过期：每次请求查库；已打开页面每 10 s 请求 `…/status`，410 时清空 iframe 并提示。
+  - 撤销/过期：每次请求查库；已打开页面每 10 s 请求 `…/status`，404 或 410 时清空 iframe 并提示。链接状态与响应：
+
+    | 情况 | 打开（`GET …/:linkId`） | 轮询（`…/status`） |
+    |---|---|---|
+    | 有效 | 200 明文 | 200 `{ ok, version }` |
+    | 链接未知、secret 错或缺失 | 404 `share_link_not_found` | 404 |
+    | 产物已删（链接随产物级联删除） | 404 `share_link_not_found` | 404 |
+    | 已撤销 / 已过期 / 固定版本被裁掉 | 410 `share_link_gone` | 410 |
+    | 服务器解不开 DEK 或 body | 410 `share_link_gone` | 200（轮询不解密） |
   - 响应头同 `/s/`：noindex、no-referrer、no-store；按 IP 两档限流；匿名打开审计（ipHash + bot，10 分钟去重，90 天保留）。
   - 设置「已分享」页加一组产物链接（`GET /v2/artifact-share-links`）。
 
@@ -237,7 +245,7 @@ model AgentArtifactShareLinkAccess {         // 同 SessionShareLinkAccess：10 
 - v2 独立资源 `agent_artifact`：1000 个 / 256 MB（历史版本、header、DEK 全计入），写入 120/min；env 见 `AGENT_ARTIFACT_QUOTA`。不读不写 v1 的计数。
 - 超限：CLI/工具把 413/429 翻译成可行动提示（「产物空间已满（256 MB），在 /artifacts 删除旧产物」）。
 - 会话归档不动产物；会话删除 → `AgentArtifact.sessionId` 由外键 SetNull 置空，产物仍在全局列表。
-- 删除产物：级联删除版本、链接和打开记录；已打开的公开页下次轮询即 410。
+- 删除产物：级联删除版本、链接和打开记录；链接行已不存在，已打开的公开页下次轮询得到 404 `share_link_not_found`（与未知链接不可区分），页面按失效处理。
 - 不做自动过期。
 
 ## 接口契约
@@ -254,7 +262,7 @@ model AgentArtifactShareLinkAccess {         // 同 SessionShareLinkAccess：10 
 | `POST /v2/artifacts` | | `AgentArtifactCreateRequestSchema`：`{ id, sessionId?, dataEncryptionKey, header, kind, sizeBytes, body }` | `AgentArtifactWriteResponseSchema`：`{ artifact, version, created, prunedVersions: [] }`。同账号同 id 重放 → `created:false`，不写 | 400 `invalid`；409 `id_conflict`；413 `too_large` / `bytes_quota`；429 `count_quota` / `rate_quota` |
 | `GET /v2/artifacts/:id` | | — | `AgentArtifactSummary` | 404 `not_found` |
 | `PATCH /v2/artifacts/:id` | | `AgentArtifactHeaderUpdateRequestSchema`：`{ header, expectedHeaderVersion }`（改标题） | `AgentArtifactSummary`（`headerVersion+1`） | 404；409 `header_version_mismatch` + `currentHeaderVersion`；413/429 |
-| `DELETE /v2/artifacts/:id` | | — | `{ ok: true }` | 404 |
+| `DELETE /v2/artifacts/:id` | ✓ | — | `{ ok: true }`（只在 Web 上删；agent 不能删，D3） | 403；404 |
 | `POST /v2/artifacts/:id/versions` | | `AgentArtifactPublishRequestSchema`：`{ expectedVersion, sessionId?, kind, sizeBytes, body, header?, expectedHeaderVersion? }` | `AgentArtifactWriteResponseSchema`（`version.version = expectedVersion+1`，`prunedVersions` 为本次裁掉的版本号） | 404；409 `version_mismatch` + `currentVersion` / `header_version_mismatch`；413/429 |
 | `GET /v2/artifacts/:id/versions` | | — | `AgentArtifactVersionListResponseSchema`：保留的版本，新到旧，不含 body | 404 |
 | `GET /v2/artifacts/:id/versions/:version` | | — | `AgentArtifactVersionSchema`（含 body） | 404 `not_found` / `version_not_found` |
@@ -262,8 +270,8 @@ model AgentArtifactShareLinkAccess {         // 同 SessionShareLinkAccess：10 
 | `GET /v2/artifacts/:id/share-links` | ✓ | — | `{ items: AgentArtifactShareLinkView[] }`（含已撤销/已过期） | 403；404 |
 | `DELETE /v2/artifacts/:id/share-links/:linkId` | ✓ | — | `{ ok: true }`（撤销，写 `revokedAt`） | 403；404 `share_link_not_found` |
 | `GET /v2/artifact-share-links` | ✓ | — | `{ items: AgentArtifactShareLinkView[] }`（账号全部有效链接，设置「已分享」用） | 403 |
-| `GET /v2/public/artifact-links/:linkId` | 匿名 | 头 `x-share-secret` | `AgentArtifactPublicViewSchema`：`{ title, kind, version, sizeBytes, encoding, mime, content, sharedBy, updatedAt }` | 404 `share_link_not_found`（未知或 secret 错，不区分）；410 `share_link_gone`；429 |
-| `GET /v2/public/artifact-links/:linkId/status` | 匿名 | 头 `x-share-secret` | `{ ok: true, version }` | 404；410 |
+| `GET /v2/public/artifact-links/:linkId` | 匿名 | 头 `x-share-secret` | `AgentArtifactPublicViewSchema`：`{ title, kind, version, sizeBytes, encoding, mime, content, sharedBy, updatedAt }` | 404 `share_link_not_found`（未知、secret 错或产物已删，不区分）；410 `share_link_gone`（撤销、过期、固定版本被裁、DEK 或 body 解不开）；429 |
+| `GET /v2/public/artifact-links/:linkId/status` | 匿名 | 头 `x-share-secret` | `{ ok: true, version }` | 404（同上，含产物已删）；410（撤销、过期、固定版本被裁） |
 
 错误体 `AgentArtifactErrorBodySchema`：`{ error: <code>, currentVersion?, currentHeaderVersion? }`。
 
@@ -282,8 +290,8 @@ model AgentArtifactShareLinkAccess {         // 同 SessionShareLinkAccess：10 
 | `agent_artifact_count_quota_exceeded` | 429 | 账号个数配额 |
 | `agent_artifact_rate_quota_exceeded` | 429 | 写入限频 |
 | `agent_artifact_share_link_limit` | 409 | 已有 5 条有效链接 |
-| `agent_artifact_share_link_not_found` | 404 | 链接未知或 secret 错 |
-| `agent_artifact_share_link_gone` | 410 | 已撤销、已过期，或产物/固定版本已删 |
+| `agent_artifact_share_link_not_found` | 404 | 链接未知、secret 错，或产物已删（链接随产物级联删除） |
+| `agent_artifact_share_link_gone` | 410 | 已撤销、已过期、固定的版本已被裁掉，或服务器解不开 DEK / body |
 | `owner_login_required` | 403 | 机器/会话 token 调人专属路由（沿用现有守卫） |
 
 ### socket 事件
@@ -317,13 +325,12 @@ very-happy artifact publish <file> [--title <t>] [--id <artifactId>] [--kind htm
 very-happy artifact get <id> [--version <n>] [--out <file>] [--json]
 very-happy artifact list [--session | --all] [--json]
 very-happy artifact versions <id> [--json]
-very-happy artifact delete <id> --yes
 ```
 
 - 在会话内运行时从 `HAPPY_SESSION_ID` 取会话关联；`list` 缺省 `--session`（在会话内）/ `--all`（会话外）。
 - `publish` 的最后一行固定 `artifact: <id> v<n>`（`formatAgentArtifactCliReceipt`），`--json` 时输出 publish 回执 JSON（最后一行仍是 receipt 行）。
 - `get --out` 写完整内容（图片写原始字节）；不带 `--out` 打印文本，图片拒绝。
-- `delete` 是人用的入口，需 `--yes`；团队 worker 拒绝。
+- 没有 `delete` 命令：删除只在 Web 上做（`DELETE /v2/artifacts/:id` 是 humanOnly，机器/会话 token 403 `owner_login_required`）。
 - 退出码：0 成功；1 参数或文件错误；2 服务器错误（打印错误码）；3 版本冲突重试后仍失败。
 
 ## 兼容矩阵与发布顺序
