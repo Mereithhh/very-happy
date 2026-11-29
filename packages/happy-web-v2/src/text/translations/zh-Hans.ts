@@ -3907,6 +3907,12 @@ export const zhHans: TranslationStructure = {
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
             },
+            nov29g: {
+                title: '可以对主 agent 说话了',
+                summary: '主 agent 的输入框旁边多了麦克风按钮：按住说话，松开后说的话出现在输入框里，改好再发。',
+                fill: '语音不会自己发出去，会接在你已经打的字后面。按不到半秒算误触，不处理；麦克风被拒绝或识别失败会提示，已打的字不丢。',
+                redirect: '原来的全屏语音页（/assistant）现在直接打开主 agent，那里不再朗读回复。不用升级 CLI。',
+            },
             nov29f: {
                 title: '在主 agent 里直接批准，也能一次交给它几个会话',
                 summary: '主 agent 等你同意的那一步，现在在主 agent 里的卡片上就能批准或拒绝；在会话列表里勾选几个会话，可以让主 agent 总结或交给它收尾。',

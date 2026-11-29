@@ -3758,6 +3758,12 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            nov29g: {
+                title: 'Talk to the main agent',
+                summary: 'The main agent’s input box has a microphone button: hold it, speak, let go, and what you said appears in the box for you to edit and send.',
+                fill: 'Voice never sends on its own, and adds to what you have already typed. A tap shorter than half a second is ignored; a refused microphone or a failed transcription says so and keeps your text.',
+                redirect: 'The old full-screen voice page (/assistant) now opens the main agent. Replies are not read aloud there. No CLI update needed.',
+            },
             nov29f: {
                 title: 'Approve in the main agent, and hand it several sessions at once',
                 summary: 'A step the main agent waits on you for can now be approved or declined right on its card in the main agent, and sessions picked in the list can be handed to it to summarize or wrap up.',
