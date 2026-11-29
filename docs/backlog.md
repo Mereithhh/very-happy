@@ -24,6 +24,14 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-994 | Artifact v2：agent 可发布的产物页（`/v2/artifacts` 独立表与接口、版本、私有默认 + 可撤销公开链接、沙箱渲染、MCP 工具三件套 + `very-happy artifact`）；**现有 `/v1/artifacts`、socket artifact 事件、`Artifact` 表一律不改**（Owner 11-29 底线） | feat | Owner 11-29 | doing | spec `specs/2026-11-artifacts-v2.md`（B-994a）；server / CLI / Web / docs 分 b–e |
+| B-993 | 语音并进主 agent：主 agent 输入框按住说话，`/assistant` 重定向到 `/main-agent` | ux | Owner 11-29（B-988 走查） | doing | Web |
+| B-992 | 主 agent 内直接批准 / 拒绝「等批准」卡；会话多选「让主 agent 总结 / 收尾」；B-987 两个 P3（折叠只认 `mcp__happy__` 前缀、sentFrom 缺失不认系统通报） | ux | Owner 11-29（B-988 走查） | doing | Web |
+| B-991 | 主 agent 主入口：手机首页输入条与「N 件等你」、可选「打开 app 先进主 agent」、侧栏计数、空详情输入框、草稿页「让主 agent 安排」、手机搜索项、空状态一键问题、设置页未启用时精简 | ux | Owner 11-29（B-988 走查） | doing | Web |
+| B-990 | 通用「交给主 agent」动作 `askMainAgent({prompt, refs})`：汇报板卡片、失败的自动化 run、Issue、团队页、通知落地页、文件预览 | feat | Owner 11-29（B-988 走查） | doing | Web |
+| B-989 | 主 agent 唤醒降噪：按「自动化 + 连续失败」去重、恢复不唤醒、已在决策里 / 上游临时错误不唤醒（进早报）、按自动化静音；修错误文字回落成 `success` | bug | Owner 11-29（B-988 走查） | doing | CLI 0.2.233 + wire + Web |
+| B-988 | 主 agent 用户视角走查与「主 agent 作为主入口」清单 | ux | Owner 11-29 | done | 只出结论；结论拆成 B-989～B-993 |
+| B-987 | 主 agent 里系统发进来的长 prompt（主动唤醒、自动化、系统通报、汇报板回传）显示成卡片；只回「无需处理」的唤醒折叠成一行 | ux | Owner 11-29 | done | #1033 + #1034，R88 server/Web ac711b784 上线 |
 | B-986 | Team 并行任务上限 16 → 32（与 32 成员上限对齐，Owner 11-29 定；C-85 Chris 反馈） | ux | Owner 11-29 | doing | server/Web only |
 | B-985 | Codex / DeepSeek Harness / pi 会话也按实例配置打标并出 👍/👎：同一份 `modelRequestTagging`，每轮 request id 随 turn-end 上报，导出与转发与 Claude 同一格式；任何一步失败只是不打标 | feat | Owner 11-28 | done | [spec](../specs/2026-11-model-feedback.md) §B-985；依赖 B-980；server/Web e4df2cf3 上线 2026-11-28，CLI 0.2.234 |
 | B-984 | Team 并行名额泄漏：启动失败（failed）的 spawn 在任务取消/转交后仍永久占 maxParallel 名额，团队卡在上限、新任务排队（C-85，生产 tbs dpsk 2.0 实测 16/16 其中 9 个是泄漏） | bug | Chris 11-27 | done | server-only；#1029 `9a759b84` 上线 2026-11-27 |
