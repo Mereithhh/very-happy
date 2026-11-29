@@ -397,7 +397,7 @@ Prompt/工具权限视为高权限机器控制面。这不代表通用 MCP 或�
 |---|---|
 | 外部 Todo 列表 | 在对应机器的 `~/.happy/settings.json` 添加 `todoProvider`；复制[契约与示例](docs/channels.md#inbound-todo-provider-external-task-lists-in-the-web-ui)。 |
 | 账户 Webhook | 打开 **设置 → 通道**，保存一个 HTTPS endpoint，并选择完成/权限事件。接收端临时故障最多重试 3 次；**设置 → 诊断** 显示送达、重试与失败次数。 |
-| 派发其他会话 | 在 **设置 → 语音与 Assistant** 选择机器，打开 **Assistant**（`/assistant`），并审查其高权限审批设置。见 [Assistant 配置](docs/channels.md#inbound-web-assistant--meta-agent)。 |
+| 派发其他会话 | 在 **设置 → 语音与 Assistant** 选择机器，打开 **主 agent**（`/main-agent`，`/assistant` 会跳到这里），并审查其高权限审批设置。见 [Assistant 配置](docs/channels.md#inbound-web-assistant--meta-agent)。 |
 | 脚本 / IM adapter | 在 daemon 所在机器运行 [`very-happy spawn`、`send` 与 `sessions`](docs/channels.md#inbound-daemon-control-via-the-cli)——发起工作、给它发消息，再列出 / 读取 / 停止 / 归档你发起的会话。 |
 
 ## 组合进更大的 Agent 系统

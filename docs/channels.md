@@ -762,8 +762,11 @@ one machine** ([spec](../specs/2026-11-main-agent.md)).
    dispatch, but it grants the coordinator a high-privilege machine-control
    surface.
 
-The full-screen voice view at `/assistant` is still there and opens the same
-session: when the account points at a machine, it only uses that machine.
+Voice lives in the main agent's composer: hold the microphone button next to
+**Send**, speak, and let go. The text goes into the input box for you to edit
+and send; it is never sent on its own. A hold shorter than half a second is
+ignored. Replies are not read aloud. The old full-screen voice view at
+`/assistant` now opens the main agent (`/main-agent`).
 
 The assistant uses `session_spawn` to return a new session immediately; it does
 not wait for that worker to finish. Use `sessions_list`, `session_read`, and
@@ -793,8 +796,8 @@ every web client the user has open. Payloads over 256KB are truncated.
 
 The new-session dialog no longer offers **Meta agent**. Ordinary managed
 Claude, Codex, and pi sessions use official `team_*` tools for team work;
-see [Agent Teams](agent-teams.md). The `/assistant` voice interface and
-existing `variant: assistant` sessions remain compatible. The variant is not
+see [Agent Teams](agent-teams.md). Existing `variant: assistant` sessions
+remain compatible; `/assistant` opens the main agent. The variant is not
 a team identity and does not import historical work into Teams.
 
 Legacy `HAPPY_SESSION_VARIANT=assistant` subprocesses may still expose the
