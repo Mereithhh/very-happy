@@ -201,7 +201,7 @@ An artifact is a page stored (encrypted) in the user's account: they open it fro
 - The page must be self-contained: inline CSS/JS, or scripts from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com, esm.sh. It cannot fetch, submit forms or store data; ≤ 6 MB; usable at phone width.
 - Never put secrets, tokens, internal addresses or personal data in it.
 - It is private. Only the user can create a public link, in the Web; never say it is shared.
-- \`artifact_get\` reads one (content cut at 64 KB); \`artifact_list\` lists this session's (session_only=false: all). Team workers may publish and read; list stays on their session and delete is refused.
+- \`artifact_get\` reads one (content cut at 64 KB); \`artifact_list\` lists this session's (session_only=false: all). Team workers may publish and read; list stays on their session. Agents never delete: deleting is done by the user in the Web.
 - Without the MCP tools (pi, dsh, a terminal agent): \`very-happy artifact publish <file>\`. Its last line \`artifact: <id> v<n>\` becomes the card in the chat; keep it as the last line of your shell output.
 - Needs CLI 0.2.236 and a server with artifacts; an old server answers "does not support artifacts yet" (nothing is published). Where this machine cannot update an artifact, publish creates a new one and says so.
 

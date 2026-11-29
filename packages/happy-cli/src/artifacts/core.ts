@@ -67,7 +67,7 @@ export function describeArtifactFailure(error: unknown): ArtifactError {
     return new ArtifactError('server', error instanceof Error && error.message ? error.message : 'Artifact request failed');
 }
 
-/** Team workers may publish and read; list is forced to their session; delete is refused (spec §3 团队 scope). */
+/** Team workers may publish and read; list is forced to their session (spec §3 团队 scope). Nobody deletes from the CLI (Owner D3). */
 export async function isScopedTeamWorker(env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
     if (env.VH_TEAM_SCOPE_FILE !== undefined) return true;
     const sessionId = env.HAPPY_SESSION_ID;
@@ -321,16 +321,6 @@ export async function listArtifacts(input: { sessionOnly: boolean; limit?: numbe
 export async function listArtifactVersions(artifactId: string, ctx: ArtifactContext): Promise<AgentArtifactVersionMeta[]> {
     try {
         return (await ctx.client.versions(artifactId)).items;
-    } catch (error) {
-        throw describeArtifactFailure(error);
-    }
-}
-
-export async function deleteArtifact(artifactId: string, ctx: ArtifactContext): Promise<void> {
-    if (await isScopedTeamWorker()) throw new ArtifactError('input', 'Scoped Teams sessions cannot delete artifacts; ask the owner.', 'team_scope');
-    try {
-        await ctx.client.remove(artifactId);
-        forgetCachedArtifactDek(artifactId, ctx.keyCachePath ?? artifactKeyCachePath());
     } catch (error) {
         throw describeArtifactFailure(error);
     }

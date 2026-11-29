@@ -4,14 +4,15 @@
  *
  * `publish` always ends with the receipt line `artifact: <id> v<n>`
  * (wire `formatAgentArtifactCliReceipt`) so the Web can render a card for a
- * shell-run publish (pi / dsh / terminal agents). Exit codes: 0 ok, 1 bad
+ * shell-run publish (pi / dsh / terminal agents). There is no delete:
+ * deleting is Web-only (Owner D3). Exit codes: 0 ok, 1 bad
  * arguments or file, 2 server error, 3 version conflict after one retry.
  */
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { AGENT_ARTIFACT_KINDS, AgentArtifactIdSchema, formatAgentArtifactCliReceipt, type AgentArtifactKind } from '@slopus/happy-wire';
+import { AGENT_ARTIFACT_KINDS, AgentArtifactIdSchema, agentArtifactWebPath, formatAgentArtifactCliReceipt, type AgentArtifactKind } from '@slopus/happy-wire';
 import {
-    ARTIFACT_EXIT_CODES, ArtifactError, createArtifactContext, deleteArtifact, describeArtifactFailure, formatSize, isScopedTeamWorker,
+    ARTIFACT_EXIT_CODES, ArtifactError, createArtifactContext, describeArtifactFailure, formatSize, isScopedTeamWorker,
     KIND_LABEL, listArtifacts, listArtifactVersions, publishArtifact, readArtifact, type ArtifactContext,
 } from '@/artifacts/core';
 import { configuration } from '@/configuration';
@@ -21,7 +22,6 @@ export const ARTIFACT_HELP = `very-happy artifact — publish pages the user can
   very-happy artifact get <id> [--version <n>] [--out <file>] [--json]
   very-happy artifact list [--session | --all] [--json]
   very-happy artifact versions <id> [--json]
-  very-happy artifact delete <id> --yes
 
 publish uploads one self-contained HTML, Markdown, SVG or PNG/JPEG/GIF/WebP
 file (≤ 6 MB), encrypted, to your account. --id publishes a new version of
@@ -33,14 +33,14 @@ The last line of publish is always \`artifact: <id> v<n>\`. Inside a session
 the artifact is linked to it (HAPPY_SESSION_ID); list defaults to --session
 there and to --all elsewhere. get prints text content; --out writes the full
 body (images as raw bytes). Artifacts are private: only the user can create
-a public link, in the Web. delete is for people (needs --yes; refused for
-team workers). Exit codes: 0 ok, 1 bad arguments or file, 2 server error,
+a public link, in the Web. Deleting is done only in the Web (artifacts
+page), never from the CLI. Exit codes: 0 ok, 1 bad arguments or file, 2 server error,
 3 version conflict after one retry.`;
 
-type Action = 'publish' | 'get' | 'list' | 'versions' | 'delete' | 'help';
+type Action = 'publish' | 'get' | 'list' | 'versions' | 'help';
 export type ArtifactCommand = {
     action: Action; target?: string; title?: string; id?: string; kind?: AgentArtifactKind; version?: number; out?: string;
-    scope?: 'session' | 'all'; json: boolean; yes: boolean;
+    scope?: 'session' | 'all'; json: boolean;
 };
 
 const VALUE_FLAGS: Record<Exclude<Action, 'help'>, string[]> = {
@@ -48,10 +48,9 @@ const VALUE_FLAGS: Record<Exclude<Action, 'help'>, string[]> = {
     get: ['--version', '--out'],
     list: [],
     versions: [],
-    delete: [],
 };
 const BOOL_FLAGS: Record<Exclude<Action, 'help'>, string[]> = {
-    publish: ['--json'], get: ['--json'], list: ['--session', '--all', '--json'], versions: ['--json'], delete: ['--yes'],
+    publish: ['--json'], get: ['--json'], list: ['--session', '--all', '--json'], versions: ['--json'],
 };
 
 /** `YYYY-MM-DD HH:MM` in this machine's time zone. */
@@ -61,12 +60,20 @@ function localTime(ms: number): string {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** Web page of one artifact (or the list), for the "delete in the Web" answer. */
+export function artifactWebLink(artifactId?: string): string {
+    const web = configuration.webappUrl.replace(/\/+$/, '');
+    return artifactId ? `${web}${agentArtifactWebPath(artifactId)}` : `${web}/artifacts`;
+}
+
 const input = (message: string) => new ArtifactError('input', message, 'usage');
 
 export function parseArtifactArgs(args: string[]): ArtifactCommand {
-    if (args.length === 0 || args[0] === '--help' || args[0] === 'help' || args.includes('--help')) return { action: 'help', json: false, yes: false };
+    if (args.length === 0 || args[0] === '--help' || args[0] === 'help' || args.includes('--help')) return { action: 'help', json: false };
     const action = args[0] as Action;
-    if (!['publish', 'get', 'list', 'versions', 'delete'].includes(action)) throw input(`Unknown artifact command "${args[0]}"; see very-happy artifact --help`);
+    // Owner D3: agents cannot delete; deleting is a Web-only action (the server makes the route human-only).
+    if (args[0] === 'delete') throw new ArtifactError('input', `删除请在 Web 上操作：${artifactWebLink(args.slice(1).find(arg => AgentArtifactIdSchema.safeParse(arg).success))}`, 'delete_in_web');
+    if (!['publish', 'get', 'list', 'versions'].includes(action)) throw input(`Unknown artifact command "${args[0]}"; see very-happy artifact --help`);
     const a = action as Exclude<Action, 'help'>;
     const flags: Record<string, string | true> = {};
     let target: string | undefined;
@@ -90,7 +97,7 @@ export function parseArtifactArgs(args: string[]): ArtifactCommand {
             target = arg;
         }
     }
-    const command: ArtifactCommand = { action: a, json: flags['--json'] === true, yes: flags['--yes'] === true };
+    const command: ArtifactCommand = { action: a, json: flags['--json'] === true };
     if (a === 'list') {
         if (target !== undefined) throw input('artifact list takes no argument');
         if (flags['--session'] && flags['--all']) throw input('Use either --session or --all');
@@ -123,7 +130,6 @@ export function parseArtifactArgs(args: string[]): ArtifactCommand {
         }
         if (typeof flags['--out'] === 'string') command.out = flags['--out'];
     }
-    if (a === 'delete' && !command.yes) throw input('artifact delete needs --yes (it removes every version and public link)');
     return command;
 }
 
@@ -180,11 +186,6 @@ export async function runArtifactCommand(args: string[], io: ArtifactIo = defaul
                 const items = await listArtifactVersions(command.target!, ctx);
                 if (command.json) io.out(JSON.stringify({ items }));
                 else for (const item of items) io.out(`v${item.version}  ${(KIND_LABEL[item.kind] ?? item.kind).padEnd(8)}  ${formatSize(item.sizeBytes).padStart(7)}  ${localTime(item.createdAt)}`);
-                return 0;
-            }
-            case 'delete': {
-                await deleteArtifact(command.target!, ctx);
-                io.out(`Deleted ${command.target}`);
                 return 0;
             }
         }

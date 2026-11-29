@@ -1,8 +1,8 @@
 /**
  * B-994c `/v2/artifacts` REST client (account token; spec「接口契约」). Only
- * the routes an agent may use: create, publish a version, read, list,
- * versions and delete (the human CLI entry). Share links are human-only on
- * the server and are not reachable from here.
+ * the routes an agent may use: create, publish a version, read, list and
+ * versions. Delete and share links are human-only (Web) and are not
+ * reachable from here (Owner D3).
  *
  * An old server has no `/v2/artifacts` (Fastify 404 without an
  * `agent_artifact_*` code) → `ArtifactsUnsupportedError`; no retry and no
@@ -82,7 +82,6 @@ export function createArtifactsClient(deps: ArtifactsClientDeps) {
             const qs = params.toString();
             return request<AgentArtifactListResponse>(`/v2/artifacts${qs ? `?${qs}` : ''}`, 'GET');
         },
-        remove: (artifactId: string) => request<{ ok: true }>(`/v2/artifacts/${id(artifactId)}`, 'DELETE'),
     };
 }
 export type ArtifactsClient = ReturnType<typeof createArtifactsClient>;

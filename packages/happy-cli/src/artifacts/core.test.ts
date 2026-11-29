@@ -12,7 +12,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { decodeBase64 } from '@/api/encryption';
 import { createArtifactsClient } from './client';
 import { decryptArtifactBody, decryptArtifactHeader, unwrapArtifactDek } from './crypto';
-import { ArtifactError, deleteArtifact, listArtifacts, loadArtifactFile, publishArtifact, readArtifact, UNREADABLE_TITLE, type ArtifactContext } from './core';
+import * as core from './core';
+import { ArtifactError, listArtifacts, loadArtifactFile, publishArtifact, readArtifact, UNREADABLE_TITLE, type ArtifactContext } from './core';
 import { artifactKeyMaterial, readCachedArtifactDek, writeCachedArtifactDek } from './keys';
 import { createFakeArtifactServer, type FakeArtifactServer } from './__fixtures__/fakeArtifactServer';
 
@@ -254,15 +255,11 @@ describe('B-994c server answers', () => {
         }
     });
 
-    it('team workers: list is forced to the session by the callers; delete is refused', async () => {
-        const first = await publishArtifact({ path: 'report.html' }, ctx);
-        process.env.VH_TEAM_SCOPE_FILE = join(dir, 'scope.json');
-        await expect(deleteArtifact(first.artifactId, ctx)).rejects.toMatchObject({ code: 'team_scope' });
-        expect(fake.artifacts.has(first.artifactId)).toBe(true);
-        delete process.env.VH_TEAM_SCOPE_FILE;
-        await deleteArtifact(first.artifactId, ctx);
-        expect(fake.artifacts.has(first.artifactId)).toBe(false);
-        expect(readCachedArtifactDek(first.artifactId, ctx.keyCachePath)).toBeNull();
+    it('Owner D3: nothing in the CLI core or client can delete an artifact', async () => {
+        expect(Object.keys(core).filter(name => /delete|remove/i.test(name))).toEqual([]);
+        const client = createArtifactsClient({ token: 't', serverUrl: 'http://fake.invalid', fetch: fake.fetch });
+        expect(Object.keys(client).filter(name => /delete|remove/i.test(name))).toEqual([]);
+        expect(readFileSync(join(__dirname, 'client.ts'), 'utf8')).not.toContain("'DELETE'");
     });
 
     it('session_only outside a session is an input error', async () => {

@@ -11,7 +11,7 @@ import { parseAgentArtifactCliReceipt } from '@slopus/happy-wire';
 import { createArtifactsClient } from '@/artifacts/client';
 import type { ArtifactContext } from '@/artifacts/core';
 import { createFakeArtifactServer, type FakeArtifactServer } from '@/artifacts/__fixtures__/fakeArtifactServer';
-import { ARTIFACT_HELP, parseArtifactArgs, runArtifactCommand } from './artifact';
+import { ARTIFACT_HELP, artifactWebLink, parseArtifactArgs, runArtifactCommand } from './artifact';
 
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 let dir: string;
@@ -56,7 +56,8 @@ describe('B-994c very-happy artifact', () => {
     });
 
     it('help documents every flag the parser accepts', () => {
-        for (const flag of ['--title', '--id', '--kind', '--json', '--version', '--out', '--session', '--all', '--yes']) expect(ARTIFACT_HELP).toContain(flag);
+        for (const flag of ['--title', '--id', '--kind', '--json', '--version', '--out', '--session', '--all']) expect(ARTIFACT_HELP).toContain(flag);
+        expect(ARTIFACT_HELP).not.toMatch(/artifact delete|--yes/);
     });
 
     it('publish ends with the receipt line; a second publish with --id is v2; --json keeps the receipt last', async () => {
@@ -83,8 +84,15 @@ describe('B-994c very-happy artifact', () => {
         expect(fake.calls).toContain('GET /v2/artifacts?sessionId=sess-cli&limit=50');
         const versions = await run(['versions', receipt.artifactId]);
         expect(versions.out.map(l => l.split(' ')[0])).toEqual(['v2', 'v1']);
-        expect((await run(['delete', receipt.artifactId, '--yes'])).code).toBe(0);
-        expect(fake.artifacts.size).toBe(0);
+        // Owner D3: no delete from the CLI — exit 1, a link to the Web, nothing sent to the server.
+        const before = fake.calls.length;
+        const del = await run(['delete', receipt.artifactId, '--yes']);
+        expect(del.code).toBe(1);
+        expect(del.err).toEqual([`删除请在 Web 上操作：${artifactWebLink(receipt.artifactId)}`]);
+        expect(del.err[0]).toMatch(new RegExp(`/artifacts/${receipt.artifactId}$`));
+        expect(fake.calls.length).toBe(before);
+        expect(fake.artifacts.size).toBe(1);
+        expect((await run(['delete'])).err[0]).toMatch(/删除请在 Web 上操作：.+\/artifacts$/);
     });
 
     it('exit 1 for bad input or a refused path, 2 for server errors (code printed), 3 for a persistent conflict', async () => {
