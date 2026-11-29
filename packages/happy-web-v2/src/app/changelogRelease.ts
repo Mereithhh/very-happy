@@ -159,7 +159,7 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
     id: '2026-11-29-artifacts',
-    cliVersion: '0.2.236',
+    // cliVersion '0.2.236' (Artifacts v2 CLI) goes in once v0.2.235 is tagged: check-changelog-versions refuses a version past the next patch.
     date: '2026-11-29',
     buildVersion: __APP_VERSION__,
     titleKey: 'changelog.releases.nov29h.title',
