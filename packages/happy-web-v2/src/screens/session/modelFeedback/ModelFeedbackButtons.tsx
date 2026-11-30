@@ -7,7 +7,7 @@
  */
 import { useState } from 'react';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
-import type { Session } from '@/sync/storageTypes';
+import { storage } from '@/sync/storage';
 import type { AgentTextMessage } from '@/sync/typesMessage';
 import { clearModelAnswerRating, rateModelAnswer, useInstanceConfig, useModelFeedbackRating, type ModelFeedbackRating } from '@/sync/apiModelFeedback';
 import { modelFeedbackBody, showsModelFeedback } from './modelFeedbackPolicy';
@@ -17,7 +17,7 @@ import { toast } from '@/ui';
 import { modelFeedbackCopy } from './modelFeedbackCopy';
 import './modelFeedback.css';
 
-export function ModelFeedbackButtons({ session, sessionId, message }: { session: Session | null | undefined; sessionId: string; message: AgentTextMessage }) {
+export function ModelFeedbackButtons({ sessionId, message, standalone = false }: { sessionId: string; message: AgentTextMessage; standalone?: boolean }) {
     const config = useInstanceConfig();
     const visible = showsModelFeedback(config, message);
     const current = useModelFeedbackRating(sessionId, message.turnId, visible);
@@ -36,6 +36,7 @@ export function ModelFeedbackButtons({ session, sessionId, message }: { session:
                 await clearModelAnswerRating(sessionId, message.turnId!);
                 setNoteOpen(false);
             } else {
+                const session = storage.getState().sessions[sessionId];
                 await rateModelAnswer(modelFeedbackBody(session, message, sessionId, rating, comment));
                 if (rating === 'down' && comment === undefined) { setNote(current?.comment ?? ''); setNoteOpen(true); }
                 else setNoteOpen(false);
@@ -48,7 +49,7 @@ export function ModelFeedbackButtons({ session, sessionId, message }: { session:
         }
     };
 
-    return <>
+    const controls = <>
         <button type="button" className="msg-action mf-thumb" aria-pressed={current?.rating === 'up'} aria-label={copy.up} title={copy.up} disabled={busy} onClick={() => void submit('up')}>
             <ThumbsUp size={14} aria-hidden />
         </button>
@@ -61,4 +62,5 @@ export function ModelFeedbackButtons({ session, sessionId, message }: { session:
             <Button size="sm" variant="ghost" type="button" onClick={() => setNoteOpen(false)}>{copy.skip}</Button>
         </form>}
     </>;
+    return standalone ? <div className="msg-actions"><div className="msg-actions-items">{controls}</div></div> : controls;
 }
