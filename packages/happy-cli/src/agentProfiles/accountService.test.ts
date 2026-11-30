@@ -85,7 +85,7 @@ describe('B-850a account service', () => {
         const restart = vi.fn(async () => ({ ok: true as const }));
         const { home, svc } = service({ restartSession: restart });
         await svc.add({ agent: 'claude', kind: 'claude-api', label: 'Hub', baseUrl: 'https://hub', models: ['kimi'], key: { source: 'env', name: 'HUB_KEY' } });
-        await expect(svc.bind({ sessionId: 's1', accountId: 'hub', model: 'gpt' })).rejects.toMatchObject({ code: 'invalid-params' });
+        await expect(svc.bind({ sessionId: 's1', accountId: 'hub', model: 'bad model;' })).rejects.toMatchObject({ code: 'invalid-params' });
         await expect(svc.bind({ sessionId: 's1', accountId: 'nope' })).rejects.toMatchObject({ code: 'not-found' });
         expect(await svc.bind({ sessionId: 's1', accountId: 'hub', model: 'kimi' })).toEqual({ bound: true, restart: 'done' });
         expect(restart).toHaveBeenCalledWith('s1');
@@ -189,12 +189,37 @@ describe('B-850a local bind (QA30 P1: "this daemon session" read as not running)
 describe('B-850d account service', () => {
     it('advertises launch-accounts and reports a session\'s account (unbound = machine login)', () => {
         const { svc } = service();
-        expect(svc.state().features).toEqual(['launch-accounts', 'dsh-base-url']);
+        expect(svc.state().features).toEqual(['launch-accounts', 'dsh-base-url', 'account-models']);
         svc.storeSubscriptionToken(OAT + 'T', { label: 'Org A' });
         svc.writeBinding('s1', 'org-a');
         svc.writeBinding('s2', null);
         expect(svc.sessionAccount('s1')).toBe('org-a');
         expect(svc.sessionAccount('s2')).toBeNull();
         expect(svc.sessionAccount('never')).toBeNull();
+    });
+});
+
+describe('B-1005 API accounts take any model name', () => {
+    it('bind with a model outside the list binds it and adds it to the list; the feature is advertised', async () => {
+        const restart = vi.fn(async () => ({ ok: true as const }));
+        const { home, svc } = service({ restartSession: restart });
+        await svc.add({ agent: 'claude', kind: 'claude-api', label: 'Hub', baseUrl: 'https://hub', models: ['kimi'], key: { source: 'env', name: 'HUB_KEY' } });
+        expect(await svc.bind({ sessionId: 's1', accountId: 'hub', model: 'team-model-v2-fp8' })).toEqual({ bound: true, restart: 'done' });
+        expect(readSessionBindings(home).s1).toEqual({ account: 'hub', model: 'team-model-v2-fp8' });
+        expect(readAccountsFileV2(home).accounts.hub.models).toEqual(['kimi', 'team-model-v2-fp8']);
+        expect(svc.state().features).toContain('account-models');
+    });
+
+    it('set-models replaces the list (validated, deduped, first = default) and drops stale context windows', async () => {
+        const { home, svc, onChanged } = service();
+        await svc.add({ agent: 'claude', kind: 'claude-api', label: 'Hub', baseUrl: 'https://hub', models: ['kimi', { id: 'ds', contextWindow: 128000 }], key: { source: 'env', name: 'HUB_KEY' } });
+        onChanged.mockClear();
+        const handlers = new Map<string, (p: unknown) => unknown>();
+        registerAgentProfileHandlers({ registerHandler: (m: string, fn: (p: unknown) => unknown) => handlers.set(m, fn) } as never, svc);
+        expect(await handlers.get(AGENT_PROFILE_RPC.setModels)!({ accountId: 'hub', models: [' a7b ', 'kimi', 'a7b'] })).toMatchObject({ account: { models: ['a7b', 'kimi'] } });
+        expect(readAccountsFileV2(home).accounts.hub.contextWindows).toBeUndefined();
+        expect(onChanged).toHaveBeenCalled();
+        expect(() => svc.setModels('hub', [])).toThrow(/1–50/);
+        expect(() => svc.setModels('hub', ['ok', 'no spaces'])).toThrow(/not a valid model name/);
     });
 });

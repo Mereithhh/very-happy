@@ -7,7 +7,10 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+    AGENT_PROFILE_FEATURE_ACCOUNT_MODELS,
     AGENT_PROFILE_FEATURE_DSH_BASE_URL,
+    ACCOUNT_MODELS_MAX,
+    accountModelNameOk,
     AGENT_PROFILE_FEATURE_LAUNCH,
     AgentProfileAddRequestSchema,
     AgentProfileBindRequestSchema,
@@ -126,7 +129,7 @@ export class AccountService {
         // B-850d: project / team / automation / fork accounts are honoured (and refuse when unusable).
         // B-957: a dsh-api account keeps an optional baseUrl.
         // B-960: whether dsh's machine login has a key — a boolean, never the value.
-        const withFeatures = { ...state, features: [AGENT_PROFILE_FEATURE_LAUNCH, AGENT_PROFILE_FEATURE_DSH_BASE_URL], machineLoginKey: { dsh: this.dshMachineKey() } };
+        const withFeatures = { ...state, features: [AGENT_PROFILE_FEATURE_LAUNCH, AGENT_PROFILE_FEATURE_DSH_BASE_URL, AGENT_PROFILE_FEATURE_ACCOUNT_MODELS], machineLoginKey: { dsh: this.dshMachineKey() } };
         return codexProviders.length > 0 ? { ...withFeatures, codexProviders } : withFeatures;
     }
 
@@ -201,6 +204,40 @@ export class AccountService {
         writeAccountsFile(this.home, file);
         this.changed();
         return this.test(id);
+    }
+
+    /** B-1005: a model typed in the picker joins the account's list (newest last). Best effort. */
+    private rememberModel(accountId: string, model: string): void {
+        const file = readAccountsFileV2(this.home);
+        const record = file.accounts[accountId];
+        if (!record || record.models?.includes(model)) return;
+        const models = [...(record.models ?? []), model];
+        if (models.length > ACCOUNT_MODELS_MAX) return;
+        record.models = models;
+        writeAccountsFile(this.home, file);
+    }
+
+    /** B-1005: replace an API account's model list (first = default for a new binding). */
+    setModels(accountId: unknown, models: unknown): AgentProfileSummary {
+        if (typeof accountId !== 'string') throw new AccountError('invalid-params', 'accountId is required');
+        if (!Array.isArray(models)) throw new AccountError('invalid-params', 'models must be a list of model names');
+        const list: string[] = [];
+        for (const m of models) {
+            const name = typeof m === 'string' ? m.trim() : '';
+            if (!accountModelNameOk(name)) throw new AccountError('invalid-params', `"${String(m)}" is not a valid model name`);
+            if (!list.includes(name)) list.push(name);
+        }
+        if (list.length === 0 || list.length > ACCOUNT_MODELS_MAX) throw new AccountError('invalid-params', `1–${ACCOUNT_MODELS_MAX} models are required`);
+        const { file, record } = this.editable(accountId);
+        if (record.kind !== 'claude-api' && record.kind !== 'codex-provider') throw new AccountError('invalid-params', 'only API accounts have a model list');
+        record.models = list;
+        if (record.contextWindows) {
+            for (const id of Object.keys(record.contextWindows)) if (!list.includes(id)) delete record.contextWindows[id];
+            if (Object.keys(record.contextWindows).length === 0) delete record.contextWindows;
+        }
+        writeAccountsFile(this.home, file);
+        this.changed();
+        return this.summary(accountId);
     }
 
     rename(accountId: unknown, label: unknown): AgentProfileSummary {
@@ -570,8 +607,11 @@ export class AccountService {
             if (agent && agent !== record.agent) throw new AccountError('invalid-params', `"${accountId}" is a ${record.agent} account; this session runs ${agent}`);
             if (model !== undefined) {
                 if (record.kind === 'claude-subscription') throw new AccountError('invalid-params', 'model applies to API and Codex accounts only');
+                // B-1005: any model name the gateway may serve; a new one joins the account's list
+                // (so the picker offers it next time). Global / legacy accounts are not ours to edit.
                 if (record.models && record.models.length > 0 && !record.models.includes(model)) {
-                    throw new AccountError('invalid-params', `model "${model}" is not in ${accountId}'s models (${record.models.join(', ')})`);
+                    if (!accountModelNameOk(model)) throw new AccountError('invalid-params', `"${model}" is not a valid model name`);
+                    this.rememberModel(accountId, model);
                 }
             }
         } else if (model !== undefined) {

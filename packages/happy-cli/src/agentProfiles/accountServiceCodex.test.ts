@@ -55,7 +55,7 @@ describe('B-850b account service — Codex', () => {
         expect(svc.resolveSpawnAccount('claude', undefined)).toBeNull();
         expect(() => svc.resolveSpawnAccount('claude', 'hub')).toThrow(/agent-mismatch/);
         await expect(svc.bind({ sessionId: 'cl-session', accountId: 'hub', restart: false })).rejects.toMatchObject({ code: 'invalid-params' });
-        await expect(svc.bind({ sessionId: 'cx-session', accountId: 'hub', model: 'gpt-x', restart: false })).rejects.toMatchObject({ code: 'invalid-params' });
+        await expect(svc.bind({ sessionId: 'cx-session', accountId: 'hub', model: 'gpt x', restart: false })).rejects.toMatchObject({ code: 'invalid-params' });
         expect(await svc.bind({ sessionId: 'cx-session', accountId: 'hub', model: 'ds', restart: false })).toEqual({ bound: true, restart: 'skipped' });
         expect(readSessionBindings(svc['home'])['cx-session']).toEqual({ account: 'hub', model: 'ds' });
     });

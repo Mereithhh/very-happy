@@ -1128,6 +1128,7 @@ export const en = {
                 customEntry: 'Enter a model name…',
                 customPlaceholder: 'e.g. gpt-6.1-sol or claude-fable-5-1',
                 customUse: 'Use',
+                accountCustomHint: 'Any model this account’s gateway serves. The session restarts in place on it, and the name joins the account’s model list.',
                 customHint: 'This session only. If the provider rejects it, the error shows in the chat.',
                 customRecent: 'Entered by you',
                 customErrors: {
@@ -2959,6 +2960,9 @@ export const en = {
         defaultRow: 'New sessions on this machine use',
         setDefault: 'Set as default',
         rename: 'Rename',
+        editModels: 'Edit models',
+        editModelsPrompt: 'Model names, comma- or line-separated. The first is the default for new sessions.',
+        editModelsInvalid: 'Enter 1–50 model names (letters, digits and . _ - : / @).',
         renamePrompt: 'Account name',
         test: 'Test',
         testOk: ({ label }: { label: string }) => `${label}: connection OK`,
@@ -3762,6 +3766,11 @@ export const en = {
                 summary: 'Claude sessions can pick Kimi K3.1 Pro and DeepSeek V4.1 Flash straight from the model list, without typing a custom model.',
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
+            },
+            dec01c: {
+                title: 'Type any model name on an API account',
+                summary: 'Sessions on an API URL + key account now have “Type a model name…” in the model picker, like sessions on the machine login. Enter a new model name and the session switches to it. Requires CLI 0.2.238.',
+                list: 'A typed model joins the account’s model list. Settings → Models → the account’s ⋯ → Edit models changes the list; the first model is the default for new sessions.',
             },
             dec01: {
                 title: 'Codex ratings keep the model for each answer',

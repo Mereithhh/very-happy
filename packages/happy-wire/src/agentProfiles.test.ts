@@ -18,7 +18,7 @@ describe('B-850a agent profile wire', () => {
             loginStart: 'agent-profile-login-start', loginSubmit: 'agent-profile-login-submit',
             loginStatus: 'agent-profile-login-status', loginCancel: 'agent-profile-login-cancel',
             test: 'agent-profile-test', rename: 'agent-profile-rename', remove: 'agent-profile-remove',
-            setDefault: 'agent-profile-set-default', bind: 'agent-profile-bind',
+            setDefault: 'agent-profile-set-default', bind: 'agent-profile-bind', setModels: 'agent-profile-set-models',
         });
     });
 

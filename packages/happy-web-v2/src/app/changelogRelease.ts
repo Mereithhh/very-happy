@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-01-api-account-any-model',
+    date: '2026-12-01',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.238',
+    titleKey: 'changelog.releases.dec01c.title',
+    summaryKey: 'changelog.releases.dec01c.summary',
+    itemKeys: ['changelog.releases.dec01c.list'],
+  },
+  {
     id: '2026-12-01-codex-turn-feedback-model',
     date: '2026-12-01',
     buildVersion: __APP_VERSION__,

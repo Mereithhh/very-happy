@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FlaskConical, KeyRound, LogIn, MoreHorizontal, Pencil, Plus, Star, Trash2 } from 'lucide-react';
+import { FlaskConical, KeyRound, List, LogIn, MoreHorizontal, Pencil, Plus, Star, Trash2 } from 'lucide-react';
 import { ActionDropdownMenu, Badge, Button, Chip, Item, ItemGroup, toast, type MenuItemDef } from '@/ui';
 import { Combobox } from '@/ui/Combobox';
 import { Modal } from '@/modal';
@@ -24,15 +24,18 @@ import {
     accountNeedsRelogin,
     accountStatusTone,
     accountsForAgent,
+    isApiAccount,
     isGlobalAccount,
     machineHasAgentAccounts,
+    machineTakesAnyAccountModel,
+    parseAccountModelsEdit,
     machineLoginFallback,
     machineTakesDshBaseUrl,
     readMachineAgentProfiles,
     type AgentProfileSummary,
     type AgentProfilesState,
 } from '@/sync/agentProfiles';
-import { agentProfileList, agentProfileRemove, agentProfileRename, agentProfileSetDefault, agentProfileTest } from '@/sync/agentProfileOps';
+import { agentProfileList, agentProfileRemove, agentProfileRename, agentProfileSetDefault, agentProfileSetModels, agentProfileTest } from '@/sync/agentProfileOps';
 import { accountDetailText, accountErrorText, accountKindText, accountStatusText, accountTestFailureText } from './accountText';
 import { AddAccountDialog } from './AddAccountDialog';
 import './accounts.css';
@@ -117,6 +120,20 @@ export function MachineAccounts({ machine }: { machine: Machine }) {
         });
     };
 
+    // B-1005: edit an API account's model list (first = default for a new session).
+    const editModels = async (account: AgentProfileSummary) => {
+        const raw = await Modal.prompt(t('accounts.editModels'), t('accounts.editModelsPrompt'), { defaultValue: (account.models ?? []).join(', ') });
+        if (raw == null) return;
+        const models = parseAccountModelsEdit(raw);
+        if (!models) { toast.error(t('accounts.editModelsInvalid')); return; }
+        if (models.join(',') === (account.models ?? []).join(',')) return;
+        await run(`models:${account.id}`, async () => {
+            const result = await agentProfileSetModels(machine.id, account.id, models);
+            if (!result.ok) { toast.error(accountErrorText(result, t)); return; }
+            await refresh();
+        });
+    };
+
     const remove = async (account: AgentProfileSummary) => {
         const ok = await Modal.confirm(t('accounts.removeConfirmTitle', { label: account.label }), t('accounts.removeConfirmBody', { machine: name }), { confirmText: t('accounts.remove'), destructive: true });
         if (!ok) return;
@@ -166,6 +183,7 @@ export function MachineAccounts({ machine }: { machine: Machine }) {
                     subtitle={machineLoginSubtitle} />
                 {accounts.map((account) => <AccountRow key={account.id} account={withLegacyTest(account, legacyTests[account.id])} isDefault={defaultId === account.id} isFallback={fallback?.id === account.id} now={now}
                     online={online} busy={busy} onTest={test} onRename={rename} onRemove={remove}
+                    onEditModels={machineTakesAnyAccountModel(state) && isApiAccount(account.kind) && account.kind !== 'dsh-api' ? editModels : undefined}
                     onSetDefault={(a) => void setDefault(agent, a.id)} onRelogin={(a) => setRelogin({ accountId: a.id, label: a.label, kind: a.kind, agent })} />)}
                 <Item title={<span className="acc-add" data-testid={`account-add-${agent}`}><Plus size={15} aria-hidden="true" />{t('accounts.add')}</span>} disabled={!online} onClick={() => setAdding(agent)} />
             </ItemGroup>;
@@ -199,7 +217,7 @@ export function withLegacyTest(account: AgentProfileSummary, tested: AgentProfil
     return { ...account, status: tested.status, statusDetail: tested.statusDetail, checkedAt: tested.checkedAt };
 }
 
-function AccountRow({ account, isDefault, isFallback, now, online, busy, onTest, onRename, onRemove, onSetDefault, onRelogin }: {
+function AccountRow({ account, isDefault, isFallback, now, online, busy, onTest, onRename, onRemove, onSetDefault, onRelogin, onEditModels }: {
     account: AgentProfileSummary;
     isDefault: boolean;
     /** B-960: new sessions use it because the machine login has no key. */
@@ -209,6 +227,8 @@ function AccountRow({ account, isDefault, isFallback, now, online, busy, onTest,
     busy: string | null;
     onTest: (a: AgentProfileSummary) => void;
     onRename: (a: AgentProfileSummary) => void;
+    /** B-1005: set when the daemon edits API model lists (`account-models`). */
+    onEditModels?: (a: AgentProfileSummary) => void;
     onRemove: (a: AgentProfileSummary) => void;
     onSetDefault: (a: AgentProfileSummary) => void;
     onRelogin: (a: AgentProfileSummary) => void;
@@ -225,9 +245,10 @@ function AccountRow({ account, isDefault, isFallback, now, online, busy, onTest,
         // B-981: the admin owns a global channel — no rename / delete here at all.
         ...(global ? [] : [
             { key: 'rename', label: t('accounts.rename'), icon: Pencil, disabled: !editable, onSelect: () => onRename(account) },
+            ...(onEditModels ? [{ key: 'models', label: t('accounts.editModels'), icon: List, disabled: !editable, onSelect: () => onEditModels(account) }] : []),
             { key: 'remove', label: t('accounts.remove'), icon: Trash2, danger: true, separatorBefore: true, disabled: !editable, onSelect: () => onRemove(account) },
         ]),
-    ], [t, online, editable, global, needsRelogin, isDefault, account, onTest, onRelogin, onSetDefault, onRename, onRemove]);
+    ], [t, online, editable, global, needsRelogin, isDefault, account, onTest, onRelogin, onSetDefault, onRename, onEditModels, onRemove]);
     const detail = [accountDetailText(account, t), account.legacy ? t('accounts.legacy') : null, global ? t('accounts.globalHint') : null, account.statusDetail && status !== 'ok' ? account.statusDetail : null].filter(Boolean).join(' · ');
     return <Item
         settingId={`models.account.${account.id}`}

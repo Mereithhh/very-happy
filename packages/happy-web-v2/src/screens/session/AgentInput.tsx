@@ -185,6 +185,7 @@ import { applyFileMention, fileMentionDismissKey, fileMentionQuery } from './fil
 import { useFileMentionSuggestions } from './useFileMentionSuggestions';
 import { highlightRuns } from '../quickopen/quickOpenScore';
 import { recordQuickOpen } from '../quickopen/quickOpenHistory';
+import { checkAccountModelName, machineTakesAnyAccountModel } from '@/sync/agentProfiles';
 import { MACHINE_LOGIN_KEY, buildAccountSection, sessionApiModels, sessionClaudeAccount, switchSessionAccount, useSessionAccount } from './sessionAccount';
 // B-688: the model/provider editor loads on first use (Vite turns CJS `react` imports into consts, so this sits after every import).
 const ModelConfigEditor = lazy(() => import('@/components/modelConfig/ModelConfigEditor').then((m) => ({ default: m.ModelConfigEditor })));
@@ -2032,7 +2033,17 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                             : setMode('updateSessionModelMode', 'modelMode', key)}
                         account={accountSection ? { label: t('accounts.sectionLabel'), ...accountSection, onChoose: chooseAccount } : undefined}
                         triggerPrefix={accountPrefix}
-                        customModel={typedModelAgent && !apiModelOptions && !isGemini ? {
+                        customModel={apiModelOptions && apiAccount?.account && machineTakesAnyAccountModel(accountFacts?.state ?? null) ? {
+                            // B-1005: an API account runs whatever its gateway serves — type a name, the account re-binds with it.
+                            entryLabel: t('session.chat.modelPicker.customEntry'),
+                            placeholder: t('session.chat.modelPicker.customPlaceholder'),
+                            submitLabel: t('session.chat.modelPicker.customUse'),
+                            hint: t('session.chat.modelPicker.accountCustomHint'),
+                            check: (raw) => {
+                                const result = checkAccountModelName(raw);
+                                return result.ok ? result : { ok: false, error: t(`session.chat.modelPicker.customErrors.${result.reason}`) };
+                            },
+                        } : typedModelAgent && !apiModelOptions && !isGemini ? {
                             entryLabel: t('session.chat.modelPicker.customEntry'),
                             placeholder: t('session.chat.modelPicker.customPlaceholder'),
                             submitLabel: t('session.chat.modelPicker.customUse'),
