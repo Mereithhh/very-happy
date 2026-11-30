@@ -3769,7 +3769,7 @@ export const en = {
             },
             dec01c: {
                 title: 'Type any model name on an API account',
-                summary: 'Sessions on an API URL + key account now have “Type a model name…” in the model picker, like sessions on the machine login. Enter a new model name and the session switches to it. Requires CLI 0.2.237.',
+                summary: 'Sessions on an API URL + key account now have “Type a model name…” in the model picker, like sessions on the machine login. Enter a new model name and the session switches to it. Requires CLI 0.2.238.',
                 list: 'A typed model joins the account’s model list. Settings → Models → the account’s ⋯ → Edit models changes the list; the first model is the default for new sessions.',
             },
             dec01: {
