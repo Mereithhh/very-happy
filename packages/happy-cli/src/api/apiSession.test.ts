@@ -1743,6 +1743,17 @@ describe('ApiSessionClient v3 messages API migration', () => {
             (client as any).sendSync.invalidate();
         };
 
+        it('B-1003: persists the selected model on the answer without claiming an upstream report', async () => {
+            const client = new ApiSessionClient('fake-token', session);
+            accept();
+            client.sendSessionProtocolMessage(createEnvelope('agent', { t: 'text', text: 'Answer' }, { turn: 'turn-A' }), undefined, 'model-A');
+            await waitForCheck(() => expect((client as any).pendingOutbox).toHaveLength(0));
+            expect(decoded(posted(0)[0])).toMatchObject({
+                role: 'session', content: { turn: 'turn-A' }, meta: { model: 'model-A' },
+            });
+            expect(decoded(posted(0)[0]).meta).not.toHaveProperty('reportedModel');
+        });
+
         it('a single message refused with 413 is replaced by a visible notice, and what follows it goes out', async () => {
             const client = new ApiSessionClient('fake-token', session);
             mockAxiosPost.mockRejectedValueOnce(rejection(413));

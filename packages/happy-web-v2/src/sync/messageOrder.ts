@@ -1,4 +1,6 @@
-import type { Message } from './typesMessage';
+import type { MessageOrdering } from './typesMessage';
+
+type OrderedMessage = MessageOrdering & { createdAt: number };
 
 /**
  * Newest-first comparator for the chat message list (the chat list is
@@ -20,7 +22,7 @@ import type { Message } from './typesMessage';
  *
  * Returning 0 keeps the (stable) sort's existing relative order.
  */
-export function compareMessagesNewestFirst(a: Message, b: Message): number {
+export function compareMessagesNewestFirst(a: OrderedMessage, b: OrderedMessage): number {
     const aSeq = typeof a.displaySeq === 'number' ? a.displaySeq : a.seq;
     const bSeq = typeof b.displaySeq === 'number' ? b.displaySeq : b.seq;
     if (typeof aSeq === 'number' && typeof bSeq === 'number' && aSeq !== bSeq) {

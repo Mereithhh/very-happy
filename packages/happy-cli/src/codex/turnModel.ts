@@ -1,3 +1,5 @@
+import type { SessionEnvelope } from '@slopus/happy-wire';
+
 /**
  * B-844c/B-844d: the model a Codex turn runs, and the model facts the wrapper
  * publishes.
@@ -40,4 +42,47 @@ export function codexModelFacts(input: {
         stickyModel: threadModel !== machineDefault ? threadModel : null,
         currentModelCode: threadModel,
     };
+}
+
+/** Match a native turn/start receipt to its own root answer. A fast app-server
+ * can stream the whole turn in the same read as the receipt, before await
+ * resumes. Hold only protocol writes during that opening RPC, in arrival order. */
+export class CodexTurnModels {
+    private readonly selectedByTurn = new Map<string, string>();
+    private opening: Array<() => void> | null = null;
+    activeNativeId: string | null = null;
+
+    async trackStart<T extends { turn?: { id?: string | null } }>(
+        request: () => Promise<T>, selected: string | null,
+    ): Promise<T> {
+        const writes: Array<() => void> = [];
+        this.opening = writes;
+        try {
+            const result = await request();
+            const id = result?.turn?.id;
+            if (typeof id === 'string' && id && selected) this.selectedByTurn.set(id, selected);
+            return result;
+        } finally {
+            this.opening = null;
+            for (const write of writes) write();
+        }
+    }
+
+    /** An autonomous turn inherits the model already confirmed on its thread. */
+    opened(nativeTurnId: unknown, threadModel: string | null): void {
+        this.activeNativeId = typeof nativeTurnId === 'string' && nativeTurnId ? nativeTurnId : null;
+        if (this.activeNativeId && threadModel && !this.opening && !this.selectedByTurn.has(this.activeNativeId)) {
+            this.selectedByTurn.set(this.activeNativeId, threadModel);
+        }
+    }
+
+    write(envelope: SessionEnvelope, emit: (model?: string) => void): void {
+        const write = () => {
+            const rootAnswer = envelope.role === 'agent' && envelope.turn && !envelope.subagent
+                && envelope.ev.t === 'text' && !envelope.ev.thinking;
+            emit(rootAnswer && envelope.turn ? this.selectedByTurn.get(envelope.turn) : undefined);
+        };
+        if (this.opening) this.opening.push(write);
+        else write();
+    }
 }

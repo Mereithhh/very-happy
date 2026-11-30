@@ -1409,12 +1409,13 @@ export class ApiSessionClient extends EventEmitter {
         this.enqueueMessage(content);
     }
 
-    private enqueueSessionProtocolEnvelope(envelope: SessionEnvelope, invalidate: boolean = true, localId?: string) {
+    private enqueueSessionProtocolEnvelope(envelope: SessionEnvelope, invalidate: boolean = true, localId?: string, model?: string) {
         const content = {
             role: 'session',
             content: envelope,
             meta: {
-                sentFrom: 'cli'
+                sentFrom: 'cli',
+                ...(model ? { model } : {}),
             }
         };
 
@@ -1424,8 +1425,8 @@ export class ApiSessionClient extends EventEmitter {
         this.enqueueMessage(content, invalidate, localId, turnStart);
     }
 
-    sendSessionProtocolMessage(envelope: SessionEnvelope, localId?: string) {
-        this.enqueueSessionProtocolEnvelope(envelope, true, localId);
+    sendSessionProtocolMessage(envelope: SessionEnvelope, localId?: string, model?: string) {
+        this.enqueueSessionProtocolEnvelope(envelope, true, localId, model);
     }
 
     /**

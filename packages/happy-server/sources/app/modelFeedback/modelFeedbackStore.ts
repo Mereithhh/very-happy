@@ -58,7 +58,13 @@ function profileOf(value: unknown): ModelFeedbackRecord['accountProfile'] {
  * withdrawn rating still waiting to tell the collector; it is a server-side
  * addition the wire schema does not list, so wire readers strip it.
  */
-export type ModelFeedbackExportRecord = ModelFeedbackRecord & { deletedAt: string | null };
+export type ModelFeedbackExportRecord = ModelFeedbackRecord & {
+    deletedAt: string | null;
+    /** Populated only by the admin export when explicitly requested. */
+    sessionOwnerId?: string;
+    sessionOwnerEmails?: string[];
+    raterEmails?: string[];
+};
 
 /** Pure: the exported / forwarded shape. */
 export function modelFeedbackRecord(row: ModelFeedback, account?: ModelFeedbackRecord['account']): ModelFeedbackExportRecord {
@@ -259,6 +265,8 @@ export interface ModelFeedbackExportQuery {
     rating?: 'up' | 'down';
     /** C-143 R4: also list withdrawn ratings not yet removed (they carry `deletedAt`). */
     includeDeleted?: boolean;
+    /** JSON admin exports may request owner identities to apply collection exclusions to shared sessions. */
+    includeSessionOwner?: boolean;
     limit: number;
 }
 
@@ -276,7 +284,39 @@ export async function exportModelFeedback(accountId: string, query: ModelFeedbac
     });
     const accounts = new Map<string, NonNullable<ModelFeedbackRecord['account']>>();
     for (const id of new Set(rows.map(r => r.accountId))) accounts.set(id, await accountSummary(id));
-    return rows.map(row => modelFeedbackRecord(row, accounts.get(row.accountId)));
+    const records = rows.map(row => modelFeedbackRecord(row, accounts.get(row.accountId)));
+    if (!query.includeSessionOwner) return records;
+
+    const owners = new Map<string, string>();
+    const sessionIds = [...new Set(rows.map(row => row.sessionId))];
+    for (let i = 0; i < sessionIds.length; i += 1000) {
+        const sessions = await db.session.findMany({
+            where: { id: { in: sessionIds.slice(i, i + 1000) } }, select: { id: true, accountId: true },
+        });
+        for (const session of sessions) owners.set(session.id, session.accountId);
+    }
+    const aliases = new Map<string, Set<string>>();
+    const accountIds = [...new Set([...accounts.keys(), ...owners.values()])];
+    for (let i = 0; i < accountIds.length; i += 1000) {
+        const identities = await db.accountIdentity.findMany({
+            where: { accountId: { in: accountIds.slice(i, i + 1000) }, email: { not: null } },
+            select: { accountId: true, email: true },
+        });
+        for (const identity of identities) {
+            const email = identity.email?.trim().toLowerCase();
+            if (!email) continue;
+            let emails = aliases.get(identity.accountId);
+            if (!emails) aliases.set(identity.accountId, emails = new Set());
+            emails.add(email);
+        }
+    }
+    return records.map(record => {
+        const owner = owners.get(record.sessionId);
+        return {
+            ...record, raterEmails: [...(aliases.get(record.accountId) ?? [])].sort(),
+            ...(owner ? { sessionOwnerId: owner, sessionOwnerEmails: [...(aliases.get(owner) ?? [])].sort() } : {}),
+        };
+    });
 }
 
 const CSV_COLUMNS = ['id', 'updatedAt', 'rating', 'comment', 'sessionId', 'turnId', 'requestIds', 'model', 'reportedModel', 'agent', 'accountProfileId', 'accountProfileLabel', 'accountId', 'username', 'email', 'messageSeq', 'answeredAt', 'createdAt', 'deletedAt'] as const;

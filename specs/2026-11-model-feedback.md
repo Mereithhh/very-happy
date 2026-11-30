@@ -123,5 +123,14 @@
 - `GET /v1/model-feedback/session-turns?sessionId=`：仅管理员（同导出），功能关或非管理员 404；该会话没有未撤回的评分也 404（不能借此导出任意会话）。会话无 DEK → 409 `session_key_unavailable`。
 - 服务端用会话 DEK 解密消息，按 seq 每批 200 条读，只看主对话（无 `subagent`）的 `turn-start` / `turn-end` 信封；>256 KB 的密文不解密（工具输出等）。最多 5000 轮，超出 `truncated: true`。
 - 返回 `{ sessionId, accountId, flavor?, truncated, turns[], unmatchedFeedback[] }`；每轮 `{ turnId, startSeq|null, endSeq, status, requestIds[], startedAt|null, endedAt, durationMs?, costUsd?, numTurns?, usage?, rated, feedback[{id, rating, comment, accountId, updatedAt}] }`，按 turn-end 顺序。时间取信封 `time`，缺失用服务端收到时间。找不到 turn-end 的评分进 `unmatchedFeedback`（带 turnId）。
-- 不含任何正文、工具内容、turn-end `error` 文本、会话路径。协议里没有主对话每轮模型字段，`model` 只在反馈记录里有。
+- 不含任何正文、工具内容、turn-end `error` 文本、会话路径。轮次索引只投影边界消息，模型随评分记录导出。
+- 管理员导出 JSON / JSONL 时可传 `includeSessionOwner=true`，返回 `sessionOwnerId`、`sessionOwnerEmails` 和 `raterEmails`，供收集方按共享会话所有者及反馈人的身份过滤；默认导出、CSV 和外部转发沿用原字段。
 - 导出记录新增 `deletedAt`（ISO|null，CSV 末列）；`includeDeleted=true` 时连同待通知收集方的撤回行一起导出。wire schema 未改，旧读方剥掉该字段。
+
+## B-1003 Codex 回答所用的模型
+
+- `codexAppServerClient.ts` 从 `turn/start` 的回执取得 Codex 轮次 ID。这一轮点名的模型，或省略时 Codex 线程已经确认的模型，是该轮选用的模型。自主续轮由该轮开始时已确认的线程模型决定。请求未确认、轮次对不上或线程模型未知时留空。
+- 有 Codex 原生轮次 ID 时，新 live 信封与历史导入同用该 ID；旧通知无原生 ID 时继续生成 VH ID。`item/completed` 里的主回答使用通知自己的轮次，迟到的 A 回答仍能对回 A 的请求。
+- CLI 把模型写进主回答已有的消息级 `meta.model`。子代理沿用自己的模型信息。`reportedModel` 只用于上游响应实际报告的模型；逐轮选用的名称可以是别名。
+- Web 按被评回答的 VH 轮次 ID 关联 turn-end 的请求 ID。默认账号模型 B、第一轮选 A、第二轮切 B 时，回评第一轮发送 A 和第一轮的请求 ID。
+- 先发 server/Web，再发 CLI。新 Web 读旧 Codex 回答时保留其已有的 `meta.model`，缺证据存 null；旧 Web 已能读新回答的 `meta.model`。反馈 API 和数据库结构沿用原格式，已保存的评分不自动重写。其他 agent 沿用已有的评分字段语义。

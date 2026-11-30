@@ -8,6 +8,8 @@ import { capArgStrings, textResultPayload, toolResultContentText } from '@/sessi
 
 export type CodexTurnState = {
     currentTurnId: string | null;
+    activeNativeId?: string | null;
+    closedNativeTurns?: Set<string>;
     startedSubagents?: Set<string>;
     activeSubagents?: Set<string>;
     providerSubagentToSessionSubagent?: Map<string, string>;
@@ -507,6 +509,8 @@ function pickTurnEndStatus(message: Record<string, unknown>, type: unknown): Tur
 
 export function mapCodexMcpMessageToSessionEnvelopes(message: Record<string, unknown>, state: CodexTurnState): CodexMapperResult {
     const type = message.type;
+    const sourceTurn = message.turn_id ?? message.turnId;
+    const nativeTurn = typeof sourceTurn === 'string' && sourceTurn ? sourceTurn : null;
     const startedSubagents = getStartedSubagents(state);
     const activeSubagents = getActiveSubagents(state);
     const providerSubagentToSessionSubagent = getProviderSubagentToSessionSubagent(state);
@@ -538,7 +542,7 @@ export function mapCodexMcpMessageToSessionEnvelopes(message: Record<string, unk
     }
 
     if (type === 'task_started') {
-        const turnId = createId();
+        const turnId = nativeTurn ?? createId();
         const turnStart = createEnvelope('agent', { t: 'turn-start' }, { turn: turnId });
         startedSubagents.clear();
         activeSubagents.clear();
@@ -555,7 +559,13 @@ export function mapCodexMcpMessageToSessionEnvelopes(message: Record<string, unk
     }
 
     if (type === 'task_complete' || type === 'turn_aborted') {
-        if (!state.currentTurnId) {
+        // A delayed completion cannot close the newer turn or take its request ids.
+        if (nativeTurn && (state.closedNativeTurns?.has(nativeTurn)
+            || (state.currentTurnId && state.activeNativeId && nativeTurn !== state.activeNativeId))) {
+            return { currentTurnId: state.currentTurnId, startedSubagents, activeSubagents, providerSubagentToSessionSubagent, labeledSubagents, envelopes: [] };
+        }
+        const closingTurn = nativeTurn ?? state.currentTurnId;
+        if (!closingTurn) {
             return {
                 currentTurnId: null,
                 startedSubagents,
@@ -566,7 +576,10 @@ export function mapCodexMcpMessageToSessionEnvelopes(message: Record<string, unk
             };
         }
 
-        const lifecycleOpts = { turn: state.currentTurnId } satisfies CreateEnvelopeOptions;
+        // A fast turn can complete without turn/started. Drain its tagged requests
+        // once so they cannot become part of the next turn.
+        if (nativeTurn) state.closedNativeTurns?.add(nativeTurn);
+        const lifecycleOpts = { turn: closingTurn } satisfies CreateEnvelopeOptions;
         providerSubagentToSessionSubagent.clear();
         labeledSubagents.clear();
         return {
@@ -598,7 +611,9 @@ export function mapCodexMcpMessageToSessionEnvelopes(message: Record<string, unk
     }
 
     const subagent = resolveSessionSubagent(message, providerSubagentToSessionSubagent);
-    const opts = buildEnvelopeOptions(state.currentTurnId, subagent);
+    // Child turn ids belong to the child thread; its card stays in the parent turn.
+    const turn = type === 'agent_message' && !subagent ? nativeTurn ?? state.currentTurnId : state.currentTurnId;
+    const opts = buildEnvelopeOptions(turn, subagent);
 
     if (type === 'agent_message') {
         if (typeof message.message !== 'string') {
