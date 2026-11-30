@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { IncomingProjectShareSchema, SharedProjectPageSchema, pendingDirectGrantIds, projectGrantIdOfShareId, projectTerminalLink } from './projectShareTypes';
+import { IncomingProjectShareSchema, SharedProjectPageSchema, groupSharedProjectSessions, pendingDirectGrantIds, projectGrantIdOfShareId, projectTerminalLink } from './projectShareTypes';
 import { SessionShareInfoSchema } from './sessionShareTypes';
 
 describe('B-878 PR-B project share client helpers', () => {
@@ -44,5 +44,26 @@ describe('B-900 pendingDirectGrantIds', () => {
             row('d'),
             row('e', { status: 'pending', expiresAt: now + 5 }),
         ], now)).toEqual(['d-a', 'd-e']);
+    });
+
+    it('C-146 the shared project page shows the project\'s teams: lead first, only listed sessions, the rest stay loose', () => {
+        const page = SharedProjectPageSchema.parse({
+            project: { id: 'p', name: 'n' },
+            sessionIds: ['solo', 'm1', 'lead', 'm2', 'other-lead'],
+            teams: [
+                { id: 't1', name: 'Data', members: [{ sessionId: 'm1', name: 'A', lead: false }, { sessionId: 'lead', name: 'Lead', lead: true, assistant: 'codex' }, { sessionId: 'gone', name: 'X', lead: false }] },
+                { id: 't2', name: 'Dup', members: [{ sessionId: 'm1', name: 'A again', lead: false }, { sessionId: 'm2', name: 'B', lead: 'yes' }] },
+                { id: 't3', name: 'Empty', members: [{ sessionId: 'gone2', name: 'Y', lead: true }] },
+            ],
+        });
+        const g = groupSharedProjectSessions(page);
+        expect(g.teams.map((t) => [t.name, t.members.map((m) => m.sessionId)])).toEqual([['Data', ['lead', 'm1']], ['Dup', ['m2']]]);
+        expect(g.teams[1].members[0].lead).toBe(false);
+        expect(g.loose).toEqual(['solo', 'other-lead']);
+        // Old server: no `teams` → every session is loose, as before.
+        const old = SharedProjectPageSchema.parse({ project: { id: 'p', name: 'n' }, sessionIds: ['a', 'b'] });
+        expect(groupSharedProjectSessions(old)).toEqual({ teams: [], loose: ['a', 'b'] });
+        // A malformed teams list never breaks the page.
+        expect(SharedProjectPageSchema.parse({ project: { id: 'p', name: 'n' }, teams: 'nope' }).teams).toBeUndefined();
     });
 });

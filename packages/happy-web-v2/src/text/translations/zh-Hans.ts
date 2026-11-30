@@ -2370,6 +2370,10 @@ export const zhHans: TranslationStructure = {
             terminalBanner: ({ owner, project }: { owner: string; project: string }) => `只看：这个终端随 ${owner} 的项目「${project}」分享，项目分享不能在终端里输入。要操作，请 ${owner} 单独把这个终端分享给你为「可操作」。`,
             operateTerminals: '终端权限…',
             terminalPending: '接受后可操作',
+            // C-146: the project's teams on the shared page (team pages themselves stay the owner's).
+            teams: '团队',
+            teamLead: 'Lead',
+            otherSessions: '其他会话',
             teamOwnerOnly: '团队页只对团队的所有者开放',
             teamOwnerOnlyHint: '如果这个团队属于分享给你的项目，可以从项目页进入 Lead 和成员的会话。',
             backToProject: ({ name }: { name: string }) => `打开项目「${name}」`,

@@ -20,7 +20,7 @@ import { log } from '@/utils/log';
 import { enforceAccountWriteRate } from '@/app/api/resourceLimits';
 import { businessAuditEnabled, publishAudit } from '@/app/audit/producer';
 import { displayNameOf, identityOf, profileInclude, resolveAccountByHandle, type ProfileAccount } from '@/app/social/accountDirectory';
-import { projectIdOfSession, projectSessionIds, setProjectMembershipChangeHook, sharedProjectSnapshot } from '@/app/projects/store';
+import { projectIdOfSession, projectSessionIds, setProjectMembershipChangeHook, sharedProjectSnapshot, sharedProjectTeams } from '@/app/projects/store';
 import { wrapDataEncryptionKey } from '@/app/session/sessionCrypto';
 import { emitToAccount, teardownProjectTerminalShares } from './terminalShareBroker';
 
@@ -354,7 +354,8 @@ export async function listIncomingProjectShares(granteeId: string): Promise<Inco
 
 /**
  * The grantee's read-only project page: name / goal / instructions and the
- * live log (decisions, findings, handoffs). No presence, messages, teams,
+ * live log (decisions, findings, handoffs), and which member sessions are a
+ * team's lead / members (C-146). No presence, messages, team tasks,
  * automations, defaults or folder paths (folders only as machine + basename).
  */
 export async function sharedProjectView(granteeId: string, grantId: string) {
@@ -365,6 +366,8 @@ export async function sharedProjectView(granteeId: string, grantId: string) {
     const p = snap.project;
     const machines = await db.machine.findMany({ where: { accountId: grant.ownerAccountId }, select: { id: true } });
     const known = new Set(machines.map((m) => m.id));
+    const sessionIds = await projectSessionIds(grant.ownerAccountId, grant.projectId);
+    const reachable = new Set(sessionIds);
     return {
         project: {
             id: p.id, name: p.name, goal: p.goal, instructions: p.instructions, instructionsVersion: p.instructionsVersion,
@@ -372,7 +375,12 @@ export async function sharedProjectView(granteeId: string, grantId: string) {
             folders: p.folders.filter((f) => known.has(f.machineId)).map((f) => ({ machineId: f.machineId, name: f.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || f.path, primary: !!f.primary })),
         },
         log: snap.log.map((e) => ({ id: e.id, seq: e.seq, kind: e.kind, title: e.title, body: e.body, supersedes: e.supersedes, supersededBy: e.supersededBy, createdAt: e.createdAt, byAgent: !!e.authorSessionId })),
-        sessionIds: await projectSessionIds(grant.ownerAccountId, grant.projectId),
+        sessionIds,
+        // C-146: which of those sessions are a team's lead / members, so the grantee sees the team
+        // (team pages stay the owner's). Only members the share reaches; teams with none are dropped.
+        teams: (await sharedProjectTeams(grant.ownerAccountId, grant.projectId))
+            .map((t) => ({ ...t, members: t.members.filter((m) => reachable.has(m.sessionId)) }))
+            .filter((t) => t.members.length > 0),
     };
 }
 
