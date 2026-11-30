@@ -6,7 +6,7 @@
  */
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import type { MainAgentState } from '@/assistant/mainAgent';
 
@@ -39,11 +39,27 @@ afterEach(async () => {
 
 const ready = { kind: 'ready', session: { id: 's1', metadata: { capabilities: ['main-agent-gates-v1'] } }, machine: { id: 'm1', metadata: { host: 'box' } }, offline: false } as unknown as MainAgentState;
 
-async function mount(variant: 'dock' | 'page') {
+function CurrentPath() {
+    return <output>{useLocation().pathname}</output>;
+}
+
+async function mount(variant: 'dock' | 'page', initialPath = '/', rootPath?: string, layoutPath = '/') {
     host = document.createElement('div');
     document.body.append(host);
     root = createRoot(host);
-    await act(async () => root!.render(<MemoryRouter><MainAgentPanel state={ready} variant={variant} onClose={() => {}} /></MemoryRouter>));
+    await act(async () => root!.render(
+        <MemoryRouter initialEntries={[initialPath]}>
+            <Routes>
+                <Route path={layoutPath} element={<>
+                    <MainAgentPanel state={ready} variant={variant} rootPath={rootPath} onClose={() => {}} />
+                    <CurrentPath />
+                    <Outlet />
+                </>}>
+                    <Route path="*" element={null} />
+                </Route>
+            </Routes>
+        </MemoryRouter>,
+    ));
     return host.querySelector<HTMLTextAreaElement>('.ma-input')!;
 }
 async function unmount() {
@@ -65,4 +81,27 @@ it('keeps the unsent draft across unmount / remount and between the column and t
     await unmount();
     input = await mount('page'); // the same draft on the full-screen page
     expect(input.value).toBe('half-written question');
+});
+
+it.each(['/', '/dev/device', '/dev/device/'])('opens the full page under %s from the dock', async (rootPath) => {
+    const prefix = rootPath.replace(/\/$/, '');
+    await mount('dock', `${prefix}/session/s2`, undefined, rootPath);
+    const fullscreen = host!.querySelector<HTMLAnchorElement>('.ma-fullscreen')!;
+    expect(fullscreen.getAttribute('href')).toBe(`${prefix}/main-agent`);
+    await act(async () => fullscreen.click());
+    expect(host!.querySelector('output')?.textContent).toBe(`${prefix}/main-agent`);
+});
+
+it.each(['/', '/dev/device', '/dev/device/'])('opens the full session under %s from the page menu', async (rootPath) => {
+    const prefix = rootPath.replace(/\/$/, '');
+    await mount('page', `${prefix}/main-agent`, rootPath);
+    const menu = host!.querySelector<HTMLButtonElement>('[data-main-agent-menu]')!;
+    await act(async () => {
+        menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    });
+    const sessionLink = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+        .find((item) => /View the full conversation|在会话页查看完整过程/.test(item.textContent ?? ''));
+    expect(sessionLink).toBeDefined();
+    await act(async () => sessionLink!.click());
+    expect(host!.querySelector('output')?.textContent).toBe(`${prefix}/session/s1`);
 });

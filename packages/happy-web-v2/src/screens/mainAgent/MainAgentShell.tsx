@@ -11,7 +11,7 @@
  */
 
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useResolvedPath } from 'react-router-dom';
 import { ArrowUp, Bot } from 'lucide-react';
 import { StatusDot } from '@/ui';
 import { useIsDesktop, useMediaQuery } from '@/app/useMediaQuery';
@@ -174,13 +174,16 @@ export function MainAgentEntry() {
     const copy = mainAgentCopy(lang);
     const state = useMainAgentState();
     const isDesktop = useIsDesktop();
+    const { pathname } = useLocation();
+    const rootPath = useResolvedPath('.').pathname;
+    const onPage = mainAgentRoute(pathname, rootPath) === 'page';
     const waiting = useMainAgentWaiting();
     const dot = mainAgentDot(state);
     const statusText = { idle: copy.statusIdle, thinking: copy.statusThinking, offline: copy.statusOffline, attention: copy.statusAttention, none: copy.statusNone }[dot];
     if (!isDesktop) return <MainAgentHomeBar copy={copy} lang={lang} state={state} dot={dot} statusText={statusText} waiting={waiting} />;
     return (
         <div className="sb-main-agent-row" data-main-agent-entry>
-            <button type="button" className="sb-main-agent" title={copy.paletteOpen} onClick={() => openMainAgent()}>
+            <button type="button" className="sb-main-agent" aria-current={onPage ? 'page' : undefined} title={copy.paletteOpen} onClick={() => openMainAgent()}>
                 <Bot size={16} aria-hidden />
                 <span className="sb-main-agent-name">{copy.title}</span>
                 {waiting === 0 && state.kind !== 'loading' && dot !== 'idle' &&

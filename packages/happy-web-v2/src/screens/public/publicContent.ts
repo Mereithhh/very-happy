@@ -207,8 +207,8 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
         { type: 'note', text: 'Every keyboard path in this tour has a visible touch entry in the sidebar or session header. The full Keyboard & touch guide documents browser-reserved shortcut boundaries.' },
       ] },
       { heading: 'Main agent and briefing', blocks: [
-        { type: 'p', text: 'Select Main agent in the sidebar or Open main agent in Command/Ctrl K to go to its full-page conversation. On a phone, use the main agent entry at the top of the session list.' },
-        { type: 'p', text: 'Select the waiting count in the session list to go straight to the briefing. The briefing also opens from the Waiting button in the phone header. Pick an option, reply, mark a card handled, or open its source session. The latest main agent reports and decisions are on the same board.' },
+        { type: 'p', text: 'Select Main agent in the sidebar or Open main agent in Command/Ctrl K to go to its full-page conversation. On desktop, the workspace sidebar stays available. On a phone, open the page from the top of the session list.' },
+        { type: 'p', text: 'Select the waiting count in the session list to go straight to the briefing. When the briefing cannot fit beside the conversation, select Waiting in the page header to open it. Pick an option, reply, mark a card handled, or open its source session. The latest main agent reports and decisions are on the same board.' },
       ] },
       { heading: 'Optional: mirror a hand-started Claude terminal', blocks: [
         { type: 'code', code: 'very-happy install-terminal-hooks\n# rollback\nvery-happy install-terminal-hooks --remove' },

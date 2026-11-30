@@ -3775,6 +3775,11 @@ export const en = {
                 history: 'The latest 30 turns are grouped by date. Tap a system notice to expand it, or choose View earlier for more history.',
                 details: 'Open full screen from the dock, or choose View the full conversation in the session from the ⋯ menu to see tool details.',
             },
+            nov30d: {
+                title: 'The main agent page fits your workspace',
+                summary: 'The desktop page keeps your sidebar and its collapsed state, with the conversation and input centered in the space beside it.',
+                briefing: 'When there is too little room for the briefing beside the conversation, open it from Waiting in the header. Click outside or press Esc to close it.',
+            },
             nov30: {
                 title: 'Codex sandbox approvals explain themselves',
                 summary: 'In "Auto-run in sandbox", Codex still asks before network access or changes outside the workspace. The mode description now says so.',

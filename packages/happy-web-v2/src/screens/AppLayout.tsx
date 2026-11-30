@@ -128,7 +128,7 @@ export function AppLayout({ rootPath = '/' }: { rootPath?: string } = {}) {
 
   const settings = location.pathname === '/settings' || location.pathname.startsWith('/settings/');
   const fullMainAgent = mainAgentRoute(location.pathname, rootPath) === 'page';
-  const mode = fullMainAgent ? 'single' : appShellMode({ settings, desktop: isDesktop, touchDrawer, collapsed, atRoot, firstRun, workspaceGuide });
+  const mode = fullMainAgent && !isDesktop ? 'single' : appShellMode({ settings, desktop: isDesktop, touchDrawer, collapsed, atRoot, firstRun, workspaceGuide });
   const drawer = mode === 'drawer';
   // B-946: back goes to the conversation behind only while a sidebar is on
   // screen; the single-pane shell sends it (and the edge swipe) to the list.
