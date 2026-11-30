@@ -516,7 +516,7 @@ export const en = {
         closeGuard: 'Closing a session with ⌘W',
         closeGuardDescription: '⌘W (installed app) / ⌥W (browser tab) closes the open session itself — a chat session is archived, a terminal is closed — the same flow as the row menu, then you land back home. On other screens the shortcut is left to the browser. In a browser tab ⌘W belongs to the browser anyway: it closes the whole tab before the page sees the key (the session keeps running), and only the browser\'s own dialog can interrupt that — its wording and styling cannot be customized.',
         closeViewConfirm: 'Confirm before ⌘W closes a session',
-        closeViewConfirmDescription: 'Ask first when ⌘W / ⌥W would close the open terminal. Archiving a chat session never asks — it shows Undo for a few seconds instead. Turn this off to skip the dialog and act immediately. Cancelling leaves you exactly where you were.',
+        closeViewConfirmDescription: 'Ask before ⌘W or ⌥W archives a chat or closes a terminal. Turn this off to skip the dialog. With it off, right after switching chats, the first press shows the new chat’s name and a second press archives it.',
         closeTabWarning: 'Warn before leaving the page',
         closeTabWarningDescription: 'While a session or terminal view is open, ask the browser to confirm closing or reloading the tab. Uses the browser\'s built-in dialog; deliberate in-app reloads (app updates, logout) are exempt.',
     },
@@ -3764,6 +3764,10 @@ export const en = {
                 summary: 'Choose Main agent in the sidebar or command palette to open the full-page conversation. On phones, the session list opens the same page.',
                 waiting: 'Select the waiting count to open the briefing. Pick an option, reply, mark a card handled, or jump to its source session. Recent main agent reports also live here.',
                 dock: 'In a wide window, use Command+Shift+E from a session or hand something to the main agent to open a temporary side panel.',
+            },
+            nov30c: {
+                title: 'One press opens the archive confirmation',
+                summary: 'With confirmation on, press ⌘W once after switching chats to open the dialog with the new chat’s name. Use ⌥W in a browser tab.',
             },
             nov30b: {
                 title: 'A clearer main agent conversation',

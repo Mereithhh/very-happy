@@ -137,6 +137,8 @@ export const ru: PartialTranslationStructure = {
     },
 
     settingsAppearance: {
+        closeViewConfirm: 'Подтверждать закрытие по ⌘W',
+        closeViewConfirmDescription: 'Запрашивает подтверждение, прежде чем ⌘W или ⌥W отправит чат в архив или закроет терминал. Отключите настройку, чтобы пропустить диалог. Если настройка выключена, сразу после переключения чата первое нажатие показывает название нового чата, а второе отправляет его в архив.',
         // Appearance settings screen
         theme: 'Тема',
         themeDescription: 'Выберите предпочтительную цветовую схему',

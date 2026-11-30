@@ -16,9 +16,10 @@
  *
  *  layer 1 (useCloseViewShortcuts) — the in-app flow above. The confirm
  *    dialog is gated by the `closeViewConfirm` local setting: ON (default) =
- *    ask first, OFF = archive/close immediately (B-591 restored the session
- *    confirm that B-566 had swapped for Undo). Reachable wherever the page
- *    actually receives the chord: ⌘W in the installed PWA, ⌥W anywhere.
+ *    ask on the first press, OFF = act without a dialog. With confirmation off,
+ *    the first press just after switching chats names the new session (B-933).
+ *    Reachable wherever the page receives the chord: ⌘W in the installed PWA,
+ *    ⌥W as the normal-tab fallback.
  *  layer 2 (useUnloadGuard) — the browser's own leave-site dialog. In a normal
  *    Chrome tab ⌘W is browser-reserved: preventDefault is ignored and the TAB
  *    closes before the page sees anything, so layer 1 never runs. `beforeunload`
@@ -192,8 +193,8 @@ export function useCloseViewShortcuts(): void {
     confirmEnabledRef.current = confirmEnabled;
   }, [confirmEnabled]);
   const confirmOpenRef = useRef(false);
-  // B-933: when the ⌘W target last changed. Repeated ⌘W used to archive the
-  // session the web had JUST landed on (B-111) before the user could see it.
+  // B-933: track target changes for the extra press required just after
+  // switching chats with confirmation off.
   const location = useLocation();
   const currentKey = closeViewTargetKey(closeViewTarget(location.pathname, location.search));
   const targetRef = useRef<{ key: string | null; changedAt: number; held: boolean }>({ key: null, changedAt: 0, held: false });

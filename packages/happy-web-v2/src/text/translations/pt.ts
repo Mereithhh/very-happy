@@ -149,6 +149,8 @@ export const pt: PartialTranslationStructure = {
     },
 
     settingsAppearance: {
+        closeViewConfirm: 'Confirmar antes de fechar com ⌘W',
+        closeViewConfirmDescription: 'Pede confirmação antes que ⌘W ou ⌥W arquive uma conversa ou feche um terminal. Desative a opção para pular a caixa de diálogo. Com a opção desativada, logo após trocar de conversa, o primeiro toque mostra o nome da nova conversa e o segundo a arquiva.',
         // Appearance settings screen
         theme: 'Tema',
         themeDescription: 'Escolha seu esquema de cores preferido',

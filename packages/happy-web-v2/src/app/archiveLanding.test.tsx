@@ -99,6 +99,7 @@ beforeEach(() => {
     vi.spyOn(Modal, 'confirm').mockImplementation(async (_title: string, message?: string) => { confirms.push(message); return true; });
     vi.spyOn(toast, 'show').mockImplementation((message: string) => { toasts.push(message); });
     storage.setState((state) => ({ ...state, sessions: {}, machines: { m1: { id: 'm1', active: true } as never } }));
+    storage.getState().applyLocalSettings({ closeViewConfirm: true });
     storage.getState().applySessions([session(CHAT, '【周会】迁移确认'), dailyStale()]);
     window.history.replaceState(null, '', `/session/${CHAT}`);
     host = document.createElement('div');
@@ -141,41 +142,55 @@ describe('B-933 archive landing does not wake the next session', () => {
     });
 });
 
-describe('B-933 repeated ⌘W never archives a session the user has not seen', () => {
-    it('the confirm names the session it will archive', async () => {
-        wait(1_500);
+describe('B-998 confirms on the first ⌘W after switching sessions', () => {
+    it('names the current session and swallows another ⌘W until the dialog is answered', async () => {
         await cmdW();
-        expect(confirms).toEqual(['Archiving: “【周会】迁移确认”']);
-    });
-
-    it('a ⌘W right after the landing only says where you are; the next one asks about THAT session', async () => {
-        wait(1_500);
-        await cmdW(); // archives "chat", lands on "daily"
+        expect(net.archived).toEqual([CHAT]);
         expect(shown()).toBe(DAILY);
-        await cmdW(); // < 1 s after the landing
+
+        let answer!: (confirmed: boolean) => void;
+        vi.mocked(Modal.confirm).mockImplementationOnce((_title, message) => {
+            confirms.push(message);
+            return new Promise((resolve) => { answer = resolve; });
+        });
+
+        await cmdW();
+        expect(confirms).toEqual(['Archiving: “【周会】迁移确认”', 'Archiving: “每日健康日报”']);
+        expect(toasts).toEqual([]);
         expect(net.archived).toEqual([CHAT]);
-        expect(confirms).toHaveLength(1);
+
+        await cmdW();
+        expect(confirms).toHaveLength(2);
+        expect(net.archived).toEqual([CHAT]);
+
+        await act(async () => { answer(true); });
+        expect(net.archived).toEqual([CHAT, DAILY]);
+    });
+});
+
+describe('B-933 settle guard with confirmation disabled', () => {
+    beforeEach(() => {
+        act(() => storage.getState().applyLocalSettings({ closeViewConfirm: false }));
+    });
+
+    it('the first ⌘W after landing names the new session and the second archives it', async () => {
+        wait(1_500);
+        await cmdW();
+        expect(shown()).toBe(DAILY);
+        await cmdW();
+        expect(net.archived).toEqual([CHAT]);
+        expect(confirms).toEqual([]);
         expect(toasts).toEqual(['Now on “每日健康日报” — press again to archive it']);
-        await cmdW(); // deliberate second press
-        expect(confirms.at(-1)).toBe('Archiving: “每日健康日报”');
+        await cmdW();
+        expect(confirms).toEqual([]);
         expect(net.archived).toEqual([CHAT, DAILY]);
     });
 
-    it('a target that has been on screen for a second archives on the first ⌘W', async () => {
+    it('a session that has settled archives on the first ⌘W without a dialog', async () => {
         wait(1_500);
         await cmdW();
         expect(toasts).toEqual([]);
-        expect(net.archived).toEqual([CHAT]);
-        wait(1_500); // the landed session has now been on screen > 1 s
-        await cmdW();
-        expect(toasts).toEqual([]);
-        expect(net.archived).toEqual([CHAT, DAILY]);
-    });
-
-    it('a freshly shown session (any route change < 1 s ago) is not archived by the first ⌘W', async () => {
-        await cmdW();
-        expect(net.archived).toEqual([]);
         expect(confirms).toEqual([]);
-        expect(toasts).toEqual(['Now on “【周会】迁移确认” — press again to archive it']);
+        expect(net.archived).toEqual([CHAT]);
     });
 });
