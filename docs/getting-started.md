@@ -369,8 +369,14 @@ webhook configuration; saving replaces it. Private, loopback, link-local, and
 redirect targets are rejected. Delivery is best-effort, so do not build a
 workflow that depends on guaranteed notification delivery.
 
-**Dispatch through the main agent.** Click **Main agent** at the top of the
-sidebar (or `Command+K` → type → **Ask main agent**). The first time, pick a
+**Dispatch through the main agent.** Click **Main agent** in the sidebar,
+choose **Open main agent** in `Command+K`, or use the entry on your phone's
+session list to open the full-page conversation. The briefing on the right
+shows **Waiting on you** and the main agent's latest reports and decisions.
+On phones, tap **Waiting** in the header. The count on the session list opens
+the briefing directly. You can pick an option, reply, mark an item handled,
+or open its source session from there. On a wide screen, `Command+Shift+E`
+from another session opens a temporary side panel. The first time, pick a
 machine that can run Claude and stays online, then **Enable**; review the
 skip-approval setting in **Settings → Voice**. Ask it to spawn work in an absolute path, for
 example `Dispatch a Claude session in /srv/project to fix the login tests`.

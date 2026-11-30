@@ -34,6 +34,7 @@ beforeAll(async () => {
 let host: HTMLDivElement | null = null;
 let root: Root | null = null;
 beforeEach(() => {
+    media.desktop = true;
     store.getState().reset();
     attention.setState({ disabled: false, bySession: {} });
 });
@@ -53,7 +54,7 @@ async function mount() {
 }
 
 it('desktop row: 「N 件等你」 only when something waits', async () => {
-    let el = await mount();
+    const el = await mount();
     expect(el.querySelector('[data-main-agent-waiting]')).toBeNull();
     await act(async () => attention.setState({ bySession: { a: [need('1'), need('2'), need('3')] } }));
     expect(el.querySelector('[data-main-agent-waiting]')!.textContent).toMatch(/3/);
@@ -64,16 +65,26 @@ it('phone home: the ask bar prefills the main agent (send: false) and clears; th
     media.desktop = false;
     attention.setState({ bySession: { a: [need('1'), need('2')] } });
     const el = await mount();
-    expect(el.querySelector('.sb-ma-status [data-main-agent-waiting]')!.textContent).toMatch(/2/);
+    expect(el.querySelector('.sb-ma-status-row [data-main-agent-waiting]')!.textContent).toMatch(/2/);
     const input = el.querySelector<HTMLInputElement>('.sb-ma-ask-input')!;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
     await act(async () => { setter.call(input, '哪些会话卡住了'); input.dispatchEvent(new Event('input', { bubbles: true })); });
     const before = store.getState().openRequest;
     await act(async () => el.querySelector<HTMLFormElement>('.sb-ma-ask')!.requestSubmit());
     expect(store.getState().pendingDraft).toMatchObject({ text: '哪些会话卡住了', send: false, refs: [] });
-    expect(store.getState().openRequest).toBe(before + 1);
+    expect(store.getState()).toMatchObject({ openRequest: before + 1, openTarget: 'page' });
     expect(input.value).toBe('');
-    media.desktop = true;
+});
+
+it.each([true, false])('conversation and waiting affordances request different destinations (desktop: %s)', async (desktop) => {
+    media.desktop = desktop;
+    attention.setState({ bySession: { a: [need('1')] } });
+    const el = await mount();
+    const before = store.getState().openRequest;
+    await act(async () => el.querySelector<HTMLButtonElement>(desktop ? '.sb-main-agent' : '.sb-ma-status')!.click());
+    expect(store.getState()).toMatchObject({ openRequest: before + 1, openTarget: 'page' });
+    await act(async () => el.querySelector<HTMLButtonElement>('[data-main-agent-waiting]')!.click());
+    expect(store.getState()).toMatchObject({ openRequest: before + 2, openTarget: 'waiting' });
 });
 
 it('touch targets of the new controls are at least 44px', () => {

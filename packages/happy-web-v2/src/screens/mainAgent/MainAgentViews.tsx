@@ -4,11 +4,16 @@
  *  - MainAgentDock (B-923): the desktop column — a resize separator on its
  *    left edge (pointer drag, keyboard, double-click resets, a drag far past
  *    the minimum collapses it) and the panel.
- *  - MainAgentPage: the /main-agent full-screen page (phones, narrow windows).
+ *  - MainAgentPage: the /main-agent full-screen conversation with the briefing board.
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import * as Dialog from '@radix-ui/react-dialog';
+import { PanelRightClose, PanelRightOpen, X } from 'lucide-react';
+import { useIsDesktop } from '@/app/useMediaQuery';
+import { OVERLAY_PRIORITY, useOverlayTurn } from '@/app/overlayQueue';
+import { useMainAgentWaiting } from '@/assistant/mainAgentEntries';
 import { useAppBack } from '@/app/appBack';
 import { useKeyboardViewportPin } from '@/app/useKeyboardViewportPin';
 import { useTranslation } from '@/i18n/useTranslation';
@@ -18,6 +23,20 @@ import { MainAgentPanel } from './MainAgentPanel';
 import { useNeedsYouSync } from '@/sync/needsYou';
 import { dockKeyboardWidth, dockRawWidthFromPointer, DOCK_MIN, shouldCollapseDock } from './mainAgentDock';
 import { mainAgentToolCopy } from './toolCards/mainAgentToolCopy';
+import { MainAgentInbox, mainAgentInboxCopy } from './MainAgentInbox';
+import './mainAgentPage.css';
+
+const BRIEFING_COLLAPSED_KEY = 'vh.main-agent-briefing-collapsed.v1';
+
+function readBriefingCollapsed() {
+    try { return localStorage.getItem(BRIEFING_COLLAPSED_KEY) === '1'; }
+    catch { return false; }
+}
+
+function storeBriefingCollapsed(collapsed: boolean) {
+    try { localStorage.setItem(BRIEFING_COLLAPSED_KEY, collapsed ? '1' : '0'); }
+    catch { /* The current page still retains its local state. */ }
+}
 
 type Drag = { pointerId: number; edge: number; startX: number; active: boolean; width: number; collapse: boolean };
 
@@ -32,7 +51,7 @@ export function MainAgentDock({ width, maxWidth, notesYield }: { width: number; 
     const drag = useRef<Drag | null>(null);
     const shown = live?.width ?? width;
 
-    // an explicit open (entry, ⌘K, ⌘⇧E) puts the caret in the composer; a column restored on load does not steal focus
+    // A temporary open or handover puts the caret in the composer.
     const mountedRequest = useRef(openRequest);
     useEffect(() => {
         if (openRequest === mountedRequest.current && openRequest === 0) return;
@@ -104,17 +123,91 @@ export function MainAgentDock({ width, maxWidth, notesYield }: { width: number; 
     );
 }
 
-export function MainAgentPage() {
+export function MainAgentPage({ rootPath = '/' }: { rootPath?: string } = {}) {
     const state = useMainAgentState();
     const navigate = useNavigate();
-    const { canGoBack, goBack } = useAppBack();
+    const { goBack } = useAppBack();
+    const { lang } = useTranslation();
+    const copy = mainAgentInboxCopy(lang);
+    const waiting = useMainAgentWaiting();
+    const desktop = useIsDesktop();
+    const [search, setSearch] = useSearchParams();
+    const showWaiting = search.get('inbox') === '1';
+    const mobileInboxOpen = useOverlayTurn(!desktop && showWaiting, OVERLAY_PRIORITY.interaction);
+    const [collapsed, setCollapsed] = useState(readBriefingCollapsed);
     const ref = useRef<HTMLDivElement | null>(null);
+    const waitingHead = useRef<HTMLHeadingElement | null>(null);
+    const showButton = useRef<HTMLButtonElement | null>(null);
+    const inboxOpen = desktop && (!collapsed || showWaiting);
+    const sessionId = state.kind === 'ready' ? state.session.id : null;
+
     useKeyboardViewportPin(ref);
-    // B-991: the phone page has no sidebar mounted — keep 「N 件等你」 (quick questions) loaded here
     useNeedsYouSync();
+
+    const setShowWaiting = (open: boolean) => {
+        const next = new URLSearchParams(search);
+        if (open) next.set('inbox', '1');
+        else next.delete('inbox');
+        setSearch(next, { replace: true });
+    };
+
+    const changeCollapsed = (next: boolean) => {
+        storeBriefingCollapsed(next);
+        setCollapsed(next);
+        if (next && showWaiting) setShowWaiting(false);
+        requestAnimationFrame(() => (next ? showButton.current : waitingHead.current)?.focus());
+    };
+
+    useEffect(() => {
+        if (desktop && showWaiting) waitingHead.current?.focus();
+    }, [desktop, showWaiting]);
+
+    const headerAction = desktop
+        ? !inboxOpen && (
+            <button type="button" className="ma-inbox-control" ref={showButton} title={copy.show}
+                onClick={() => changeCollapsed(false)}>
+                <PanelRightOpen size={17} aria-hidden />{copy.open(waiting)}
+            </button>
+        )
+        : (
+            <Dialog.Trigger asChild>
+                <button type="button" className="ma-inbox-control">{copy.open(waiting)}</button>
+            </Dialog.Trigger>
+        );
+
     return (
-        <div className="ma-page" ref={ref}>
-            <MainAgentPanel state={state} variant="page" onClose={() => (canGoBack ? void goBack() : navigate('/'))} />
-        </div>
+        <Dialog.Root open={mobileInboxOpen} onOpenChange={setShowWaiting}>
+            <div className="ma-page ma-home-page" ref={ref}>
+                <div className="ma-home-conversation">
+                    <div className="ma-home-conversation-inner">
+                        <MainAgentPanel state={state} variant="page" headerAction={headerAction}
+                            onClose={() => { if (!goBack()) navigate(rootPath, { replace: true }); }} />
+                    </div>
+                </div>
+                {inboxOpen && (
+                    <aside className="ma-home-inbox" aria-labelledby="ma-home-waiting">
+                        <div className="ma-inbox-header">
+                            <h1 className="ma-inbox-heading" id="ma-home-waiting" ref={waitingHead} tabIndex={-1}>{copy.waiting(waiting)}</h1>
+                            <button type="button" className="ma-inbox-icon" aria-label={copy.hide} title={copy.hide}
+                                onClick={() => changeCollapsed(true)}>
+                                <PanelRightClose size={18} aria-hidden />
+                            </button>
+                        </div>
+                        <div className="ma-inbox-scroll">
+                            <MainAgentInbox rootPath={rootPath} sessionId={sessionId} />
+                        </div>
+                    </aside>
+                )}
+                <Dialog.Content className="ma-inbox-dialog" aria-describedby={undefined}>
+                    <div className="ma-inbox-header">
+                        <Dialog.Title className="ma-inbox-heading">{copy.waiting(waiting)}</Dialog.Title>
+                        <Dialog.Close className="ma-inbox-icon" aria-label={copy.close} title={copy.close}><X size={20} aria-hidden /></Dialog.Close>
+                    </div>
+                    <div className="ma-inbox-scroll">
+                        <MainAgentInbox rootPath={rootPath} sessionId={sessionId} />
+                    </div>
+                </Dialog.Content>
+            </div>
+        </Dialog.Root>
     );
 }

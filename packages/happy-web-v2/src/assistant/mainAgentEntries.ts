@@ -29,9 +29,9 @@ export function useMainAgentWaiting(): number {
 }
 
 /** B-990's askMainAgent (prefill, never send); an empty ask with nothing to reference just opens the main agent. */
-export function askOrOpenMainAgent(prompt: string, lang: string, refs: MainAgentRef[] = []): void {
+export function askOrOpenMainAgent(prompt: string, lang: string, refs: MainAgentRef[] = [], target: 'temporary' | 'page' = 'temporary'): void {
     if (!prompt.trim() && refs.length === 0) openMainAgent();
-    else askMainAgent({ prompt, refs }, lang);
+    else askMainAgent({ prompt, refs }, lang, target);
 }
 
 export interface QuickQuestion {

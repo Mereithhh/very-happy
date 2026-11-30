@@ -3759,6 +3759,12 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            nov30a: {
+                title: 'A full page for the main agent and its briefing',
+                summary: 'Choose Main agent in the sidebar or command palette to open the full-page conversation. On phones, the session list opens the same page.',
+                waiting: 'Select the waiting count to open the briefing. Pick an option, reply, mark a card handled, or jump to its source session. Recent main agent reports also live here.',
+                dock: 'In a wide window, use Command+Shift+E from a session or hand something to the main agent to open a temporary side panel.',
+            },
             nov30b: {
                 title: 'A clearer main agent conversation',
                 summary: 'The main agent shows replies, pending approvals and one-line notices for failures without a reply. Running work uses a single status line.',

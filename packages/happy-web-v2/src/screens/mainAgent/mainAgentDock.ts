@@ -18,7 +18,7 @@
  *    then the notes dock narrows to its own minimum (300); if it still does
  *    not fit, the notes dock yields (kept mounted, not shown) and the column
  *    says so with a one-click way back. Nothing is squeezed below its minimum.
- *  - Open + width persist per device (localStorage), like the sidebar width.
+ *  - Only width persists per device (localStorage), like the sidebar width.
  */
 
 export const DOCK_MIN = 320;
@@ -36,7 +36,7 @@ export const DOCK_COLLAPSE_THRESHOLD = 200;
 
 export const DOCK_STORAGE_KEY = 'vh.main-agent-dock.v1';
 
-export type DockPrefs = { open: boolean; width: number | null };
+type DockPrefs = { width: number | null };
 
 export function canDock(desktop: boolean, rowWidth: number): boolean {
     return desktop && Number.isFinite(rowWidth) && rowWidth >= DOCK_MIN_ROW;
@@ -102,18 +102,18 @@ export function dockKeyboardWidth(current: number, key: string, shiftKey: boolea
 }
 
 export function parseDockPrefs(raw: string | null): DockPrefs {
-    if (!raw) return { open: false, width: null };
+    if (!raw) return { width: null };
     try {
-        const v = JSON.parse(raw) as { open?: unknown; width?: unknown };
+        const v = JSON.parse(raw) as { width?: unknown };
         const width = typeof v.width === 'number' && Number.isFinite(v.width) && v.width >= DOCK_MIN && v.width <= DOCK_MAX ? Math.round(v.width) : null;
-        return { open: v.open === true, width };
+        return { width };
     } catch {
-        return { open: false, width: null };
+        return { width: null };
     }
 }
 
 export function readDockPrefs(): DockPrefs {
-    try { return parseDockPrefs(globalThis.localStorage?.getItem(DOCK_STORAGE_KEY) ?? null); } catch { return { open: false, width: null }; }
+    try { return parseDockPrefs(globalThis.localStorage?.getItem(DOCK_STORAGE_KEY) ?? null); } catch { return { width: null }; }
 }
 
 export function writeDockPrefs(prefs: DockPrefs): void {

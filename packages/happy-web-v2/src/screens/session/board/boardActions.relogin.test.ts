@@ -19,7 +19,7 @@ vi.mock('@/sync/sync', () => ({ sync: { sendMessage: h.send } }));
 vi.mock('@/ui/Toast', () => ({ toast: { action: h.action, error: h.error, show: vi.fn(), success: vi.fn() } }));
 vi.mock('../messageQuote', () => ({ quoteMessage: vi.fn() }));
 
-const { chooseOption, resolveItem, followUp, checkWrapupItem } = await import('./boardActions');
+const { chooseOption, resolveItem, followUp, replyToBoardItem, checkWrapupItem } = await import('./boardActions');
 
 const copy = boardCopy(true);
 const base = {
@@ -75,4 +75,23 @@ describe('owner_login_required through the real request path', () => {
         expect(h.error).toHaveBeenCalledWith(copy.actionFailed);
         expect(isAuthLatched()).toBe(false);
     });
+});
+
+it('queues the quoted reply in its source session and reopens a handled card', async () => {
+    const done = { ...base, state: 'resolved' } as const;
+    h.send.mockResolvedValueOnce('local-reply');
+    const reopened = { ...base, version: 2 };
+    serverAnswers(200, { item: reopened });
+    expect(await replyToBoardItem(done, '再确认一下', copy)).toBe(true);
+    expect(h.send).toHaveBeenCalledWith(base.sessionId, `> ${copy.followUpPrefix}t\n\n再确认一下`, { source: 'chat' });
+    expect(calls[0]?.body).toEqual({ action: 'reopen' });
+    expect(h.apply).toHaveBeenCalledWith(reopened);
+});
+
+it('keeps the inline draft when the reply could not enter the outbox', async () => {
+    h.send.mockResolvedValueOnce(undefined);
+    serverAnswers(200, { item: base });
+    expect(await replyToBoardItem({ ...base, state: 'resolved' }, '再确认一下', copy)).toBe(false);
+    expect(calls).toHaveLength(0);
+    expect(h.error).toHaveBeenCalledWith(copy.actionFailed);
 });

@@ -30,6 +30,10 @@ export interface NeedsYou {
     issueRuns: number;
 }
 
+export function isItemWaitingOnOwner(item: AttentionItem): boolean {
+    return item.needsOwner && isAttentionActive(item.state);
+}
+
 export function needsYouOf(
     itemsBySession: Readonly<Record<string, readonly AttentionItem[]>>,
     automationSessionIds: ReadonlySet<string> = new Set(),
@@ -40,7 +44,7 @@ export function needsYouOf(
     let items = 0;
     for (const [sessionId, list] of Object.entries(itemsBySession)) {
         for (const item of list) {
-            if (!item.needsOwner || !isAttentionActive(item.state)) continue;
+            if (!isItemWaitingOnOwner(item)) continue;
             items++;
             itemSessionIds.add(sessionId);
         }

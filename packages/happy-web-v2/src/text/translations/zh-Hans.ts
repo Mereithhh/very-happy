@@ -3908,6 +3908,12 @@ export const zhHans: TranslationStructure = {
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
             },
+            nov30a: {
+                title: '主 agent 有了全屏页和汇报板',
+                summary: '侧栏、命令面板和手机会话列表里的主 agent 入口，都直接打开全屏对话。',
+                waiting: '点「N 件等你」就进汇报板，可以就地选选项、回复、标为已处理，或打开来源会话。主 agent 最近的汇报也在这里。',
+                dock: '窗口足够宽时，在其他会话按 ⌘⇧E，或把事情交给主 agent，会临时打开侧栏。',
+            },
             nov30b: {
                 title: '主 agent 对话更清楚了',
                 summary: '对话保留回复、待批准的卡片和没有回复时的一行失败原因。运行中的步骤集中在底部一行。',

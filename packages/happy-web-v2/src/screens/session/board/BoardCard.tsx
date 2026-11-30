@@ -1,6 +1,6 @@
 /** B-766 W-1 — one 汇报板 card: kind chip, title, status, meta row; expanded:
  *  body, options (pick = decide), first reply / answer, and the actions. */
-import { forwardRef } from 'react';
+import { forwardRef, useId, type ReactNode } from 'react';
 import { CornerDownLeft, CornerUpRight } from 'lucide-react';
 import type { AttentionItem } from '@slopus/happy-wire';
 import { kindLabel, type BoardCopy } from './boardCopy';
@@ -37,7 +37,9 @@ export const BoardCard = forwardRef<HTMLDivElement, {
     selected: boolean;
     unread: boolean;
     actions: BoardCardActions;
-}>(function BoardCard({ item, all, copy, expanded, selected, unread, actions }, ref) {
+    footer?: ReactNode;
+    followUpLabel?: string;
+}>(function BoardCard({ item, all, copy, expanded, selected, unread, actions, footer, followUpLabel = copy.followUp }, ref) {
     const status = itemStatus(item);
     const resolve = resolveAction(item);
     // B-911: the stale-wrapper card is the machine's, not the lead's.
@@ -45,7 +47,7 @@ export const BoardCard = forwardRef<HTMLDivElement, {
     const by = item.source === 'owner' ? copy.you : item.kind === 'wrapup' ? copy.wrapup.by : staleText?.by ?? copy.lead;
     const replies = item.kind === 'question' || item.kind === 'request' ? repliesTo(all, item.id) : [];
     const answering = item.replyToId ? all.find((i) => i.id === item.replyToId) : undefined;
-    const bodyId = `brf-x-${item.id}`;
+    const bodyId = useId();
     // W0 keeps only the anchor of the lead's first reply: show its snippet, else the transcript text.
     const firstMsg = useMessage(item.sessionId, item.firstReply?.messageId ?? '');
     const firstText = item.firstReply?.snippet ?? (firstMsg?.kind === 'agent-text' ? firstMsg.text : undefined);
@@ -74,7 +76,7 @@ export const BoardCard = forwardRef<HTMLDivElement, {
                     {item.inferred && <span className="brf-inferred">{copy.inferred}</span>}
                     {/* B-915: a wrap-up card is reposted by design (running → result, each new run) — not a merged reminder. */}
                     {item.repostCount > 0 && item.kind !== 'wrapup' && <span>{copy.merged(item.repostCount)}</span>}
-                    {item.links?.map((l) => <span key={`${l.type}:${l.ref}`} className="brf-link">{l.label ?? l.ref}</span>)}
+                    {item.links?.map((l) => <span key={`${l.type}:${l.ref}`} className="brf-link" title={l.label ?? l.ref}>{l.label ?? l.ref}</span>)}
                 </span>
                 {item.resolveNote && !isLive(item) && <span className="brf-note">{copy.resolveNote}：{item.resolveNote}</span>}
             </button>
@@ -132,10 +134,11 @@ export const BoardCard = forwardRef<HTMLDivElement, {
                         <StaleWrapperItemActions item={item} />
                         {issueLinkOf(item) && <IssueItemActions item={item} />}
                         {resolve && <button type="button" onClick={() => actions.onResolve(item)}>{copy.resolve[resolve]}</button>}
-                        <button type="button" onClick={() => actions.onFollowUp(item)}><CornerDownLeft size={13} aria-hidden />{copy.followUp}</button>
+                        <button type="button" onClick={() => actions.onFollowUp(item)}><CornerDownLeft size={13} aria-hidden />{followUpLabel}</button>
                         {/* B-990: hand the card to the main agent (prefilled, not sent) */}
                         <BoardItemAskMainAgent item={item} title={title} />
                     </div>
+                    {footer}
                 </div>
             )}
         </div>

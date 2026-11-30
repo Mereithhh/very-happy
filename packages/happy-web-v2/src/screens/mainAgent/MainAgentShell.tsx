@@ -1,8 +1,7 @@
 /**
  * Main agent (B-916a, B-923) shell pieces:
  *  - MainAgentHost: mounted once in AppLayout. Keeps the KV pointer fresh,
- *    turns an open request into the docked column (wide desktop) or the
- *    full-screen /main-agent page (narrow windows, phones), owns ⌘⇧E.
+ *    opens the full-screen page or temporary dock, and owns ⌘⇧E.
  *  - MainAgentDockSlot: the column's place at the right end of the shell's
  *    main row (AppShell `aside`). Measures the row to decide whether the
  *    column fits (mainAgentDock.ts rules) and renders it lazily.
@@ -18,25 +17,21 @@ import { StatusDot } from '@/ui';
 import { useIsDesktop, useMediaQuery } from '@/app/useMediaQuery';
 import { useTranslation } from '@/i18n/useTranslation';
 import { mainAgentCopy } from '@/assistant/mainAgentCopy';
-import { mainAgentDockShowing, toggleMainAgent, useMainAgentStore } from '@/assistant/mainAgentStore';
+import { openMainAgent, useMainAgentStore } from '@/assistant/mainAgentStore';
 import { useMainAgentPointerSync, useMainAgentState } from '@/assistant/useMainAgent';
 import { mainAgentDot, mainAgentStatusDot } from '@/assistant/mainAgent';
-import { isMainAgentChord, MAIN_AGENT_CHORD_HINT } from '@/screens/command/mainAgentPalette';
+import { isMainAgentChord } from '@/screens/command/mainAgentPalette';
 import { canDock, DETAIL_RESERVE, DOCK_HANDLE, DOCK_MIN, dockLayout, dockMaxWidth, NOTES_HANDLE, NOTES_MIN } from './mainAgentDock';
 import { storage, useLocalSetting, useSetting } from '@/sync/storage';
 import { askOrOpenMainAgent, shouldStartOnMainAgent, useMainAgentWaiting } from '@/assistant/mainAgentEntries';
 import { useImeGuard } from '@/utils/ime';
 import { resolveNotesPanelWidth } from '@/screens/notes/notesPanelWidth';
+import { useAppBack } from '@/app/appBack';
+import { mainAgentPath, mainAgentRoute, MAIN_AGENT_INBOX_SEARCH, resolveMainAgentOpen } from './mainAgentNavigation';
 import './mainAgent.css';
+import './mainAgentEntry.css';
 
 const MainAgentDock = lazy(() => import('./MainAgentViews').then((m) => ({ default: m.MainAgentDock })));
-
-export const MAIN_AGENT_PATH = '/main-agent';
-
-/** The page under the shell's root (`/` in the app; the DEV device harness mounts it elsewhere). */
-export function mainAgentPath(rootPath = '/'): string {
-    return `${rootPath.replace(/\/$/, '')}${MAIN_AGENT_PATH}`;
-}
 
 /** B-991: the cold-start decision is taken once per page load (a remounted shell never redirects again). */
 let startupDecided = false;
@@ -53,8 +48,10 @@ export function MainAgentHost({ rootPath = '/' }: { rootPath?: string } = {}) {
     const location = useLocation();
     const openRequest = useMainAgentStore((s) => s.openRequest);
     const pagePath = mainAgentPath(rootPath);
-    const onPage = location.pathname === pagePath;
+    const route = mainAgentRoute(location.pathname, rootPath);
+    const { goBack } = useAppBack();
     const handled = useRef(openRequest);
+    const dockRoute = useRef(location.pathname);
     const isDesktop = useIsDesktop();
     const dataReady = storage((s) => s.isDataReady);
     const startup = useSetting('mainAgentStartup');
@@ -68,26 +65,43 @@ export function MainAgentHost({ rootPath = '/' }: { rootPath?: string } = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- decided once, when the synced settings arrive
     }, [dataReady]);
 
-    // an open request: dock the column when this window can, else the full-screen page
     useEffect(() => {
         if (openRequest === handled.current) return;
         handled.current = openRequest;
         const st = useMainAgentStore.getState();
-        if (st.dockAvailable && !onPage) st.setDockOpen(true);
-        else if (!onPage) navigate(pagePath);
-    }, [openRequest, onPage, navigate, pagePath]);
+        const action = resolveMainAgentOpen(st.openTarget, route, st.dockAvailable, st.dockOpen);
+        if (action === 'open-dock') st.setDockOpen(true);
+        if (action === 'page' || action === 'waiting') {
+            st.setDockOpen(false);
+            if (action === 'waiting') {
+                if (route !== 'page' || location.search !== MAIN_AGENT_INBOX_SEARCH) {
+                    navigate({ pathname: pagePath, search: MAIN_AGENT_INBOX_SEARCH }, { replace: route === 'page' });
+                }
+            } else navigate(pagePath);
+        }
+    }, [openRequest, route, location.search, navigate, pagePath]);
 
-    // ⌘⇧E toggles the main agent anywhere (⌘J is notes; ⌘⇧A is the browser's tab search)
+    // The keyboard shortcut toggles a temporary dock from a session; from the page it goes back.
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            if (e.defaultPrevented) return;
-            if (!isMainAgentChord(e)) return;
+            if (e.defaultPrevented || !isMainAgentChord(e)) return;
             e.preventDefault();
-            toggleMainAgent();
+            const st = useMainAgentStore.getState();
+            const action = resolveMainAgentOpen('shortcut', route, st.dockAvailable, st.dockOpen);
+            if (action === 'back') goBack();
+            else if (action === 'open-dock') openMainAgent(undefined, 'temporary');
+            else if (action === 'close-dock') st.setDockOpen(false);
+            else if (action === 'page') openMainAgent();
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, []);
+    }, [route, goBack]);
+    useLayoutEffect(() => {
+        if (dockRoute.current === location.pathname && route !== 'page') return;
+        dockRoute.current = location.pathname;
+        const st = useMainAgentStore.getState();
+        if (st.dockOpen) st.setDockOpen(false);
+    }, [location.pathname, route]);
     return null;
 }
 
@@ -100,7 +114,7 @@ export function MainAgentHost({ rootPath = '/' }: { rootPath?: string } = {}) {
 export function MainAgentDockSlot({ rootPath = '/' }: { rootPath?: string } = {}) {
     const isDesktop = useIsDesktop();
     const location = useLocation();
-    const onPage = location.pathname === mainAgentPath(rootPath);
+    const onPage = mainAgentRoute(location.pathname, rootPath) === 'page';
     const ref = useRef<HTMLDivElement | null>(null);
     const [rowWidth, setRowWidth] = useState(0);
     const open = useMainAgentStore((s) => s.dockOpen);
@@ -159,23 +173,29 @@ export function MainAgentEntry() {
     const { lang } = useTranslation();
     const copy = mainAgentCopy(lang);
     const state = useMainAgentState();
-    const showing = useMainAgentStore(mainAgentDockShowing);
-    const location = useLocation();
     const isDesktop = useIsDesktop();
     const waiting = useMainAgentWaiting();
     const dot = mainAgentDot(state);
     const statusText = { idle: copy.statusIdle, thinking: copy.statusThinking, offline: copy.statusOffline, attention: copy.statusAttention, none: copy.statusNone }[dot];
-    const current = showing || location.pathname.endsWith(MAIN_AGENT_PATH);
     if (!isDesktop) return <MainAgentHomeBar copy={copy} lang={lang} state={state} dot={dot} statusText={statusText} waiting={waiting} />;
     return (
-        <button type="button" className="sb-main-agent" data-main-agent-entry aria-expanded={current}
-            title={`${copy.title} · ${MAIN_AGENT_CHORD_HINT}`} onClick={toggleMainAgent}>
-            <Bot size={16} aria-hidden />
-            <span className="sb-main-agent-name">{copy.title}</span>
-            {waiting > 0
-                ? <span className="sb-main-agent-waiting" data-main-agent-waiting>{copy.waiting(waiting)}</span>
-                : state.kind !== 'loading' && dot !== 'idle' && <span className="sb-main-agent-status">{statusText}</span>}
-            {state.kind === 'ready' && <StatusDot status={mainAgentStatusDot(dot)} pulse={dot === 'thinking'} title={statusText} />}
+        <div className="sb-main-agent-row" data-main-agent-entry>
+            <button type="button" className="sb-main-agent" title={copy.paletteOpen} onClick={() => openMainAgent()}>
+                <Bot size={16} aria-hidden />
+                <span className="sb-main-agent-name">{copy.title}</span>
+                {waiting === 0 && state.kind !== 'loading' && dot !== 'idle' &&
+                    <span className="sb-main-agent-status">{statusText}</span>}
+                {state.kind === 'ready' && <StatusDot status={mainAgentStatusDot(dot)} pulse={dot === 'thinking'} title={statusText} />}
+            </button>
+            {waiting > 0 && <WaitingEntry label={copy.waiting(waiting)} />}
+        </div>
+    );
+}
+
+function WaitingEntry({ label }: { label: string }) {
+    return (
+        <button type="button" className="sb-ma-waiting-entry" data-main-agent-waiting onClick={() => openMainAgent(undefined, 'waiting')}>
+            <span className="sb-main-agent-waiting">{label}</span>
         </button>
     );
 }
@@ -196,7 +216,7 @@ function MainAgentHomeBar({ copy, lang, state, dot, statusText, waiting }: {
     const [text, setText] = useState('');
     const ime = useImeGuard();
     const submit = () => {
-        askOrOpenMainAgent(text, lang);
+        askOrOpenMainAgent(text, lang, [], 'page');
         setText('');
     };
     return (
@@ -212,12 +232,14 @@ function MainAgentHomeBar({ copy, lang, state, dot, statusText, waiting }: {
                     <ArrowUp size={18} aria-hidden />
                 </button>
             </form>
-            <button type="button" className="sb-ma-status" onClick={() => askOrOpenMainAgent('', lang)} aria-label={`${copy.homeOpen} · ${statusText}${waiting > 0 ? ` · ${copy.waiting(waiting)}` : ''}`}>
-                {state.kind === 'ready' && <StatusDot status={mainAgentStatusDot(dot)} pulse={dot === 'thinking'} />}
-                <span className="sb-ma-status-name">{copy.title}</span>
-                {state.kind !== 'loading' && <span className="sb-ma-status-text">· {statusText}</span>}
-                {waiting > 0 && <span className="sb-main-agent-waiting" data-main-agent-waiting>{copy.waiting(waiting)}</span>}
-            </button>
+            <div className="sb-ma-status-row">
+                <button type="button" className="sb-ma-status" onClick={() => openMainAgent()} aria-label={`${copy.homeOpen} · ${statusText}`}>
+                    {state.kind === 'ready' && <StatusDot status={mainAgentStatusDot(dot)} pulse={dot === 'thinking'} />}
+                    <span className="sb-ma-status-name">{copy.title}</span>
+                    {state.kind !== 'loading' && <span className="sb-ma-status-text">· {statusText}</span>}
+                </button>
+                {waiting > 0 && <WaitingEntry label={copy.waiting(waiting)} />}
+            </div>
         </div>
     );
 }

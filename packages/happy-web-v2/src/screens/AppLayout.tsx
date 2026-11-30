@@ -42,6 +42,7 @@ import { useTranslation } from '@/i18n/useTranslation';
 import { useRootScrollLock } from '@/app/viewportVars';
 import { NetworkBanner } from '@/app/NetworkBanner';
 import { MainAgentDockSlot, MainAgentHost } from '@/screens/mainAgent/MainAgentShell';
+import { mainAgentRoute } from '@/screens/mainAgent/mainAgentNavigation';
 import { NotificationLandingBar } from '@/app/NotificationLandingBar';
 
 /** `rootPath`: where the phone list lives — `/` in the app; the DEV device harness mounts the shell elsewhere. */
@@ -126,7 +127,8 @@ export function AppLayout({ rootPath = '/' }: { rootPath?: string } = {}) {
   }, [setWidth]);
 
   const settings = location.pathname === '/settings' || location.pathname.startsWith('/settings/');
-  const mode = appShellMode({ settings, desktop: isDesktop, touchDrawer, collapsed, atRoot, firstRun, workspaceGuide });
+  const fullMainAgent = mainAgentRoute(location.pathname, rootPath) === 'page';
+  const mode = fullMainAgent ? 'single' : appShellMode({ settings, desktop: isDesktop, touchDrawer, collapsed, atRoot, firstRun, workspaceGuide });
   const drawer = mode === 'drawer';
   // B-946: back goes to the conversation behind only while a sidebar is on
   // screen; the single-pane shell sends it (and the edge swipe) to the list.
@@ -169,7 +171,7 @@ export function AppLayout({ rootPath = '/' }: { rootPath?: string } = {}) {
           <NotificationBell />
           <DeferredMajorUpdateEntry compact />
         </>}
-        notes={<NotesDock />}
+        notes={fullMainAgent ? null : <NotesDock />}
         aside={<MainAgentDockSlot rootPath={rootPath} />}
       >
         <Outlet />
