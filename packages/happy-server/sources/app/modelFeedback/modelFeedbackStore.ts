@@ -53,8 +53,15 @@ function profileOf(value: unknown): ModelFeedbackRecord['accountProfile'] {
     return { id: v.id, ...(typeof v.label === 'string' ? { label: v.label } : {}), ...(typeof v.kind === 'string' ? { kind: v.kind } : {}) };
 }
 
+/**
+ * The exported / forwarded shape. `deletedAt` (C-143 R4) is set only on a
+ * withdrawn rating still waiting to tell the collector; it is a server-side
+ * addition the wire schema does not list, so wire readers strip it.
+ */
+export type ModelFeedbackExportRecord = ModelFeedbackRecord & { deletedAt: string | null };
+
 /** Pure: the exported / forwarded shape. */
-export function modelFeedbackRecord(row: ModelFeedback, account?: ModelFeedbackRecord['account']): ModelFeedbackRecord {
+export function modelFeedbackRecord(row: ModelFeedback, account?: ModelFeedbackRecord['account']): ModelFeedbackExportRecord {
     return {
         id: row.id,
         accountId: row.accountId,
@@ -72,6 +79,7 @@ export function modelFeedbackRecord(row: ModelFeedback, account?: ModelFeedbackR
         answeredAt: row.answeredAt?.toISOString() ?? null,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
+        deletedAt: row.deletedAt?.toISOString() ?? null,
     };
 }
 
@@ -249,14 +257,16 @@ export interface ModelFeedbackExportQuery {
     until?: number;
     model?: string;
     rating?: 'up' | 'down';
+    /** C-143 R4: also list withdrawn ratings not yet removed (they carry `deletedAt`). */
+    includeDeleted?: boolean;
     limit: number;
 }
 
-export async function exportModelFeedback(accountId: string, query: ModelFeedbackExportQuery): Promise<ModelFeedbackRecord[]> {
+export async function exportModelFeedback(accountId: string, query: ModelFeedbackExportQuery): Promise<ModelFeedbackExportRecord[]> {
     if (!isModelFeedbackAdmin(accountId)) throw new ModelFeedbackError('not_found', 404);
     const rows = await db.modelFeedback.findMany({
         where: {
-            deletedAt: null,
+            ...(query.includeDeleted ? {} : { deletedAt: null }),
             ...(query.since || query.until ? { updatedAt: { ...(query.since ? { gte: new Date(query.since) } : {}), ...(query.until ? { lt: new Date(query.until) } : {}) } } : {}),
             ...(query.model ? { OR: [{ model: query.model }, { reportedModel: query.model }] } : {}),
             ...(query.rating ? { rating: ratingScore[query.rating] } : {}),
@@ -269,7 +279,7 @@ export async function exportModelFeedback(accountId: string, query: ModelFeedbac
     return rows.map(row => modelFeedbackRecord(row, accounts.get(row.accountId)));
 }
 
-const CSV_COLUMNS = ['id', 'updatedAt', 'rating', 'comment', 'sessionId', 'turnId', 'requestIds', 'model', 'reportedModel', 'agent', 'accountProfileId', 'accountProfileLabel', 'accountId', 'username', 'email', 'messageSeq', 'answeredAt', 'createdAt'] as const;
+const CSV_COLUMNS = ['id', 'updatedAt', 'rating', 'comment', 'sessionId', 'turnId', 'requestIds', 'model', 'reportedModel', 'agent', 'accountProfileId', 'accountProfileLabel', 'accountId', 'username', 'email', 'messageSeq', 'answeredAt', 'createdAt', 'deletedAt'] as const;
 
 function csvCell(value: unknown): string {
     const s = value === null || value === undefined ? '' : String(value);
@@ -279,14 +289,14 @@ function csvCell(value: unknown): string {
 }
 
 /** Pure: records → CSV (request ids joined with spaces). */
-export function modelFeedbackCsv(records: readonly ModelFeedbackRecord[]): string {
+export function modelFeedbackCsv(records: readonly ModelFeedbackExportRecord[]): string {
     const lines = [CSV_COLUMNS.join(',')];
     for (const r of records) {
         const row: Record<(typeof CSV_COLUMNS)[number], unknown> = {
             id: r.id, updatedAt: r.updatedAt, rating: r.rating, comment: r.comment, sessionId: r.sessionId, turnId: r.turnId,
             requestIds: r.requestIds.join(' '), model: r.model, reportedModel: r.reportedModel, agent: r.agent,
             accountProfileId: r.accountProfile?.id, accountProfileLabel: r.accountProfile?.label, accountId: r.accountId,
-            username: r.account?.username, email: r.account?.email, messageSeq: r.messageSeq, answeredAt: r.answeredAt, createdAt: r.createdAt,
+            username: r.account?.username, email: r.account?.email, messageSeq: r.messageSeq, answeredAt: r.answeredAt, createdAt: r.createdAt, deletedAt: r.deletedAt,
         };
         lines.push(CSV_COLUMNS.map(c => csvCell(row[c])).join(','));
     }

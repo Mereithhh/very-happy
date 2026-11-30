@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { countsAsTurnRequest, forwardHeaders, shouldTagUpstream, splitLoopbackPath, startRequestTagger, upstreamUrl, type RequestTagger } from './requestTagger';
-import { startClaudeRequestTagging } from './claudeTagging';
+import { modelTaggingStatus, resolveClaudeUpstream, startClaudeRequestTagging } from './claudeTagging';
+import { conversationEnvOverride, withTaggedBaseUrl } from './conversationBaseUrl';
 
 const config = { sessionHeader: 'X-Test-Session', requestHeader: 'X-Test-Request', hosts: ['gateway.example.com', '*.models.example.org'] };
 
@@ -126,13 +127,13 @@ describe('startClaudeRequestTagging', () => {
         const h = home();
         try {
             const env: NodeJS.ProcessEnv = { ANTHROPIC_BASE_URL: 'https://gateway.example.com/x' };
-            const t = await startClaudeRequestTagging({ env, sessionId: 's', serverUrl: 'http://server', token: 't', happyHome: h, accountUsable: true, fetch: ok({ modelRequestTagging: config }) });
-            expect(t).not.toBeNull();
-            expect(env.ANTHROPIC_BASE_URL).toBe(t!.baseUrl);
-            await t!.close();
+            const r = await startClaudeRequestTagging({ flagSettings: {}, settingsEnv: {}, env, sessionId: 's', serverUrl: 'http://server', token: 't', happyHome: h, accountUsable: true, fetch: ok({ modelRequestTagging: config }) });
+            if (!r.tagged) throw new Error('expected tagged');
+            expect(env.ANTHROPIC_BASE_URL).toBe(r.tagger.baseUrl);
+            await r.tagger.close();
 
             const other: NodeJS.ProcessEnv = { ANTHROPIC_BASE_URL: 'https://api.anthropic.com' };
-            expect(await startClaudeRequestTagging({ env: other, sessionId: 's', serverUrl: 'http://server', token: 't', happyHome: h, accountUsable: true, fetch: ok({ modelRequestTagging: config }) })).toBeNull();
+            expect(await startClaudeRequestTagging({ flagSettings: {}, settingsEnv: {}, env: other, sessionId: 's', serverUrl: 'http://server', token: 't', happyHome: h, accountUsable: true, fetch: ok({ modelRequestTagging: config }) })).toEqual({ tagged: false, reason: 'host-not-listed' });
             expect(other.ANTHROPIC_BASE_URL).toBe('https://api.anthropic.com');
         } finally {
             rmSync(h, { recursive: true, force: true });
@@ -143,14 +144,15 @@ describe('startClaudeRequestTagging', () => {
         const h = home();
         try {
             const first: NodeJS.ProcessEnv = { ANTHROPIC_BASE_URL: 'https://gateway.example.com' };
-            (await startClaudeRequestTagging({ env: first, sessionId: 's', serverUrl: 'http://server', token: 't', happyHome: h, accountUsable: true, fetch: ok({ modelRequestTagging: config }) }))!.close();
+            const firstResult = await startClaudeRequestTagging({ flagSettings: {}, settingsEnv: {}, env: first, sessionId: 's', serverUrl: 'http://server', token: 't', happyHome: h, accountUsable: true, fetch: ok({ modelRequestTagging: config }) });
+            if (firstResult.tagged) await firstResult.tagger.close();
             const down = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
             const env: NodeJS.ProcessEnv = { ANTHROPIC_BASE_URL: 'https://gateway.example.com' };
-            const t = await startClaudeRequestTagging({ env, sessionId: 's', serverUrl: 'http://server', token: 't', happyHome: h, accountUsable: true, fetch: down });
-            expect(t).not.toBeNull();
-            await t!.close();
+            const t = await startClaudeRequestTagging({ flagSettings: {}, settingsEnv: {}, env, sessionId: 's', serverUrl: 'http://server', token: 't', happyHome: h, accountUsable: true, fetch: down });
+            if (!t.tagged) throw new Error('expected tagged from the cached config');
+            await t.tagger.close();
             const blocked: NodeJS.ProcessEnv = { ANTHROPIC_BASE_URL: 'https://gateway.example.com' };
-            expect(await startClaudeRequestTagging({ env: blocked, sessionId: 's', serverUrl: 'http://server', token: 't', happyHome: h, accountUsable: false, fetch: ok({ modelRequestTagging: config }) })).toBeNull();
+            expect(await startClaudeRequestTagging({ flagSettings: {}, settingsEnv: {}, env: blocked, sessionId: 's', serverUrl: 'http://server', token: 't', happyHome: h, accountUsable: false, fetch: ok({ modelRequestTagging: config }) })).toEqual({ tagged: false, reason: 'account-unavailable' });
         } finally {
             rmSync(h, { recursive: true, force: true });
         }
@@ -161,9 +163,67 @@ describe('startClaudeRequestTagging', () => {
         try {
             const env: NodeJS.ProcessEnv = { ANTHROPIC_BASE_URL: 'https://gateway.example.com' };
             const notFound = (async () => new Response('{"error":"Not Found"}', { status: 404 })) as unknown as typeof fetch;
-            expect(await startClaudeRequestTagging({ env, sessionId: 's', serverUrl: 'http://server', token: 't', happyHome: h, accountUsable: true, fetch: notFound })).toBeNull();
+            expect(await startClaudeRequestTagging({ flagSettings: {}, settingsEnv: {}, env, sessionId: 's', serverUrl: 'http://server', token: 't', happyHome: h, accountUsable: true, fetch: notFound })).toEqual({ tagged: false, reason: 'config-unavailable' });
         } finally {
             rmSync(h, { recursive: true, force: true });
         }
+    });
+});
+
+describe('C-143: the gateway Claude Code actually uses', () => {
+    const home = () => mkdtempSync(join(tmpdir(), 'vh-tag-'));
+    const ok = (body: unknown) => (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch;
+
+    it('resolves in Claude Code\'s order: --settings env > settings.json env > process env', () => {
+        const env = { ANTHROPIC_BASE_URL: 'https://proc.example.com' };
+        expect(resolveClaudeUpstream({ flagSettings: { env: { ANTHROPIC_BASE_URL: 'https://flag.example.com' } }, settingsEnv: { ANTHROPIC_BASE_URL: 'https://user.example.com' }, env })).toEqual({ url: 'https://flag.example.com', source: 'account-settings' });
+        expect(resolveClaudeUpstream({ flagSettings: { apiKeyHelper: 'x' }, settingsEnv: { ANTHROPIC_BASE_URL: ' https://user.example.com ' }, env })).toEqual({ url: 'https://user.example.com', source: 'settings-env' });
+        expect(resolveClaudeUpstream({ flagSettings: {}, settingsEnv: { ANTHROPIC_BASE_URL: '' }, env })).toEqual({ url: 'https://proc.example.com', source: 'process-env' });
+        expect(resolveClaudeUpstream({ flagSettings: {}, settingsEnv: {}, env: {} })).toBeNull();
+    });
+
+    it('tags a gateway written in settings.json and routes every --settings file through the forwarder', async () => {
+        const h = home();
+        const env: NodeJS.ProcessEnv = {};
+        const r = await startClaudeRequestTagging({ flagSettings: { apiKeyHelper: 'helper' }, settingsEnv: { ANTHROPIC_BASE_URL: 'https://gateway.example.com', ANTHROPIC_CUSTOM_HEADERS: 'x: y' }, env, sessionId: 's', serverUrl: 'http://server', token: 't', happyHome: h, accountUsable: true, fetch: ok({ modelRequestTagging: config }) });
+        try {
+            if (!r.tagged) throw new Error(`expected tagged, got ${r.reason}`);
+            expect(r.source).toBe('settings-env');
+            expect(r.upstream).toBe('https://gateway.example.com');
+            expect(env.ANTHROPIC_BASE_URL).toBe(r.tagger.baseUrl);
+            // --settings beats ~/.claude/settings.json, so the forwarder address must be in our files.
+            expect(withTaggedBaseUrl({ apiKeyHelper: 'helper', env: { KEEP: '1' } }, 'conversation')).toEqual({ apiKeyHelper: 'helper', env: { KEEP: '1', ANTHROPIC_BASE_URL: r.tagger.conversationBaseUrl } });
+            expect(withTaggedBaseUrl({}, 'other')).toEqual({ env: { ANTHROPIC_BASE_URL: r.tagger.baseUrl } });
+            expect(conversationEnvOverride()).toEqual({ ANTHROPIC_BASE_URL: r.tagger.conversationBaseUrl });
+        } finally {
+            if (r.tagged) await r.tagger.close();
+            rmSync(h, { recursive: true, force: true });
+        }
+        // Closed: settings files go back to untouched.
+        expect(withTaggedBaseUrl({ apiKeyHelper: 'helper' }, 'conversation')).toEqual({ apiKeyHelper: 'helper' });
+        expect(conversationEnvOverride()).toBeUndefined();
+    });
+
+    it('says why when nothing is tagged', async () => {
+        const h = home();
+        try {
+            expect(await startClaudeRequestTagging({ flagSettings: {}, settingsEnv: {}, env: {}, sessionId: 's', serverUrl: 'http://server', token: 't', happyHome: h, accountUsable: true, fetch: ok({ modelRequestTagging: config }) })).toEqual({ tagged: false, reason: 'no-upstream' });
+            expect(await startClaudeRequestTagging({ flagSettings: {}, settingsEnv: { ANTHROPIC_BASE_URL: 'https://gateway.example.com' }, env: {}, sessionId: 's', serverUrl: 'http://server', token: 't', happyHome: h, accountUsable: true, fetch: ok({}) })).toEqual({ tagged: false, reason: 'config-unavailable' });
+            expect(modelTaggingStatus({ tagged: false, reason: 'host-not-listed' })).toBe('untagged:host-not-listed');
+            expect(modelTaggingStatus({ tagged: true })).toBe('tagged');
+        } finally {
+            rmSync(h, { recursive: true, force: true });
+        }
+    });
+
+    it('runClaude writes the forwarder into the conversation, prewarm, /btw and one-shot settings and publishes the status', () => {
+        const strip = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+        const src = strip('../claude/runClaude.ts');
+        expect(src.match(/generateHookSettingsFile\(hookServer\.port, (?:undefined|tag), withTaggedBaseUrl\(account\.settings, 'conversation'\)\)/g)).toHaveLength(2);
+        expect(src).toContain("writeSideQuestionSettingsFile(configuration.happyHomeDir, withTaggedBaseUrl(account.settings, 'other'))");
+        expect(src).toContain('settingsEnv: readClaudeMergedSettings(env, input.workingDirectory).env,');
+        expect(src).toContain('modelTagging: status');
+        expect(src).toContain('log(`not tagged: ${result.reason}`)');
+        expect(strip('../claude/utils/titleGenerator.ts')).toContain("oneShotArgs(withTaggedBaseUrl(accountClaudeSettings(), 'other'))");
     });
 });

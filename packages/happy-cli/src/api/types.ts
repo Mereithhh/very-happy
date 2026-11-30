@@ -767,6 +767,11 @@ export type Metadata = {
    * null = machine login; absent = wrapper without `agent-profile-v1`.
    */
   agentProfile?: SessionAgentProfile | null,
+  /**
+   * C-143: whether this session's model requests are tagged for feedback —
+   * 'tagged' | 'untagged:<reason>' (modelTagging/claudeTagging.ts). Absent = older wrapper.
+   */
+  modelTagging?: string | null,
   effortIntent?: string | null,
   /** B-977: Codex — the context mode this session runs ('standard' | 'extended'); absent = older wrapper. */
   codexContextMode?: string,

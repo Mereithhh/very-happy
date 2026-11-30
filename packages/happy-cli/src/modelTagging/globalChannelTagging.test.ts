@@ -26,7 +26,8 @@ describe('B-981 tagging of global channel sessions', () => {
         const env: NodeJS.ProcessEnv = { PATH: '/bin' };
         const account = loadWrapperAccount(dir, 's-global', 'global-gw', env);
         expect(account.global).toBe(true);
-        const tagger = await startClaudeRequestTagging({ env, sessionId: 's-global', serverUrl: 'http://server', token: 't', happyHome: dir, accountUsable: !account.unavailable, alwaysTag: account.global === true, fetch: ok as any });
+        const result = await startClaudeRequestTagging({ flagSettings: {}, settingsEnv: {}, env, sessionId: 's-global', serverUrl: 'http://server', token: 't', happyHome: dir, accountUsable: !account.unavailable, alwaysTag: account.global === true, fetch: ok as any });
+        const tagger = result.tagged ? result.tagger : null;
         try {
             expect(tagger).not.toBeNull();
             expect(env.ANTHROPIC_BASE_URL).toBe(tagger!.baseUrl);
@@ -37,7 +38,7 @@ describe('B-981 tagging of global channel sessions', () => {
         const localEnv: NodeJS.ProcessEnv = { PATH: '/bin' };
         const local = loadWrapperAccount(dir, 's-local', 'mine', localEnv);
         expect(local.global).toBeUndefined();
-        expect(await startClaudeRequestTagging({ env: localEnv, sessionId: 's-local', serverUrl: 'http://server', token: 't', happyHome: dir, accountUsable: true, alwaysTag: local.global === true, fetch: ok as any })).toBeNull();
+        expect(await startClaudeRequestTagging({ flagSettings: {}, settingsEnv: {}, env: localEnv, sessionId: 's-local', serverUrl: 'http://server', token: 't', happyHome: dir, accountUsable: true, alwaysTag: local.global === true, fetch: ok as any })).toEqual({ tagged: false, reason: 'host-not-listed' });
         expect(localEnv.ANTHROPIC_BASE_URL).toBe('https://unlisted.example.com');
     });
 

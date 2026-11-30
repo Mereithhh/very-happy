@@ -188,4 +188,90 @@ describe('model feedback REST through startApi (pglite)', () => {
         expect(forwarded[0].body).toMatchObject({ sessionId, turnId: 'turn-2' });
         expect((await call('DELETE', `/v1/model-feedback?sessionId=${sessionId}&turnId=turn-2`)).body).toEqual({ deleted: false });
     });
+
+    it('C-143 R4: exports every turn of a rated session with its request ids, ratings attached; 404 for unrated sessions and non-admins', async () => {
+        const { randomBytes } = await import('node:crypto');
+        const sc = await import('@/app/session/sessionCrypto');
+        const { upsertAccountSecret } = await import('@/app/auth/accountSecrets');
+        const secret = randomBytes(32);
+        const ownerId = (await db.account.create({ data: { publicKey: randomBytes(16).toString('hex'), username: 'turns-owner' } })).id;
+        await upsertAccountSecret(db, ownerId, secret.toString('base64url'));
+        const ownerToken = (await import('@/app/auth/auth')).auth.createToken(ownerId);
+        const dek = new Uint8Array(randomBytes(32));
+        const keys = sc.contentKeyPairFromSecret(new Uint8Array(secret));
+        const newSession = async () => (await db.session.create({ data: {
+            accountId: ownerId, tag: randomBytes(8).toString('hex'),
+            metadata: Buffer.from(sc.encryptWithDataKey({ flavor: 'claude', path: '/secret/path' }, dek)).toString('base64'),
+            dataEncryptionKey: Buffer.from(sc.wrapDataEncryptionKey(dek, keys.publicKey)),
+        } })).id;
+        const rated = await newSession();
+        const unrated = await newSession();
+        const add = async (sid: string, body: unknown, raw?: unknown) => {
+            const { seq } = await db.session.update({ where: { id: sid }, data: { seq: { increment: 1 } }, select: { seq: true } });
+            await db.sessionMessage.create({ data: { sessionId: sid, seq, content: (raw ?? { t: 'encrypted', c: Buffer.from(sc.encryptWithDataKey(body, dek)).toString('base64') }) as any } });
+            return seq;
+        };
+        const ev = (turn: string, e: Record<string, unknown>, time: number) => ({ role: 'session', content: { id: randomBytes(4).toString('hex'), time, role: 'agent', turn, ev: e }, meta: { sentFrom: 'cli' } });
+        const T = Date.UTC(2026, 10, 30, 1, 0, 0);
+        // 3 turns, 250+ messages so the reader crosses a batch boundary.
+        await add(rated, { role: 'user', content: { type: 'text', text: 'private prompt' } });
+        const s1 = await add(rated, ev('turn-a', { t: 'turn-start' }, T));
+        for (let i = 0; i < 260; i++) await add(rated, ev('turn-a', { t: 'text', text: `private answer ${i}` }, T + 1));
+        const e1 = await add(rated, ev('turn-a', { t: 'turn-end', status: 'completed', modelRequestIds: ['rid-1', 'rid-2'], usage: { input_tokens: 7, output_tokens: 3 } }, T + 2000));
+        await add(rated, null, { t: 'plain', v: 'legacy unencrypted row' });
+        const s2 = await add(rated, ev('turn-b', { t: 'turn-start' }, T + 3000));
+        const e2 = await add(rated, ev('turn-b', { t: 'turn-end', status: 'completed', modelRequestIds: ['rid-3'] }, T + 4000));
+        const e3 = await add(rated, ev('turn-c', { t: 'turn-end', status: 'failed', error: 'private error detail' }, T + 5000));
+        await add(unrated, ev('turn-x', { t: 'turn-end', status: 'completed', modelRequestIds: ['rid-x'] }, T));
+
+        const path = (sid: string) => `/v1/model-feedback/session-turns?sessionId=${sid}`;
+        // No rating yet: even an admin gets 404 (no dumping arbitrary sessions).
+        expect((await call('GET', path(rated), undefined, adminToken)).status).toBe(404);
+        const put = await call('PUT', '/v1/model-feedback', { sessionId: rated, turnId: 'turn-b', rating: 'down', comment: 'edited the wrong file', requestIds: ['rid-3'] }, await ownerToken);
+        expect(put.status).toBe(200);
+        await call('PUT', '/v1/model-feedback', { sessionId: rated, turnId: 'turn-gone', rating: 'up', requestIds: [] }, await ownerToken);
+
+        const res = await call('GET', path(rated), undefined, adminToken);
+        expect(res.status).toBe(200);
+        expect(res.headers.get('cache-control')).toBe('no-store');
+        expect(res.body).toEqual({
+            sessionId: rated, accountId: ownerId, flavor: 'claude', truncated: false,
+            turns: [
+                { turnId: 'turn-a', startSeq: s1, endSeq: e1, status: 'completed', requestIds: ['rid-1', 'rid-2'], startedAt: new Date(T).toISOString(), endedAt: new Date(T + 2000).toISOString(), usage: { input_tokens: 7, output_tokens: 3 }, rated: false, feedback: [] },
+                {
+                    turnId: 'turn-b', startSeq: s2, endSeq: e2, status: 'completed', requestIds: ['rid-3'], startedAt: new Date(T + 3000).toISOString(), endedAt: new Date(T + 4000).toISOString(), rated: true,
+                    feedback: [{ id: put.body.feedback.id, rating: 'down', comment: 'edited the wrong file', accountId: ownerId, updatedAt: expect.any(String) }],
+                },
+                { turnId: 'turn-c', startSeq: null, endSeq: e3, status: 'failed', requestIds: [], startedAt: null, endedAt: new Date(T + 5000).toISOString(), rated: false, feedback: [] },
+            ],
+            unmatchedFeedback: [{ turnId: 'turn-gone', id: expect.any(String), rating: 'up', comment: null, accountId: ownerId, updatedAt: expect.any(String) }],
+        });
+        expect(JSON.stringify(res.body)).not.toMatch(/private|secret\/path/);
+
+        // Non-admin (even the session owner) and unrated sessions: 404; feature off: 404.
+        expect((await call('GET', path(rated), undefined, await ownerToken)).status).toBe(404);
+        expect((await call('GET', path(rated))).status).toBe(404);
+        expect((await call('GET', path(unrated), undefined, adminToken)).status).toBe(404);
+        expect((await call('GET', path('no-such-session'), undefined, adminToken)).status).toBe(404);
+        expect((await call('GET', '/v1/model-feedback/session-turns', undefined, adminToken)).status).toBe(400);
+        await writeConfig({ admins: [adminId] });
+        expect((await call('GET', path(rated), undefined, adminToken)).status).toBe(404);
+    });
+
+    it('C-143 R4: export records carry deletedAt; withdrawn ratings appear only with includeDeleted', async () => {
+        await writeConfig({ admins: [adminId], modelFeedback: { enabled: true, scope: 'all' } });
+        const live = await call('GET', '/v1/model-feedback/export?format=json', undefined, adminToken);
+        expect(live.body.items.length).toBeGreaterThan(0);
+        expect(live.body.items.every((r: any) => r.deletedAt === null)).toBe(true);
+        const row = await db.modelFeedback.findFirstOrThrow({ where: { sessionId } });
+        const when = new Date(Date.UTC(2026, 10, 30));
+        await db.modelFeedback.update({ where: { id: row.id }, data: { deletedAt: when } });
+        const hidden = await call('GET', '/v1/model-feedback/export?format=json', undefined, adminToken);
+        expect(hidden.body.items.map((r: any) => r.id)).not.toContain(row.id);
+        const all = await call('GET', '/v1/model-feedback/export?format=json&includeDeleted=true', undefined, adminToken);
+        expect(all.body.items.find((r: any) => r.id === row.id)).toMatchObject({ deletedAt: when.toISOString() });
+        const csv = String((await call('GET', '/v1/model-feedback/export?format=csv&includeDeleted=1', undefined, adminToken)).body).trim().split('\n');
+        expect(csv[0].endsWith(',deletedAt')).toBe(true);
+        expect(csv.some(l => l.startsWith(row.id) && l.endsWith(when.toISOString()))).toBe(true);
+    });
 });

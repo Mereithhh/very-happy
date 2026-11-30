@@ -7,6 +7,7 @@ import {
     deleteModelFeedback, exportModelFeedback, isModelFeedbackAdmin, listSessionModelFeedback, ModelFeedbackError, modelFeedbackCsv,
     submitModelFeedback,
 } from '@/app/modelFeedback/modelFeedbackStore';
+import { exportSessionTurns } from '@/app/modelFeedback/sessionTurns';
 
 const BODY_LIMIT = 32 * 1024;
 const Id = z.string().min(1).max(128);
@@ -17,6 +18,7 @@ const ExportQuerySchema = z.object({
     until: z.coerce.number().int().nonnegative().optional(),
     model: z.string().max(200).optional(),
     rating: ModelFeedbackRatingSchema.optional(),
+    includeDeleted: z.enum(['true', 'false', '1', '0']).transform(v => v === 'true' || v === '1').optional(),
     limit: z.coerce.number().int().min(1).max(50_000).default(10_000),
 });
 
@@ -67,5 +69,12 @@ export function modelFeedbackRoutes(app: Fastify) {
             reply.header('content-type', 'application/x-ndjson; charset=utf-8');
             reply.header('content-disposition', `attachment; filename="model-feedback-${stamp}.jsonl"`);
             return reply.send(records.map(r => JSON.stringify(r)).join('\n') + (records.length ? '\n' : ''));
+        }));
+
+    // C-143 R4: every turn's request ids of one RATED session (404 for sessions nobody rated), feedback attached per turn.
+    app.get('/v1/model-feedback/session-turns', { preHandler: app.authenticate, schema: { querystring: z.object({ sessionId: Id }) } },
+        async (request, reply) => handle(reply, async () => {
+            reply.header('cache-control', 'no-store');
+            return exportSessionTurns(request.userId, request.query.sessionId);
         }));
 }

@@ -54,7 +54,8 @@ import { TranscriptPathHints } from './utils/transcriptCursor';
 import { planClaudeStartup } from './startupPlan';
 import { takeReconnectEnv } from '@/utils/reconnectEnv';
 import { issueSessionMetadata } from '@/issues/sessionMetadata';
-import { startClaudeRequestTagging } from '@/modelTagging/claudeTagging';
+import { modelTaggingStatus, startClaudeRequestTagging } from '@/modelTagging/claudeTagging';
+import { withTaggedBaseUrl } from '@/modelTagging/conversationBaseUrl';
 
 /** JavaScript runtime to use for spawning Claude Code */
 export type JsRuntime = 'node' | 'bun'
@@ -691,7 +692,7 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
             : { profile: null, settings: {}, unavailable: false, notices: [], cleanup: () => {} };
     }
     // B-980: tag this session's model requests when the instance config asks for its gateway.
-    await startModelRequestTagging({ session, credentials, account });
+    await startModelRequestTagging({ session, credentials, account, workingDirectory, claudeEnvVars: options.claudeEnvVars });
     const providerPinnedModel: string | undefined = account.pinnedModel;
     if (providerPinnedModel) options = { ...options, model: providerPinnedModel };
     logger.debug(`[START] B-850a account: ${account.profile ? `${account.profile.id} ${account.profile.kind} ${account.profile.status}` : 'machine login'}`);
@@ -809,7 +810,7 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
     logger.debug(`[START] Hook server started on port ${hookServer.port}`);
 
     // Generate hook settings file for Claude
-    const hookSettingsPath = generateHookSettingsFile(hookServer.port, undefined, account.settings);
+    const hookSettingsPath = generateHookSettingsFile(hookServer.port, undefined, withTaggedBaseUrl(account.settings, 'conversation'));
     logger.debug(`[START] Generated hook settings file: ${hookSettingsPath}`);
 
     // Print log file path
@@ -925,7 +926,7 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
         getModel: () => currentModel,
         cwd: workingDirectory,
         getEnv: () => options.claudeEnvVars,
-        settingsPath: writeSideQuestionSettingsFile(configuration.happyHomeDir, account.settings),
+        settingsPath: writeSideQuestionSettingsFile(configuration.happyHomeDir, withTaggedBaseUrl(account.settings, 'other')),
         // B-482: in remote mode the launcher parks the live Query's /btw entry
         // on the session while the Query is alive; local mode never sets it.
         getLiveQuery: () => currentSession?.getSideQuestionLive() ?? null,
@@ -1035,7 +1036,7 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
         const tag = prewarmHookGate.newTag();
         let tagHookSettingsPath: string;
         try {
-            tagHookSettingsPath = generateHookSettingsFile(hookServer.port, tag, account.settings);
+            tagHookSettingsPath = generateHookSettingsFile(hookServer.port, tag, withTaggedBaseUrl(account.settings, 'conversation'));
         } catch (error) {
             slot.release();
             logger.debug(formatPrewarmLine('skipped', 'hook-settings'));
@@ -1624,11 +1625,22 @@ async function prepareMainAgentForSession(api: ApiClient, session: ApiSessionCli
     return runtime;
 }
 
-/** B-980: start the tagging forwarder (never fails the session: on any problem the session runs untagged). */
-async function startModelRequestTagging(input: { session: ApiSessionClient; credentials: Credentials; account: WrapperAccount }): Promise<void> {
+/**
+ * B-980: start the tagging forwarder (never fails the session: on any problem
+ * the session runs untagged). C-143: the outcome (or why not) goes to the log
+ * and to `metadata.modelTagging`, so the Web can say why an answer has no
+ * feedback buttons.
+ */
+async function startModelRequestTagging(input: { session: ApiSessionClient; credentials: Credentials; account: WrapperAccount; workingDirectory: string; claudeEnvVars?: Record<string, string> }): Promise<void> {
+    const log = (message: string) => logger.debug(`[B-980] ${message}`);
+    let status = 'untagged:start-failed';
     try {
-        const tagging = await startClaudeRequestTagging({
+        // claudeEnvVars land in process.env later (claudeRemote); they count as process env here.
+        const env = { ...process.env, ...input.claudeEnvVars };
+        const result = await startClaudeRequestTagging({
             env: process.env,
+            flagSettings: input.account.settings,
+            settingsEnv: readClaudeMergedSettings(env, input.workingDirectory).env,
             sessionId: input.session.sessionId,
             serverUrl: configuration.serverUrl,
             token: input.credentials.token,
@@ -1636,16 +1648,26 @@ async function startModelRequestTagging(input: { session: ApiSessionClient; cred
             accountUsable: !input.account.unavailable,
             // B-981: a global model channel is always tagged when tagging is configured.
             alwaysTag: input.account.global === true,
-            log: (message) => logger.debug(`[B-980] ${message}`),
+            log,
         });
-        if (!tagging) return;
-        input.session.setModelRequestIdSource(tagging.takeRequestIds);
-        const previous = input.account.cleanup;
-        input.account.cleanup = () => {
-            previous();
-            void tagging.close();
-        };
+        status = modelTaggingStatus(result);
+        if (!result.tagged) {
+            log(`not tagged: ${result.reason}`);
+        } else {
+            const { tagger } = result;
+            input.session.setModelRequestIdSource(tagger.takeRequestIds);
+            const previous = input.account.cleanup;
+            input.account.cleanup = () => {
+                previous();
+                void tagger.close();
+            };
+        }
     } catch (error) {
-        logger.debug(`[B-980] tagging not started: ${error instanceof Error ? error.message : String(error)}`);
+        log(`not tagged: start-failed (${error instanceof Error ? error.message : String(error)})`);
+    }
+    try {
+        input.session.updateMetadata((current) => ({ ...current, modelTagging: status }));
+    } catch (error) {
+        logger.debug('[B-980] modelTagging metadata publish failed:', error);
     }
 }

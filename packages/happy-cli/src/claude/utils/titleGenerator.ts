@@ -25,6 +25,7 @@ import { logger } from '@/ui/logger';
 import { projectPath } from '@/projectPath';
 import type { ApiSessionClient } from '@/api/apiSession';
 import { accountClaudeSettings } from '@/agentProfiles/wrapperAccount';
+import { withTaggedBaseUrl } from '@/modelTagging/conversationBaseUrl';
 
 const MAX_PROMPT_SAMPLE_CHARS = 500;
 const MAX_TITLE_CHARS = 60;
@@ -147,7 +148,7 @@ export function runClaudeOneShot(binary: string, prompt: string): Promise<string
             // without them a one-shot in an API-account session inherited the
             // account's ANTHROPIC_BASE_URL but authenticated with the MACHINE
             // login, sending that token to the account's endpoint.
-            child = spawn(binary, [...oneShotArgs(accountClaudeSettings()), prompt], {
+            child = spawn(binary, [...oneShotArgs(withTaggedBaseUrl(accountClaudeSettings(), 'other')), prompt], {
                 stdio: ['ignore', 'pipe', 'ignore'],
                 // HAPPY_MANAGED=1: this claude is run BY happy. The user-wide
                 // terminal-mirror SessionStart hook exits on it, so a one-shot

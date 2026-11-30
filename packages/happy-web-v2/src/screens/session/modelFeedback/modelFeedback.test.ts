@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeRawMessage } from '@/sync/typesRaw';
-import { modelFeedbackBody, showsModelFeedback } from './modelFeedbackPolicy';
+import { countTaggedAnswers, modelFeedbackBody, modelFeedbackOffReason, showsModelFeedback } from './modelFeedbackPolicy';
+import { modelFeedbackCopy } from './modelFeedbackCopy';
 import type { AgentTextMessage } from '@/sync/typesMessage';
 
 const turnEnd = (ev: Record<string, unknown>) => normalizeRawMessage('raw-1', null, 1, {
@@ -43,5 +44,41 @@ describe('modelFeedbackBody', () => {
         const body = modelFeedbackBody(session, message, 's1', 'down', '  wrong  ');
         expect(body).toEqual({ sessionId: 's1', turnId: 'turn-1', rating: 'down', comment: 'wrong', requestIds: ['r1'], model: 'm-1', reportedModel: null, agent: 'claude', accountProfile: { id: 'a1', label: 'Gateway', kind: 'claude-api' }, messageSeq: 7, answeredAt: 5 });
         expect(JSON.stringify(body)).not.toContain('secret answer');
+    });
+});
+
+describe('C-143: why a session has no feedback buttons', () => {
+    const tagged = { modelFeedback: { enabled: true, scope: 'tagged' as const } };
+    const none = { turns: 0, tagged: 0 };
+    it('explicit wrapper reason shows under scope=tagged only', () => {
+        expect(modelFeedbackOffReason(tagged, 'untagged:no-upstream', none)).toBe('no-upstream');
+        expect(modelFeedbackOffReason(tagged, 'untagged:host-not-listed', none)).toBe('host-not-listed');
+        expect(modelFeedbackOffReason(tagged, 'untagged:something-new', none)).toBe('untagged');
+        expect(modelFeedbackOffReason({ modelFeedback: { enabled: true, scope: 'all' } }, 'untagged:no-upstream', none)).toBeNull();
+        expect(modelFeedbackOffReason({ modelFeedback: { enabled: false, scope: 'tagged' } }, 'untagged:no-upstream', none)).toBeNull();
+        expect(modelFeedbackOffReason(null, 'untagged:no-upstream', none)).toBeNull();
+    });
+    it('a tagged session never shows it', () => {
+        expect(modelFeedbackOffReason(tagged, 'tagged', { turns: 3, tagged: 0 })).toBeNull();
+        expect(modelFeedbackOffReason(tagged, 'untagged:no-upstream', { turns: 3, tagged: 1 })).toBeNull();
+    });
+    it('an older wrapper (no field) shows it only once answers prove nothing is tagged', () => {
+        expect(modelFeedbackOffReason(tagged, undefined, none)).toBeNull();
+        expect(modelFeedbackOffReason(tagged, undefined, { turns: 2, tagged: 0 })).toBe('untagged');
+        expect(modelFeedbackOffReason(tagged, undefined, { turns: 2, tagged: 1 })).toBeNull();
+    });
+    it('counts final answers and tagged ones', () => {
+        expect(countTaggedAnswers([
+            { kind: 'agent-text', turnId: 'a', modelRequestIds: ['r'] },
+            { kind: 'agent-text', turnId: 'b', modelRequestIds: [] },
+            { kind: 'agent-text' },
+            { kind: 'user-text', turnId: 'c' },
+        ])).toEqual({ turns: 2, tagged: 1 });
+    });
+    it('copy has a line for every reason in both languages', () => {
+        for (const lang of ['zh-Hans', 'en']) {
+            const copy = modelFeedbackCopy(lang);
+            for (const r of ['no-upstream', 'host-not-listed', 'account-unavailable', 'config-unavailable', 'start-failed', 'untagged'] as const) expect(copy.off[r]).toBeTruthy();
+        }
     });
 });

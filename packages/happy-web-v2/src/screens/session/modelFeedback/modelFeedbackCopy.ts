@@ -4,10 +4,28 @@ export const modelFeedbackCopy = (lang: string) => lang.startsWith('zh') ? {
     thanks: '已记下，谢谢', failed: '反馈没提交成功，稍后再试',
     exportTitle: '模型回答反馈', exportHint: '对话里每轮回答下的 👍/👎。导出里带会话 id 和每次模型请求的 request id，可以直接对上模型网关的请求记录。',
     exportJsonl: '导出 JSONL', exportCsv: '导出 CSV', exported: (n: number) => `已导出（${n} 字节）`,
+    offLabel: '回答反馈',
+    off: {
+        'no-upstream': '这个会话没走模型网关（用的是官方端点或本机登录），回答下不显示反馈按钮。',
+        'host-not-listed': '这个会话的模型网关不在本服务器的打标列表里，回答下不显示反馈按钮。',
+        'account-unavailable': '这个会话绑定的账号不可用，没有打标，回答下不显示反馈按钮。',
+        'config-unavailable': '本服务器没有配置模型请求打标，回答下不显示反馈按钮。',
+        'start-failed': '这个会话的请求打标没启动成功，回答下不显示反馈按钮；重启会话可重试。',
+        untagged: '这个会话的模型请求没有打标（没走模型网关，或 CLI 版本较旧），回答下不显示反馈按钮。升级 CLI 后新开的会话生效。',
+    },
 } : {
     up: 'Good answer', down: 'Bad answer',
     notePlaceholder: 'What went wrong? (optional, one line)', send: 'Send', skip: 'Skip',
     thanks: 'Noted, thanks', failed: 'Feedback was not sent. Try again later.',
     exportTitle: 'Model answer feedback', exportHint: 'The 👍/👎 under each answer in chats. Each record carries the session id and the request id of every model request, so it joins the model gateway’s request log directly.',
     exportJsonl: 'Export JSONL', exportCsv: 'Export CSV', exported: (n: number) => `Exported (${n} bytes)`,
+    offLabel: 'Answer feedback',
+    off: {
+        'no-upstream': 'This session does not go through a model gateway (official endpoint or machine login), so answers have no feedback buttons.',
+        'host-not-listed': 'This session’s model gateway is not on this server’s tagging list, so answers have no feedback buttons.',
+        'account-unavailable': 'This session’s account is unavailable and its requests are not tagged, so answers have no feedback buttons.',
+        'config-unavailable': 'This server has no model request tagging configured, so answers have no feedback buttons.',
+        'start-failed': 'Request tagging did not start for this session, so answers have no feedback buttons. Restart the session to retry.',
+        untagged: 'This session’s model requests are not tagged (no model gateway, or an older CLI), so answers have no feedback buttons. Update the CLI; new sessions pick it up.',
+    },
 };

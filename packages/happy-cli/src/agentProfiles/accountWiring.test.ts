@@ -45,9 +45,10 @@ describe('B-850a Claude wrapper', () => {
     });
 
     it('every --settings file carries the account settings (main, prewarm, /btw fork)', () => {
-        expect(claude).toContain('generateHookSettingsFile(hookServer.port, undefined, account.settings)');
-        expect(claude).toContain('generateHookSettingsFile(hookServer.port, tag, account.settings)');
-        expect(claude).toContain('writeSideQuestionSettingsFile(configuration.happyHomeDir, account.settings)');
+        // B-1002: wrapped so the tagging forwarder address rides along; the account settings stay the base.
+        expect(claude).toContain("generateHookSettingsFile(hookServer.port, undefined, withTaggedBaseUrl(account.settings, 'conversation'))");
+        expect(claude).toContain("generateHookSettingsFile(hookServer.port, tag, withTaggedBaseUrl(account.settings, 'conversation'))");
+        expect(claude).toContain("writeSideQuestionSettingsFile(configuration.happyHomeDir, withTaggedBaseUrl(account.settings, 'other'))");
     });
 
     it('an unusable account refuses each turn (not run, put back) and never prewarms', () => {
@@ -58,7 +59,7 @@ describe('B-850a Claude wrapper', () => {
     });
 
     it('one-shots (title, board) carry the account settings, or they would use the machine login against the account URL', () => {
-        expect(oneShot).toContain('child = spawn(binary, [...oneShotArgs(accountClaudeSettings()), prompt], {');
+        expect(oneShot).toContain("child = spawn(binary, [...oneShotArgs(withTaggedBaseUrl(accountClaudeSettings(), 'other')), prompt], {");
     });
 
     it('a mid-run 401 with an account marks the account, not the machine login', () => {
