@@ -68,6 +68,22 @@ describe('changelog releases', () => {
     expect(shouldShowChangelog('2026-08-26-relay-and-reliability')).toBe(true);
   });
 
+  /**
+   * R91 QA P2-1 (2026-11-30): parallel PRs each prepended their entry, and the
+   * merge left an unshipped release (nov30d) BELOW releases already live
+   * (nov30a/b). The notice only shows entries above the receipt, so everyone
+   * who had read R90 never saw it. The unshipped 11-30 entries must sit above
+   * every 11-30 entry that shipped in R90.
+   */
+  it('keeps R91 releases above the R90 receipt so its readers still see them', () => {
+    const unseen = unseenChangelogReleases('2026-11-30-main-agent-briefing').map((release) => release.id);
+    expect(unseen).toEqual(expect.arrayContaining([
+      '2026-11-30-main-agent-panel-switching',
+      '2026-11-30-main-agent-responsive',
+      '2026-11-30-close-view-confirm',
+    ]));
+  });
+
   it('shows every release published since the receipt, not just the newest', () => {
     const ids = (releases: { id: string }[]) => releases.map((release) => release.id);
     const [newest, second, third] = CHANGELOG_RELEASES;

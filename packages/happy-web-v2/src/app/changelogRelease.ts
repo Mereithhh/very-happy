@@ -183,6 +183,14 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
     itemKeys: [],
   },
   {
+    id: '2026-11-30-main-agent-responsive',
+    date: '2026-11-30',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.nov30d.title',
+    summaryKey: 'changelog.releases.nov30d.summary',
+    itemKeys: ['changelog.releases.nov30d.briefing'],
+  },
+  {
     id: '2026-11-30-main-agent-briefing',
     date: '2026-11-30',
     buildVersion: __APP_VERSION__,
@@ -197,14 +205,6 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
     titleKey: 'changelog.releases.nov30b.title',
     summaryKey: 'changelog.releases.nov30b.summary',
     itemKeys: ['changelog.releases.nov30b.history', 'changelog.releases.nov30b.details'],
-  },
-  {
-    id: '2026-11-30-main-agent-responsive',
-    date: '2026-11-30',
-    buildVersion: __APP_VERSION__,
-    titleKey: 'changelog.releases.nov30d.title',
-    summaryKey: 'changelog.releases.nov30d.summary',
-    itemKeys: ['changelog.releases.nov30d.briefing'],
   },
   {
     id: '2026-11-30-codex-sandbox-hint',
