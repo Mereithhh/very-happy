@@ -214,7 +214,7 @@ function approvedView(base: Omit<ToolCardView, 'kind' | 'status'>, json: Rec | n
     if (state === 'draft_only') return { ...approval, status: 'draft-only' };
     if (state === 'dropped') return { ...approval, status: 'dropped' };
     if (state === 'already_dispatched') return { ...approval, status: 'already', preview: str(json?.result) };
-    if (err === 'awaiting_decision') return { ...approval, status: 'awaiting' };
+    if (err === 'awaiting_decision') return { ...approval, status: 'awaiting', boardItemId: str(json?.boardItemId) };
     if (err === 'not_approved') return { ...approval, status: 'not-approved', errorCode: err };
     if (state === 'dispatch_failed') return { ...approval, status: 'failed', errorCode: 'dispatch_failed', errorText: str(json?.result) };
     if (isError || err) return { ...approval, status: 'failed', errorCode: err, errorText: str(json?.detail) ?? (json ? undefined : text ?? undefined) };

@@ -8,7 +8,7 @@
  *    synonyms, ≤ 24 chars) — a reply with any content of its own keeps the turn open;
  *  - EVERY tool call in it is on the read-only allowlists `FOLD_SAFE_HAPPY_TOOLS` / `FOLD_SAFE_BUILTIN_TOOLS` (B-987b, B-992). Anything else — a
  *    board post, a dispatch, journal_append, Bash/Edit, an unknown third-party MCP tool, a row without a name —
- *    keeps the turn open: better to leave a no-op turn unfolded than to hide one that did something.
+ *    or a failed call keeps the turn open: better to leave a no-op turn unfolded than to hide one that did something.
  * Back-to-back folded wake-ups merge into ONE row with a visible count (「3 次主动唤醒，均无需处理」); an owner
  * prompt, a wake-up with content or any other row between them ends the run and the count starts again.
  * Pure.
@@ -50,35 +50,49 @@ export function blocksFold(entry: TranscriptEntry): boolean {
     return !(key.ns === 'happy' ? FOLD_SAFE_HAPPY_TOOLS : FOLD_SAFE_BUILTIN_TOOLS).has(key.name);
 }
 
+/** A visible history window counts prompts and their replies together, even when a prompt triggered many calls. */
+export function splitTranscriptTurns(entries: readonly TranscriptEntry[]): TranscriptEntry[][] {
+    const turns: TranscriptEntry[][] = [];
+    for (const entry of entries) {
+        if (entry.role === 'user' || turns.length === 0) turns.push([]);
+        turns[turns.length - 1].push(entry);
+    }
+    return turns;
+}
+
+/** Local calendar date, shared by separators and the boundary for merged wake-ups. */
+export function transcriptDay(time: number | undefined): string | undefined {
+    if (time === undefined || time <= 0) return undefined;
+    const date = new Date(time);
+    if (!Number.isFinite(date.getTime())) return undefined;
+    return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+}
+
 export type MainAgentRow =
-    | { type: 'entry'; entry: TranscriptEntry }
+    | { type: 'turn'; key: string; entries: readonly TranscriptEntry[] }
     | { type: 'noop-wakes'; key: string; wakes: NoopWake[] };
 
-export type NoopWake = { wake: TranscriptEntry; count: number; turn: TranscriptEntry[] };
+export type NoopWake = { wake: TranscriptEntry; count: number; turn: readonly TranscriptEntry[] };
 
-export function groupNoopWakes(entries: readonly TranscriptEntry[], opts: { live: boolean }): MainAgentRow[] {
+export function groupNoopWakes(turns: readonly (readonly TranscriptEntry[])[], opts: { live: boolean }): MainAgentRow[] {
     const rows: MainAgentRow[] = [];
-    let i = 0;
-    while (i < entries.length) {
-        const entry = entries[i];
-        let end = i + 1;
-        while (end < entries.length && entries[end].role !== 'user') end++;
-        const wake = entry.role === 'user' && entry.system?.kind === 'wake' ? entry.system : null;
-        if (wake) {
-            const turn = entries.slice(i + 1, end);
-            const replies = turn.filter((e) => e.role === 'assistant');
-            const finished = end < entries.length || !opts.live;
-            if (finished && replies.length > 0 && replies.every((e) => isNoopReply(e.text)) && !turn.some((e) => e.role === 'tool' && blocksFold(e))) {
-                const item: NoopWake = { wake: entry, count: wake.count, turn };
-                const last = rows[rows.length - 1];
-                if (last?.type === 'noop-wakes') last.wakes.push(item);
-                else rows.push({ type: 'noop-wakes', key: `noop-${entry.id}`, wakes: [item] });
-                i = end;
-                continue;
+    for (const [index, entries] of turns.entries()) {
+        const [entry, ...turn] = entries;
+        const wake = entry.system?.kind === 'wake' ? entry.system : null;
+        const finished = index < turns.length - 1 || !opts.live;
+        const replies = turn.filter((e) => e.role === 'assistant');
+        const interrupted = turn.some((e) => e.role === 'tool' && (e.toolState === 'error' || blocksFold(e)));
+        if (wake && finished && !interrupted && replies.length > 0 && replies.every((e) => isNoopReply(e.text))) {
+            const item: NoopWake = { wake: entry, count: wake.count, turn };
+            const last = rows.at(-1);
+            if (last?.type === 'noop-wakes' && transcriptDay(last.wakes[0].wake.createdAt) === transcriptDay(entry.createdAt)) {
+                last.wakes.push(item);
+            } else {
+                rows.push({ type: 'noop-wakes', key: `noop-${entry.id}`, wakes: [item] });
             }
+        } else {
+            rows.push({ type: 'turn', key: entry.id, entries });
         }
-        rows.push({ type: 'entry', entry });
-        i++;
     }
     return rows;
 }

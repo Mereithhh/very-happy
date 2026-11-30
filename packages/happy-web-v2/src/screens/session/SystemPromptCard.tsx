@@ -8,9 +8,10 @@
  */
 import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, BellRing, ChevronDown, ClipboardCheck, Megaphone, Workflow } from 'lucide-react';
+import { ArrowUpRight, BellRing, ChevronDown, ClipboardCheck, Clock3, Megaphone, Workflow } from 'lucide-react';
 import { useTranslation } from '@/i18n/useTranslation';
 import { CopyButton } from '@/ui/CopyButton';
+import { Summary } from '@/ui/Summary';
 import { MessageTime } from './MessageTime';
 import { previewLines, type SystemPrompt } from './systemPrompt';
 import { systemPromptCopy, type SystemPromptCopy } from './systemPromptCopy';
@@ -86,9 +87,28 @@ function Body({ prompt, copy }: { prompt: SystemPrompt; copy: SystemPromptCopy }
     }
 }
 
-export function SystemPromptCard({ prompt, createdAt, footer }: { prompt: SystemPrompt; createdAt?: number | null; footer?: ReactNode }) {
+type SystemPromptCardProps = { prompt: SystemPrompt; createdAt?: number | null; footer?: ReactNode; compact?: boolean };
+
+export function SystemPromptCard({ compact, ...props }: SystemPromptCardProps) {
     const { lang } = useTranslation();
     const copy = systemPromptCopy(lang);
+    return compact ? <CompactSystemPrompt {...props} copy={copy} /> : <SystemPromptDetails {...props} copy={copy} />;
+}
+
+function CompactSystemPrompt({ prompt, footer, copy }: SystemPromptCardProps & { copy: SystemPromptCopy }) {
+    const [expanded, setExpanded] = useState(false);
+    return (
+        <details className="sp-compact" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+            <Summary className="sp-compact-toggle">
+                <Clock3 size={13} aria-hidden />
+                <span className="sp-fold-label">{title(prompt, copy)}</span>
+            </Summary>
+            {expanded && <SystemPromptDetails prompt={prompt} footer={footer} copy={copy} />}
+        </details>
+    );
+}
+
+function SystemPromptDetails({ prompt, createdAt, footer, copy }: SystemPromptCardProps & { copy: SystemPromptCopy }) {
     const [open, setOpen] = useState(false);
     const rawId = useId();
     const Icon = ICON[prompt.kind];
@@ -120,7 +140,7 @@ export type FoldedWake = { id: string; count: number; createdAt?: number | null;
  * B-987: wake-ups the main agent only acknowledged — one line with a visible count. One wake-up opens to its
  * card and reply; a run of them (「3 次主动唤醒，均无需处理」) opens to one such line per wake-up.
  */
-export function NoopWakeFold({ wakes }: { wakes: readonly FoldedWake[] }) {
+export function NoopWakeFold({ wakes, showTime = true }: { wakes: readonly FoldedWake[]; showTime?: boolean }) {
     const { lang } = useTranslation();
     const copy = systemPromptCopy(lang);
     const [open, setOpen] = useState(false);
@@ -135,9 +155,9 @@ export function NoopWakeFold({ wakes }: { wakes: readonly FoldedWake[] }) {
                 <span className="sp-fold-label">{label}</span>
                 <ChevronDown size={13} className={`vh-disclosure-icon${open ? ' is-open' : ''}`} aria-hidden />
             </button>
-            {!open && <MessageTime createdAt={wakes[wakes.length - 1].createdAt} />}
+            {!open && showTime && <MessageTime createdAt={wakes[wakes.length - 1].createdAt} />}
             {open && <div id={id} className="sp-fold-body vh-disclosure-panel">
-                {single ? single.body : wakes.map((w) => <NoopWakeFold key={w.id} wakes={[w]} />)}
+                {single ? single.body : wakes.map((w) => <NoopWakeFold key={w.id} wakes={[w]} showTime={showTime} />)}
             </div>}
         </div>
     );

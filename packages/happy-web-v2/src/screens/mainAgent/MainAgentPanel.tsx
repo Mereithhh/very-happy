@@ -10,42 +10,38 @@
  * ready (transcript + composer; offline machine → message queues).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Bot, ExternalLink, MoreHorizontal, PanelRightClose, RotateCcw, SendHorizontal, Server, Settings } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Bot, ExternalLink, Maximize2, MoreHorizontal, PanelRightClose, RotateCcw, SendHorizontal, Server, Settings } from 'lucide-react';
 import { ActionDropdownMenu, Button, Spinner, StatusDot, type MenuItemDef } from '@/ui';
-import { useIsDesktop } from '@/app/useMediaQuery';
 import { quickQuestions, useMainAgentWaiting } from '@/assistant/mainAgentEntries';
-import { Summary } from '@/ui/Summary';
 import { Modal } from '@/modal';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useImeGuard } from '@/utils/ime';
 import { machineLabel } from '@/utils/machineUtils';
 import { useSession, useSessionMessages } from '@/sync/storage';
 import { sync } from '@/sync/sync';
-import { Markdown } from '@/screens/session/Markdown';
 import { suggestionOptionLocalId } from '@slopus/happy-wire';
-import { derivePendingPermission, deriveTranscript, type TranscriptEntry } from '@/assistant/assistantView';
-import { NoopWakeFold, SystemPromptCard } from '@/screens/session/SystemPromptCard';
-import { groupNoopWakes } from './systemTurns';
+import { derivePendingPermission, deriveTranscript } from '@/assistant/assistantView';
+import { sessionTurnFailure } from '@/sync/turnFailure';
+import { MainAgentLog } from './MainAgentLog';
 import { hasMainAgentGates, mainAgentDot, mainAgentStatusDot, MAIN_AGENT_OTHER_MACHINE_ERROR, type MainAgentState } from '@/assistant/mainAgent';
 import { mainAgentCopy, type MainAgentCopy } from '@/assistant/mainAgentCopy';
 import { useMainAgentActions } from '@/assistant/useMainAgent';
 import { useMainAgentStore } from '@/assistant/mainAgentStore';
 import { mergeComposerDraft } from '@/assistant/askMainAgent';
 import type { Machine } from '@/sync/storageTypes';
-import { mainAgentToolView } from './toolCards/mainAgentToolView';
-import { MainAgentToolCard } from './toolCards/MainAgentToolCard';
 import { mainAgentToolCopy } from './toolCards/mainAgentToolCopy';
 import { MAIN_AGENT_CHORD_HINT } from '@/screens/command/mainAgentPalette';
 import { MainAgentVoiceButton } from './MainAgentVoiceButton';
 import { mergeTranscript } from './mainAgentVoice';
 import './mainAgent.css';
 
-export function MainAgentPanel({ state, variant, onClose }: {
+export function MainAgentPanel({ state, variant, onClose, headerAction }: {
     state: MainAgentState;
     variant: 'dock' | 'page';
     onClose: () => void;
+    headerAction?: ReactNode;
 }) {
     const { lang } = useTranslation();
     const copy = mainAgentCopy(lang);
@@ -73,9 +69,6 @@ export function MainAgentPanel({ state, variant, onClose }: {
 
     const statusText = { idle: copy.statusIdle, thinking: copy.statusThinking, offline: copy.statusOffline, attention: copy.statusAttention, none: copy.statusNone }[dot];
     const dotStatus = mainAgentStatusDot(dot);
-    // B-991 (P3-1): the phone page keeps the title whole — status as a dot, the machine and the actions in ⋯
-    const isDesktop = useIsDesktop();
-    const compact = variant === 'page' && !isDesktop;
     const menuItems: MenuItemDef[] = [
         ...(machine ? [{ key: 'machine', label: copy.headMachine(`${machineLabel(machine)} · ${statusText}`), icon: Server, disabled: true, onSelect: () => {} } satisfies MenuItemDef] : []),
         ...(session ? [{ key: 'new', label: copy.newConversation, icon: RotateCcw, disabled: actions.spawning, separatorBefore: !!machine, onSelect: () => { void onNewConversation(); } } satisfies MenuItemDef] : []),
@@ -92,36 +85,25 @@ export function MainAgentPanel({ state, variant, onClose }: {
                 <div className="ma-head-title">
                     <Bot size={16} aria-hidden />
                     <span className="ma-head-name">{copy.title}</span>
-                    {state.kind !== 'loading' && compact && (
-                        <span className="ma-head-status" data-compact role="img" aria-label={statusText}>
+                    {state.kind !== 'loading' && (
+                        <span className="ma-head-status" role="img" aria-label={statusText}>
                             <StatusDot status={dotStatus} pulse={dot === 'thinking'} title={statusText} />
-                        </span>
-                    )}
-                    {state.kind !== 'loading' && !compact && (
-                        <span className="ma-head-status">
-                            <StatusDot status={dotStatus} pulse={dot === 'thinking'} title={statusText} />
-                            <span className="ma-head-status-text">{statusText}</span>
-                            {machine && <span className="ma-head-machine mono">· {machineLabel(machine)}</span>}
                         </span>
                     )}
                 </div>
                 <div className="ma-head-actions">
-                    {compact && (
-                        <ActionDropdownMenu items={menuItems} sheetTitle={copy.title}>
-                            <button type="button" className="ma-icon-btn" aria-label={copy.headMenu} title={copy.headMenu} data-main-agent-menu>
-                                {actions.spawning ? <Spinner size={16} /> : <MoreHorizontal size={18} />}
-                            </button>
-                        </ActionDropdownMenu>
+                    {headerAction}
+                    {variant === 'dock' && (
+                        <Link className="ma-icon-btn ma-fullscreen" to="/main-agent">
+                            <Maximize2 size={14} aria-hidden />
+                            <span>{copy.fullscreen}</span>
+                        </Link>
                     )}
-                    {!compact && session && (
-                        <button type="button" className="ma-icon-btn" onClick={() => void onNewConversation()} disabled={actions.spawning} aria-label={copy.newConversation} title={copy.newConversation}>
-                            {actions.spawning ? <Spinner size={16} /> : <RotateCcw size={16} />}
+                    <ActionDropdownMenu items={menuItems} sheetTitle={copy.title}>
+                        <button type="button" className="ma-icon-btn" aria-label={copy.headMenu} title={copy.headMenu} data-main-agent-menu>
+                            {actions.spawning ? <Spinner size={16} /> : <MoreHorizontal size={18} />}
                         </button>
-                    )}
-                    {!compact && session && (
-                        <button type="button" className="ma-icon-btn" onClick={() => navigate(`/session/${session.id}`)} aria-label={copy.openSession} title={copy.openSession}><ExternalLink size={16} /></button>
-                    )}
-                    {!compact && <button type="button" className="ma-icon-btn" onClick={() => navigate('/settings/main-agent')} aria-label={copy.openSettings} title={copy.openSettings}><Settings size={16} /></button>}
+                    </ActionDropdownMenu>
                     {variant === 'dock' && (
                         <button type="button" className="ma-icon-btn" onClick={onClose} aria-label={toolCopy.dockCollapse} title={`${toolCopy.dockCollapse} · ${MAIN_AGENT_CHORD_HINT}`}><PanelRightClose size={17} /></button>
                     )}
@@ -135,7 +117,7 @@ export function MainAgentPanel({ state, variant, onClose }: {
 function MainAgentBody({ state, copy, actions }: { state: MainAgentState; copy: MainAgentCopy; actions: ReturnType<typeof useMainAgentActions> }) {
     const navigate = useNavigate();
     if (state.kind === 'loading') return <div className="ma-center"><Spinner size={20} /></div>;
-    if (state.kind === 'ready') return <MainAgentConversation sessionId={state.session.id} gates={hasMainAgentGates(state.session)} offlineMachine={state.offline ? (state.machine ? machineLabel(state.machine) : copy.statusOffline) : null} copy={copy} />;
+    if (state.kind === 'ready') return <MainAgentConversation key={state.session.id} sessionId={state.session.id} gates={hasMainAgentGates(state.session)} offlineMachine={state.offline ? (state.machine ? machineLabel(state.machine) : copy.statusOffline) : null} copy={copy} />;
     if (state.kind === 'upgrade') {
         return (
             <div className="ma-gate" role="status">
@@ -217,30 +199,15 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
     const ime = useImeGuard();
     useEffect(() => { sync.onSessionEnter(sessionId); }, [sessionId]);
     const session = useSession(sessionId);
-    const { messages, isLoaded } = useSessionMessages(sessionId);
-    const transcript = useMemo(() => deriveTranscript(messages, { keepOptions: true, withTool: true }), [messages]);
+    const { messages, isLoaded, hasMoreOlder, isLoadingOlder } = useSessionMessages(sessionId);
+    const transcript = useMemo(() => deriveTranscript(messages, { keepOptions: true, focus: true }), [messages]);
+    const latestFailure = useMemo(() => sessionTurnFailure(session), [session]);
     const pending = useMemo(() => derivePendingPermission(session?.agentState), [session?.agentState]);
 
     // B-923: the draft lives in the store, so hiding the column (⌘⇧E, a narrower window) or moving to the page keeps it
     const draft = useMainAgentStore((st) => st.composerDraft);
     const setDraft = useMainAgentStore((st) => st.setComposerDraft);
     const inputRef = useRef<HTMLTextAreaElement | null>(null);
-    const logRef = useRef<HTMLDivElement | null>(null);
-    useEffect(() => {
-        const el = logRef.current;
-        if (el) el.scrollTop = el.scrollHeight;
-    }, [transcript.length, session?.thinking]);
-    // keep the latest turn in view when the log shrinks (soft keyboard, drawer resize) — if it was at the bottom
-    useEffect(() => {
-        const el = logRef.current;
-        if (!el || typeof ResizeObserver === 'undefined') return;
-        let atBottom = true;
-        const onScroll = () => { atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24; };
-        const ro = new ResizeObserver(() => { if (atBottom) el.scrollTop = el.scrollHeight; });
-        el.addEventListener('scroll', onScroll, { passive: true });
-        ro.observe(el);
-        return () => { ro.disconnect(); el.removeEventListener('scroll', onScroll); };
-    }, []);
 
     const send = useCallback((text: string) => {
         const v = text.trim();
@@ -281,29 +248,6 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
         setDraft('');
     };
 
-    // B-987: system prompts render as cards; a wake-up the agent only acknowledged folds into one line
-    const rows = useMemo(() => groupNoopWakes(transcript, { live: !!session?.thinking }), [transcript, session?.thinking]);
-    const renderEntry = (e: TranscriptEntry) => {
-        if (e.role === 'thinking') return null;
-        if (e.role === 'tool') {
-            // B-923: main agent tools render as semantic cards; anything else keeps the generic row
-            const card = e.tool ? mainAgentToolView(e.tool) : null;
-            if (card) return <MainAgentToolCard key={e.id} view={card} mainAgentSessionId={sessionId} />;
-            return e.detail ? (
-                <details key={e.id} className="ma-tool">
-                    <Summary className="ma-tool-summary"><span className="mono">{e.toolName}</span>{e.toolState && e.toolState !== 'completed' && <span className="ma-tool-state">· {e.toolState}</span>}</Summary>
-                    <pre className="ma-tool-body mono">{e.detail}</pre>
-                </details>
-            ) : (
-                <div key={e.id} className="ma-tool"><span className="mono">{e.toolName}</span></div>
-            );
-        }
-        if (e.role === 'user') return e.system
-            ? <div key={e.id} className="ma-system"><SystemPromptCard prompt={e.system} createdAt={e.createdAt} /></div>
-            : <div key={e.id} className="ma-msg" data-role="user">{e.text}</div>;
-        return <div key={e.id} className="ma-msg" data-role="assistant"><Markdown text={e.text} onOption={sendOption} /></div>;
-    };
-
     return (
         <>
             {offlineMachine && <div className="ma-banner" role="status">{copy.offlineBanner(offlineMachine)}</div>}
@@ -314,12 +258,19 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
                     <button type="button" className="ma-link-btn" onClick={() => navigate(`/session/${sessionId}`)}>{copy.permissionOpen}</button>
                 </div>
             )}
-            <div className="ma-log" role="log" aria-live="polite" ref={logRef}>
-                {!isLoaded && <div className="ma-center"><Spinner size={18} /></div>}
-                {isLoaded && transcript.length === 0 && (
+            <MainAgentLog
+                sessionId={sessionId}
+                transcript={transcript}
+                live={!!session?.thinking}
+                latestFailure={latestFailure}
+                isLoaded={isLoaded}
+                hasMoreOlder={hasMoreOlder}
+                isLoadingOlder={isLoadingOlder}
+                copy={copy}
+                onOption={sendOption}
+                empty={(
                     <div className="ma-empty-state">
                         <p className="ma-empty">{copy.empty}</p>
-                        {/* B-991 (P2-3): one tap asks; the first names how many wait on you */}
                         <div className="ma-quick" data-main-agent-quick>
                             {quickQuestions(copy, waiting).map((q) => (
                                 <button key={q.key} type="button" className="ma-quick-btn" data-quick={q.key} onClick={() => send(q.text)}>{q.label}</button>
@@ -327,11 +278,7 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
                         </div>
                     </div>
                 )}
-                {rows.map((row) => row.type === 'noop-wakes'
-                    ? <NoopWakeFold key={row.key} wakes={row.wakes.map((w) => ({ id: w.wake.id, count: w.count, createdAt: w.wake.createdAt, body: [w.wake, ...w.turn].map(renderEntry) }))} />
-                    : renderEntry(row.entry))}
-                {session?.thinking && <div className="ma-thinking" aria-label={copy.statusThinking}><Spinner size={14} /> {copy.statusThinking}</div>}
-            </div>
+            />
             <form className="ma-composer" onSubmit={(ev) => { ev.preventDefault(); submit(); }}>
                 <textarea
                     ref={inputRef}

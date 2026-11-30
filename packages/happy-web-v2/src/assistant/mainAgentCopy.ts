@@ -14,6 +14,16 @@ export interface MainAgentCopy {
     close: string;
     back: string;
     openSession: string;
+    fullscreen: string;
+    earlier: string;
+    earlierFailed: string;
+    processing: (step: string) => string;
+    thinkingStep: string;
+    toolStep: string;
+    stepFailed: (reason: string) => string;
+    stepBlocked: string;
+    permissionDenied: string;
+    unknownFailure: string;
     openSettings: string;
     newConversation: string;
     newConversationConfirm: string;
@@ -97,7 +107,17 @@ const zh: MainAgentCopy = {
     statusNone: '未启用',
     close: '关闭',
     back: '返回',
-    openSession: '在会话页打开',
+    openSession: '在会话页查看完整过程',
+    fullscreen: '全屏打开',
+    earlier: '查看更早',
+    earlierFailed: '没能加载更早的对话，请重试。',
+    processing: (step) => `正在处理 · ${step}`,
+    thinkingStep: '思考',
+    toolStep: '执行操作',
+    stepFailed: (reason) => `这一步没完成：${reason}`,
+    stepBlocked: '操作被安全阀拦下。',
+    permissionDenied: '操作未获批准。',
+    unknownFailure: '操作执行失败。',
     openSettings: '主 agent 设置',
     newConversation: '新对话',
     newConversationConfirm: '开一个新对话？旧对话会归档，记忆文件保留。',
@@ -178,7 +198,17 @@ const en: MainAgentCopy = {
     statusNone: 'Not set up',
     close: 'Close',
     back: 'Back',
-    openSession: 'Open as session',
+    openSession: 'View the full conversation in the session',
+    fullscreen: 'Open full screen',
+    earlier: 'View earlier',
+    earlierFailed: 'Could not load earlier turns. Try again.',
+    processing: (step) => `Working · ${step}`,
+    thinkingStep: 'Thinking',
+    toolStep: 'Running an action',
+    stepFailed: (reason) => `This step did not finish: ${reason}`,
+    stepBlocked: 'The safety gate stopped this action.',
+    permissionDenied: 'The action was not approved.',
+    unknownFailure: 'The action failed.',
     openSettings: 'Main agent settings',
     newConversation: 'New conversation',
     newConversationConfirm: 'Start a new conversation? The old one is archived; memory files are kept.',

@@ -23,6 +23,12 @@
 .sp-raw-toggle { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 4px; margin-left: -4px; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: var(--chat-fs-secondary); cursor: pointer; }
 .sp-raw { margin-block: 0; max-height: 50vh; overflow: auto; padding: calc(var(--chat-space) * 2); border-radius: var(--r-sm); background: var(--bg-2); color: var(--text-dim); font-family: var(--font-mono); font-size: var(--chat-fs-code); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* Compact system prompts use the same readable card after opening the one-line summary. */
+.sp-compact { width: 100%; min-width: 0; }
+.sp-compact-toggle { display: flex; align-items: center; gap: var(--chat-space); min-height: 28px; width: fit-content; max-width: 100%; color: var(--text-faint); font-size: var(--chat-fs-secondary); cursor: pointer; }
+.sp-compact-toggle > svg { flex: none; }
+.sp-compact[open] > .sp-card { margin-block-start: var(--chat-space); }
+
 /* folded no-op wake-up: one quiet line */
 .sp-fold { display: flex; flex-direction: column; align-items: flex-start; gap: var(--chat-space); width: 100%; min-width: 0; }
 .sp-fold:not([data-open]) { flex-direction: row; align-items: center; }
@@ -32,7 +38,7 @@
 .sp-fold-body { display: flex; flex-direction: column; gap: calc(var(--chat-space) * 2); width: 100%; min-width: 0; }
 
 @media (pointer: coarse) {
-  .sp-raw-toggle, .sp-fold-toggle, .sp-link, .sp-copy, .sp-mute-btn { min-height: 44px; }
+  .sp-raw-toggle, .sp-compact-toggle, .sp-fold-toggle, .sp-link, .sp-copy, .sp-mute-btn { min-height: 44px; }
   .sp-copy { min-width: 44px; }
 }
 .msg--system-prompt { min-width: 0; }

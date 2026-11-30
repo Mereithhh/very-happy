@@ -145,8 +145,9 @@ export interface TranscriptEntry {
     toolState?: 'running' | 'completed' | 'error';
     /** tool rows only (B-923): the whole call, so the main agent can render a semantic card from input + result */
     tool?: ToolCall;
-    /** user rows only (B-987): a prompt the system sent (wake-up, automation, 系统通报, board choice), and when */
+    /** user rows only (B-987): a prompt the system sent (wake-up, automation, 系统通报, board choice) */
     system?: SystemPrompt;
+    /** System prompts, or all entries in the main agent transcript. */
     createdAt?: number;
 }
 
@@ -159,8 +160,8 @@ const TOOL_DETAIL_MAX_CHARS = 600;
  * assistant reply's <options> block is flattened to visible "▸ …" lines.
  */
 /** `keepOptions` (B-916a main agent drawer): keep the raw `<options>` block so `<Markdown onOption>` renders tappable answers. */
-/** `withTool` (B-923 main agent cards): tool rows carry the whole call. */
-export function deriveTranscript(messages: Message[], opts?: { keepOptions?: boolean; withTool?: boolean }): TranscriptEntry[] {
+/** `focus` (B-997): include message times and tool outcomes, skip thinking traces and input previews. */
+export function deriveTranscript(messages: Message[], opts?: { keepOptions?: boolean; focus?: boolean }): TranscriptEntry[] {
     const sorted = [...messages].sort(compareMessagesNewestFirst).reverse(); // oldest first
     const out: TranscriptEntry[] = [];
     for (const m of sorted) {
@@ -170,13 +171,18 @@ export function deriveTranscript(messages: Message[], opts?: { keepOptions?: boo
             const notification = parseTaskNotification(raw);
             const text = notification ? (notification.summary ?? '') : raw;
             const system = notification ? null : parseSystemPrompt({ text: m.text, localId: m.localId, sentFrom: m.meta?.sentFrom });
-            if (text) out.push({ id: m.id, role: 'user', text, ...(system ? { system, createdAt: m.createdAt } : {}) });
+            if (text) out.push({
+                id: m.id, role: 'user', text,
+                ...(system ? { system } : {}),
+                ...(system || opts?.focus ? { createdAt: m.createdAt } : {}),
+            });
         } else if (m.kind === 'agent-text') {
             if (!m.text.trim()) continue;
             if (m.isThinking) {
+                if (opts?.focus) continue;
                 out.push({ id: m.id, role: 'thinking', text: '', detail: m.text.trim() });
             } else if (opts?.keepOptions) {
-                out.push({ id: m.id, role: 'assistant', text: m.text.trim() });
+                out.push({ id: m.id, role: 'assistant', text: m.text.trim(), ...(opts.focus ? { createdAt: m.createdAt } : {}) });
             } else {
                 const { text, options } = extractOptions(m.text);
                 const withOptions =
@@ -188,7 +194,7 @@ export function deriveTranscript(messages: Message[], opts?: { keepOptions?: boo
         } else if (m.kind === 'tool-call') {
             let detail: string | undefined;
             try {
-                const s = JSON.stringify(m.tool.input);
+                const s = opts?.focus ? undefined : JSON.stringify(m.tool.input);
                 if (s && s !== '{}') {
                     detail = s.length > TOOL_DETAIL_MAX_CHARS ? `${s.slice(0, TOOL_DETAIL_MAX_CHARS)}…` : s;
                 }
@@ -202,7 +208,7 @@ export function deriveTranscript(messages: Message[], opts?: { keepOptions?: boo
                 detail,
                 toolName: m.tool.name,
                 toolState: m.tool.state,
-                ...(opts?.withTool ? { tool: m.tool } : {}),
+                ...(opts?.focus ? { tool: m.tool, createdAt: m.createdAt } : {}),
             });
         }
     }

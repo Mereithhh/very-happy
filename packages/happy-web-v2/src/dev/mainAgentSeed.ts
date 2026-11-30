@@ -6,8 +6,10 @@
  *  `#main-agent-open` / `#main-agent-cards` (B-923) — the desktop column open; `-cards` adds tool cards.
  *  `#main-agent-front` / `#main-agent-front-open` (B-991) — a fresh conversation (one-tap questions) and three
  *  汇报板 items waiting on you (「3 件等你」); `-open` docks the column.
+ *  `#main-agent-focus` — focused transcript with open approval, system prompts and failure.
  *  Neutral local example data; nothing is sent. */
 import { storage } from '@/sync/storage';
+import { mainAgentFixtureApproval, mainAgentTranscriptFixture } from './mainAgentTranscriptFixture';
 import type { NormalizedMessage } from '@/sync/typesRaw';
 import type { Machine, Session } from '@/sync/storageTypes';
 import { useMainAgentStore } from '@/assistant/mainAgentStore';
@@ -88,15 +90,23 @@ export function seedMainAgentScene(hash: string): void {
         useMainAgentStore.setState({ pointerStatus: 'ready', pointer: { machineId: 'dev-old', sessionId: null, generation: 1, updatedAt: now }, configStatus: 'ready' });
         return;
     }
+    const focus = hash.startsWith('#main-agent-focus');
+    const live = focus && hash.endsWith('-live');
     const base = now - 30 * 60_000;
     storage.getState().applySessions([{
         id: MAIN_AGENT_SESSION_ID, seq: 1, createdAt: base, updatedAt: now - 60_000, active: true, activeAt: now,
         metadata: { machineId: 'dev-machine', path: '~/.happy/assistant', host: 'dev-box', flavor: 'claude', variant: 'assistant', capabilities: hash === '#main-agent-oldcli' ? [] : ['main-agent-gates-v1'] },
         metadataVersion: 1, agentState: { controlledByUser: false, requests: {} }, agentStateVersion: 1,
-        thinking: false, presence: 'online',
+        thinking: live, presence: 'online',
     } as unknown as Session]);
     const front = hash.startsWith('#main-agent-front');
-    storage.getState().applyMessages(MAIN_AGENT_SESSION_ID, front ? [] : transcript(base, hash === '#main-agent-cards'));
+    const rows = focus
+        ? mainAgentTranscriptFixture({ history: hash.endsWith('-history') ? 35 : 0, live, zh: ZH })
+        : front ? [] : transcript(base, hash === '#main-agent-cards');
+    storage.getState().applyMessages(MAIN_AGENT_SESSION_ID, rows);
+    if (focus) useAttentionStore.setState({ disabled: false, bySession: {
+        [MAIN_AGENT_SESSION_ID]: [mainAgentFixtureApproval(MAIN_AGENT_SESSION_ID, ZH)],
+    } });
     if (front) seedWaitingItems(now);
     storage.getState().applyMessagesLoaded(MAIN_AGENT_SESSION_ID);
     useMainAgentStore.setState({
@@ -106,7 +116,7 @@ export function seedMainAgentScene(hash: string): void {
         config: { skillRoots: ['~/skills', '~/work/team-skills'], deniedTools: ['mcp__*__*send*'] },
         configRaw: { skillRoots: ['~/skills', '~/work/team-skills'], deniedTools: ['mcp__*__*send*'] },
         // the column's open state is this device's (persisted); the two scenes only force it open
-        ...(hash === '#main-agent-open' || hash === '#main-agent-cards' || hash === '#main-agent-front-open' ? { dockOpen: true } : {}),
+        ...(focus || hash === '#main-agent-open' || hash === '#main-agent-cards' || hash === '#main-agent-front-open' ? { dockOpen: true } : {}),
     });
 }
 
