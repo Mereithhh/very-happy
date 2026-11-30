@@ -398,6 +398,13 @@ done**; a new session's draft page has **Let the main agent arrange it**, which
 hands over your draft. In **Settings → Main agent**, **Open the main agent when
 the app starts** (off by default) makes a phone or installed app start there.
 
+The main agent conversation shows the latest 30 turns, with a date divider
+between days. Use **View earlier** to read older turns. Click the one-line system
+notices to expand them. Approval cards appear where you can answer them, and
+a failed step without an agent reply gets a one-line explanation. For tool
+details, use **⋯ → View the full conversation in the session**. From the dock,
+**Open full screen** takes you to the main agent page.
+
 ### Hand a local file to the terminal
 
 While a Web terminal is focused, paste a clipboard image/file or drag a file

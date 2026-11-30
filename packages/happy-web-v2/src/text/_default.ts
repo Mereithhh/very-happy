@@ -3759,6 +3759,12 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            nov30b: {
+                title: 'A clearer main agent conversation',
+                summary: 'The main agent shows replies, pending approvals and one-line notices for failures without a reply. Running work uses a single status line.',
+                history: 'The latest 30 turns are grouped by date. Tap a system notice to expand it, or choose View earlier for more history.',
+                details: 'Open full screen from the dock, or choose View the full conversation in the session from the ⋯ menu to see tool details.',
+            },
             nov30: {
                 title: 'Codex sandbox approvals explain themselves',
                 summary: 'In "Auto-run in sandbox", Codex still asks before network access or changes outside the workspace. The mode description now says so.',

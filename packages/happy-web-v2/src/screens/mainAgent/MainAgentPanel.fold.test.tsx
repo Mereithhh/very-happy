@@ -52,11 +52,12 @@ const ready = { kind: 'ready', session: { id: 's1', metadata: { capabilities: ['
 it('read-only wake-ups fold into one counted row; write / journal / third-party / Bash turns stay open', async () => {
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
     await act(async () => root!.render(<MemoryRouter><MainAgentPanel state={ready} variant="dock" onClose={() => {}} /></MemoryRouter>));
-    const folds = host.querySelectorAll('.ma-log > .sp-fold');
+    const folds = host.querySelectorAll('.ma-log .sp-fold');
     expect(folds).toHaveLength(1);
     expect(folds[0].getAttribute('data-count')).toBe('2');
-    // the four open turns each keep their wake card visible
-    expect(host.querySelectorAll('.ma-log > .ma-system .sp-card[data-kind="wake"]')).toHaveLength(4);
-    // the folded turns' tool rows are hidden until the fold is opened; the open ones are not
+    // The four turns with actions keep their replies and individual wake-up disclosures.
+    expect(host.querySelectorAll('.ma-log .sp-compact')).toHaveLength(4);
+    expect(host.querySelectorAll('.ma-msg[data-role=assistant]')).toHaveLength(4);
+    expect(host.querySelector('.ma-log .ma-tool')).toBeNull();
     expect(folds[0].textContent).not.toContain(NOOP_REPLY);
 });

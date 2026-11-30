@@ -336,6 +336,8 @@ export function shortUrl(url: string): string {
 
 // ── row header ────────────────────────────────────────────────────────────────
 export interface ToolHeader {
+    /** Set for localized operation names, never for raw tool names or titles. */
+    verb?: ToolVerb;
     label: string;
     detail: string | null;
     /** The detail is a command / path / pattern (Mono) rather than prose. */
@@ -371,7 +373,7 @@ function secondsLabel(sec: number): string {
  */
 export function toolHeader(tool: Pick<ToolCall, 'name' | 'input' | 'result' | 'state'>): ToolHeader | null {
     const input = obj(tool.input);
-    const head = (verb: ToolVerb, detail: string | null, mono = true): ToolHeader => ({ label: toolVerbLabel(verb), detail, mono });
+    const head = (verb: ToolVerb, detail: string | null, mono = true): ToolHeader => ({ verb, label: toolVerbLabel(verb), detail, mono });
     const cmd = commandInfo(tool);
     if (cmd) return head('run', oneLine(cmd.command, 200));
     switch (tool.name) {

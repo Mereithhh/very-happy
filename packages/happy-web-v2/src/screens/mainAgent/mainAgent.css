@@ -121,18 +121,8 @@
 }
 .ma-head-status {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
-  color: var(--text-dim);
-  font-size: var(--fs-12);
-  white-space: nowrap;
-  overflow: hidden;
-}
-.ma-head-machine {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text-faint);
 }
 .ma-head-actions {
   display: inline-flex;
@@ -153,6 +143,14 @@
   color: var(--text-dim);
   cursor: pointer;
 }
+.ma-icon-btn.ma-fullscreen {
+  gap: var(--sp-1);
+  width: auto;
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-12);
+  text-decoration: none;
+  white-space: nowrap;
+}
 .ma-icon-btn:disabled {
   opacity: 0.5;
   cursor: default;
@@ -164,7 +162,7 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .ma-icon-btn:not(:disabled):hover {
     background: var(--fill-hover);
     color: var(--text);
@@ -210,11 +208,82 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
-  padding: var(--sp-3);
+}
+.ma-log-content {
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+.ma-turn {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
+  min-width: 0;
+}
+.ma-turn:empty {
+  display: none;
+}
+.ma-panel[data-variant='dock'] .ma-log-content {
+  gap: var(--sp-4);
+  padding: var(--sp-3);
+}
+.ma-panel[data-variant='dock'] .ma-turn {
+  gap: var(--sp-1);
+}
+.ma-earlier {
+  align-self: center;
+}
+.ma-date {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text-faint);
+  font-size: var(--chat-fs-caption);
+  white-space: nowrap;
+}
+.ma-date::before,
+.ma-date::after {
+  content: '';
+  flex: 1;
+  border-top: var(--hairline) solid var(--line);
+}
+.ma-timed {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ma-timed > .msg-time {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  min-height: 0;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r-sm);
+  background: var(--bg-2);
+  color: var(--text-dim);
+  font-size: var(--chat-fs-caption);
+  opacity: 0;
+  pointer-events: none;
+}
+.ma-timed:has(:focus-visible) > .msg-time {
+  opacity: 1;
+}
+@media (pointer: coarse), (any-pointer: coarse) {
+  .ma-timed[data-time-visible] > .msg-time {
+    opacity: 1;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .ma-timed:hover > .msg-time {
+    opacity: 1;
+  }
 }
 .ma-empty-state {
   display: flex;
@@ -272,32 +341,33 @@
   background: var(--bg-3);
   white-space: pre-wrap;
 }
+.ma-panel[data-variant='dock'] .ma-msg {
+  font-size: calc(var(--chat-fs-body) * 0.94);
+}
+.ma-panel[data-variant='dock'] .ma-msg[data-role='user'] {
+  padding: var(--sp-1) var(--sp-2);
+}
 .ma-msg pre {
   max-width: 100%;
   overflow-x: auto;
 }
-.ma-tool {
+.ma-step-failed,
+.ma-thinking {
   color: var(--text-faint);
   font-size: var(--chat-fs-caption);
+  line-height: 1.5;
   min-width: 0;
 }
-.ma-tool-state {
-  margin-left: 4px;
-}
-.ma-tool-body {
-  margin: var(--sp-1) 0 0;
-  max-height: 160px;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: var(--chat-fs-code);
+.ma-step-failed {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ma-thinking {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  color: var(--text-faint);
-  font-size: var(--chat-fs-caption);
+  gap: var(--sp-2);
 }
 
 .ma-composer {
@@ -636,16 +706,6 @@
 .ma-settings-gates[data-gates='missing'] {
   color: var(--warn);
 }
-/* narrowest phones: the dot (with its title) carries the state, the header keeps its buttons */
-@media (max-width: 360px) {
-  .ma-head-status-text,
-  .ma-head-machine {
-    display: none;
-  }
-}
-/* B-987: a system prompt card spans the log (not a right-aligned bubble) */
-.ma-system { width: 100%; min-width: 0; }
-
 /* B-991 (P2-2): Settings → Main agent, 「高级」 fold before it is enabled */
 .ma-settings-advanced {
   display: grid;

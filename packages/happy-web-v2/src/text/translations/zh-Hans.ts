@@ -3908,6 +3908,12 @@ export const zhHans: TranslationStructure = {
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
             },
+            nov30b: {
+                title: '主 agent 对话更清楚了',
+                summary: '对话保留回复、待批准的卡片和没有回复时的一行失败原因。运行中的步骤集中在底部一行。',
+                history: '默认显示按日期分隔的最近 30 轮。点系统消息可展开，点「查看更早」可读历史。',
+                details: '停靠栏可以「全屏打开」。要看工具详情，点「⋯ → 在会话页查看完整过程」。',
+            },
             nov30: {
                 title: 'Codex 沙箱模式下的审批写明原因',
                 summary: '「沙箱内自动执行」下，Codex 联网或改工作区外的文件仍要你批准；模式说明里现在写明了这一点。',

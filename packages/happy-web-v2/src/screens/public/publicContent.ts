@@ -535,6 +535,7 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
         { type: 'list', items: ['Voice Assistant retains its existing session controls on one selected machine. For official multi-agent tasks and acceptance, use Teams.', 'session_spawn returns immediately; use session_read or session_send to follow up.', 'This path currently spawns Claude on one selected machine. Automatic cross-machine or cross-provider routing is not shipped.'] },
         { type: 'note', text: 'Assistant tools are a high-privilege machine-control surface. Keep approvals enabled unless you intentionally accept unattended local actions.' },
         { type: 'link', href: `${GITHUB_URL}/blob/main/docs/channels.md#inbound-web-assistant--meta-agent`, label: 'Open the Assistant dispatch setup ↗' },
+        { type: 'p', text: 'The main agent shows the latest 30 turns with date dividers. Choose View earlier for older turns or tap a system notice to expand it. Use ⋯ → View the full conversation in the session for tool details, or Open full screen from the dock.' },
       ] },
       { heading: 'The composition boundary', blocks: [
         { type: 'p', text: 'Very Happy keeps organization-specific integrations outside the core. Your adapter decides which messages are trusted, which machine and directory may run a task, and which agent to start. The product exposes generic HTTPS notifications and local authenticated CLI commands.' },

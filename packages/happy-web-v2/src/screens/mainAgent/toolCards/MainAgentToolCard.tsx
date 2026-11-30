@@ -34,13 +34,18 @@ export function linkHref(link: ToolLink, mainAgentSessionId: string | null): str
     }
 }
 
-export function MainAgentToolCard({ view, mainAgentSessionId }: { view: ToolCardView; mainAgentSessionId: string | null }) {
+export function MainAgentToolCard({ view, mainAgentSessionId, decisionOnly = false }: {
+    view: ToolCardView;
+    mainAgentSessionId: string | null;
+    decisionOnly?: boolean;
+}) {
     const { lang } = useTranslation();
     const copy = mainAgentToolCopy(lang);
     const navigate = useNavigate();
     const Icon = view.kind === 'delegate' ? Users : view.tool === 'session_handoff' ? GitBranch : KIND_ICON[view.kind];
     // B-992: a waiting gate 2 card follows its 汇报板 card — answered there or here, both show the result.
     const face = useDecisionFace(mainAgentSessionId, view.status === 'awaiting' ? view.boardItemId : undefined);
+    if (decisionOnly && face?.kind !== 'open' && face?.kind !== 'loading') return null;
     const status = face?.kind === 'settled' ? face.status : view.status;
     const tone = STATUS_TONE[status];
     const reason = face?.kind === 'settled' ? null : explain(view, copy);
@@ -50,7 +55,7 @@ export function MainAgentToolCard({ view, mainAgentSessionId }: { view: ToolCard
         <div className="ma-tc vh-panel" data-kind={view.kind} data-status={status} data-tool={view.tool}>
             <div className="ma-tc-head">
                 <Icon size={14} aria-hidden className="ma-tc-icon" />
-                <span className="ma-tc-name">{copy.tool[view.tool] ?? displayToolName(view.tool)}</span>
+                <span className="ma-tc-name">{decisionOnly ? copy.kind.decision : copy.tool[view.tool] ?? displayToolName(view.tool)}</span>
                 <span className={`vh-pill ma-tc-pill${tone === 'live' ? ' vh-pill--live' : tone === 'warn' ? ' vh-pill--warn' : tone === 'danger' ? ' vh-pill--danger' : ''}`} data-tone={tone}>
                     {view.status === 'running' && <Spinner size={10} />}
                     {copy.status[status]}
@@ -91,7 +96,7 @@ export function MainAgentToolCard({ view, mainAgentSessionId }: { view: ToolCard
                     ))}
                 </div>
             )}
-            <details className="ma-tc-raw">
+            {!decisionOnly && <details className="ma-tc-raw">
                 <Summary className="ma-tc-raw-summary">{copy.raw}</Summary>
                 <div className="ma-tc-raw-body">
                     <div className="ma-tc-raw-label">{copy.rawInput}</div>
@@ -103,7 +108,7 @@ export function MainAgentToolCard({ view, mainAgentSessionId }: { view: ToolCard
                         </>
                     )}
                 </div>
-            </details>
+            </details>}
         </div>
     );
 }

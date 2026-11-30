@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * B-987: the main agent panel (dock column / drawer, and the phone page — all MainAgentPanel) renders system
- * prompts as cards, folds a wake-up answered only with 「已看过，无需处理」, and keeps the owner's own
+ * prompts as one-line disclosures, folds a wake-up answered only with 「已看过，无需处理」, and keeps the owner's own
  * 「[主动唤醒] …」 as an ordinary bubble.
  */
 import { act } from 'react';
@@ -47,13 +47,22 @@ afterEach(async () => {
 const ready = { kind: 'ready', session: { id: 's1', metadata: { capabilities: ['main-agent-gates-v1'] } }, machine: { id: 'm1', metadata: { host: 'box' } }, offline: false } as unknown as MainAgentState;
 
 for (const variant of ['dock', 'page'] as const) {
-    it(`${variant}: cards, one folded no-op wake-up, the owner's look-alike stays a bubble`, async () => {
+    it(`${variant}: system disclosures, one folded no-op row, the owner's look-alike stays a bubble`, async () => {
         host = document.createElement('div'); document.body.append(host); root = createRoot(host);
         await act(async () => root!.render(<MemoryRouter><MainAgentPanel state={ready} variant={variant} onClose={() => {}} /></MemoryRouter>));
-        const folds = host.querySelectorAll('.ma-log > .sp-fold');
+        const folds = host.querySelectorAll('.ma-log .sp-fold');
         expect(folds).toHaveLength(1);
         expect(folds[0].querySelector('.sp-card')).toBeNull();
-        expect([...host.querySelectorAll('.ma-log > .ma-system .sp-card')].map((c) => c.getAttribute('data-kind'))).toEqual(['wake', 'report']);
+        const notices = [...host.querySelectorAll<HTMLDetailsElement>('.ma-log .sp-compact')];
+        expect(notices).toHaveLength(2);
+        expect(notices.every((notice) => !notice.open)).toBe(true);
+        await act(async () => {
+            for (const notice of notices) {
+                notice.open = true;
+                notice.dispatchEvent(new Event('toggle'));
+            }
+        });
+        expect(notices.map((notice) => notice.querySelector('.sp-card')?.getAttribute('data-kind'))).toEqual(['wake', 'report']);
         expect(host.textContent).toContain('示例任务等你验收，我发了一张卡。');
         const bubbles = [...host.querySelectorAll('.ma-msg[data-role="user"]')];
         expect(bubbles).toHaveLength(1);

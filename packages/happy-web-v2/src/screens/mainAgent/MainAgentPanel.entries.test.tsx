@@ -12,8 +12,6 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { AttentionItem } from '@slopus/happy-wire';
 import type { MainAgentState } from '@/assistant/mainAgent';
 
-const media = vi.hoisted(() => ({ desktop: false }));
-vi.mock('@/app/useMediaQuery', () => ({ useIsDesktop: () => media.desktop, useMediaQuery: () => false }));
 vi.mock('@/sync/storage', () => ({
     useSession: () => ({ id: 's1', thinking: false, agentState: null }),
     useSessionMessages: () => ({ messages: [], isLoaded: true }),
@@ -40,7 +38,6 @@ let host: HTMLDivElement | null = null;
 let root: Root | null = null;
 beforeEach(() => {
     sendMessage.mockClear();
-    media.desktop = false;
     mainAgentStore.useMainAgentStore.getState().reset();
     attention.setState({ disabled: false, bySession: {} });
 });
@@ -89,15 +86,17 @@ it('phone page header: a status dot only, machine name and actions move into ⋯
     const el = await mount('page');
     const head = el.querySelector('.ma-head')!;
     expect(head.textContent).not.toContain('a-very-long-machine-name');
-    expect(head.querySelector('[data-compact]')).not.toBeNull();
+    expect(head.querySelector('.ma-head-status[role=img]')).not.toBeNull();
     expect(head.querySelector('[data-main-agent-menu]')).not.toBeNull();
     expect(head.querySelectorAll('.ma-icon-btn').length).toBe(2); // back + ⋯
 });
 
-it('desktop column header keeps the machine name and the icon buttons', async () => {
-    media.desktop = true;
+it('dock header shows full-screen, close and menu controls beside the status dot', async () => {
     const el = await mount('dock');
     const head = el.querySelector('.ma-head')!;
-    expect(head.textContent).toContain('a-very-long-machine-name');
-    expect(head.querySelector('[data-main-agent-menu]')).toBeNull();
+    expect(head.textContent).not.toContain('a-very-long-machine-name');
+    expect(head.querySelector('.ma-head-status[role=img]')).not.toBeNull();
+    expect(head.querySelector('[data-main-agent-menu]')).not.toBeNull();
+    expect(head.querySelector('.ma-fullscreen')?.getAttribute('href')).toBe('/main-agent');
+    expect(head.querySelectorAll('.ma-icon-btn')).toHaveLength(3);
 });
