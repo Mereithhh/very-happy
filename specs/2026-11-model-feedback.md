@@ -117,3 +117,11 @@
 - 不打标原因：日志 `[B-980] not tagged: <no-upstream|host-not-listed|account-unavailable|config-unavailable|start-failed>`；`metadata.modelTagging = 'tagged' | 'untagged:<reason>'`（可选字符串，旧端忽略）。
 - Web：`scope=tagged` 时，会话信息（宽屏身份浮层 / 窄屏「会话信息」）多一行「回答反馈」写明原因；旧 wrapper 无此字段时，只在已载入回答里有轮次且一条都没打标时显示。打标会话不显示。
 - 兼容：旧 CLI 不写 `modelTagging`，行为同前；新 CLI 遇旧 Web，字段被忽略。
+
+## C-143 R4 会话轮次索引
+
+- `GET /v1/model-feedback/session-turns?sessionId=`：仅管理员（同导出），功能关或非管理员 404；该会话没有未撤回的评分也 404（不能借此导出任意会话）。会话无 DEK → 409 `session_key_unavailable`。
+- 服务端用会话 DEK 解密消息，按 seq 每批 200 条读，只看主对话（无 `subagent`）的 `turn-start` / `turn-end` 信封；>256 KB 的密文不解密（工具输出等）。最多 5000 轮，超出 `truncated: true`。
+- 返回 `{ sessionId, accountId, flavor?, truncated, turns[], unmatchedFeedback[] }`；每轮 `{ turnId, startSeq|null, endSeq, status, requestIds[], startedAt|null, endedAt, durationMs?, costUsd?, numTurns?, usage?, rated, feedback[{id, rating, comment, accountId, updatedAt}] }`，按 turn-end 顺序。时间取信封 `time`，缺失用服务端收到时间。找不到 turn-end 的评分进 `unmatchedFeedback`（带 turnId）。
+- 不含任何正文、工具内容、turn-end `error` 文本、会话路径。协议里没有主对话每轮模型字段，`model` 只在反馈记录里有。
+- 导出记录新增 `deletedAt`（ISO|null，CSV 末列）；`includeDeleted=true` 时连同待通知收集方的撤回行一起导出。wire schema 未改，旧读方剥掉该字段。
