@@ -57,6 +57,12 @@ export const SharedProjectPageSchema = z.object({
         byAgent: z.boolean().optional(),
     })).default([]),
     sessionIds: z.array(z.string()).default([]),
+    // C-146: teams attached to the project and which of the sessions are their lead / members; old servers omit it.
+    teams: z.array(z.object({
+        id: z.string(),
+        name: z.string(),
+        members: z.array(z.object({ sessionId: z.string(), name: z.string().catch(''), lead: z.boolean().catch(false), assistant: z.string().nullable().optional().catch(null) })).catch([]),
+    })).optional().catch(undefined),
     terminals: z.array(z.object({
         shareId: z.string(),
         machineId: z.string(),
@@ -104,4 +110,24 @@ export function projectGrantIdOfShareId(shareId: string): string | null {
 /** B-900: the project's terminals whose direct grant to me still waits for my accept (one "Accept all"). Pure. */
 export function pendingDirectGrantIds(terminals: ReadonlyArray<SharedProjectTerminal>, now: number): string[] {
     return terminals.map((term) => projectTerminalLink(term, now)).filter((l) => l.via === 'direct' && l.pending).map((l) => l.shareId);
+}
+
+export type SharedProjectTeam = NonNullable<SharedProjectPage['teams']>[number];
+
+/**
+ * C-146: the shared project page's session list, split into the project's teams (lead first,
+ * only members still in the list) and the sessions that belong to no team. A session listed by
+ * two teams shows under the first; an old server (no `teams`) gives everything as loose sessions.
+ */
+export function groupSharedProjectSessions(page: Pick<SharedProjectPage, 'sessionIds' | 'teams'>): { teams: SharedProjectTeam[]; loose: string[] } {
+    const listed = new Set(page.sessionIds);
+    const placed = new Set<string>();
+    const teams: SharedProjectTeam[] = [];
+    for (const team of page.teams ?? []) {
+        const members = team.members.filter((m) => listed.has(m.sessionId) && !placed.has(m.sessionId));
+        if (members.length === 0) continue;
+        members.forEach((m) => placed.add(m.sessionId));
+        teams.push({ ...team, members: [...members].sort((a, b) => Number(b.lead) - Number(a.lead)) });
+    }
+    return { teams, loose: page.sessionIds.filter((id) => !placed.has(id)) };
 }

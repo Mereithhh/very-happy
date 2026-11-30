@@ -2208,6 +2208,10 @@ export const en = {
             terminalBanner: ({ owner, project }: { owner: string; project: string }) => `View only — this terminal comes with ${owner}'s project “${project}”, and a project share never types into terminals. To operate it, ask ${owner} to share this terminal with you as “Can operate”.`,
             operateTerminals: 'Terminal access…',
             terminalPending: 'Accept to operate',
+            // C-146: the project's teams on the shared page (team pages themselves stay the owner's).
+            teams: 'Teams',
+            teamLead: 'Lead',
+            otherSessions: 'Other sessions',
             teamOwnerOnly: 'Team pages are only open to the team’s owner',
             teamOwnerOnlyHint: 'If this team belongs to a project shared with you, open the project to reach the lead’s and members’ sessions.',
             backToProject: ({ name }: { name: string }) => `Open project “${name}”`,
