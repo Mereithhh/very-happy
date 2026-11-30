@@ -3912,6 +3912,10 @@ export const zhHans: TranslationStructure = {
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
             },
+            dec01: {
+                title: 'Codex 回答的评分按当轮模型记录',
+                summary: '使用 CLI 0.2.237 及以上版本新建 Codex 会话后，即使中途切换模型，给之前的回答评分也会记在当轮使用的模型下。',
+            },
             nov30f: {
                 title: 'Claude 设置里配的网关也能给回答点反馈',
                 summary: '模型网关写在 ~/.claude/settings.json 里的 Claude 会话，回答下也会出现 👍/👎，和用 Very Happy 账号的会话一样。需要 CLI 0.2.236 及以上，新开的会话生效。',

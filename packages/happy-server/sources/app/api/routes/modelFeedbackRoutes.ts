@@ -12,13 +12,16 @@ import { exportSessionTurns } from '@/app/modelFeedback/sessionTurns';
 const BODY_LIMIT = 32 * 1024;
 const Id = z.string().min(1).max(128);
 
+const optionalExportFlag = z.enum(['true', 'false', '1', '0']).transform(v => v === 'true' || v === '1').optional();
+
 const ExportQuerySchema = z.object({
     format: z.enum(['jsonl', 'csv', 'json']).default('jsonl'),
     since: z.coerce.number().int().nonnegative().optional(),
     until: z.coerce.number().int().nonnegative().optional(),
     model: z.string().max(200).optional(),
     rating: ModelFeedbackRatingSchema.optional(),
-    includeDeleted: z.enum(['true', 'false', '1', '0']).transform(v => v === 'true' || v === '1').optional(),
+    includeDeleted: optionalExportFlag,
+    includeSessionOwner: optionalExportFlag,
     limit: z.coerce.number().int().min(1).max(50_000).default(10_000),
 });
 
@@ -57,10 +60,10 @@ export function modelFeedbackRoutes(app: Fastify) {
     app.get('/v1/model-feedback/export', { preHandler: app.authenticate, schema: { querystring: ExportQuerySchema } },
         async (request, reply) => handle(reply, async () => {
             const { format, ...query } = request.query;
-            const records = await exportModelFeedback(request.userId, query);
+            const records = await exportModelFeedback(request.userId, { ...query, includeSessionOwner: format !== 'csv' && query.includeSessionOwner });
             const stamp = new Date().toISOString().slice(0, 10);
-            if (format === 'json') return { items: records };
             reply.header('cache-control', 'no-store');
+            if (format === 'json') return { items: records };
             if (format === 'csv') {
                 reply.header('content-type', 'text/csv; charset=utf-8');
                 reply.header('content-disposition', `attachment; filename="model-feedback-${stamp}.csv"`);

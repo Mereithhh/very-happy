@@ -178,6 +178,31 @@ describe('model feedback REST through startApi (pglite)', () => {
         expect(rows[1]).toContain('req-a req-b');
     });
 
+    it('only includes the rated session owner and their aliases in an opted-in admin export', async () => {
+        const owner = await db.account.create({ data: { publicKey: crypto.randomUUID() } });
+        await db.accountIdentity.createMany({ data: [
+            { accountId: owner.id, provider: 'email', providerSubject: 'owner@example.test', email: 'Owner@example.test' },
+            { accountId: owner.id, provider: 'google', providerSubject: crypto.randomUUID(), email: 'alias@example.test' },
+        ] });
+        await db.accountIdentity.create({ data: { accountId: userId, provider: 'google', providerSubject: crypto.randomUUID(), email: 'Rater@example.test' } });
+        const shared = await db.session.create({ data: { accountId: owner.id, tag: 'shared-rating-owner', metadata: '{}' } });
+        const row = await db.modelFeedback.create({ data: {
+            sessionId: shared.id, turnId: 'shared-turn', accountId: userId, rating: 2, requestIds: [],
+        } });
+        try {
+            const path = '/v1/model-feedback/export?format=json';
+            expect((await call('GET', path + '&includeSessionOwner=true')).status).toBe(404);
+            const plain = await call('GET', path, undefined, adminToken);
+            expect(plain.body.items.find((r: any) => r.id === row.id)).not.toHaveProperty('sessionOwnerEmails');
+            const withOwner = await call('GET', path + '&includeSessionOwner=true', undefined, adminToken);
+            expect(withOwner.body.items.find((r: any) => r.id === row.id)).toMatchObject({
+                accountId: userId, raterEmails: ['rater@example.test'], sessionOwnerId: owner.id, sessionOwnerEmails: ['alias@example.test', 'owner@example.test'],
+            });
+        } finally {
+            await db.modelFeedback.delete({ where: { id: row.id } });
+        }
+    });
+
     it('lets the rater take a rating back, and tells the collector before forgetting it', async () => {
         forwarded.length = 0;
         expect((await call('DELETE', `/v1/model-feedback?sessionId=${sessionId}&turnId=turn-2`)).body).toEqual({ deleted: true });

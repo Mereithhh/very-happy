@@ -3763,6 +3763,10 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            dec01: {
+                title: 'Codex ratings keep the model for each answer',
+                summary: 'With CLI 0.2.237 or later, rating an earlier Codex answer keeps the model used for that turn, even after you switch models.',
+            },
             nov30f: {
                 title: 'Answer feedback for gateways set in Claude settings',
                 summary: 'Claude sessions whose model gateway is set in ~/.claude/settings.json now get 👍/👎 under each answer, like sessions using a Very Happy account. Requires CLI 0.2.236 or later; new sessions pick it up.',
