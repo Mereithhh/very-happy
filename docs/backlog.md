@@ -24,6 +24,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-998 | 开启归档确认时，切换对话后按一次 ⌘W 即显示带对话名称的确认框 | ux | Owner 11-30 | doing | 关闭确认时沿用 B-933 的两次按键保护。 |
 | B-995 | Codex「沙箱内自动执行」下联网 / 越界仍要审批：模式说明写明，审批卡加一行原因与「自动执行」出路 | ux | 用户反馈 11-29（新开发机 curl 每次要批） | done | Web 11-30 已上线（#1048，release 07276287）； Web only；不改沙箱策略（`executionPolicy.ts` safe-yolo = on-request + workspace-write） |
 | B-994 | Artifact v2：agent 可发布的产物页（`/v2/artifacts` 独立表与接口、版本、私有默认 + 可撤销公开链接、沙箱渲染、MCP 工具三件套 + `very-happy artifact`）；**现有 `/v1/artifacts`、socket artifact 事件、`Artifact` 表一律不改**（Owner 11-29 底线） | feat | Owner 11-29 | doing | spec `specs/2026-11-artifacts-v2.md`（B-994a）；server / CLI / Web / docs 分 b–e |
 | B-993 | 语音并进主 agent：主 agent 输入框按住说话，`/assistant` 重定向到 `/main-agent` | ux | Owner 11-29（B-988 走查） | doing | Web |

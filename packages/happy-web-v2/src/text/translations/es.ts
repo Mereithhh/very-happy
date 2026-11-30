@@ -150,6 +150,8 @@ export const es: PartialTranslationStructure = {
     },
 
     settingsAppearance: {
+        closeViewConfirm: 'Confirmar antes de cerrar con ⌘W',
+        closeViewConfirmDescription: 'Pide confirmación antes de que ⌘W o ⌥W archive un chat o cierre un terminal. Desactiva la opción para omitir el diálogo. Con la opción desactivada, justo después de cambiar de chat, la primera pulsación muestra el nombre del nuevo chat y la segunda lo archiva.',
         // Appearance settings screen
         theme: 'Tema',
         themeDescription: 'Elige tu esquema de colores preferido',

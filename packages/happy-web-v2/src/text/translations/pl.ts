@@ -167,6 +167,8 @@ export const pl: PartialTranslationStructure = {
     },
 
     settingsAppearance: {
+        closeViewConfirm: 'Potwierdzaj zamknięcie skrótem ⌘W',
+        closeViewConfirmDescription: 'Pyta o potwierdzenie, zanim ⌘W lub ⌥W zarchiwizuje rozmowę albo zamknie terminal. Wyłącz tę opcję, aby pominąć okno dialogowe. Gdy opcja jest wyłączona, tuż po zmianie rozmowy pierwsze naciśnięcie pokazuje nazwę nowej rozmowy, a drugie ją archiwizuje.',
         // Appearance settings screen
         theme: 'Motyw',
         themeDescription: 'Wybierz preferowaną kolorystykę',

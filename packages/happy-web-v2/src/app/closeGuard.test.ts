@@ -100,12 +100,19 @@ describe('isClosableViewPath', () => {
 describe('closeViewAction', () => {
   const on = { closable: true, confirmEnabled: true, confirmOpen: false };
 
-  it('asks first when the confirm setting is on', () => {
-    expect(closeViewAction(on)).toBe('confirm');
-  });
-
-  it('closes straight away when confirmation is switched off', () => {
-    expect(closeViewAction({ ...on, confirmEnabled: false })).toBe('close');
+  it.each([
+    { confirmEnabled: true, targetAgeMs: 0, confirmOpen: false, action: 'confirm' },
+    { confirmEnabled: true, targetAgeMs: 0, confirmOpen: true, action: 'swallow' },
+    { confirmEnabled: true, targetAgeMs: 2_000, confirmOpen: false, action: 'confirm' },
+    { confirmEnabled: true, targetAgeMs: 2_000, confirmOpen: true, action: 'swallow' },
+    { confirmEnabled: false, targetAgeMs: 0, confirmOpen: false, action: 'settle' },
+    { confirmEnabled: false, targetAgeMs: 0, confirmOpen: true, action: 'swallow' },
+    { confirmEnabled: false, targetAgeMs: 2_000, confirmOpen: false, action: 'close' },
+    { confirmEnabled: false, targetAgeMs: 2_000, confirmOpen: true, action: 'swallow' },
+  ])('returns $action when confirmEnabled=$confirmEnabled, targetAgeMs=$targetAgeMs, confirmOpen=$confirmOpen', ({
+    action, ...state
+  }) => {
+    expect(closeViewAction({ closable: true, ...state })).toBe(action);
   });
 
   it('leaves the event alone outside a closable view (⌥W must still type ∑)', () => {
@@ -113,19 +120,11 @@ describe('closeViewAction', () => {
     expect(closeViewAction({ closable: false, confirmEnabled: false, confirmOpen: true })).toBe('none');
   });
 
-  it('swallows repeats while the dialog is up (no dialog stacking, no keystroke leaking to xterm)', () => {
-    expect(closeViewAction({ ...on, confirmOpen: true })).toBe('swallow');
-    // even with confirmation off: a dialog can only be open if it was on
-    expect(closeViewAction({ ...on, confirmEnabled: false, confirmOpen: true })).toBe('swallow');
-  });
-  it('B-933: a target younger than the settle window only settles once, then acts', () => {
-    expect(closeViewAction({ ...on, targetAgeMs: 200 })).toBe('settle');
-    expect(closeViewAction({ ...on, confirmEnabled: false, targetAgeMs: 200 })).toBe('settle');
-    expect(closeViewAction({ ...on, targetAgeMs: 200, settleHeld: true })).toBe('confirm');
-    expect(closeViewAction({ ...on, targetAgeMs: CLOSE_VIEW_SETTLE_MS })).toBe('confirm');
-    expect(closeViewAction({ ...on, targetAgeMs: undefined })).toBe('confirm');
-    // a dialog already up still swallows first
-    expect(closeViewAction({ ...on, confirmOpen: true, targetAgeMs: 0 })).toBe('swallow');
+  it('B-933: with confirmation off, a second press or an expired settle window archives', () => {
+    const off = { ...on, confirmEnabled: false };
+    expect(closeViewAction({ ...off, targetAgeMs: 200, settleHeld: true })).toBe('close');
+    expect(closeViewAction({ ...off, targetAgeMs: CLOSE_VIEW_SETTLE_MS })).toBe('close');
+    expect(closeViewAction(off)).toBe('close');
   });
 
   it('B-933: target keys tell sessions and terminals apart', () => {

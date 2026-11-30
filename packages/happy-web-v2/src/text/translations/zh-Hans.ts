@@ -711,7 +711,7 @@ export const zhHans: TranslationStructure = {
         closeGuard: '⌘W 收掉会话',
         closeGuardDescription: '⌘W（已安装的应用）/ ⌥W（浏览器标签页）收掉的是会话本身——聊天会话归档、终端关闭，与行菜单同一套流程，完成后回到首页。其他页面不拦截，快捷键交还给浏览器。在浏览器标签页里 ⌘W 本来就属于浏览器：页面根本收不到这个按键，整个标签页就已经被关掉（会话仍在运行），只有浏览器自带的对话框能拦住它——那个对话框的文案和样式我们无法定制。',
         closeViewConfirm: '⌘W 收掉会话前确认',
-        closeViewConfirmDescription: '当 ⌘W / ⌥W 要关闭当前终端时先询问一次；归档聊天会话不再询问，改为几秒内可撤销。关掉此开关则不弹窗直接执行。取消后原地不动，焦点回到原处。',
+        closeViewConfirmDescription: '按 ⌘W 或 ⌥W 归档对话或关闭终端前先确认。关闭此设置后会跳过确认框，刚切换对话时按第一次会显示新对话名称，再按一次才归档。',
         closeTabWarning: '离开页面前提醒',
         closeTabWarningDescription: '当会话或终端视图打开时，让浏览器在关闭或刷新标签页前确认一次。用的是浏览器自带对话框；应用自己主动发起的刷新（自动更新、退出登录）不受影响。',
         // Appearance settings screen
@@ -2618,7 +2618,7 @@ export const zhHans: TranslationStructure = {
         openSessions: '打开的会话',
         archiveConfirm: '归档此会话？',
         archiveConfirmTarget: ({ name }: { name: string }) => `将归档：「${name}」`,
-        closeViewSettle: ({ name }: { name: string }) => `已切到「${name}」，确认要归档再按一次`,
+        closeViewSettle: ({ name }: { name: string }) => `已切到「${name}」，再按一次归档`,
         sessionsTitle: 'Happy',
         showArchived: '显示已归档',
         hideArchived: '隐藏已归档',
@@ -3913,6 +3913,10 @@ export const zhHans: TranslationStructure = {
                 summary: '侧栏、命令面板和手机会话列表里的主 agent 入口，都直接打开全屏对话。',
                 waiting: '点「N 件等你」就进汇报板，可以就地选选项、回复、标为已处理，或打开来源会话。主 agent 最近的汇报也在这里。',
                 dock: '窗口足够宽时，在其他会话按 ⌘⇧E，或把事情交给主 agent，会临时打开侧栏。',
+            },
+            nov30c: {
+                title: '按一次 ⌘W 即可打开归档确认',
+                summary: '开启确认时，切换对话后按一次 ⌘W 就会打开确认框，并显示要归档的对话名称。普通浏览器标签页用 ⌥W。',
             },
             nov30b: {
                 title: '主 agent 对话更清楚了',

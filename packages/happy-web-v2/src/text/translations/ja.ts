@@ -145,6 +145,8 @@ export const ja: PartialTranslationStructure = {
     },
 
     settingsAppearance: {
+        closeViewConfirm: '⌘W で閉じる前に確認',
+        closeViewConfirmDescription: '⌘W または ⌥W でチャットをアーカイブしたり、ターミナルを閉じたりする前に確認します。オフにすると確認ダイアログを省略します。オフの状態でチャットを切り替えた直後は、1 回目のキー操作で新しいチャット名が表示され、2 回目でアーカイブします。',
         // Appearance settings screen
         theme: 'テーマ',
         themeDescription: 'お好みの配色を選択',

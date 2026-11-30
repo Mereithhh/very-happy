@@ -94,9 +94,9 @@ export function isClosableViewPath(pathname: string, search: string): boolean {
  *                (or the archive/close is in flight), so key-repeat / a second
  *                ⌘W must not stack dialogs or double-fire, and the keystroke
  *                must not fall through to xterm either.
- *  - 'settle'  — B-933: the target changed < CLOSE_VIEW_SETTLE_MS ago (e.g.
- *                the web just landed here after an archive): swallow, say
- *                which session is now on screen; the next chord acts.
+ *  - 'settle'  — confirmation is off and the chat target changed less than
+ *                CLOSE_VIEW_SETTLE_MS ago: name the new session before a
+ *                second press can archive it (B-933).
  *  - 'close'   — confirmation disabled (`closeViewConfirm` off): archive the
  *                session / close the terminal immediately, no dialog.
  *  - 'confirm' — ask first via the row-menu confirm, act only on confirm.
@@ -114,13 +114,13 @@ export function closeViewAction(input: {
 }): CloseViewAction {
   if (!input.closable) return 'none';
   if (input.confirmOpen) return 'swallow';
-  // B-933: the view just changed under the user (archive landing, a click):
-  // the first chord only shows what is on screen, the next one acts.
+  // B-998: the confirmation already names the session on the first press.
+  if (input.confirmEnabled) return 'confirm';
   if (input.targetAgeMs !== undefined && input.targetAgeMs < CLOSE_VIEW_SETTLE_MS && !input.settleHeld) return 'settle';
-  return input.confirmEnabled ? 'confirm' : 'close';
+  return 'close';
 }
 
-/** B-933: a close target younger than this is not archived by the first ⌘W. */
+/** B-933: with confirmation off, leave time to see a newly opened chat. */
 export const CLOSE_VIEW_SETTLE_MS = 1_000;
 
 /** Stable identity of a close target (route change detection). */

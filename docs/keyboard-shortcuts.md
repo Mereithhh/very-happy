@@ -101,10 +101,16 @@ intercepted inside an input, textarea, contenteditable surface, or xterm. This
 keeps editor and readline next-history behavior intact; use the visible New
 button from those focused surfaces.
 
-The close chord acts on the current chat or terminal, not on an arbitrary app
-screen, and follows the configured confirmation guard. On other routes it is
-left to the browser. Saved-shortcut selection and the public command demo ignore
-navigation keys while an IME composition is active.
+The close shortcut archives the current chat or closes the open terminal.
+With confirmation enabled (the default), one press opens the dialog even
+right after switching chats. The archive dialog names the chat, and additional
+presses have no effect while the dialog is open. Turn confirmation off in
+**Settings → Appearance** to skip the dialog. In that mode, right after
+switching chats, the first press shows the new chat’s name and the second
+archives it. On other routes the shortcut goes to the browser.
+
+Saved-shortcut selection and the public command demo ignore navigation keys
+while an IME composition is active.
 
 Safari may reserve `Command+.` for stopping a load. Use `Ctrl+.` or the visible
 Shortcuts button there.

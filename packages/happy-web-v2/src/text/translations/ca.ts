@@ -150,6 +150,8 @@ export const ca: PartialTranslationStructure = {
     },
 
     settingsAppearance: {
+        closeViewConfirm: 'Confirma abans de tancar amb ⌘W',
+        closeViewConfirmDescription: 'Demana confirmació abans que ⌘W o ⌥W arxivi una conversa o tanqui un terminal. Desactiva l’opció per ometre el diàleg. Amb l’opció desactivada, just després de canviar de conversa, el primer toc mostra el nom de la nova conversa i el segon l’arxiva.',
         // Appearance settings screen
         theme: 'Tema',
         themeDescription: 'Tria el teu esquema de colors preferit',
