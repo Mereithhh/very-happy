@@ -167,6 +167,14 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
     itemKeys: [],
   },
   {
+    id: '2026-12-01-rate-earlier-answers',
+    date: '2026-12-01',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec01a.title',
+    summaryKey: 'changelog.releases.dec01a.summary',
+    itemKeys: [],
+  },
+  {
     id: '2026-11-30-claude-feedback-settings-gateway',
     date: '2026-11-30',
     buildVersion: __APP_VERSION__,
