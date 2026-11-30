@@ -749,10 +749,12 @@ one machine** ([spec](../specs/2026-11-main-agent.md)).
 
 1. Connect a machine whose daemon can start Claude structured sessions. A
    machine that stays online (a Linux box rather than a laptop) is recommended.
-2. Click **Main agent** at the top of the sidebar (desktop: a drawer on the
-   right, `Command+Shift+E` toggles it; phone: a full-screen page). With none
-   yet, pick a machine and **Enable**. A machine whose CLI is too old shows an
-   update hint instead of starting anything.
+2. Click **Main agent** at the top of the session list to open its full-page
+   conversation. The workspace sidebar stays available on desktop. When the
+   briefing needs more space, open it from **Waiting** in the page header.
+   From another session in a wide window, `Command+Shift+E` opens a temporary
+   side panel. To set up the main agent, pick a machine and **Enable**. A
+   machine whose CLI is too old shows an update hint.
 3. Ask in text — anything goes — or from `Command+K`: type the question, then
    pick **Ask main agent** (`Command+Enter` sends it from any row).
 4. **Settings → Main agent** shows which machine runs it (moving it starts a new

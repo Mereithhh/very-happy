@@ -11,7 +11,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useResolvedPath } from 'react-router-dom';
 import { ArrowLeft, Bot, ExternalLink, Maximize2, MoreHorizontal, PanelRightClose, RotateCcw, SendHorizontal, Server, Settings } from 'lucide-react';
 import { ActionDropdownMenu, Button, Spinner, StatusDot, type MenuItemDef } from '@/ui';
 import { quickQuestions, useMainAgentWaiting } from '@/assistant/mainAgentEntries';
@@ -35,18 +35,23 @@ import { mainAgentToolCopy } from './toolCards/mainAgentToolCopy';
 import { MAIN_AGENT_CHORD_HINT } from '@/screens/command/mainAgentPalette';
 import { MainAgentVoiceButton } from './MainAgentVoiceButton';
 import { mergeTranscript } from './mainAgentVoice';
+import { mainAgentPath } from './mainAgentNavigation';
 import './mainAgent.css';
 
-export function MainAgentPanel({ state, variant, onClose, headerAction }: {
+export function MainAgentPanel({ state, variant, onClose, headerAction, rootPath, showBack = true }: {
     state: MainAgentState;
     variant: 'dock' | 'page';
     onClose: () => void;
     headerAction?: ReactNode;
+    rootPath?: string;
+    showBack?: boolean;
 }) {
     const { lang } = useTranslation();
     const copy = mainAgentCopy(lang);
     const toolCopy = mainAgentToolCopy(lang);
     const navigate = useNavigate();
+    const routeRoot = useResolvedPath('.').pathname;
+    const appRoot = rootPath ?? routeRoot;
     const actions = useMainAgentActions();
     const dot = mainAgentDot(state);
     const session = state.kind === 'ready' ? state.session : null;
@@ -72,14 +77,14 @@ export function MainAgentPanel({ state, variant, onClose, headerAction }: {
     const menuItems: MenuItemDef[] = [
         ...(machine ? [{ key: 'machine', label: copy.headMachine(`${machineLabel(machine)} · ${statusText}`), icon: Server, disabled: true, onSelect: () => {} } satisfies MenuItemDef] : []),
         ...(session ? [{ key: 'new', label: copy.newConversation, icon: RotateCcw, disabled: actions.spawning, separatorBefore: !!machine, onSelect: () => { void onNewConversation(); } } satisfies MenuItemDef] : []),
-        ...(session ? [{ key: 'open', label: copy.openSession, icon: ExternalLink, onSelect: () => { navigate(`/session/${session.id}`); } } satisfies MenuItemDef] : []),
+        ...(session ? [{ key: 'open', label: copy.openSession, icon: ExternalLink, onSelect: () => { navigate(`${appRoot.replace(/\/$/, '')}/session/${session.id}`); } } satisfies MenuItemDef] : []),
         { key: 'settings', label: copy.openSettings, icon: Settings, separatorBefore: !!machine && !session, onSelect: () => { navigate('/settings/main-agent'); } },
     ];
 
     return (
         <section className="ma-panel" data-variant={variant} aria-label={copy.title}>
             <header className="ma-head">
-                {variant === 'page' && (
+                {variant === 'page' && showBack && (
                     <button type="button" className="ma-icon-btn" onClick={onClose} aria-label={copy.back} title={copy.back}><ArrowLeft size={18} /></button>
                 )}
                 <div className="ma-head-title">
@@ -94,7 +99,7 @@ export function MainAgentPanel({ state, variant, onClose, headerAction }: {
                 <div className="ma-head-actions">
                     {headerAction}
                     {variant === 'dock' && (
-                        <Link className="ma-icon-btn ma-fullscreen" to="/main-agent">
+                        <Link className="ma-icon-btn ma-fullscreen" to={mainAgentPath(appRoot)}>
                             <Maximize2 size={14} aria-hidden />
                             <span>{copy.fullscreen}</span>
                         </Link>

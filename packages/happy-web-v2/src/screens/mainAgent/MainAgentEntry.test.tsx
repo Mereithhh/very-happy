@@ -45,13 +45,18 @@ afterEach(async () => {
 });
 const need = (id: string) => ({ id, sessionId: 'a', needsOwner: true, state: 'open', kind: 'decision', version: 1 }) as unknown as AttentionItem;
 
-async function mount() {
+async function mount(initialPath = '/') {
     host = document.createElement('div');
     document.body.append(host);
     root = createRoot(host);
-    await act(async () => root!.render(<MemoryRouter><MainAgentEntry /></MemoryRouter>));
+    await act(async () => root!.render(<MemoryRouter initialEntries={[initialPath]}><MainAgentEntry /></MemoryRouter>));
     return host;
 }
+
+it.each([['/main-agent', 'page'], ['/session/s1', null]])('marks the current page on %s', async (path, current) => {
+    const el = await mount(path);
+    expect(el.querySelector('.sb-main-agent')?.getAttribute('aria-current')).toBe(current);
+});
 
 it('desktop row: 「N 件等你」 only when something waits', async () => {
     const el = await mount();

@@ -7,7 +7,7 @@
  *  - MainAgentPage: the /main-agent full-screen conversation with the briefing board.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import { PanelRightClose, PanelRightOpen, X } from 'lucide-react';
@@ -24,6 +24,7 @@ import { useNeedsYouSync } from '@/sync/needsYou';
 import { dockKeyboardWidth, dockRawWidthFromPointer, DOCK_MIN, shouldCollapseDock } from './mainAgentDock';
 import { mainAgentToolCopy } from './toolCards/mainAgentToolCopy';
 import { MainAgentInbox, mainAgentInboxCopy } from './MainAgentInbox';
+import { canInlineMainAgentBriefing } from './mainAgentPageLayout';
 import './mainAgentPage.css';
 
 const BRIEFING_COLLAPSED_KEY = 'vh.main-agent-briefing-collapsed.v1';
@@ -133,16 +134,31 @@ export function MainAgentPage({ rootPath = '/' }: { rootPath?: string } = {}) {
     const desktop = useIsDesktop();
     const [search, setSearch] = useSearchParams();
     const showWaiting = search.get('inbox') === '1';
-    const mobileInboxOpen = useOverlayTurn(!desktop && showWaiting, OVERLAY_PRIORITY.interaction);
     const [collapsed, setCollapsed] = useState(readBriefingCollapsed);
+    const [inline, setInline] = useState(false);
     const ref = useRef<HTMLDivElement | null>(null);
     const waitingHead = useRef<HTMLHeadingElement | null>(null);
     const showButton = useRef<HTMLButtonElement | null>(null);
-    const inboxOpen = desktop && (!collapsed || showWaiting);
+    const inboxOpen = inline && (!collapsed || showWaiting);
+    const drawerOpen = useOverlayTurn(!inline && showWaiting, OVERLAY_PRIORITY.interaction);
     const sessionId = state.kind === 'ready' ? state.session.id : null;
 
     useKeyboardViewportPin(ref);
     useNeedsYouSync();
+
+    useLayoutEffect(() => {
+        const page = ref.current;
+        if (!page) return;
+        const measure = () => setInline(canInlineMainAgentBriefing(page.getBoundingClientRect().width, desktop));
+        measure();
+        if (typeof ResizeObserver === 'undefined') {
+            window.addEventListener('resize', measure);
+            return () => window.removeEventListener('resize', measure);
+        }
+        const observer = new ResizeObserver(measure);
+        observer.observe(page);
+        return () => observer.disconnect();
+    }, [desktop]);
 
     const setShowWaiting = (open: boolean) => {
         const next = new URLSearchParams(search);
@@ -159,10 +175,10 @@ export function MainAgentPage({ rootPath = '/' }: { rootPath?: string } = {}) {
     };
 
     useEffect(() => {
-        if (desktop && showWaiting) waitingHead.current?.focus();
-    }, [desktop, showWaiting]);
+        if (inline && showWaiting) waitingHead.current?.focus();
+    }, [inline, showWaiting]);
 
-    const headerAction = desktop
+    const headerAction = inline
         ? !inboxOpen && (
             <button type="button" className="ma-inbox-control" ref={showButton} title={copy.show}
                 onClick={() => changeCollapsed(false)}>
@@ -171,19 +187,15 @@ export function MainAgentPage({ rootPath = '/' }: { rootPath?: string } = {}) {
         )
         : (
             <Dialog.Trigger asChild>
-                <button type="button" className="ma-inbox-control">{copy.open(waiting)}</button>
+                <button type="button" className="ma-inbox-control" title={copy.show}>{copy.open(waiting)}</button>
             </Dialog.Trigger>
         );
 
     return (
-        <Dialog.Root open={mobileInboxOpen} onOpenChange={setShowWaiting}>
+        <Dialog.Root open={drawerOpen} onOpenChange={setShowWaiting}>
             <div className="ma-page ma-home-page" ref={ref}>
-                <div className="ma-home-conversation">
-                    <div className="ma-home-conversation-inner">
-                        <MainAgentPanel state={state} variant="page" headerAction={headerAction}
-                            onClose={() => { if (!goBack()) navigate(rootPath, { replace: true }); }} />
-                    </div>
-                </div>
+                <MainAgentPanel state={state} variant="page" rootPath={rootPath} showBack={!desktop} headerAction={headerAction}
+                    onClose={() => { if (!goBack()) navigate(rootPath, { replace: true }); }} />
                 {inboxOpen && (
                     <aside className="ma-home-inbox" aria-labelledby="ma-home-waiting">
                         <div className="ma-inbox-header">
@@ -198,7 +210,8 @@ export function MainAgentPage({ rootPath = '/' }: { rootPath?: string } = {}) {
                         </div>
                     </aside>
                 )}
-                <Dialog.Content className="ma-inbox-dialog" aria-describedby={undefined}>
+                <Dialog.Overlay className="ma-inbox-scrim" />
+                <Dialog.Content className="ma-inbox-dialog" aria-modal="true" aria-describedby={undefined}>
                     <div className="ma-inbox-header">
                         <Dialog.Title className="ma-inbox-heading">{copy.waiting(waiting)}</Dialog.Title>
                         <Dialog.Close className="ma-inbox-icon" aria-label={copy.close} title={copy.close}><X size={20} aria-hidden /></Dialog.Close>

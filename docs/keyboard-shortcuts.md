@@ -78,6 +78,9 @@ find; use `Ctrl+K` or the sidebar button there.
 | Close current session in installed PWA | `Command+W` | `Alt+W` (`Ctrl+W` remains window behavior) | Row/header close action |
 | Close current session in a browser tab | `Alt+W` | `Alt+W` | Row/header close action |
 
+On the main agent page, select **Waiting** in the header to open the briefing
+when it opens as a drawer. Press **Esc** or click outside the drawer to close it.
+
 The row-switch and rename shortcuts depend on the sidebar being mounted: they
 work with the visible desktop sidebar and on the mobile list, but not from a
 collapsed-sidebar/mobile-detail surface. Use the visible title or row action in

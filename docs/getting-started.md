@@ -371,10 +371,13 @@ workflow that depends on guaranteed notification delivery.
 
 **Dispatch through the main agent.** Click **Main agent** in the sidebar,
 choose **Open main agent** in `Command+K`, or use the entry on your phone's
-session list to open the full-page conversation. The briefing on the right
-shows **Waiting on you** and the main agent's latest reports and decisions.
-On phones, tap **Waiting** in the header. The count on the session list opens
-the briefing directly. You can pick an option, reply, mark an item handled,
+session list to open the full-page conversation. On desktop, the workspace
+sidebar keeps your expanded or collapsed setting. The briefing shows
+**Waiting on you** and the main agent's latest reports and decisions. If it
+cannot fit beside the conversation, select **Waiting** in the header to open
+it as a drawer. Click outside it or press **Esc** to dismiss it. The waiting
+count in the session list opens the briefing directly. You can pick an
+option, reply, mark an item handled,
 or open its source session from there. On a wide screen, `Command+Shift+E`
 from another session opens a temporary side panel. The first time, pick a
 machine that can run Claude and stays online, then **Enable**; review the
