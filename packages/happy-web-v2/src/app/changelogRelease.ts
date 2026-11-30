@@ -158,6 +158,14 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-11-30-main-agent-panel-switching',
+    date: '2026-11-30',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.nov30e.title',
+    summaryKey: 'changelog.releases.nov30e.summary',
+    itemKeys: ['changelog.releases.nov30e.dock', 'changelog.releases.nov30e.briefing'],
+  },
+  {
     id: '2026-11-30-close-view-confirm',
     date: '2026-11-30',
     buildVersion: __APP_VERSION__,

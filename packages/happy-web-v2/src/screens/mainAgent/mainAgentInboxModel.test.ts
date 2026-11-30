@@ -18,6 +18,7 @@ it('lists the same waiting items the sidebar counts, including in-progress and i
     const bySession = {
         main: [
             card('decision', 'main', { kind: 'decision', needsOwner: true, updatedAt: 30 }),
+            card('status', 'main'),
             card('closed', 'main', { needsOwner: true, state: 'resolved' }),
         ],
         other: [
@@ -28,6 +29,8 @@ it('lists the same waiting items the sidebar counts, including in-progress and i
     };
     const items = buildMainAgentInbox(bySession, 'main');
     expect(items.waiting.map((it) => it.id)).toEqual(['draft', 'decision', 'working']);
+    expect(items.reports.map((it) => it.id)).toEqual(['status']);
+    expect(items.closedReports.map((it) => it.id)).toEqual(['closed']);
     expect(items.waiting).toHaveLength(mainAgentWaitingCount(bySession));
     expect(buildMainAgentInbox(null, 'main')).toEqual({ waiting: [], reports: [], closedReports: [] });
     expect(buildMainAgentInbox(bySession, null).waiting).toEqual(items.waiting);

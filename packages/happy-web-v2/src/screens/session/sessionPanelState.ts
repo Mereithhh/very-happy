@@ -1,3 +1,5 @@
+import { REVIEW_ALL_PARAM } from './reviewAll/reviewAllModel';
+
 /** Files panel tabs, the `/btw` side-question panel (B-283), the sub-agent
  *  drawer (B-317), the preview / clipboard history (B-602) and the 汇报板
  *  (B-766). One aside,
@@ -101,4 +103,36 @@ export function withSubagentPanel(params: URLSearchParams, messageId: string): U
   const next = withSessionPanel(params, 'subagent');
   next.set(TARGET_PARAM, messageId);
   return next;
+}
+
+/** Identifies the workspace opened by a URL, including a targeted tab's content. */
+function workspaceTarget(tab: SessionPanelTab, params: URLSearchParams) {
+  return tab === 'subagent' ? readSubagentTarget(params)
+    : tab === 'machine-panel' ? readMachinePanelTarget(params)
+    : tab === 'artifacts' ? readArtifactTarget(params)
+    : null;
+}
+
+type WorkspaceLocation = { pathname: string; search: string; hash: string; key: string };
+
+/** A URL open from another component or browser history gives the workspace priority. */
+export function didOpenSessionWorkspace(previous: WorkspaceLocation, current: WorkspaceLocation): boolean {
+  if (previous === current) return false;
+  const params = new URLSearchParams(current.search);
+  const tab = readSessionPanel(params.get('panel'));
+  if (!tab) return false;
+  const before = new URLSearchParams(previous.search);
+  if (previous.pathname !== current.pathname || readSessionPanel(before.get('panel')) !== tab) return true;
+
+  // These actions open content inside an existing tab. Removing their consumed
+  // flags does not open the workspace again.
+  const intent = tab === 'changed' ? REVIEW_ALL_PARAM : tab === 'browse' ? 'pinFile' : null;
+  if (intent && params.get(intent) && params.get(intent) !== before.get(intent)) return true;
+
+  return workspaceTarget(tab, before) !== workspaceTarget(tab, params) ||
+    (previous.key !== current.key && previous.search === current.search && previous.hash === current.hash);
+}
+
+export function isSessionWorkspaceVisible(workspaceOpen: boolean, dockOpen: boolean, dockAvailable: boolean): boolean {
+  return workspaceOpen && !(dockOpen && dockAvailable);
 }

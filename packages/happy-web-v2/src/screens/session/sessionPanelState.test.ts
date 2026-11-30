@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isHistoryPanel, readSessionPanel, readSubagentTarget, toggleHistoryPanel, withSessionPanel, withSubagentPanel } from './sessionPanelState';
+import { didOpenSessionWorkspace, isHistoryPanel, isSessionWorkspaceVisible, readSessionPanel, readSubagentTarget, toggleHistoryPanel, withSessionPanel, withSubagentPanel } from './sessionPanelState';
 
 describe('session panel URL state (B-208)', () => {
   it('accepts the public panel names', () => {
@@ -59,5 +59,51 @@ describe('preview / clipboard history panel (B-602)', () => {
     expect(toggleHistoryPanel('previews', 'previews')).toBeNull();
     expect(toggleHistoryPanel('previews', 'clipboard')).toBe('clipboard');
     expect(toggleHistoryPanel('browse', 'clipboard')).toBe('clipboard');
+  });
+});
+
+describe('session workspace and main agent dock (B-1000)', () => {
+  const sessionLocation = (search: string, key = '1') => ({ pathname: '/session/s1', search, hash: '', key });
+
+  it('hides an open workspace on dock open, restores it on dock close, and gives a newly opened workspace priority', () => {
+    const board = sessionLocation('?panel=board');
+    const files = sessionLocation('?panel=browse', '2');
+    let dockOpen = false;
+    const visible = () => isSessionWorkspaceVisible(true, dockOpen, true);
+    expect(visible()).toBe(true);
+
+    dockOpen = true;
+    expect(didOpenSessionWorkspace(board, board)).toBe(false);
+    expect(visible()).toBe(false);
+    expect(readSessionPanel(new URLSearchParams(board.search).get('panel'))).toBe('board');
+
+    dockOpen = false;
+    expect(visible()).toBe(true);
+
+    dockOpen = true;
+    expect(visible()).toBe(false);
+    if (didOpenSessionWorkspace(board, files)) dockOpen = false;
+    expect(dockOpen).toBe(false);
+    expect(visible()).toBe(true);
+  });
+
+  it.each([
+    ['?panel=changes', '&review=1'],
+    ['?panel=browse', '&pinFile=%2Frepo%2FREADME.md'],
+  ])('reopens the workspace for a request on %s and ignores consumption', (search, intent) => {
+    const previous = sessionLocation(search);
+    const requested = sessionLocation(search + intent, '2');
+    expect(didOpenSessionWorkspace(previous, requested)).toBe(true);
+    expect(didOpenSessionWorkspace(requested, previous)).toBe(false);
+  });
+
+  it('handles changes to the target or re-opening the same tab and ignores unrelated query changes', () => {
+    const previous = sessionLocation('?panel=artifacts&art=one');
+    expect(didOpenSessionWorkspace(previous, sessionLocation('?panel=artifacts&art=two', '2'))).toBe(true);
+    expect(didOpenSessionWorkspace(previous, sessionLocation(previous.search, '2'))).toBe(true);
+    expect(didOpenSessionWorkspace(previous, sessionLocation(previous.search + '&other=1', '2'))).toBe(false);
+    expect(didOpenSessionWorkspace(previous, { ...previous, hash: '#anchor', key: '2' })).toBe(false);
+    expect(didOpenSessionWorkspace(previous, sessionLocation('', '2'))).toBe(false);
+    expect(isSessionWorkspaceVisible(true, true, false)).toBe(true);
   });
 });

@@ -3929,6 +3929,12 @@ export const zhHans: TranslationStructure = {
                 summary: '桌面保留侧栏及其折叠状态，对话和输入框在剩余空间内居中。',
                 briefing: '空间不足时，点页头「等你 N」从右侧打开汇报板，点抽屉外或按 Esc 关闭。',
             },
+            nov30e: {
+                title: '主 agent 和会话工作区可以直接切换',
+                summary: '会话右侧一次只显示一个面板。关掉主 agent 停靠栏，会恢复刚才打开的工作区。',
+                dock: '在主 agent 自己的会话里，快捷键和「交给主 agent」打开全屏对话，交接文字继续预填。',
+                briefing: '「去汇报板」直接打开主 agent 页。主 agent 发的待处理卡片只在「等你处理」里显示一次。',
+            },
             nov30: {
                 title: 'Codex 沙箱模式下的审批写明原因',
                 summary: '「沙箱内自动执行」下，Codex 联网或改工作区外的文件仍要你批准；模式说明里现在写明了这一点。',

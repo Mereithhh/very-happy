@@ -69,8 +69,10 @@ find; use `Ctrl+K` or the sidebar button there.
 | Switch visible sidebar rows 1–9 | `Command+1` … `Command+9` | `Ctrl+1` … `Ctrl+9` | Tap the row |
 | Saved prompt menu | `Command+.` | `Ctrl+.` | Prompt shortcut button |
 | Toggle notes | `Command+J` | `Ctrl+J` | Notes header button |
-| Open the main agent, toggle its temporary panel from a wide session, or go back from the main agent page | `Command+Shift+E` | `Ctrl+Shift+E` | Sidebar **Main agent** (full-screen page) |
+| Open the main agent, toggle its temporary panel from a wide ordinary session, or go back from the main agent page | `Command+Shift+E` | `Ctrl+Shift+E` | Sidebar **Main agent** (full-screen page) |
 | Ask the main agent from the palette | `Command+Enter` in `Command+K` | `Ctrl+Enter` in `Ctrl+K` | Palette row **Ask main agent** |
+
+From the main agent’s own session, the shortcut and **Ask main agent** open the full-page conversation. A docked main agent temporarily hides the session workspace. Close the dock to restore the workspace, or open a workspace tab to close the dock.
 | Edit current title/tags | `Command+R` | `Ctrl+R` | Row menu → Rename / Tags |
 | Go back | `Command+[` or `Alt+Left` outside editors | `Alt+Left` outside editors | Back button or left-edge swipe |
 | New terminal in installed PWA | `Command+N` | `Ctrl+N` outside editable/terminal input | New button |

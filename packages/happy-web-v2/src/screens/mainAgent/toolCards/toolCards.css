@@ -135,16 +135,6 @@
     color: var(--text-dim);
   }
 }
-@media (pointer: coarse) {
-  .ma-tc-link {
-    position: relative;
-  }
-  .ma-tc-link::after {
-    content: '';
-    position: absolute;
-    inset: -12px -6px;
-  }
-}
 .ma-tc-raw {
   border-top: var(--hairline) solid var(--line);
   padding-top: 4px;
