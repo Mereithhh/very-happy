@@ -3759,6 +3759,11 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            nov30f: {
+                title: 'Answer feedback for gateways set in Claude settings',
+                summary: 'Claude sessions whose model gateway is set in ~/.claude/settings.json now get 👍/👎 under each answer, like sessions using a Very Happy account. Requires CLI 0.2.236 or later; new sessions pick it up.',
+                why: 'When a session has no feedback buttons, the session info says why, for example that it does not go through the model gateway.',
+            },
             nov30a: {
                 title: 'A full page for the main agent and its briefing',
                 summary: 'Choose Main agent in the sidebar or command palette to open the full-page conversation. On phones, the session list opens the same page.',

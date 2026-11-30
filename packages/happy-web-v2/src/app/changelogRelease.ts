@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-11-30-claude-feedback-settings-gateway',
+    date: '2026-11-30',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.236',
+    titleKey: 'changelog.releases.nov30f.title',
+    summaryKey: 'changelog.releases.nov30f.summary',
+    itemKeys: ['changelog.releases.nov30f.why'],
+  },
+  {
     id: '2026-11-30-main-agent-panel-switching',
     date: '2026-11-30',
     buildVersion: __APP_VERSION__,

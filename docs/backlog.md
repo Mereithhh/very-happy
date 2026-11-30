@@ -24,6 +24,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1002 | Claude 会话的模型网关写在 `~/.claude/settings.json` 时也打标、出 👍/👎；没打标时日志与会话信息写明原因；管理员按会话导出每轮 request id（C-143） | bug | Owner 11-30（C-143：jojo 看不到反馈按钮） | doing | CLI 0.2.236 + server/Web；spec `specs/2026-11-model-feedback.md` §C-143 |
 | B-999 | 主 agent 全屏页自适应布局：保留桌面侧栏和折叠状态，窄时汇报板改用抽屉 | ux | Owner 11-30 | done | Web；按页面实际宽度换布局 |
 | B-998 | 开启归档确认时，切换对话后按一次 ⌘W 即显示带对话名称的确认框 | ux | Owner 11-30 | doing | 关闭确认时沿用 B-933 的两次按键保护。 |
 | B-1000 | 屏上只显示一个主 agent，会话右侧在停靠栏和工作区之间切换 | bug | Owner 11-30 | doing | Web |

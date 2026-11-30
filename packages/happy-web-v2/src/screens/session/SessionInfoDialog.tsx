@@ -12,13 +12,15 @@ import { useTranslation } from '@/i18n/useTranslation';
 import { relayRegionLabel } from './relayLabel';
 import './sessionOptionsDialog.css';
 
-export function SessionInfoDialog({ open, onOpenChange, agent, host, cwd, relay }: {
+export function SessionInfoDialog({ open, onOpenChange, agent, host, cwd, relay, feedbackOff }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     agent: string;
     host?: string;
     cwd?: string;
     relay: MachineRelayStatus;
+    /** C-143: why answers here have no 👍/👎. */
+    feedbackOff?: { label: string; text: string } | null;
 }) {
     const { t } = useTranslation();
     const unknown = t('status.unknown');
@@ -33,6 +35,7 @@ export function SessionInfoDialog({ open, onOpenChange, agent, host, cwd, relay 
                 <dt>{t('session.infoHost')}</dt><dd>{host || unknown}</dd>
                 <dt>{t('session.infoPath')}</dt><dd className="mono">{cwd || unknown}</dd>
                 <dt>{t('session.chat.relayRegion')}</dt><dd>{relayRegionLabel(relay, getServerUrl())} · {t(`relayBadge.${relay.state}`)}</dd>
+                {feedbackOff && <><dt>{feedbackOff.label}</dt><dd>{feedbackOff.text}</dd></>}
             </dl>
         </DialogContent></Dialog.Portal>
     </Dialog.Root>;
