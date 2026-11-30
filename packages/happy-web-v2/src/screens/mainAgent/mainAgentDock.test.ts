@@ -37,10 +37,10 @@ describe('main agent column rules (B-923)', () => {
     });
 
     it('persisted prefs parse defensively', () => {
-        expect(parseDockPrefs(null)).toEqual({ open: false, width: null });
-        expect(parseDockPrefs('{"open":true,"width":420}')).toEqual({ open: true, width: 420 });
-        expect(parseDockPrefs('{"open":"yes","width":99999}')).toEqual({ open: false, width: null });
-        expect(parseDockPrefs('nope')).toEqual({ open: false, width: null });
+        expect(parseDockPrefs(null)).toEqual({ width: null });
+        expect(parseDockPrefs('{"open":true,"width":420}')).toEqual({ width: 420 });
+        expect(parseDockPrefs('{"open":"yes","width":99999}')).toEqual({ width: null });
+        expect(parseDockPrefs('nope')).toEqual({ width: null });
     });
 
     it('with the notes dock in the row: column narrows first, then notes, then notes yields (1280 / 1440 / 1920)', () => {

@@ -1,0 +1,49 @@
+.sb-main-agent-row,
+.sb-ma-status-row {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.sb-main-agent-row {
+  margin: 0 var(--sp-2) var(--sp-1);
+  border-radius: var(--r-sm);
+}
+
+.sb-main-agent-row .sb-main-agent,
+.sb-ma-status-row .sb-ma-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
+.sb-ma-status-name {
+  white-space: nowrap;
+}
+
+.sb-ma-waiting-entry {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 0 var(--sp-1);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sb-ma-waiting-entry:hover {
+    background: var(--fill-hover);
+  }
+}
+
+@media (pointer: coarse) {
+  .sb-ma-waiting-entry {
+    min-height: 44px;
+  }
+}

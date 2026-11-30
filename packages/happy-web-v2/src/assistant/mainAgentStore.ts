@@ -5,7 +5,7 @@
  *  - the account pointer `vh.main-agent.v1` (daemon writes it on spawn; the
  *    web writes it only when the user enables / moves the main agent);
  *  - the config `vh.main-agent-config.v1` (settings page);
- *  - the desktop column (B-923): open + width, persisted per device; an open
+ *  - the desktop column (B-923): temporarily open, with width persisted per device; an open
  *    request counter (the shell decides: dock it, or route to /main-agent);
  *    whether this window can dock it right now; a pending draft (⌘K hands a
  *    question over).
@@ -31,6 +31,7 @@ import {
     type MainAgentConfig,
     type MainAgentPointer,
 } from './mainAgent';
+import type { MainAgentOpenTarget } from '@/screens/mainAgent/mainAgentNavigation';
 import { readDockPrefs, writeDockPrefs } from '@/screens/mainAgent/mainAgentDock';
 import { formatAskText, normalizeRefs, type AskMainAgentRequest, type MainAgentRef } from './askMainAgent';
 
@@ -50,7 +51,7 @@ interface MainAgentStoreState {
     config: MainAgentConfig;
     configRaw: unknown;
     configVersion: number;
-    /** B-923: the desktop column is open (persisted; shown only while `dockAvailable`) */
+    /** B-923: the temporary desktop column is open (shown only while `dockAvailable`) */
     dockOpen: boolean;
     /** B-923: the user's column width (persisted; null = default) */
     dockWidth: number | null;
@@ -58,6 +59,7 @@ interface MainAgentStoreState {
     dockAvailable: boolean;
     /** B-923: bumped by openMainAgent — the shell docks the column or routes to the page */
     openRequest: number;
+    openTarget: MainAgentOpenTarget;
     /** text to put in (or send from) the composer when the main agent opens; `refs` = what a B-990 hand-over is about */
     pendingDraft: PendingDraft | null;
     /** B-923: the composer's unsent text — outlives the column (hide / narrow window) and is shared with the /main-agent page */
@@ -86,31 +88,29 @@ const dockPrefs = readDockPrefs();
 
 export const useMainAgentStore = create<MainAgentStoreState>((set, get) => ({
     ...initial,
-    dockOpen: dockPrefs.open,
+    dockOpen: false,
     dockWidth: dockPrefs.width,
     dockAvailable: false,
     openRequest: 0,
-    setDockOpen: (open) => {
-        set({ dockOpen: open });
-        writeDockPrefs({ open, width: get().dockWidth });
-    },
+    openTarget: 'page',
+    setDockOpen: (dockOpen) => set({ dockOpen }),
     setComposerDraft: (text) => set({ composerDraft: text }),
     setDockWidth: (width) => {
         set({ dockWidth: width });
-        writeDockPrefs({ open: get().dockOpen, width });
+        writeDockPrefs({ width });
     },
     takePendingDraft: () => {
         const d = get().pendingDraft;
         if (d) set({ pendingDraft: null });
         return d;
     },
-    // per-account state only: the column's open / width are this device's layout
-    reset: () => set({ ...initial }),
+    // The column width is this device's preference.
+    reset: () => set({ ...initial, dockOpen: false }),
 }));
 
-/** Open the main agent: the desktop column when this window can dock it, else the /main-agent page (MainAgentHost routes). */
-export function openMainAgent(draft?: PendingDraft) {
-    useMainAgentStore.setState((s) => ({ openRequest: s.openRequest + 1, ...(draft ? { pendingDraft: draft } : {}) }));
+/** Open the main agent page or explicitly request the temporary dock or waiting list. */
+export function openMainAgent(draft?: PendingDraft, openTarget: MainAgentOpenTarget = 'page') {
+    useMainAgentStore.setState((s) => ({ openRequest: s.openRequest + 1, openTarget, ...(draft ? { pendingDraft: draft } : {}) }));
 }
 
 /**
@@ -120,21 +120,10 @@ export function openMainAgent(draft?: PendingDraft) {
  * and keeps the draft until the conversation starts. `lang` = the caller's UI
  * language (useTranslation) — the store stays free of the i18n runtime.
  */
-export function askMainAgent(req: AskMainAgentRequest, lang: string): PendingDraft {
+export function askMainAgent(req: AskMainAgentRequest, lang: string, target: 'temporary' | 'page' = 'temporary'): PendingDraft {
     const draft: PendingDraft = { text: formatAskText(req, lang), send: false, refs: normalizeRefs(req.refs) };
-    openMainAgent(draft);
+    openMainAgent(draft, target);
     return draft;
-}
-
-/** Sidebar entry / ⌘K / ⌘⇧E: close the docked column when it is showing, open the main agent otherwise. */
-export function toggleMainAgent() {
-    const st = useMainAgentStore.getState();
-    if (mainAgentDockShowing(st)) st.setDockOpen(false);
-    else openMainAgent();
-}
-
-export function mainAgentDockShowing(st: Pick<MainAgentStoreState, 'dockOpen' | 'dockAvailable'>): boolean {
-    return st.dockOpen && st.dockAvailable;
 }
 
 export async function refreshMainAgentPointer(creds: AuthCredentials): Promise<void> {

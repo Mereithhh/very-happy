@@ -94,6 +94,26 @@ export async function resolveItem(item: AttentionItem, copy: BoardCopy): Promise
 
 export async function followUp(item: AttentionItem, copy: BoardCopy): Promise<void> {
     quoteMessage(item.sessionId, followUpQuote(item, copy.followUpPrefix));
+    await reopenForFollowUp(item, copy);
+}
+
+/** Send a quoted reply directly from the full-page main agent's briefing. */
+export async function replyToBoardItem(item: AttentionItem, text: string, copy: BoardCopy): Promise<boolean> {
+    try {
+        const quote = followUpQuote(item, copy.followUpPrefix).split('\n').map((line) => `> ${line}`).join('\n');
+        const receipt = await sync.sendMessage(item.sessionId, `${quote}\n\n${text}`, { source: 'chat' });
+        if (!receipt) throw new Error('Reply did not enter the outbox');
+    } catch {
+        toast.error(copy.actionFailed);
+        return false;
+    }
+    // The reply already entered the outbox. A failed reopen is surfaced on
+    // its own, so retrying the reply cannot accidentally send it twice.
+    await reopenForFollowUp(item, copy);
+    return true;
+}
+
+async function reopenForFollowUp(item: AttentionItem, copy: BoardCopy): Promise<void> {
     if (isAttentionActive(item.state)) return;
     try {
         const { item: next } = await respondToAttentionItem(item.id, { action: 'reopen' });

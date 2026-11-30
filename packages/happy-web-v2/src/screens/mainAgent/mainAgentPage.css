@@ -1,0 +1,218 @@
+.ma-home-page {
+  position: relative;
+  min-width: 0;
+  height: 100%;
+  padding-inline: 0;
+}
+
+.ma-home-conversation {
+  flex: 1 1 auto;
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ma-home-conversation-inner {
+  width: min(100%, 760px);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ma-home-inbox {
+  flex: 0 0 360px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: var(--bg-0);
+}
+
+.ma-inbox-dialog {
+  position: absolute;
+  z-index: 50;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-0);
+}
+
+.ma-inbox-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-height: 44px;
+  padding: var(--sa-t) var(--sp-2) 0 var(--sp-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.ma-inbox-heading {
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-14);
+  font-weight: 600;
+}
+
+.ma-inbox-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--sp-3) var(--sp-4) calc(var(--sp-4) + var(--sa-b));
+}
+
+.ma-inbox-group + .ma-inbox-group {
+  margin-top: var(--sp-5);
+}
+
+.ma-inbox-group > .ma-inbox-heading {
+  margin-bottom: var(--sp-2);
+}
+
+.ma-inbox-empty {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--fs-13);
+}
+
+.ma-inbox-card {
+  min-width: 0;
+}
+
+.ma-inbox-card .brf-status {
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ma-inbox-card .brf-body,
+.ma-inbox-card .brf-opt-detail,
+.ma-inbox-card .brf-ans {
+  overflow-wrap: anywhere;
+}
+
+.ma-inbox-card .brf-link {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ma-inbox-source,
+.ma-inbox-closed > summary,
+.ma-inbox-control,
+.ma-inbox-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 32px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+
+.ma-inbox-source {
+  max-width: 100%;
+  padding-inline: var(--sp-2);
+  text-decoration: none;
+}
+
+.ma-inbox-source span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ma-inbox-source svg,
+.ma-inbox-control svg {
+  flex: none;
+}
+
+.ma-inbox-control {
+  padding: 0 var(--sp-2);
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.ma-inbox-icon {
+  justify-content: center;
+  width: 36px;
+  flex: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ma-inbox-source:hover,
+  .ma-inbox-control:not(:disabled):hover,
+  .ma-inbox-icon:hover,
+  .ma-inbox-closed > summary:hover {
+    background: var(--fill-hover);
+  }
+}
+
+.ma-inbox-closed > summary {
+  padding: 0 var(--sp-2);
+}
+
+
+.ma-inbox-reply {
+  margin-top: var(--sp-2);
+}
+
+.ma-inbox-reply blockquote {
+  margin: 0 0 var(--sp-2);
+  padding-inline-start: var(--sp-2);
+  border-inline-start: 2px solid var(--line-2);
+  color: var(--text-dim);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ma-inbox-reply textarea {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--sp-2);
+  resize: vertical;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--fill-soft);
+  color: var(--text);
+  font: inherit;
+}
+
+.ma-inbox-reply textarea:focus {
+  background: var(--fill-selected);
+}
+
+.ma-inbox-reply > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-1);
+  margin-top: var(--sp-1);
+}
+
+@media (pointer: coarse) {
+  .ma-inbox-source,
+  .ma-inbox-closed > summary,
+  .ma-inbox-control,
+  .ma-inbox-icon,
+  .ma-inbox-card button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .ma-inbox-reply textarea {
+    font-size: max(16px, var(--fs-13));
+  }
+}

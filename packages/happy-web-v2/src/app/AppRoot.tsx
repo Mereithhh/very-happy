@@ -435,8 +435,8 @@ export const appRoutes: RouteObject[] = [{ errorElement: <RouteError />, childre
             { path: 'issues/external', element: <Lazy><ExternalTodosRoute /></Lazy> },
             { path: 'issues/:key', element: <Lazy><IssueDetailScreen /></Lazy> },
             { path: 'people', element: <Lazy><PeopleScreen /></Lazy> },
-            // B-916a: the main agent full screen (phones; desktop opens the drawer)
-            { path: 'main-agent', element: <Lazy><MainAgentPage /></Lazy> },
+            // B-996: the full-page main agent conversation and briefing board.
+            { path: 'main-agent', element: <Lazy><MainAgentPage rootPath="/dev/device" /></Lazy> },
             { path: 'notes', element: <Lazy><NotesScreen /></Lazy> },
             { path: 'board', element: <Lazy><TaskBoardScreen /></Lazy> },
             { path: 'help', element: <HelpScreen /> },
@@ -523,7 +523,7 @@ export const appRoutes: RouteObject[] = [{ errorElement: <RouteError />, childre
             { path: 'automations/:id/edit', element: <Lazy><AutomationFormScreen /></Lazy> },
             { path: 'board/automations', element: <Navigate to="/automations" replace /> },
             { path: 'board/automations/:id', element: <LegacyAutomationRedirect /> },
-            // B-916a: the main agent full screen (phones; desktop opens the drawer)
+            // B-996: the full-page main agent conversation and briefing board.
             { path: 'main-agent', element: <Lazy><MainAgentPage /></Lazy> },
             { path: 'notes', element: <Lazy><NotesScreen /></Lazy> },
             { path: 'artifacts', element: <Lazy><ArtifactsScreen /></Lazy> },
