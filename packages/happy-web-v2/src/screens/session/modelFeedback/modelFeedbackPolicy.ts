@@ -7,9 +7,9 @@ export type ModelFeedbackRating = 'up' | 'down';
 export type ModelFeedbackConfigView = { modelFeedback?: { enabled: boolean; scope: 'tagged' | 'all' } | null } | null;
 
 /** Pure: whether this answer gets the buttons. */
-export function showsModelFeedback(config: ModelFeedbackConfigView, message: Pick<AgentTextMessage, 'turnId' | 'modelRequestIds'>): boolean {
+export function showsModelFeedback(config: ModelFeedbackConfigView, message: Pick<AgentTextMessage, 'turnId' | 'modelRequestIds' | 'isTurnAnswer'>): boolean {
     const fb = config?.modelFeedback;
-    if (!fb?.enabled || !message.turnId) return false;
+    if (!fb?.enabled || !message.turnId || !message.isTurnAnswer) return false;
     return fb.scope === 'all' || (message.modelRequestIds?.length ?? 0) > 0;
 }
 

@@ -762,13 +762,14 @@ function normalizeSessionEnvelope(
 
     if (envelope.ev.t === 'turn-end') {
         const ev = envelope.ev;
-        const hasMeta = typeof ev.costUsd === 'number'
+        const rootTurn = envelope.role === 'agent' && !envelope.subagent ? envelope.turn : undefined;
+        const hasMeta = !!rootTurn || typeof ev.costUsd === 'number'
             || typeof ev.durationMs === 'number'
             || typeof ev.numTurns === 'number'
             || ev.usage !== undefined
             || (ev.modelRequestIds?.length ?? 0) > 0;
         const turnMeta = hasMeta ? {
-            ...(envelope.turn ? { turnId: envelope.turn } : {}),
+            ...(rootTurn ? { turnId: rootTurn } : {}),
             ...(ev.modelRequestIds?.length ? { modelRequestIds: ev.modelRequestIds } : {}),
             ...(typeof ev.costUsd === 'number' ? { costUsd: ev.costUsd } : {}),
             ...(typeof ev.durationMs === 'number' ? { totalDurationMs: ev.durationMs } : {}),

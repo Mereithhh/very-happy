@@ -3916,6 +3916,10 @@ export const zhHans: TranslationStructure = {
                 title: 'Codex 回答的评分按当轮模型记录',
                 summary: '使用 CLI 0.2.237 及以上版本新建 Codex 会话后，即使中途切换模型，给之前的回答评分也会记在当轮使用的模型下。',
             },
+            dec01a: {
+                title: '可以给对话里的旧回答评分',
+                summary: '新一轮结束后，之前各轮支持评分的最终回答仍会保留反馈按钮。',
+            },
             nov30f: {
                 title: 'Claude 设置里配的网关也能给回答点反馈',
                 summary: '模型网关写在 ~/.claude/settings.json 里的 Claude 会话，回答下也会出现 👍/👎，和用 Very Happy 账号的会话一样。需要 CLI 0.2.236 及以上，新开的会话生效。',

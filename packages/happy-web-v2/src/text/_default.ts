@@ -3767,6 +3767,10 @@ export const en = {
                 title: 'Codex ratings keep the model for each answer',
                 summary: 'With CLI 0.2.237 or later, rating an earlier Codex answer keeps the model used for that turn, even after you switch models.',
             },
+            dec01a: {
+                title: 'Rate earlier answers in a conversation',
+                summary: 'When the next turn finishes, the feedback buttons stay available on each earlier final answer that accepts ratings.',
+            },
             nov30f: {
                 title: 'Answer feedback for gateways set in Claude settings',
                 summary: 'Claude sessions whose model gateway is set in ~/.claude/settings.json now get 👍/👎 under each answer, like sessions using a Very Happy account. Requires CLI 0.2.236 or later; new sessions pick it up.',
