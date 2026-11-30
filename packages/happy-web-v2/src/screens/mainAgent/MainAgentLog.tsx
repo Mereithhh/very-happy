@@ -111,64 +111,66 @@ export function MainAgentLog({
     const shownApprovals = new Set<string>();
 
     return (
-        <div
-            className="ma-log"
-            role="log"
-            aria-live="polite"
-            ref={log}
-            onScroll={(event) => {
-                const el = event.currentTarget;
-                follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-            }}
-        >
-            <div className="ma-log-content" ref={content}>
-                {!isLoaded && <div className="ma-center"><Spinner size={18} /></div>}
-                {isLoaded && transcript.length === 0 && !canPage && empty}
-                {canPage && <Button className="ma-earlier" variant="ghost" size="sm" loading={isLoadingOlder} onClick={() => void earlier()}>
-                    {copy.earlier}
-                </Button>}
-                {rows.map((row, index) => {
-                    if (row.type === 'noop-wakes') {
-                        const last = row.wakes[row.wakes.length - 1].wake;
+        <>
+            <div
+                className="ma-log"
+                role="log"
+                aria-live="polite"
+                ref={log}
+                onScroll={(event) => {
+                    const el = event.currentTarget;
+                    follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+                }}
+            >
+                <div className="ma-log-content" ref={content}>
+                    {!isLoaded && <div className="ma-center"><Spinner size={18} /></div>}
+                    {isLoaded && transcript.length === 0 && !canPage && empty}
+                    {canPage && <Button className="ma-earlier" variant="ghost" size="sm" loading={isLoadingOlder} onClick={() => void earlier()}>
+                        {copy.earlier}
+                    </Button>}
+                    {rows.map((row, index) => {
+                        if (row.type === 'noop-wakes') {
+                            const last = row.wakes[row.wakes.length - 1].wake;
+                            return <div key={row.key} className="ma-turn">
+                                {dateSeparator(row.wakes[0].wake.createdAt)}
+                                <MainAgentMessageTime createdAt={last.createdAt}>
+                                    <NoopWakeFold showTime={false} wakes={row.wakes.map((w) => ({
+                                        id: w.wake.id, count: w.count,
+                                        body: [message(w.wake, true), ...w.turn.filter((e) => e.role === 'assistant').map((e) => message(e))],
+                                    }))} />
+                                </MainAgentMessageTime>
+                            </div>;
+                        }
+                        const last = index === rows.length - 1;
+                        const entries = focusTurn(row.entries, { copy, toolCopy, live: last && live, latestFailure: last ? latestFailure : null });
                         return <div key={row.key} className="ma-turn">
-                            {dateSeparator(row.wakes[0].wake.createdAt)}
-                            <MainAgentMessageTime createdAt={last.createdAt}>
-                                <NoopWakeFold showTime={false} wakes={row.wakes.map((w) => ({
-                                    id: w.wake.id, count: w.count,
-                                    body: [message(w.wake, true), ...w.turn.filter((e) => e.role === 'assistant').map((e) => message(e))],
-                                }))} />
-                            </MainAgentMessageTime>
-                        </div>;
-                    }
-                    const last = index === rows.length - 1;
-                    const entries = focusTurn(row.entries, { copy, toolCopy, live: last && live, latestFailure: last ? latestFailure : null });
-                    return <div key={row.key} className="ma-turn">
-                        {entries.map((item) => {
-                            if (item.type === 'failure') {
-                                const label = copy.stepFailed(item.reason);
-                                return <Fragment key={item.id}>
-                                    {dateSeparator(item.createdAt)}
-                                    <p className="ma-step-failed" title={label}>{label}</p>
+                            {entries.map((item) => {
+                                if (item.type === 'failure') {
+                                    const label = copy.stepFailed(item.reason);
+                                    return <Fragment key={item.id}>
+                                        {dateSeparator(item.createdAt)}
+                                        <p className="ma-step-failed" title={label}>{label}</p>
+                                    </Fragment>;
+                                }
+                                const { entry } = item;
+                                if (item.type === 'approval') {
+                                    const id = item.card.boardItemId!;
+                                    if (shownApprovals.has(id)) return null;
+                                    shownApprovals.add(id);
+                                    return <MainAgentToolCard key={entry.id} view={item.card} mainAgentSessionId={sessionId} decisionOnly />;
+                                }
+                                return <Fragment key={entry.id}>
+                                    {dateSeparator(entry.createdAt)}
+                                    {message(entry)}
                                 </Fragment>;
-                            }
-                            const { entry } = item;
-                            if (item.type === 'approval') {
-                                const id = item.card.boardItemId!;
-                                if (shownApprovals.has(id)) return null;
-                                shownApprovals.add(id);
-                                return <MainAgentToolCard key={entry.id} view={item.card} mainAgentSessionId={sessionId} decisionOnly />;
-                            }
-                            return <Fragment key={entry.id}>
-                                {dateSeparator(entry.createdAt)}
-                                {message(entry)}
-                            </Fragment>;
-                        })}
-                    </div>;
-                })}
-                {live && <div className="ma-thinking" role="status">
-                    <Spinner size={14} /> {copy.processing(processingStep(turns.at(-1) ?? [], copy, toolCopy))}
-                </div>}
+                            })}
+                        </div>;
+                    })}
+                </div>
             </div>
-        </div>
+            {live && <div className="ma-thinking" role="status">
+                <Spinner size={14} /> {copy.processing(processingStep(turns.at(-1) ?? [], copy, toolCopy))}
+            </div>}
+        </>
     );
 }

@@ -366,8 +366,13 @@
 }
 .ma-thinking {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-4);
+}
+.ma-panel[data-variant='dock'] .ma-thinking {
+  padding-inline: var(--sp-3);
 }
 
 .ma-composer {

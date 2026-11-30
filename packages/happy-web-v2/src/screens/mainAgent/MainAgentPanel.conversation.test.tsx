@@ -119,10 +119,12 @@ describe('main agent conversation', () => {
 
     it('replaces running tools with one localized step at the bottom', async () => {
         const log = await render({ live: true });
-        const lines = log.querySelectorAll('.ma-thinking');
+        const lines = host.querySelectorAll('.ma-thinking');
         expect(lines).toHaveLength(1);
         expect(lines[0].textContent).toBe(' 正在处理 · 派活给团队');
-        expect(lines[0].previousElementSibling?.textContent).toContain('再确认一下文档组的状态。');
+        expect(lines[0].previousElementSibling).toBe(log);
+        expect(lines[0].nextElementSibling?.className).toBe('ma-composer');
+        expect(log.textContent).toContain('再确认一下文档组的状态。');
         expect(log.querySelector('[data-status="running"]')).toBeNull();
     });
 
