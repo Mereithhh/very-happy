@@ -1335,6 +1335,7 @@ export const zhHans: TranslationStructure = {
                 customEntry: '输入模型名…',
                 customPlaceholder: '例如 gpt-6.1-sol 或 claude-fable-5-1',
                 customUse: '使用',
+                accountCustomHint: '填这个账号的网关支持的任意模型名。会话会原地重启到该模型，模型名也会加进账号的模型列表。',
                 customHint: '只对本会话生效；上游拒绝时会在对话里显示错误。',
                 customRecent: '手动输入',
                 customErrors: {
@@ -3092,6 +3093,9 @@ export const zhHans: TranslationStructure = {
         defaultRow: '这台机器的新会话默认用',
         setDefault: '设为默认',
         rename: '重命名',
+        editModels: '编辑模型',
+        editModelsPrompt: '模型名，逗号或换行分隔；第一个是新会话的默认模型。',
+        editModelsInvalid: '请填 1–50 个模型名（字母、数字和 . _ - : / @）。',
         renamePrompt: '账号名称',
         test: '测试',
         testOk: ({ label }: { label: string }) => `${label}：连接正常`,
@@ -3911,6 +3915,11 @@ export const zhHans: TranslationStructure = {
                 summary: 'Claude 会话的模型列表里新增 Kimi K3.1 Pro 和 DeepSeek V4.1 Flash，不用再手动填自定义模型。',
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
+            },
+            dec01c: {
+                title: 'API 账号也能直接输入模型名',
+                summary: '用「API URL + key」账号的会话，模型选择器里也有「输入模型名…」，和本机登录的会话一样。填上新模型名，会话就切到这个模型。需要 CLI 0.2.237。',
+                list: '输入过的模型会加进账号的模型列表。在 设置 → 模型 → 账号的 ⋯ →「编辑模型」可以改列表，第一个是新会话的默认模型。',
             },
             dec01: {
                 title: 'Codex 回答的评分按当轮模型记录',

@@ -37,6 +37,8 @@ export const AGENT_PROFILE_RPC = {
     remove: 'agent-profile-remove',
     setDefault: 'agent-profile-set-default',
     bind: 'agent-profile-bind',
+    /** B-1005: replace an API account's model list (feature `account-models`). */
+    setModels: 'agent-profile-set-models',
 } as const;
 
 /**
@@ -352,6 +354,19 @@ export function readSessionAgentProfile(value: unknown): SessionAgentProfile | n
 export const AGENT_PROFILE_FEATURE_LAUNCH = 'launch-accounts';
 /** B-957: `dsh-api` accounts take an optional `baseUrl` (DEEPSEEK_BASE_URL for the dsh child). */
 export const AGENT_PROFILE_FEATURE_DSH_BASE_URL = 'dsh-base-url';
+/**
+ * B-1005: an API account takes any model name — `agent-profile-bind` accepts a
+ * model outside the account's list (and adds it to the list), and
+ * `agent-profile-set-models` edits the list.
+ */
+export const AGENT_PROFILE_FEATURE_ACCOUNT_MODELS = 'account-models';
+/** B-1005: model names an account may list (same shape the pickers accept). */
+export const ACCOUNT_MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:\/@-]*(\[1m\])?$/;
+export const ACCOUNT_MODEL_MAX_LENGTH = 128;
+export const ACCOUNT_MODELS_MAX = 50;
+export function accountModelNameOk(name: string): boolean {
+    return name.length > 0 && name.length <= ACCOUNT_MODEL_MAX_LENGTH && ACCOUNT_MODEL_NAME.test(name) && name !== 'latest' && name !== 'default';
+}
 
 /**
  * An account picked for a project / team / automation, as stored on the

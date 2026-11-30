@@ -36,4 +36,5 @@ export function registerAgentProfileHandlers(rpc: Pick<RpcHandlerManager, 'regis
     on(AGENT_PROFILE_RPC.remove, (p) => service.remove(p.accountId, p.force));
     on(AGENT_PROFILE_RPC.setDefault, (p) => service.setDefault(p.agent, p.accountId === undefined ? null : p.accountId));
     on(AGENT_PROFILE_RPC.bind, (p) => service.bind(p));
+    on(AGENT_PROFILE_RPC.setModels, (p) => ({ account: service.setModels(p.accountId, p.models) }));
 }

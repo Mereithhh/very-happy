@@ -104,6 +104,10 @@ export const agentProfileTest = (machineId: string, accountId: string) =>
 export const agentProfileRename = (machineId: string, accountId: string, label: string) =>
     call<AgentProfileSummary>(machineId, AGENT_PROFILE_RPC.rename, { accountId, label }, readAccount);
 
+/** B-1005: replace an API account's model list (daemon feature `account-models`). */
+export const agentProfileSetModels = (machineId: string, accountId: string, models: string[]) =>
+    call<AgentProfileSummary>(machineId, AGENT_PROFILE_RPC.setModels, { accountId, models }, readAccount);
+
 export const agentProfileRemove = (machineId: string, accountId: string, force = false) =>
     call<true>(machineId, AGENT_PROFILE_RPC.remove, { accountId, ...(force ? { force: true } : {}) }, (obj) => (obj.removed === true ? true : null));
 

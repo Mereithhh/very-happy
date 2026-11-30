@@ -20,8 +20,7 @@ import {
     resolveSpawnAccount,
     sessionSupportsAgentProfiles,
     spawnAgentProfileParam,
-    type AgentProfileSummary,
-} from './agentProfiles';
+    type AgentProfileSummary, checkAccountModelName, machineTakesAnyAccountModel, parseAccountModelsEdit } from './agentProfiles';
 
 const NOW = 1_800_000_000_000;
 const sub = (over: Partial<AgentProfileSummary> = {}): AgentProfileSummary => ({ id: 'a1', label: 'Org A', agent: 'claude', kind: 'claude-subscription', status: 'ok', ...over });
@@ -230,5 +229,31 @@ describe('B-850c2 Codex (wire v3)', () => {
         expect(codexProviderAddFields({ ...base, provider: null })).toBeNull(); // neither provider nor URL
         expect(codexProviderAddFields({ ...base, baseUrl: 'ftp://x' })).toBeNull();
         expect(codexProviderAddFields({ ...base, label: '  ' })).toBeNull();
+    });
+});
+
+describe('B-1005 any model on an API account', () => {
+    it('feature gate', () => {
+        expect(machineTakesAnyAccountModel({ features: ['launch-accounts', 'account-models'] })).toBe(true);
+        expect(machineTakesAnyAccountModel({ features: ['launch-accounts'] })).toBe(false);
+        expect(machineTakesAnyAccountModel(null)).toBe(false);
+    });
+    it('typed name: gateway names (with / and @) pass; sentinels and junk do not', () => {
+        expect(checkAccountModelName(' team-model-v2-fp8 ')).toEqual({ ok: true, value: 'team-model-v2-fp8' });
+        expect(checkAccountModelName('org/model@v2')).toEqual({ ok: true, value: 'org/model@v2' });
+        expect(checkAccountModelName('')).toEqual({ ok: false, reason: 'empty' });
+        expect(checkAccountModelName('latest')).toEqual({ ok: false, reason: 'reserved' });
+        expect(checkAccountModelName('a b')).toEqual({ ok: false, reason: 'chars' });
+    });
+    it('edit field: comma or line separated, deduped; any bad name rejects the whole edit', () => {
+        expect(parseAccountModelsEdit('a7b, kimi\nkimi')).toEqual(['a7b', 'kimi']);
+        expect(parseAccountModelsEdit('a7b, bad name')).toBeNull();
+        expect(parseAccountModelsEdit('  ')).toBeNull();
+    });
+    it('the session picker offers 「输入模型名」 for an API account only when the daemon takes any model', async () => {
+        const { readFileSync } = await import('node:fs');
+        const src = readFileSync(new URL('../screens/session/AgentInput.tsx', import.meta.url), 'utf8');
+        expect(src).toContain('customModel={apiModelOptions && apiAccount?.account && machineTakesAnyAccountModel(accountFacts?.state ?? null) ? {');
+        expect(src).toContain('const result = checkAccountModelName(raw);');
     });
 });

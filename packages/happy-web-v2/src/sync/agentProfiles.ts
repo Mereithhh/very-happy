@@ -14,7 +14,9 @@ import { z } from 'zod';
 import {
     AGENT_PROFILE_RPC,
     AGENT_PROFILE_SESSION_CAPABILITY,
+    AGENT_PROFILE_FEATURE_ACCOUNT_MODELS,
     AGENT_PROFILE_FEATURE_DSH_BASE_URL,
+    accountModelNameOk,
     AGENT_PROFILE_FEATURE_LAUNCH,
     AgentProfileSummarySchema,
     isGlobalAgentProfile,
@@ -422,6 +424,26 @@ export function dshAddFields(input: { label: string; baseUrl: string; withBaseUr
 /** B-957: does this daemon keep a DeepSeek account's Base URL? (An older one silently drops it.) */
 export function machineTakesDshBaseUrl(state: Pick<AgentProfilesState, 'features'> | null): boolean {
     return !!state && state.features.includes(AGENT_PROFILE_FEATURE_DSH_BASE_URL);
+}
+
+/** B-1005: does this daemon let an API account run any typed model, and edit its model list? */
+export function machineTakesAnyAccountModel(state: Pick<AgentProfilesState, 'features'> | null): boolean {
+    return !!state && state.features.includes(AGENT_PROFILE_FEATURE_ACCOUNT_MODELS);
+}
+
+/** B-1005: a model name typed for an API account (the gateway decides what exists; names may contain `/`). */
+export function checkAccountModelName(raw: string): { ok: true; value: string } | { ok: false; reason: 'empty' | 'tooLong' | 'chars' | 'reserved' } {
+    const value = raw.trim();
+    if (!value) return { ok: false, reason: 'empty' };
+    if (value === 'latest' || value === 'default') return { ok: false, reason: 'reserved' };
+    if (value.length > 128) return { ok: false, reason: 'tooLong' };
+    return accountModelNameOk(value) ? { ok: true, value } : { ok: false, reason: 'chars' };
+}
+
+/** B-1005: the model list edit field → names (one per line or comma-separated); null when any is invalid or none. */
+export function parseAccountModelsEdit(text: string): string[] | null {
+    const list = parseModelList(text);
+    return list.length > 0 && list.length <= 50 && list.every((m) => accountModelNameOk(m)) ? list : null;
 }
 
 /** B-957: the last check failed on the account's own address (404, not an API, no connection), not the key. */
