@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from 'react';
+import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -59,7 +59,16 @@ function Location() {
     return <div data-path={useLocation().pathname} />;
 }
 
-async function render({ history = 0, live = false, remoteHistory = false, blocked = false, variant = 'dock' as 'dock' | 'page' } = {}) {
+async function render({
+    history = 0, live = false, remoteHistory = false, blocked = false, variant = 'dock', headerAction,
+}: {
+    history?: number;
+    live?: boolean;
+    remoteHistory?: boolean;
+    blocked?: boolean;
+    variant?: 'dock' | 'page';
+    headerAction?: ReactNode;
+} = {}) {
     const frames = mainAgentTranscriptFixture({ history, live, blocked });
     const current = { ...session, thinking: live };
     const state: MainAgentState = { kind: 'ready', session: current, machine: null, offline: false, viaPointer: true };
@@ -72,7 +81,7 @@ async function render({ history = 0, live = false, remoteHistory = false, blocke
         storage.applyMessagesLoaded(session.id);
         storage.applyOlderMessagesPagination(session.id, { hasMore: remoteHistory });
         useAttentionStore.setState({ disabled: false, bySession: { [session.id]: [approval] } });
-        root.render(<MemoryRouter><MainAgentPanel state={state} variant={variant} onClose={() => {}} /><Location /></MemoryRouter>);
+        root.render(<MemoryRouter><MainAgentPanel state={state} variant={variant} onClose={() => {}} headerAction={headerAction} /><Location /></MemoryRouter>);
     });
     return host.querySelector('.ma-log')!;
 }
@@ -163,6 +172,14 @@ describe('main agent conversation', () => {
         expect(full.textContent).toBe('全屏打开');
         await act(async () => full.click());
         expect(host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('/main-agent');
+    });
+
+    it.each(['dock', 'page'] as const)('puts the optional header action first in the %s header', async (variant) => {
+        await render({ variant, headerAction: <button type="button" data-extra-action>等你 3</button> });
+        const actions = host.querySelector('.ma-head-actions')!;
+        expect(actions.firstElementChild?.textContent).toBe('等你 3');
+        await render({ variant });
+        expect(actions.querySelector('[data-extra-action]')).toBeNull();
     });
 
     it('leaves ordinary-session tools and the full system prompt card available', async () => {

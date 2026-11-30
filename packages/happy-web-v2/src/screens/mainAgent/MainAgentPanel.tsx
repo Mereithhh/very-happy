@@ -10,7 +10,7 @@
  * ready (transcript + composer; offline machine → message queues).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Bot, ExternalLink, Maximize2, MoreHorizontal, PanelRightClose, RotateCcw, SendHorizontal, Server, Settings } from 'lucide-react';
 import { ActionDropdownMenu, Button, Spinner, StatusDot, type MenuItemDef } from '@/ui';
@@ -37,10 +37,11 @@ import { MainAgentVoiceButton } from './MainAgentVoiceButton';
 import { mergeTranscript } from './mainAgentVoice';
 import './mainAgent.css';
 
-export function MainAgentPanel({ state, variant, onClose }: {
+export function MainAgentPanel({ state, variant, onClose, headerAction }: {
     state: MainAgentState;
     variant: 'dock' | 'page';
     onClose: () => void;
+    headerAction?: ReactNode;
 }) {
     const { lang } = useTranslation();
     const copy = mainAgentCopy(lang);
@@ -91,6 +92,7 @@ export function MainAgentPanel({ state, variant, onClose }: {
                     )}
                 </div>
                 <div className="ma-head-actions">
+                    {headerAction}
                     {variant === 'dock' && (
                         <Link className="ma-icon-btn ma-fullscreen" to="/main-agent">
                             <Maximize2 size={14} aria-hidden />
