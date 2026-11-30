@@ -7,6 +7,7 @@ import { Bot, Info, Moon, LogOut } from 'lucide-react';
 import { mainAgentCopy } from '@/assistant/mainAgentCopy';
 import { askMainAgent } from '@/assistant/mainAgentStore';
 import { SessionInfoDialog } from './SessionInfoDialog';
+import { useModelFeedbackOffText } from './modelFeedback/useModelFeedbackOffText';
 import { claudeRunningModelLabel } from '@/components/modelModeOptions';
 import { normalizeAgentKey } from '@/sync/agentDefaults';
 import { useProjects } from '@/sync/projects';
@@ -88,6 +89,7 @@ export function ChatHeader({
     const showTeams = useLocalSetting('happyBotEntryVisible');
     const teams = useTeamNavigation();
     const session = useSession(sessionId);
+    const feedbackOff = useModelFeedbackOffText(sessionId);
     const [editing, setEditing] = useState(false);
     const [runtimeOpen, setRuntimeOpen] = useState(false);
     const [shareOpen, setShareOpen] = useState(false);
@@ -333,7 +335,7 @@ export function ChatHeader({
                     {host && <span className="ch-host">{host}</span>}
                 </button></Popover.Trigger>
                 <Popover.Portal><Popover.Content className="ch-identity-details" align="end" sideOffset={6} collisionPadding={12}>
-                    <dl><dt>{t('session.infoAgent')}</dt><dd>{agent}</dd><dt>{t('session.infoHost')}</dt><dd>{host || t('status.unknown')}</dd><dt>{t('session.infoPath')}</dt><dd>{cwd || t('status.unknown')}</dd></dl>
+                    <dl><dt>{t('session.infoAgent')}</dt><dd>{agent}</dd><dt>{t('session.infoHost')}</dt><dd>{host || t('status.unknown')}</dd><dt>{t('session.infoPath')}</dt><dd>{cwd || t('status.unknown')}</dd>{feedbackOff && <><dt>{feedbackOff.label}</dt><dd>{feedbackOff.text}</dd></>}</dl>
                 </Popover.Content></Popover.Portal>
             </Popover.Root></div>}
             {/* Rename takes the whole bar: with the status pill and icons in
@@ -369,7 +371,7 @@ export function ChatHeader({
                 </ActionDropdownMenu>
             )}
             {canControlRuntime && <ClaudeRuntimeDialog key={sessionId} sessionId={sessionId} open={runtimeOpen} onOpenChange={setRuntimeOpen}/>}
-            {foldIdentity && <SessionInfoDialog open={infoOpen} onOpenChange={setInfoOpen} agent={agent} host={host} cwd={cwd} relay={relayStatus} />}
+            {foldIdentity && <SessionInfoDialog open={infoOpen} onOpenChange={setInfoOpen} agent={agent} host={host} cwd={cwd} relay={relayStatus} feedbackOff={feedbackOff} />}
             {operator && session?.share && (
                 <OperatorTerminalDialog sessionId={sessionId} owner={session.share.owner.displayName}
                     expiresAt={session.share.expiresAt ? formatShareTime(session.share.expiresAt) : '—'}

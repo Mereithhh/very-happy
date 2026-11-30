@@ -44,6 +44,8 @@ export const MetadataSchema = z.object({
     // null = machine login). Kept raw and read through the whitelist in
     // sync/agentProfiles.ts so a newer shape never drops the metadata.
     agentProfile: z.unknown().optional(),
+    // C-143: 'tagged' | 'untagged:<reason>' — why answers do (not) get feedback buttons. Absent = older wrapper.
+    modelTagging: z.string().nullable().optional(),
     operatingModes: z.array(z.object({
         code: z.string(),
         value: z.string(),

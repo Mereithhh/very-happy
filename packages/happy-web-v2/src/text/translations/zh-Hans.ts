@@ -3908,6 +3908,11 @@ export const zhHans: TranslationStructure = {
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
             },
+            nov30f: {
+                title: 'Claude 设置里配的网关也能给回答点反馈',
+                summary: '模型网关写在 ~/.claude/settings.json 里的 Claude 会话，回答下也会出现 👍/👎，和用 Very Happy 账号的会话一样。需要 CLI 0.2.236 及以上，新开的会话生效。',
+                why: '会话没有反馈按钮时，会话信息里会写明原因，比如这个会话没走模型网关。',
+            },
             nov30a: {
                 title: '主 agent 有了全屏页和汇报板',
                 summary: '侧栏、命令面板和手机会话列表里的主 agent 入口，都直接打开全屏对话。',

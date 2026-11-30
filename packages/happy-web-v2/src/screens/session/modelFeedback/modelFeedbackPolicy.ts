@@ -31,3 +31,40 @@ export function modelFeedbackBody(session: Session | null | undefined, message: 
     };
 }
 
+
+/** C-143: why this session's answers carry no 👍/👎 (wrapper's `metadata.modelTagging`). */
+export type ModelFeedbackOffReason = 'no-upstream' | 'host-not-listed' | 'account-unavailable' | 'config-unavailable' | 'start-failed' | 'untagged';
+const OFF_REASONS = new Set<ModelFeedbackOffReason>(['no-upstream', 'host-not-listed', 'account-unavailable', 'config-unavailable', 'start-failed']);
+
+/**
+ * Pure: the one-line "no feedback buttons here" reason for the session info, or null.
+ * Only under `scope=tagged`. An explicit `untagged:<reason>` from the wrapper always
+ * shows; an older wrapper (no field) shows only once the loaded answers prove it —
+ * at least one turn answered and none tagged — so a tagged older session never gets it.
+ */
+export function modelFeedbackOffReason(
+    config: ModelFeedbackConfigView,
+    modelTagging: unknown,
+    answers: { turns: number; tagged: number },
+): ModelFeedbackOffReason | null {
+    const fb = config?.modelFeedback;
+    if (!fb?.enabled || fb.scope !== 'tagged' || answers.tagged > 0) return null;
+    if (modelTagging === 'tagged') return null;
+    if (typeof modelTagging === 'string' && modelTagging.startsWith('untagged:')) {
+        const reason = modelTagging.slice('untagged:'.length) as ModelFeedbackOffReason;
+        return OFF_REASONS.has(reason) ? reason : 'untagged';
+    }
+    return answers.turns > 0 ? 'untagged' : null;
+}
+
+/** Pure: final answers (turn ids) loaded for the session, and how many of them were tagged. */
+export function countTaggedAnswers(messages: readonly { kind: string; turnId?: string; modelRequestIds?: string[] }[]): { turns: number; tagged: number } {
+    let turns = 0;
+    let tagged = 0;
+    for (const m of messages) {
+        if (m.kind !== 'agent-text' || !m.turnId) continue;
+        turns++;
+        if ((m.modelRequestIds?.length ?? 0) > 0) tagged++;
+    }
+    return { turns, tagged };
+}
