@@ -25,7 +25,7 @@ describe('B-980 turn-end → ready turnMeta', () => {
 });
 
 describe('showsModelFeedback', () => {
-    const tagged = { turnId: 't', modelRequestIds: ['r'] };
+    const tagged = { turnId: 't', isTurnAnswer: true, modelRequestIds: ['r'] };
     it('off unless the operator enabled it and the turn is known', () => {
         expect(showsModelFeedback(null, tagged)).toBe(false);
         expect(showsModelFeedback({ modelFeedback: { enabled: false, scope: 'all' } }, tagged)).toBe(false);
@@ -34,7 +34,7 @@ describe('showsModelFeedback', () => {
     it('tagged scope needs request ids; all scope does not', () => {
         expect(showsModelFeedback({ modelFeedback: { enabled: true, scope: 'tagged' } }, tagged)).toBe(true);
         expect(showsModelFeedback({ modelFeedback: { enabled: true, scope: 'tagged' } }, { turnId: 't' })).toBe(false);
-        expect(showsModelFeedback({ modelFeedback: { enabled: true, scope: 'all' } }, { turnId: 't' })).toBe(true);
+        expect(showsModelFeedback({ modelFeedback: { enabled: true, scope: 'all' } }, { turnId: 't', isTurnAnswer: true })).toBe(true);
     });
 });
 

@@ -906,7 +906,6 @@ export function ChatList({
             <MessageView
                 message={row.message}
                 showMeta={row.showMeta}
-                turnAnswer={row.turnAnswer}
                 showActions={row.showActions}
                 sessionId={sessionId}
                 thinkingDurationMs={row.thinkingDurationMs}

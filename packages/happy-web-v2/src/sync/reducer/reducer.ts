@@ -178,6 +178,7 @@ type ReducerMessage = {
     numTurns?: number;
     /** B-980: stamped from turn-end with the per-turn metadata. */
     turnId?: string;
+    isTurnAnswer?: boolean;
     modelRequestIds?: string[];
 }
 
@@ -224,7 +225,7 @@ export type ReducerState = {
     /** Root answer and turn-end may be on different history pages, in either order. */
     feedbackTurns: Map<string, {
         answer?: ReducerMessage;
-        ends?: Array<TurnEndBoundary & { ids: string[] }>;
+        ends?: Array<TurnEndBoundary & { ids: string[]; completed: boolean }>;
         requestIds?: string[];
     }>;
     permissions: Map<string, StoredPermission>; // Store permission details by ID for quick lookup
@@ -671,13 +672,14 @@ export function reducer(state: ReducerState, rawMessages: NormalizedMessage[], a
             // by createdAt against the turn's final agent-text message.
             if (msg.content.turnMeta) {
                 const { turnId, modelRequestIds } = msg.content.turnMeta;
-                if (turnId && modelRequestIds?.length) {
+                if (turnId && !msg.isSidechain) {
                     const turn = state.feedbackTurns.get(turnId) ?? {};
                     const ends = turn.ends ??= [];
-                    ends.push({ seq: msg.seq, createdAt: msg.createdAt, ids: modelRequestIds });
+                    ends.push({ seq: msg.seq, createdAt: msg.createdAt, ids: modelRequestIds ?? [], completed: msg.content.status === 'completed' });
                     ends.sort((a, b) => compareMessagesNewestFirst(b, a));
                     turn.requestIds = [...new Set(ends.flatMap(end => end.ids).filter(Boolean))].slice(0, 200);
                     if (turn.answer) {
+                        turn.answer.isTurnAnswer = ends.at(-1)?.completed;
                         turn.answer.modelRequestIds = turn.requestIds;
                         changed.add(turn.answer.id);
                     }
@@ -1117,11 +1119,13 @@ export function reducer(state: ReducerState, rawMessages: NormalizedMessage[], a
                         const turn = state.feedbackTurns.get(answer.turnId) ?? {};
                         const previous = turn.answer;
                         if (!previous || compareMessagesNewestFirst(answer, previous) < 0) {
-                            if (previous?.modelRequestIds) {
+                            if (previous?.isTurnAnswer || previous?.modelRequestIds?.length) {
+                                delete previous.isTurnAnswer;
                                 delete previous.modelRequestIds;
                                 changed.add(previous.id);
                             }
                             turn.answer = answer;
+                            answer.isTurnAnswer = turn.ends?.at(-1)?.completed;
                             answer.modelRequestIds = turn.requestIds;
                             state.feedbackTurns.set(answer.turnId, turn);
                         }
@@ -2019,6 +2023,7 @@ function convertReducerMessageToMessage(reducerMsg: ReducerMessage, state: Reduc
             ...(typeof reducerMsg.totalDurationMs === 'number' && { totalDurationMs: reducerMsg.totalDurationMs }),
             ...(typeof reducerMsg.numTurns === 'number' && { numTurns: reducerMsg.numTurns }),
             ...(reducerMsg.turnId && { turnId: reducerMsg.turnId }),
+            ...(reducerMsg.isTurnAnswer && { isTurnAnswer: true }),
             ...(reducerMsg.modelRequestIds?.length && { modelRequestIds: reducerMsg.modelRequestIds }),
             meta: reducerMsg.meta
         };

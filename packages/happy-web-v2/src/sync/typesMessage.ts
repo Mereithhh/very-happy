@@ -124,6 +124,8 @@ export type AgentTextMessage = MessageOrdering & {
     numTurns?: number;
     /** B-980: session-protocol turn id of the turn this answer ended. */
     turnId?: string;
+    /** This root text is the final answer of a turn with a completed turn-end. */
+    isTurnAnswer?: boolean;
     /** B-980: ids the CLI put on this turn's model requests (only for tagged gateways). */
     modelRequestIds?: string[];
 }

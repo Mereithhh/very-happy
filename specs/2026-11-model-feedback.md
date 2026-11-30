@@ -28,7 +28,7 @@
 | `ANTHROPIC_CUSTOM_HEADERS` 是进程级静态值，无法逐请求变化；Claude Code 自带 `x-client-request-id` 但 wrapper 读不到它的值 | Claude Code 2.1.330 二进制字符串 |
 | turn id 由 VH 生成（`createId()`），turn-end 已带 cost/usage | `claude/utils/sessionProtocolMapper.ts` `ensureTurn`/`closeTurn` |
 | Web 把 turn-end 的元数据贴到本轮最后一条 agent-text（Phase 6） | `happy-web-v2/src/sync/reducer/reducer.ts` |
-| `showMeta` = 本轮最终回答 | `screens/session/chatTurns.ts` `lastFinalAgentId` |
+| `showMeta` 只标记当前视窗最后一条回答的指标；评分资格按主轮完成记录分配 | `screens/session/chatTurns.ts`、`sync/reducer/reducer.ts` |
 | B-836 反馈只存本库、管理员靠 `VH_FEEDBACK_ADMIN_ACCOUNT_IDS` | `happy-server/sources/app/feedback/*` |
 
 ## 设计
@@ -132,5 +132,5 @@
 - `codexAppServerClient.ts` 从 `turn/start` 的回执取得 Codex 轮次 ID。这一轮点名的模型，或省略时 Codex 线程已经确认的模型，是该轮选用的模型。自主续轮由该轮开始时已确认的线程模型决定。请求未确认、轮次对不上或线程模型未知时留空。
 - 有 Codex 原生轮次 ID 时，新 live 信封与历史导入同用该 ID；旧通知无原生 ID 时继续生成 VH ID。`item/completed` 里的主回答使用通知自己的轮次，迟到的 A 回答仍能对回 A 的请求。
 - CLI 把模型写进主回答已有的消息级 `meta.model`。子代理沿用自己的模型信息。`reportedModel` 只用于上游响应实际报告的模型；逐轮选用的名称可以是别名。
-- Web 按被评回答的 VH 轮次 ID 关联 turn-end 的请求 ID。默认账号模型 B、第一轮选 A、第二轮切 B 时，回评第一轮发送 A 和第一轮的请求 ID。
+- Web 对每个主轮按 VH 轮次 ID 配对正文和 turn-end。最近的结束状态为 `completed` 时，仅该轮按 seq 排序的最后一条主回答可评分，分页到达顺序不影响配对。原生自主续轮的旧回答若在过程区，仍可单独评分；更新建议、指标和其他操作沿用原展示规则。默认账号模型 B、第一轮选 A、第二轮切 B 时，回评第一轮发送 A 和第一轮的请求 ID。
 - 先发 server/Web，再发 CLI。新 Web 读旧 Codex 回答时保留其已有的 `meta.model`，缺证据存 null；旧 Web 已能读新回答的 `meta.model`。反馈 API 和数据库结构沿用原格式，已保存的评分不自动重写。其他 agent 沿用已有的评分字段语义。
