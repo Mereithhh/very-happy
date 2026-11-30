@@ -82,3 +82,12 @@ describe('C-143: why a session has no feedback buttons', () => {
         }
     });
 });
+
+describe('C-143: the chosen thumb is visibly selected', () => {
+    it('fills the icon and uses the pressed fill, not the hover fill', async () => {
+        const { readFileSync } = await import('node:fs');
+        const css = readFileSync(new URL('./modelFeedback.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+        expect(css).toContain('.mf-thumb[aria-pressed="true"] svg { fill: currentColor; }');
+        expect(css).toContain('.mf-thumb[aria-pressed="true"] { color: var(--text); background: var(--bg-3); }');
+    });
+});
