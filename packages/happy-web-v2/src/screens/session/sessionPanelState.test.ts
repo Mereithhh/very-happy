@@ -87,6 +87,16 @@ describe('session workspace and main agent dock (B-1000)', () => {
     expect(visible()).toBe(true);
   });
 
+  it.each([
+    ['?panel=changes', '&review=1'],
+    ['?panel=browse', '&pinFile=%2Frepo%2FREADME.md'],
+  ])('reopens the workspace for a request on %s and ignores consumption', (search, intent) => {
+    const previous = sessionLocation(search);
+    const requested = sessionLocation(search + intent, '2');
+    expect(didOpenSessionWorkspace(previous, requested)).toBe(true);
+    expect(didOpenSessionWorkspace(requested, previous)).toBe(false);
+  });
+
   it('handles changes to the target or re-opening the same tab and ignores unrelated query changes', () => {
     const previous = sessionLocation('?panel=artifacts&art=one');
     expect(didOpenSessionWorkspace(previous, sessionLocation('?panel=artifacts&art=two', '2'))).toBe(true);
