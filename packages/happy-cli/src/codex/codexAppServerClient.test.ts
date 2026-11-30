@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { mapCodexMcpMessageToSessionEnvelopes } from './utils/sessionProtocolMapper';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SandboxConfig } from '@/persistence';
 
@@ -238,6 +239,70 @@ describe('CodexAppServerClient sandbox integration', () => {
         // idle release / forced restart resume must not put an older model back
         await client.resumeThread({ threadId: 't1' });
         expect(calls[3].params.model).toBe('gpt-5.6-sol');
+    });
+
+    it('B-1003: matches raw item/completed frames, including late answers and a receipt arriving in the same read', async () => {
+        const { CodexAppServerClient } = await import('./codexAppServerClient');
+        const client = new CodexAppServerClient();
+        const c = client as any;
+        c.connected = true;
+        c.maybeRefreshRateLimits = vi.fn();
+        let state: Parameters<typeof mapCodexMcpMessageToSessionEnvelopes>[1] = { currentTurnId: null };
+        const answers: Array<[string, string | undefined, string | undefined]> = [];
+        const ends: Array<[string | undefined, string[] | undefined]> = [];
+        const ids: string[] = [];
+        const closedNativeTurns = new Set<string>();
+        client.setEventHandler((event) => {
+            if (event.type === 'task_started') client.turnModels.opened(event.turn_id, client.hasUnrequestedTurn() ? client.threadModel : null);
+            const mapped = mapCodexMcpMessageToSessionEnvelopes(event, {
+                ...state, activeNativeId: client.turnModels.activeNativeId, closedNativeTurns, takeModelRequestIds: () => ids.splice(0),
+            });
+            state = mapped;
+            for (const envelope of mapped.envelopes) {
+                client.turnModels.write(envelope, (model) => {
+                    if (envelope.ev.t === 'text') answers.push([envelope.ev.text, envelope.turn, model]);
+                    if (envelope.ev.t === 'turn-end') ends.push([envelope.turn, envelope.ev.modelRequestIds]);
+                });
+            }
+        });
+        const start = (id: string) => c.handleNotification('turn/started', { threadId: 'thread', turn: { id } });
+        const answer = (turnId: string, text: string, threadId = 'thread') => c.handleNotification('item/completed', {
+            threadId, turnId, item: { type: 'agentMessage', id: text, text, phase: 'final_answer' },
+        });
+        const end = (id: string, status = 'completed') => c.handleNotification('turn/completed', {
+            threadId: 'thread', turn: { id, status },
+        });
+        let turn = 0;
+        c.request = async (method: string) => {
+            if (method === 'thread/resume') return { thread: { id: 'thread' }, model: 'model-B' };
+            const id = String(++turn);
+            ids.push('request-' + id);
+            if (turn !== 5) start(id);
+            if (turn === 1) answer('child-turn', 'child', 'child-thread');
+            if (turn === 3) {
+                answer('1', 'late first answer');
+                end('1', 'failed');
+                answer('unknown', 'unknown turn');
+            }
+            answer(id, id);
+            end(id);
+            if (turn === 4) throw new Error('start refused');
+            return { turn: { id } };
+        };
+        await client.resumeThread({ threadId: 'thread' });
+        await client.sendTurn('first', { model: 'model-A' });
+        await client.sendTurn('inherit');
+        await client.sendTurn('switch', { model: 'model-B' });
+        await expect(client.sendTurn('refused', { model: 'model-A' })).rejects.toThrow('start refused');
+        await client.sendTurn('fast turn without a start notification', { model: 'model-B' });
+        start('autonomous');
+        answer('autonomous', 'goal');
+        expect(answers).toEqual([
+            ['child', '1', undefined], ['1', '1', 'model-A'], ['2', '2', 'model-A'],
+            ['late first answer', '1', 'model-A'], ['unknown turn', 'unknown', undefined],
+            ['3', '3', 'model-B'], ['4', '4', undefined], ['5', '5', 'model-B'], ['goal', 'autonomous', 'model-B'],
+        ]);
+        expect(ends).toEqual(['1', '2', '3', '4', '5'].map(id => [id, ['request-' + id]]));
     });
 
     it('B-854: onTurnStarted fires only once Codex accepted turn/start', async () => {

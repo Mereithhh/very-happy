@@ -50,6 +50,7 @@ import type { SandboxConfig } from '@/persistence';
 import { initializeSandbox, wrapForMcpTransport } from '@/sandbox/manager';
 import packageJson from '../../package.json';
 import { isUnsupportedCodexMethodError, shouldReadCodexRateLimits } from '@/rateLimits/rateLimitWindows';
+import { CodexTurnModels } from './turnModel';
 import { codexChildAnnouncements } from './codexChildThreads';
 import { killCodexProcessTree, stopCodexProcess } from './codexProcessTree';
 import { describeCodexExit, type CodexExit } from './codexFailureText';
@@ -211,6 +212,7 @@ export class CodexAppServerClient {
      * later turn that omits it, and reports it on start/resume/fork.
      */
     private _threadModel: string | null = null;
+    readonly turnModels = new CodexTurnModels();
     private threadDefaults: {
         model?: string;
         cwd?: string;
@@ -749,8 +751,10 @@ export class CodexAppServerClient {
         if (method === 'item/completed' && item.type === 'agentMessage') {
             const text = typeof item.text === 'string' ? item.text : '';
             if (text.length > 0) {
+                const turnId = this.extractTurnId(params);
                 this.eventHandler?.({
                     type: 'agent_message',
+                    ...(turnId ? { turn_id: turnId } : {}),
                     message: text,
                     item_id: item.id,
                     phase: item.phase,
@@ -1595,7 +1599,10 @@ export class CodexAppServerClient {
         // turn/start returns immediately; turn completes via events.
         // We don't await completion here — the caller's event handler
         // tracks task_complete / turn_aborted.
-        const result = await this.request('turn/start', params) as { turn?: { id?: string | null } };
+        const result = await this.turnModels.trackStart(
+            () => this.request('turn/start', params) as Promise<{ turn?: { id?: string | null } }>,
+            opts?.model || this._threadModel,
+        );
         // B-844d: an accepted turn model becomes the thread's model; a later
         // idle-release/forced-restart resume must not put the start model back.
         if (opts?.model) {

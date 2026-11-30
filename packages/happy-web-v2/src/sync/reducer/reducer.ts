@@ -116,7 +116,7 @@ import { createTracer, traceMessages, TracerState } from "./reducerTracer";
 import { AgentState, TodoItem, TodoItemsSchema } from "../storageTypes";
 import { MessageMeta } from "../typesMessageMeta";
 import { parseMessageAsEvent } from "./messageToEvent";
-import { sortIncomingBySeq } from "../messageOrder";
+import { compareMessagesNewestFirst, sortIncomingBySeq } from "../messageOrder";
 import { firstTurnEndForQueuedInput, TurnEndBoundary } from "../queuedInput";
 
 type TurnUsage = {
@@ -221,6 +221,12 @@ export type ReducerState = {
     // "running" forever), stash it here keyed by tool_use_id and apply it when
     // the tool-call finally arrives in Phase 2 — decoupled from page arrival order.
     pendingToolResults: Map<string, { result: ToolResultContent; createdAt: number }>;
+    /** Root answer and turn-end may be on different history pages, in either order. */
+    feedbackTurns: Map<string, {
+        answer?: ReducerMessage;
+        ends?: Array<TurnEndBoundary & { ids: string[] }>;
+        requestIds?: string[];
+    }>;
     permissions: Map<string, StoredPermission>; // Store permission details by ID for quick lookup
     localIds: Map<string, string>;
     messageIds: Map<string, string>; // originalId -> internalId
@@ -328,6 +334,7 @@ export function createReducer(): ReducerState {
         codexCollaborationUpdatedAt: new Map(),
         sidechainToolIdToMessageId: new Map(),
         pendingToolResults: new Map(),
+        feedbackTurns: new Map(),
         permissions: new Map(),
         messages: new Map(),
         localIds: new Map(),
@@ -663,7 +670,23 @@ export function reducer(state: ReducerState, rawMessages: NormalizedMessage[], a
             // before any text is created — still associate correctly. Resolve
             // by createdAt against the turn's final agent-text message.
             if (msg.content.turnMeta) {
-                pendingTurnMeta.push({ createdAt: msg.createdAt, turnMeta: msg.content.turnMeta });
+                const { turnId, modelRequestIds } = msg.content.turnMeta;
+                if (turnId && modelRequestIds?.length) {
+                    const turn = state.feedbackTurns.get(turnId) ?? {};
+                    const ends = turn.ends ??= [];
+                    ends.push({ seq: msg.seq, createdAt: msg.createdAt, ids: modelRequestIds });
+                    ends.sort((a, b) => compareMessagesNewestFirst(b, a));
+                    turn.requestIds = [...new Set(ends.flatMap(end => end.ids).filter(Boolean))].slice(0, 200);
+                    if (turn.answer) {
+                        turn.answer.modelRequestIds = turn.requestIds;
+                        changed.add(turn.answer.id);
+                    }
+                    state.feedbackTurns.set(turnId, turn);
+                }
+                const { costUsd, totalDurationMs, numTurns, usage } = msg.content.turnMeta;
+                if (costUsd !== undefined || totalDurationMs !== undefined || numTurns !== undefined || usage) {
+                    pendingTurnMeta.push({ createdAt: msg.createdAt, turnMeta: msg.content.turnMeta });
+                }
             }
             continue;
         }
@@ -1074,7 +1097,7 @@ export function reducer(state: ReducerState, rawMessages: NormalizedMessage[], a
                     }
                     let mid = allocateId();
                     const isThinking = c.type === 'thinking';
-                    state.messages.set(mid, {
+                    const answer: ReducerMessage = {
                         id: mid,
                         realID: msg.id,
                         role: 'agent',
@@ -1087,8 +1110,22 @@ export function reducer(state: ReducerState, rawMessages: NormalizedMessage[], a
                         event: null,
                         meta: msg.meta,
                         usage: msgUsage,
-                        ...(msg.turn ? { turnId: msg.turn } : {}),
-                    });
+                        ...(msg.turn && !msg.isSidechain ? { turnId: msg.turn } : {}),
+                    };
+                    state.messages.set(mid, answer);
+                    if (answer.turnId && !isThinking) {
+                        const turn = state.feedbackTurns.get(answer.turnId) ?? {};
+                        const previous = turn.answer;
+                        if (!previous || compareMessagesNewestFirst(answer, previous) < 0) {
+                            if (previous?.modelRequestIds) {
+                                delete previous.modelRequestIds;
+                                changed.add(previous.id);
+                            }
+                            turn.answer = answer;
+                            answer.modelRequestIds = turn.requestIds;
+                            state.feedbackTurns.set(answer.turnId, turn);
+                        }
+                    }
                     changed.add(mid);
                 }
             }
@@ -1586,11 +1623,6 @@ export function reducer(state: ReducerState, rawMessages: NormalizedMessage[], a
             if (typeof turnMeta.totalDurationMs === 'number') target.totalDurationMs = turnMeta.totalDurationMs;
             if (typeof turnMeta.numTurns === 'number') target.numTurns = turnMeta.numTurns;
             if (turnMeta.usage) target.usage = turnMeta.usage;
-            // B-980: request ids belong to the answer of the SAME turn. A turn without text of its own
-            // would otherwise pin its ids on the previous turn's answer.
-            const sameTurn = !turnMeta.turnId || !target.turnId || target.turnId === turnMeta.turnId;
-            if (sameTurn && turnMeta.turnId) target.turnId = turnMeta.turnId;
-            if (sameTurn && turnMeta.modelRequestIds?.length) target.modelRequestIds = turnMeta.modelRequestIds;
             changed.add(target.id);
         }
     }

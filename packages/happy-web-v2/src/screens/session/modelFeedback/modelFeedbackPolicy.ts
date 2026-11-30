@@ -16,15 +16,18 @@ export function showsModelFeedback(config: ModelFeedbackConfigView, message: Pic
 /** Pure: the submit body for a rating (ids the gateway joins on + what the session ran). */
 export function modelFeedbackBody(session: Session | null | undefined, message: AgentTextMessage, sessionId: string, rating: ModelFeedbackRating, comment?: string) {
     const profile = readSessionAgentProfile(session?.metadata?.agentProfile);
+    const flavor = session?.metadata?.flavor;
+    const codex = flavor === 'codex' || (!flavor && (profile?.kind.startsWith('codex-') || session?.metadata?.codexThreadId));
+    const fallbackModel = codex ? null : profile?.model ?? session?.metadata?.currentModelCode;
     return {
         sessionId,
         turnId: message.turnId!,
         rating,
         ...(comment?.trim() ? { comment: comment.trim() } : {}),
         requestIds: message.modelRequestIds ?? [],
-        model: message.meta?.model ?? profile?.model ?? session?.metadata?.currentModelCode ?? null,
+        model: message.meta?.model ?? fallbackModel ?? null,
         reportedModel: message.meta?.reportedModel ?? null,
-        agent: session?.metadata?.flavor ?? null,
+        agent: flavor ?? null,
         accountProfile: profile ? { id: profile.id, label: profile.label, kind: profile.kind } : null,
         messageSeq: message.seq ?? null,
         answeredAt: message.createdAt,

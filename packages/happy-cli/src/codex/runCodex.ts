@@ -1,4 +1,4 @@
-import { AGENT_PROFILE_SESSION_CAPABILITY, ATTACHMENT_REUSE_CAPABILITY, CODEX_BTW_CAPABILITY, CODEX_COMPACT_CAPABILITY, CODEX_CONTEXT_CAPABILITY, CODEX_CONTEXT_DEFAULT_MODE, CODEX_CONTEXT_MODE_CAPABILITY, readCodexContextMode, CODEX_GOAL_CAPABILITY, CODEX_REWIND_CAPABILITY, parseCodexGoalCommand, CODEX_LIVE_PERMISSION_CAPABILITY, CODEX_STEER_CAPABILITY, ISSUE_SESSION_CAPABILITY, readCodexContextUsage, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, RUN_INTENT_CAPABILITY, TURN_FAILURE_CAPABILITY, EFFORT_INTENT_AUTO, readEffortIntent, restoredEffort, type TurnFailure } from '@slopus/happy-wire';
+import { AGENT_PROFILE_SESSION_CAPABILITY, ATTACHMENT_REUSE_CAPABILITY, CODEX_BTW_CAPABILITY, CODEX_COMPACT_CAPABILITY, CODEX_CONTEXT_CAPABILITY, CODEX_CONTEXT_DEFAULT_MODE, CODEX_CONTEXT_MODE_CAPABILITY, readCodexContextMode, CODEX_GOAL_CAPABILITY, CODEX_REWIND_CAPABILITY, parseCodexGoalCommand, CODEX_LIVE_PERMISSION_CAPABILITY, CODEX_STEER_CAPABILITY, ISSUE_SESSION_CAPABILITY, readCodexContextUsage, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, RUN_INTENT_CAPABILITY, TURN_FAILURE_CAPABILITY, EFFORT_INTENT_AUTO, readEffortIntent, restoredEffort, type SessionEnvelope, type TurnFailure } from '@slopus/happy-wire';
 import { isSessionPeerPrompt } from '@/claude/nonUserPrompt';
 import { codexTurnFailure } from './codexTurnFailure';
 import { issueSessionMetadata } from '@/issues/sessionMetadata';
@@ -674,6 +674,7 @@ export async function runCodex(opts: {
     });
     let thinking = false;
     let currentTurnId: string | null = null;
+    const closedNativeTurns = new Set<string>();
     // B-985: request ids of this session's tagging forwarder (turn-end carries them) and its closer.
     let takeCodexRequestIds: (() => string[]) | undefined;
     let closeCodexTagging: (() => Promise<void>) | undefined;
@@ -1132,16 +1133,19 @@ export async function runCodex(opts: {
     // process that died while a tool prompt was open — see the matching
     // call in claudeRemoteLauncher for the full rationale.
     permissionHandler.reset('Previous CLI process exited before responding');
+    const sendLiveEnvelope = (envelope: SessionEnvelope) => {
+        client.turnModels.write(envelope, (model) => session.sendSessionProtocolMessage(envelope, undefined, model));
+    };
     reasoningProcessor = new ReasoningProcessor((message) => {
         const envelopes = mapCodexProcessorMessageToSessionEnvelopes(message, { currentTurnId });
         for (const envelope of envelopes) {
-            session.sendSessionProtocolMessage(envelope);
+            sendLiveEnvelope(envelope);
         }
     });
     const diffProcessor = new DiffProcessor((message) => {
         const envelopes = mapCodexProcessorMessageToSessionEnvelopes(message, { currentTurnId });
         for (const envelope of envelopes) {
-            session.sendSessionProtocolMessage(envelope);
+            sendLiveEnvelope(envelope);
         }
     });
 
@@ -1276,6 +1280,7 @@ export async function runCodex(opts: {
             applyGoal(null);
         }
         if (msg.type === 'task_started') {
+            client.turnModels.opened(msg.turn_id ?? msg.turnId, client.hasUnrequestedTurn() ? client.threadModel : null);
             if (!thinking) {
                 logger.debug('thinking started');
                 thinking = true;
@@ -1339,6 +1344,8 @@ export async function runCodex(opts: {
         if (msg.type !== 'agent_reasoning_delta' && msg.type !== 'agent_reasoning' && msg.type !== 'agent_reasoning_section_break' && msg.type !== 'turn_diff') {
             const mapped = mapCodexMcpMessageToSessionEnvelopes(msg, {
                 currentTurnId,
+                activeNativeId: client.turnModels.activeNativeId,
+                closedNativeTurns,
                 startedSubagents: codexStartedSubagents,
                 activeSubagents: codexActiveSubagents,
                 providerSubagentToSessionSubagent: codexProviderSubagentToSessionSubagent,
@@ -1351,7 +1358,7 @@ export async function runCodex(opts: {
             codexProviderSubagentToSessionSubagent = mapped.providerSubagentToSessionSubagent;
             codexLabeledSubagents = mapped.labeledSubagents;
             for (const envelope of mapped.envelopes) {
-                session.sendSessionProtocolMessage(envelope);
+                sendLiveEnvelope(envelope);
             }
         }
     });
