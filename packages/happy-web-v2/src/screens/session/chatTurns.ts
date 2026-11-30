@@ -18,6 +18,8 @@ export type LeafRow =
         key: string;
         message: Message;
         showMeta: boolean;
+        /** Final answer of its own turn, including historical turns. */
+        turnAnswer?: boolean;
         showActions?: boolean;
         thinkingDurationMs?: number;
         /** B-355: the `file` events the user sent WITH this message. */
@@ -379,7 +381,15 @@ export function buildChatRows(
         if (message.kind !== 'user-text') {
             let end = i + 1;
             while (end < messages.length && messages[end].kind !== 'user-text') end++;
-            rows.push(...buildLeafRows(messages.slice(i, end), finalAgentId));
+            const tail = messages.slice(i, end);
+            // A backfill window can begin after the opener. Preserve a tagged
+            // final or the last visible answer before the next user turn.
+            const lastAnswer = end < messages.length ? lastFinalAgentId(tail) : finalAgentId;
+            for (const row of buildLeafRows(tail, finalAgentId)) {
+                if (row.type === 'message' && row.message.kind === 'agent-text' && !row.message.isThinking
+                    && (row.key === lastAnswer || row.message.modelRequestIds?.length)) row.turnAnswer = true;
+                rows.push(row);
+            }
             i = end;
             continue;
         }
@@ -483,7 +493,10 @@ export function buildChatRows(
                     });
                     rows.push(...askAnswerRows(activity));
                 }
-                rows.push(...buildLeafRows(turnMessages.slice(finalIndex), finalAgentId));
+                const answerRows = buildLeafRows(turnMessages.slice(finalIndex), finalAgentId);
+                const final = answerRows[0];
+                if (final?.type === 'message') final.turnAnswer = true;
+                rows.push(...answerRows);
             }
         }
         // Back-to-back notifications with no work between them: an activity

@@ -183,6 +183,7 @@ function UserText({ message, sessionId, attachments }: { message: UserTextMessag
 function AgentText({
     message,
     showMeta,
+    turnAnswer = false,
     showActions = true,
     sessionId,
     thinkingDurationMs,
@@ -193,6 +194,7 @@ function AgentText({
 }: {
     message: AgentTextMessage;
     showMeta: boolean;
+    turnAnswer?: boolean;
     showActions?: boolean;
     sessionId: string;
     thinkingDurationMs?: number;
@@ -276,7 +278,7 @@ function AgentText({
                     <DraftScopeProvider sessionId={sessionId} seq={message.seq}>
                         <Markdown text={prose} onOption={offerOptions ? onOption : undefined} hideOptions={!offerOptions} />
                     </DraftScopeProvider>
-                    {showActions && <MessageActions text={text} sessionId={sessionId} createdAt={message.createdAt} retryOf={retryOf} retryHasAttachments={retryHasAttachments} retryAttachments={retryAttachments} answer={showMeta ? message : undefined} />}
+                    {showActions && <MessageActions text={text} sessionId={sessionId} createdAt={message.createdAt} retryOf={retryOf} retryHasAttachments={retryHasAttachments} retryAttachments={retryAttachments} answer={turnAnswer ? message : undefined} />}
                 </div>
             )}
             {showMeta && (
@@ -596,6 +598,7 @@ function sameTools<T extends object>(a?: readonly T[], b?: readonly T[]): boolea
 type MessageViewProps = {
     message: Message;
     showMeta: boolean;
+    turnAnswer?: boolean;
     showActions?: boolean;
     sessionId: string;
     thinkingDurationMs?: number;
@@ -625,6 +628,7 @@ export const MessageView = memo(function MessageView(props: MessageViewProps) {
     prev.message === next.message
     && prev.showActions === next.showActions
     && prev.showMeta === next.showMeta
+    && prev.turnAnswer === next.turnAnswer
     && prev.sessionId === next.sessionId
     && prev.thinkingDurationMs === next.thinkingDurationMs
     && prev.optionsActive === next.optionsActive
@@ -638,6 +642,7 @@ export const MessageView = memo(function MessageView(props: MessageViewProps) {
 function MessageViewBody({
     message,
     showMeta,
+    turnAnswer,
     showActions = true,
     sessionId,
     thinkingDurationMs,
@@ -656,6 +661,7 @@ function MessageViewBody({
                 <AgentText
                     message={message}
                     showMeta={showMeta}
+                    turnAnswer={turnAnswer}
                     showActions={showActions}
                     sessionId={sessionId}
                     thinkingDurationMs={thinkingDurationMs}

@@ -24,7 +24,7 @@ export function ActivityMessages({ messages, sessionId, stalled = false, aborted
         }
         const held = answer?.id === row.message.id ? answer : null;
         return <MessageView key={row.key} message={row.message} sessionId={sessionId}
-            showMeta={held?.showMeta ?? false} showActions={held?.showActions ?? false}
+            showMeta={held?.showMeta ?? false} showActions={held?.showActions ?? false} turnAnswer={held !== null}
             optionsActive={held?.optionsActive ?? false} thinkingDurationMs={row.thinkingDurationMs} />;
     })}</SubagentNavigationContext.Provider>;
 }
