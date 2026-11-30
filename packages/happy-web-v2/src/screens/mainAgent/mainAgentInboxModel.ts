@@ -11,7 +11,7 @@ export function buildMainAgentInbox(
         .filter(isItemWaitingOnOwner)
         .sort((a, b) => b.updatedAt - a.updatedAt);
     const recent = (mainAgentSessionId ? (itemsBySession?.[mainAgentSessionId] ?? []) : [])
-        .filter((item) => item.source === 'agent' && (item.kind === 'report' || item.kind === 'decision'))
+        .filter((item) => item.source === 'agent' && (item.kind === 'report' || item.kind === 'decision') && !isItemWaitingOnOwner(item))
         .sort((a, b) => b.createdAt - a.createdAt)
         .slice(0, REPORT_LIMIT);
     return {

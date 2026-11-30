@@ -3,13 +3,15 @@
  * mainAgentToolView). Fill-only header pill, one closed outline (.vh-panel),
  * the raw input / receipt folded into a <details> at the bottom.
  *
- * Links: sessions → /session/<id>; board → the main agent's own session with
- * ?panel=board (spec §4.2 link format); settings → /settings/main-agent.
+ * Board links open the briefing on the full-page main agent.
  */
 
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, Ban, Bot, CheckCircle2, ClipboardList, FileText, GitBranch, ListChecks, MessageSquare, NotebookPen, RotateCcw, ShieldAlert, SquareStack, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { getAppRoot } from '@/app/appBack';
+import { useMainAgentStore } from '@/assistant/mainAgentStore';
+import { mainAgentPath, MAIN_AGENT_INBOX_SEARCH } from '../mainAgentNavigation';
 import { Spinner } from '@/ui';
 import { Summary } from '@/ui/Summary';
 import { useTranslation } from '@/i18n/useTranslation';
@@ -25,10 +27,10 @@ const KIND_ICON: Record<ToolCardKind, LucideIcon> = {
 
 const PREVIEW_MAX = 600;
 
-export function linkHref(link: ToolLink, mainAgentSessionId: string | null): string | null {
+export function linkHref(link: ToolLink, rootPath = '/'): string {
     switch (link.kind) {
         case 'session': return `/session/${link.sessionId}`;
-        case 'board': return mainAgentSessionId ? `/session/${mainAgentSessionId}?panel=board` : null;
+        case 'board': return `${mainAgentPath(rootPath)}${MAIN_AGENT_INBOX_SEARCH}`;
         case 'settings': return '/settings/main-agent';
         case 'issue': return `/issues/${link.ref.toUpperCase()}`;
     }
@@ -42,6 +44,7 @@ export function MainAgentToolCard({ view, mainAgentSessionId, decisionOnly = fal
     const { lang } = useTranslation();
     const copy = mainAgentToolCopy(lang);
     const navigate = useNavigate();
+    const location = useLocation();
     const Icon = view.kind === 'delegate' ? Users : view.tool === 'session_handoff' ? GitBranch : KIND_ICON[view.kind];
     // B-992: a waiting gate 2 card follows its 汇报板 card — answered there or here, both show the result.
     const face = useDecisionFace(mainAgentSessionId, view.status === 'awaiting' ? view.boardItemId : undefined);
@@ -49,7 +52,14 @@ export function MainAgentToolCard({ view, mainAgentSessionId, decisionOnly = fal
     const status = face?.kind === 'settled' ? face.status : view.status;
     const tone = STATUS_TONE[status];
     const reason = face?.kind === 'settled' ? null : explain(view, copy);
-    const links = view.links.map((l) => ({ link: l, href: linkHref(l, mainAgentSessionId) })).filter((l): l is { link: ToolLink; href: string } => !!l.href);
+    const rootPath = getAppRoot();
+    const links = view.links.map((link) => ({ link, href: linkHref(link, rootPath) }));
+    const openLink = (link: ToolLink, href: string) => {
+        if (link.kind === 'board') {
+            useMainAgentStore.getState().setDockOpen(false);
+            navigate(href, { replace: location.pathname === mainAgentPath(rootPath) });
+        } else navigate(href);
+    };
     const preview = view.preview && view.preview.length > PREVIEW_MAX ? `${view.preview.slice(0, PREVIEW_MAX)}…` : view.preview;
     return (
         <div className="ma-tc vh-panel" data-kind={view.kind} data-status={status} data-tool={view.tool}>
@@ -92,7 +102,7 @@ export function MainAgentToolCard({ view, mainAgentSessionId, decisionOnly = fal
             {links.length > 0 && (
                 <div className="ma-tc-links">
                     {links.map(({ link, href }) => (
-                        <button key={href} type="button" className="ma-tc-link" onClick={() => navigate(href)}>{copy.link(link)}</button>
+                        <button key={href} type="button" className="ma-tc-link" onClick={() => openLink(link, href)}>{copy.link(link)}</button>
                     ))}
                 </div>
             )}

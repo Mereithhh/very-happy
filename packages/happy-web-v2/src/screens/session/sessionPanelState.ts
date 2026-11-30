@@ -102,3 +102,31 @@ export function withSubagentPanel(params: URLSearchParams, messageId: string): U
   next.set(TARGET_PARAM, messageId);
   return next;
 }
+
+/** Identifies the workspace opened by a URL, including a targeted tab's content. */
+function workspaceTarget({ search }: { search: string }) {
+  const params = new URLSearchParams(search);
+  const tab = readSessionPanel(params.get('panel'));
+  if (!tab) return null;
+  const target = tab === 'subagent' ? readSubagentTarget(params)
+    : tab === 'machine-panel' ? readMachinePanelTarget(params)
+    : tab === 'artifacts' ? readArtifactTarget(params)
+    : null;
+  return JSON.stringify([tab, target]);
+}
+
+type WorkspaceLocation = { pathname: string; search: string; hash: string; key: string };
+
+/** A URL open from another component or browser history gives the workspace priority. */
+export function didOpenSessionWorkspace(previous: WorkspaceLocation, current: WorkspaceLocation): boolean {
+  if (previous === current) return false;
+  const target = workspaceTarget(current);
+  return target !== null && (
+    previous.pathname !== current.pathname || workspaceTarget(previous) !== target ||
+    (previous.key !== current.key && previous.search === current.search && previous.hash === current.hash)
+  );
+}
+
+export function isSessionWorkspaceVisible(workspaceOpen: boolean, dockOpen: boolean, dockAvailable: boolean): boolean {
+  return workspaceOpen && !(dockOpen && dockAvailable);
+}

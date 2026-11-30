@@ -48,7 +48,10 @@ export function MainAgentHost({ rootPath = '/' }: { rootPath?: string } = {}) {
     const location = useLocation();
     const openRequest = useMainAgentStore((s) => s.openRequest);
     const pagePath = mainAgentPath(rootPath);
-    const route = mainAgentRoute(location.pathname, rootPath);
+    const mainAgent = useMainAgentState();
+    const pointedSessionId = useMainAgentStore((s) => s.pointer?.sessionId);
+    const sessionId = mainAgent.kind === 'ready' ? mainAgent.session.id : pointedSessionId;
+    const route = mainAgentRoute(location.pathname, rootPath, sessionId);
     const { goBack } = useAppBack();
     const handled = useRef(openRequest);
     const dockRoute = useRef(location.pathname);
@@ -81,7 +84,7 @@ export function MainAgentHost({ rootPath = '/' }: { rootPath?: string } = {}) {
         }
     }, [openRequest, route, location.search, navigate, pagePath]);
 
-    // The keyboard shortcut toggles a temporary dock from a session; from the page it goes back.
+    // Toggle the dock on ordinary sessions, open the page from its own session, or go back from the page.
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (e.defaultPrevented || !isMainAgentChord(e)) return;
@@ -97,7 +100,7 @@ export function MainAgentHost({ rootPath = '/' }: { rootPath?: string } = {}) {
         return () => window.removeEventListener('keydown', onKey);
     }, [route, goBack]);
     useLayoutEffect(() => {
-        if (dockRoute.current === location.pathname && route !== 'page') return;
+        if (dockRoute.current === location.pathname && route !== 'page' && route !== 'own-session') return;
         dockRoute.current = location.pathname;
         const st = useMainAgentStore.getState();
         if (st.dockOpen) st.setDockOpen(false);
@@ -134,7 +137,7 @@ export function MainAgentDockSlot({ rootPath = '/' }: { rootPath?: string } = {}
         ro.observe(row);
         return () => ro.disconnect();
     }, []);
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (useMainAgentStore.getState().dockAvailable !== available) useMainAgentStore.setState({ dockAvailable: available });
     }, [available]);
     useEffect(() => () => { useMainAgentStore.setState({ dockAvailable: false }); }, []);

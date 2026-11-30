@@ -6,6 +6,7 @@ import { Summary } from '@/ui/Summary';
 import type { AttentionItem } from '@slopus/happy-wire';
 import { loadAttentionItems, markItemSeen, useAttentionStore, useSeenItemIds } from '@/sync/attentionStore';
 import { useSession } from '@/sync/storage';
+import { mainAgentCopy } from '@/assistant/mainAgentCopy';
 import { useTranslation } from '@/i18n/useTranslation';
 import { getSessionName } from '@/utils/sessionUtils';
 import { BoardCard } from '@/screens/session/board/BoardCard';
@@ -66,7 +67,7 @@ export function MainAgentInbox({ sessionId, rootPath }: { sessionId: string | nu
 
     const renderCard = (item: AttentionItem) => (
         <InboxCard key={item.id} item={item} all={bySession?.[item.sessionId] ?? []}
-            copy={copy} cardCopy={cardCopy} rootPath={rootPath} />
+            copy={copy} cardCopy={cardCopy} rootPath={rootPath} fromMainAgent={item.sessionId === sessionId} />
     );
 
     return (
@@ -89,13 +90,15 @@ export function MainAgentInbox({ sessionId, rootPath }: { sessionId: string | nu
     );
 }
 
-function InboxCard({ item, all, copy, cardCopy, rootPath }: {
+function InboxCard({ item, all, copy, cardCopy, rootPath, fromMainAgent }: {
     item: AttentionItem;
     all: readonly AttentionItem[];
     copy: ReturnType<typeof mainAgentInboxCopy>;
     cardCopy: BoardCopy;
     rootPath: string;
+    fromMainAgent: boolean;
 }) {
+    const { lang } = useTranslation();
     const session = useSession(item.sessionId);
     const sourceName = session ? getSessionName(session) : copy.session;
     const to = `${rootPath.replace(/\/$/, '')}/session/${encodeURIComponent(item.sessionId)}`;
@@ -105,9 +108,11 @@ function InboxCard({ item, all, copy, cardCopy, rootPath }: {
     const seen = useSeenItemIds(all);
     return (
         <div className="ma-inbox-card">
-            <Link className="ma-inbox-source" to={to} title={sourceName}>
-                <span>{sourceName}</span><ChevronRight size={14} aria-hidden />
-            </Link>
+            {fromMainAgent
+                ? <div className="ma-inbox-source"><span>{mainAgentCopy(lang).title}</span></div>
+                : <Link className="ma-inbox-source" to={to} title={sourceName}>
+                    <span>{sourceName}</span><ChevronRight size={14} aria-hidden />
+                </Link>}
             <BoardCard item={item} all={all} copy={cardCopy} expanded={expanded} selected={false} unread={isUnread(item, seen)}
                 actions={{
                     onToggle: () => { setExpanded(!expanded); markItemSeen(item.id); },

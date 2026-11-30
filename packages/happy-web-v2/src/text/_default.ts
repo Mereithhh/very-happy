@@ -3780,6 +3780,12 @@ export const en = {
                 summary: 'The desktop page keeps your sidebar and its collapsed state, with the conversation and input centered in the space beside it.',
                 briefing: 'When there is too little room for the briefing beside the conversation, open it from Waiting in the header. Click outside or press Esc to close it.',
             },
+            nov30e: {
+                title: 'Switch between the main agent and the session workspace',
+                summary: 'A session shows one right-hand panel at a time. Closing the main agent dock brings back the workspace you were using.',
+                dock: 'In the main agent’s own session, the shortcut and hand-off actions open the full-page conversation with any hand-off text already filled in.',
+                briefing: 'Open board opens the main agent page. Cards that the main agent needs you to act on appear once, under Waiting on you.',
+            },
             nov30: {
                 title: 'Codex sandbox approvals explain themselves',
                 summary: 'In "Auto-run in sandbox", Codex still asks before network access or changes outside the workspace. The mode description now says so.',

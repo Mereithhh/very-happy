@@ -208,7 +208,8 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
       ] },
       { heading: 'Main agent and briefing', blocks: [
         { type: 'p', text: 'Select Main agent in the sidebar or Open main agent in Command/Ctrl K to go to its full-page conversation. On desktop, the workspace sidebar stays available. On a phone, open the page from the top of the session list.' },
-        { type: 'p', text: 'Select the waiting count in the session list to go straight to the briefing. When the briefing cannot fit beside the conversation, select Waiting in the page header to open it. Pick an option, reply, mark a card handled, or open its source session. The latest main agent reports and decisions are on the same board.' },
+        { type: 'p', text: 'Select the waiting count in the session list to go straight to the briefing. When the briefing cannot fit beside the conversation, select Waiting in the page header to open it. Pick an option, reply, or mark a card handled. Cards from other sessions link to their source. Cards from the main agent show its name, and any that need your attention appear under Waiting on you.' },
+        { type: 'p', text: 'Open board on a main agent card opens the full-page briefing. In a wide session, the temporary main agent panel and the session workspace take turns. Closing the main agent panel restores the workspace tab you were using.' },
       ] },
       { heading: 'Optional: mirror a hand-started Claude terminal', blocks: [
         { type: 'code', code: 'very-happy install-terminal-hooks\n# rollback\nvery-happy install-terminal-hooks --remove' },

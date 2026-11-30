@@ -5,7 +5,7 @@ import { SessionPreviews } from './SessionPreviews';
 import { SubagentDock } from './SubagentDock';
 import { PermissionCard } from './PermissionCard';
 import { ForkOrigin } from './ForkOrigin';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { useSession, useLocalSetting, useIsDataReady, storage } from '@/sync/storage';
 import { sync } from '@/sync/sync';
@@ -58,9 +58,10 @@ import { WorktreeSetupBanner } from './WorktreeSetupBanner';
 import { OversizeSkippedBanner } from './OversizeSkippedBanner';
 import { canOfferRestore } from '@/app/sessionRestore';
 import { useHibernationAutoWake } from '@/app/useHibernationAutoWake';
+import { useMainAgentStore } from '@/assistant/mainAgentStore';
 import { isMirrorSession } from '@/assistant/assistantSession';
 import { newSessionTimingComposerMounted, newSessionTimingInStore, newSessionTimingPendingShown } from '@/app/newSessionTiming';
-import { isHistoryPanel, readSessionPanel, readSubagentTarget, toggleHistoryPanel, withSessionPanel, withSubagentPanel, type SessionPanelTab } from './sessionPanelState';
+import { didOpenSessionWorkspace, isHistoryPanel, isSessionWorkspaceVisible, readSessionPanel, readSubagentTarget, toggleHistoryPanel, withSessionPanel, withSubagentPanel, type SessionPanelTab } from './sessionPanelState';
 import { ChatBackdrop } from './ChatBackdrop';
 import { BoardHeaderButton, BoardMobile } from './board/BoardMobile';
 import { loadAttentionItems, useAttentionStore } from '@/sync/attentionStore';
@@ -115,6 +116,8 @@ export function SessionDetailScreen() {
         : null;
     const [searchParams, setSearchParams] = useSearchParams();
     const panelTab = readSessionPanel(searchParams.get('panel'));
+    const dockOpen = useMainAgentStore((s) => s.dockOpen);
+    const dockAvailable = useMainAgentStore((s) => s.dockAvailable);
     const notesOpen = useLocalSetting('notesPanelOpen');
     const notesTransition = useRef<NotesPanelSnapshot|null>(null);
     // One aside, two tenants: the files panel (three tabs) or the `/btw`
@@ -166,13 +169,29 @@ export function SessionDetailScreen() {
     const boardPhone = useMediaQuery('(max-width: 767px)');
     const [boardSheet, setBoardSheet] = useState(false);
     const filesOpen = panelTab !== null && panelTab !== 'btw' && panelTab !== 'subagent' && panelTab !== 'notes' && panelTab !== 'board' && !historyTab;
-    const panelOpen = btwOpen || filesOpen || subagentOpen || panelTab === 'notes' || boardOpen || !!historyTab;
-    const retainedPanel = useRetainedWorkspace(id ?? '', panelOpen ? { tab: panelTab!, subagentTarget } : null);
+    const workspaceOpen = btwOpen || filesOpen || subagentOpen || panelTab === 'notes' || boardOpen || !!historyTab;
+    const previousWorkspaceLocation = useRef(location);
+    useLayoutEffect(() => {
+        const dock = useMainAgentStore.getState();
+        if (workspaceOpen && dock.dockOpen && didOpenSessionWorkspace(previousWorkspaceLocation.current, location)) {
+            dock.setDockOpen(false);
+        }
+        previousWorkspaceLocation.current = location;
+    }, [location, workspaceOpen]);
+    // The URL keeps the selected tab and target while the dock temporarily hides the workspace.
+    const panelOpen = isSessionWorkspaceVisible(workspaceOpen, dockOpen, dockAvailable);
+    const visiblePanelTab = panelOpen ? panelTab : null;
+    const retainedPanel = useRetainedWorkspace(id ?? '', workspaceOpen ? { tab: panelTab!, subagentTarget } : null);
+    const setPanelSearch = (next: URLSearchParams, replace: boolean) => {
+        const dock = useMainAgentStore.getState();
+        if (dock.dockOpen && next.has('panel')) dock.setDockOpen(false);
+        if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace });
+    };
     const setPanel = (tab: SessionPanelTab | null, replace = false) => {
-        setSearchParams(withSessionPanel(searchParams, tab), { replace });
+        setPanelSearch(withSessionPanel(searchParams, tab), replace);
     };
     const openSubagent = (messageId: string, replace: boolean) => {
-        setSearchParams(withSubagentPanel(searchParams, messageId), { replace });
+        setPanelSearch(withSubagentPanel(searchParams, messageId), replace);
     };
     const openSubagentRef = useRef(openSubagent);
     openSubagentRef.current = openSubagent;
@@ -223,13 +242,15 @@ export function SessionDetailScreen() {
     boardPhoneRef.current = boardPhone;
     const panelTabRef = useRef(panelTab);
     panelTabRef.current = panelTab;
+    const visiblePanelTabRef = useRef(visiblePanelTab);
+    visiblePanelTabRef.current = visiblePanelTab;
     useEffect(() => {
         if (!id) return;
         return useAttentionStore.subscribe((state, prev) => {
             const focus = state.focus;
             if (!focus || focus === prev.focus || focus.sessionId !== id) return;
             if (boardPhoneRef.current) setBoardSheet(true);
-            else if (panelTabRef.current !== 'board') setPanelRef.current('board', panelTabRef.current !== null);
+            else if (visiblePanelTabRef.current !== 'board') setPanelRef.current('board', panelTabRef.current !== null);
         });
     }, [id]);
     // B-795: a fold / unfold moves an open board to its other home instead of closing it.
@@ -419,14 +440,14 @@ export function SessionDetailScreen() {
             <div className="sd-main">
                 {!session ? <PendingSessionHeader record={pending!} /> : <ChatHeader
                     sessionId={id}
-                    filesOpen={filesOpen}
-                    onToggleFiles={sharedWithMe ? undefined : () => panelTab === 'browse' ? setPanel(null, true) : setPanel('browse')}
-                    btwOpen={btwOpen}
+                    filesOpen={panelOpen && filesOpen}
+                    onToggleFiles={sharedWithMe ? undefined : () => visiblePanelTab === 'browse' ? setPanel(null, true) : setPanel('browse')}
+                    btwOpen={panelOpen && btwOpen}
                     onToggleBtw={btwAllowed
-                        ? () => (btwOpen ? setPanel(null, true) : setPanel('btw'))
+                        ? () => (visiblePanelTab === 'btw' ? setPanel(null, true) : setPanel('btw'))
                         : undefined}
-                    boardAction={boardAllowed ? <BoardHeaderButton sessionId={id} active={boardPhone ? boardSheet : boardOpen}
-                        onClick={() => boardPhone ? setBoardSheet((v) => !v) : boardOpen ? setPanel(null, true) : setPanel('board', panelOpen)} /> : undefined}
+                    boardAction={boardAllowed ? <BoardHeaderButton sessionId={id} active={boardPhone ? boardSheet : visiblePanelTab === 'board'}
+                        onClick={() => boardPhone ? setBoardSheet((v) => !v) : visiblePanelTab === 'board' ? setPanel(null, true) : setPanel('board', panelOpen)} /> : undefined}
                 />}
                 {/* B-976: 「有 N 条更新说明」 under the title bar (phones; desktop with the sidebar folded) */}
                 <ChangelogHintSlot key="changelog-hint-slot" kind="session" />
@@ -478,8 +499,8 @@ export function SessionDetailScreen() {
                 {!mirror && !sharedWithMe && (
                     <div className="sd-foot">
                         {/* B-602: count chips only; the records open in the aside (toggle, replace while it is open). */}
-                        {session && <SessionPreviews sessionId={id} active={historyTab}
-                            onToggle={tab => setPanel(toggleHistoryPanel(panelTab, tab), panelOpen)} />}
+                        {session && <SessionPreviews sessionId={id} active={panelOpen ? historyTab : null}
+                            onToggle={tab => setPanel(toggleHistoryPanel(visiblePanelTab, tab), panelOpen)} />}
                         {session && <SubagentDock sessionId={id} />}
                         {/* B-563: pending approvals / questions stay pinned right
                             above the composer while the transcript scrolls. */}
