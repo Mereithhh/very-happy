@@ -107,3 +107,11 @@
 - 主对话走计数入口，Codex 的 `/btw` 旁路走不计数入口；turn-end 的 `modelRequestIds` 由 Codex 映射器和 `AcpSessionManager` 带出，字段与 Claude 相同。
 - 降级：账号不可用、实例配置取不到、上游未命中、转发器起不来，一律不打标，会话照常启动。
 - 已知限制：dsh 未设 `DEEPSEEK_BASE_URL` 时用内置默认端点，不打标；pi 里模型自带 baseUrl 的 provider 不打标；Codex 内置 provider（无 `base_url`）不打标。
+
+## C-143 R4 会话轮次索引
+
+- `GET /v1/model-feedback/session-turns?sessionId=`：仅管理员（同导出），功能关或非管理员 404；该会话没有未撤回的评分也 404（不能借此导出任意会话）。会话无 DEK → 409 `session_key_unavailable`。
+- 服务端用会话 DEK 解密消息，按 seq 每批 200 条读，只看主对话（无 `subagent`）的 `turn-start` / `turn-end` 信封；>256 KB 的密文不解密（工具输出等）。最多 5000 轮，超出 `truncated: true`。
+- 返回 `{ sessionId, accountId, flavor?, truncated, turns[], unmatchedFeedback[] }`；每轮 `{ turnId, startSeq|null, endSeq, status, requestIds[], startedAt|null, endedAt, durationMs?, costUsd?, numTurns?, usage?, rated, feedback[{id, rating, comment, accountId, updatedAt}] }`，按 turn-end 顺序。时间取信封 `time`，缺失用服务端收到时间。找不到 turn-end 的评分进 `unmatchedFeedback`（带 turnId）。
+- 不含任何正文、工具内容、turn-end `error` 文本、会话路径。协议里没有主对话每轮模型字段，`model` 只在反馈记录里有。
+- 导出记录新增 `deletedAt`（ISO|null，CSV 末列）；`includeDeleted=true` 时连同待通知收集方的撤回行一起导出。wire schema 未改，旧读方剥掉该字段。
