@@ -102,7 +102,7 @@ export function MainAgentToolCard({ view, mainAgentSessionId, decisionOnly = fal
             {links.length > 0 && (
                 <div className="ma-tc-links">
                     {links.map(({ link, href }) => (
-                        <button key={href} type="button" className="ma-tc-link" onClick={() => openLink(link, href)}>{copy.link(link)}</button>
+                        <button key={href} type="button" className="ma-tc-link vh-hit" onClick={() => openLink(link, href)}>{copy.link(link)}</button>
                     ))}
                 </div>
             )}
