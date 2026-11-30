@@ -398,12 +398,20 @@ describe('B-878 project shares (pglite)', () => {
     it('B-899 team-derived sessions (no ProjectMember rows): "can send" lists them as driver and the message posts, signed as the grantee', async () => {
         const lead = await createSession('team-lead'); const member = await createSession('team-member');
         const teamProject = (await store.createProject(ownerId, { name: 'team-proj', folders: [{ machineId, path: '/home/owner/team' }] })).id;
-        await db.agentTeam.create({ data: { id: 'team-b899', accountId: ownerId, machineId, projectId: teamProject, state: { name: 'T', bots: [{ id: 'b1', sessionId: lead, root: true }, { id: 'b2', sessionId: member }] } } });
+        await db.agentTeam.create({ data: { id: 'team-b899', accountId: ownerId, machineId, projectId: teamProject, state: { name: 'T', bots: [{ id: 'b2', name: 'Worker', sessionId: member, directory: '/home/owner/.happy/teams/worktrees/b2' }, { id: 'b1', name: 'Lead', assistant: 'claude', sessionId: lead, root: true }, { id: 'b3', name: 'Gone', sessionId: null }] } } });
         expect(await db.projectMember.count({ where: { projectId: teamProject } })).toBe(0);
         const frank = await createAccount('franky');
         const g = await ps.createProjectGrant({ ownerId, projectId: teamProject, granteeAccountId: frank.id, role: 'driver', expiresInDays: null }, shares.granteeContentPublicKey);
         await ps.respondToProjectGrant(frank.id, g.id, true);
         expect((await ps.sharedProjectView(frank.id, g.id)).sessionIds.sort()).toEqual([lead, member].sort());
+        // C-146: the grantee sees the team itself — name, lead first, members — not just loose sessions.
+        expect((await ps.sharedProjectView(frank.id, g.id)).teams).toEqual([
+            { id: 'team-b899', name: 'T', members: [{ sessionId: lead, name: 'Lead', lead: true, assistant: 'claude' }, { sessionId: member, name: 'Worker', lead: false, assistant: null }] },
+        ]);
+        // A bot session the owner placed explicitly in ANOTHER project is not reachable here, so the team does not list it.
+        await store.addMembers(ownerId, otherProjectId, { sessionIds: [member] });
+        expect((await ps.sharedProjectView(frank.id, g.id)).teams).toEqual([{ id: 'team-b899', name: 'T', members: [{ sessionId: lead, name: 'Lead', lead: true, assistant: 'claude' }] }]);
+        await store.removeMember(ownerId, otherProjectId, member);
         for (const id of [lead, member]) {
             expect(await shares.resolveSessionAccess(frank.id, id)).toMatchObject({ kind: 'project', role: 'driver', projectId: teamProject });
             expect((await listFor(frank.id)).find((r) => r.id === id)).toMatchObject({ via: 'project', role: 'driver' });

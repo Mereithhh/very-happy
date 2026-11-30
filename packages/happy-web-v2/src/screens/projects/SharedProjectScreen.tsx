@@ -7,9 +7,10 @@
  * also shared that terminal with me directly, that grant's page (B-899:
  * effective = max(direct, project)). The list follows the
  * project's current membership (server-derived), re-read on every
- * `project-share-changed`.
+ * `project-share-changed`. C-146: sessions that are a team's lead / members
+ * show under that team (team pages stay the owner's); the rest below.
  */
-import { FolderKanban, SquareTerminal } from 'lucide-react';
+import { FolderKanban, SquareTerminal, UsersRound } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { BackButton } from '@/app/BackButton';
@@ -21,7 +22,9 @@ import { getSessionName } from '@/utils/sessionUtils';
 import { SessionShareApiError } from '@/sync/apiSessionShares';
 import { getSharedProject } from '@/sync/apiProjectShares';
 import { onProjectShareChanged, useIncomingProjectShares, useProjectShares } from '@/sync/projectSharesStore';
-import { pendingDirectGrantIds, projectTerminalLink, type SharedProjectPage } from '@/sync/projectShareTypes';
+import { groupSharedProjectSessions, pendingDirectGrantIds, projectTerminalLink, type SharedProjectPage } from '@/sync/projectShareTypes';
+import { AgentGlyph } from '@/screens/session/AgentChip';
+import { agentKindOf } from '@/screens/session/agentIdentity';
 import { useIncomingTerminalShares, useTerminalShares } from '@/sync/terminalSharesStore';
 import { Markdown } from '@/screens/session/Markdown';
 import './projects.css';
@@ -77,6 +80,7 @@ export function SharedProjectScreen() {
     if (!page) return <Empty text={t('common.loading')} />;
 
     const owner = share?.owner.displayName ?? '';
+    const grouped = groupSharedProjectSessions(page);
     // B-900: an owner's "operate every terminal here" makes one pending grant per terminal — accept them in one go.
     const pendingDirect = pendingDirectGrantIds(page.terminals, Date.now());
     const acceptAll = async () => {
@@ -113,11 +117,21 @@ export function SharedProjectScreen() {
             </div>
             {tab === 'overview' ? (
                 <div className="pj-overview">
-                    <section className="pj-section">
-                        <h2>{t('share.project.sessions')} <span className="pj-count">{page.sessionIds.length}</span></h2>
-                        {page.sessionIds.length === 0 ? <p className="pj-muted pj-empty">{t('share.project.noSessions')}</p>
-                            : page.sessionIds.map((id) => <SharedSessionLink key={id} sessionId={id} />)}
-                    </section>
+                    {grouped.teams.map((team) => (
+                        <section key={team.id} className="pj-section" data-testid="shared-project-team">
+                            <h2><UsersRound size={16} aria-hidden />{team.name} <span className="pj-count">{team.members.length}</span></h2>
+                            {team.members.map((m) => (
+                                <SharedSessionLink key={m.sessionId} sessionId={m.sessionId} label={m.name} assistant={m.assistant ?? null} role={m.lead ? t('share.project.teamLead') : null} />
+                            ))}
+                        </section>
+                    ))}
+                    {(grouped.teams.length === 0 || grouped.loose.length > 0) && (
+                        <section className="pj-section">
+                            <h2>{grouped.teams.length > 0 ? t('share.project.otherSessions') : t('share.project.sessions')} <span className="pj-count">{grouped.loose.length}</span></h2>
+                            {grouped.loose.length === 0 ? <p className="pj-muted pj-empty">{t('share.project.noSessions')}</p>
+                                : grouped.loose.map((id) => <SharedSessionLink key={id} sessionId={id} />)}
+                        </section>
+                    )}
                     <section className="pj-section">
                         <h2>{t('share.project.terminals')} <span className="pj-count">{page.terminals.length}</span></h2>
                         {pendingDirect.length > 0 && (
@@ -162,12 +176,17 @@ export function SharedProjectScreen() {
     );
 }
 
-function SharedSessionLink({ sessionId }: { sessionId: string }) {
+/** A session row; a team member row leads with the member's name (and its session's title, muted). */
+function SharedSessionLink({ sessionId, label, assistant, role }: { sessionId: string; label?: string; assistant?: string | null; role?: string | null }) {
     const { t } = useTranslation();
     const session = useSession(sessionId);
+    const title = session ? getSessionName(session) : t('common.loading');
+    const name = label?.trim();
     return (
         <Link className="pj-row" to={`/session/${encodeURIComponent(sessionId)}`}>
-            {session ? getSessionName(session) : t('common.loading')}
+            {assistant !== undefined && <AgentGlyph kind={agentKindOf(assistant)} />}
+            {name ? <><span className="pj-row-name">{name}</span><span className="pj-muted pj-row-sub">{title}</span></> : title}
+            {role && role.toLowerCase() !== name?.toLowerCase() && <span className="pj-muted pj-row-role">{role}</span>}
         </Link>
     );
 }

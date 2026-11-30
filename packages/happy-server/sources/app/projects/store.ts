@@ -718,6 +718,28 @@ export async function projectSessionIds(accountId: string, projectId: string): P
     if (process.env.VH_PROJECTS_ENABLED === 'false') return [];
     return (await membersOf(db as unknown as Tx, accountId, [projectId])).map(m => m.sessionId);
 }
+/**
+ * C-146: the teams attached to a project, as a grantee may see them — team name and each
+ * current bot's display name / role / runner, nothing else (no tasks, worktrees, models).
+ * Archived teams and bots without a live session are left out; the caller narrows the
+ * members to the sessions the share actually reaches.
+ */
+export type SharedProjectTeam = { id: string; name: string; members: { sessionId: string; name: string; lead: boolean; assistant: string | null }[] };
+export async function sharedProjectTeams(accountId: string, projectId: string): Promise<SharedProjectTeam[]> {
+    if (process.env.VH_PROJECTS_ENABLED === 'false') return [];
+    const rows = await db.agentTeam.findMany({ where: { accountId, projectId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, state: true } });
+    const out: SharedProjectTeam[] = [];
+    for (const row of rows) {
+        const state = row.state as { name?: unknown; archivedAt?: unknown; bots?: { name?: unknown; root?: unknown; assistant?: unknown; sessionId?: unknown }[] } | null;
+        if (!state || state.archivedAt) continue;
+        const members = (state.bots ?? [])
+            .filter(b => typeof b.sessionId === 'string' && b.sessionId)
+            .map(b => ({ sessionId: b.sessionId as string, name: typeof b.name === 'string' && b.name.trim() ? b.name : '', lead: b.root === true, assistant: typeof b.assistant === 'string' ? b.assistant : null }));
+        members.sort((a, b) => Number(b.lead) - Number(a.lead));
+        out.push({ id: row.id, name: typeof state.name === 'string' && state.name.trim() ? state.name : row.id.slice(0, 8), members });
+    }
+    return out;
+}
 /** Project view + live log for a grantee (no presence, messages, teams or automations). */
 export async function sharedProjectSnapshot(accountId: string, projectId: string): Promise<{ project: ProjectView; log: ProjectLogEntryView[] } | null> {
     if (process.env.VH_PROJECTS_ENABLED === 'false') return null;
