@@ -338,3 +338,19 @@ describe('B-1012: memoized conversation rows in the project tree', () => {
     expect(h.rowRendered.mock.calls.flat().sort()).toEqual([first, second].map((href) => href.split('/').at(-1)).sort());
   });
 });
+
+it('B-1012: parking the phone list dismisses its portaled row menu without replacing the scroller', async () => {
+  const el = await mount('solo', 'project');
+  const scroller = el.querySelector('.sb-scroll');
+  const menuButton = el.querySelector<HTMLButtonElement>('.sb-row-menu')!;
+  await act(async () => {
+    menuButton.focus();
+    menuButton.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
+  expect(document.body.querySelector('.vh-menu[data-state="open"]')).not.toBeNull();
+
+  await act(async () => root!.render(<ThemeProvider><MemoryRouter><Sidebar hidden /></MemoryRouter></ThemeProvider>));
+  expect(el.querySelector('.sb-scroll')).toBe(scroller);
+  expect(el.querySelector('.sb')?.hasAttribute('inert')).toBe(true);
+  expect(document.body.querySelector('.vh-menu[data-state="open"]')).toBeNull();
+});

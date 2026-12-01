@@ -4,7 +4,7 @@ import { sessionTurnFailure } from '@/sync/turnFailure';
 import { showsUnreadDot } from '@/sync/unreadTransition';
 import type { RecentMachinePath } from '@/utils/quickChat';
 import { BrandIcon, BrandEnvBadge } from '@/ui/BrandMark';
-import { memo, useMemo, useState, useEffect, useRef, useCallback } from 'react';
+import { memo, useMemo, useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { shallow } from 'zustand/shallow';
 import { isAppChord } from '@/app/appChord';
 import { useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
@@ -1441,6 +1441,31 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
 
   const [moveProjectTarget, setMoveProjectTarget] = useState<{ sessionId: string; candidates: { sessionId: string; title: string }[] } | null>(null);
   const [moveTerminalTarget, setMoveTerminalTarget] = useState<string | null>(null);
+
+  const openSidebarMenu = useRef<HTMLElement | null>(null);
+  const openPeeks = useRef(new Set<() => void>()).current;
+  useLayoutEffect(() => {
+    if (!hidden) return;
+    // A menu portal is outside the inert sidebar. Use its normal dismissal
+    // path so Radix also releases focus, pointer and accessibility locks.
+    const menu = openSidebarMenu.current;
+    if (menu?.isConnected && menu.dataset.state === 'open') {
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    }
+    openSidebarMenu.current = null;
+    for (const close of openPeeks) close();
+    setShowNew(false);
+    setShowNewTerminal(false);
+    setShowAttachTmux(false);
+    setShowImport(null);
+    setNewProject(null);
+    setShareTarget(null);
+    setShareProject(null);
+    setShareTerminal(null);
+    setMoveProjectTarget(null);
+    setMoveTerminalTarget(null);
+    setRenameTarget(null);
+  }, [hidden, openPeeks]);
   // B-676: 新会话 first, 新项目 second (orderCreateMenu) — on the phone ＋ they are the top two rows.
   const createItems: MenuItemDef[] = orderCreateMenu([
     ...(projectsSnap.status === 'ready' ? [{
@@ -1568,7 +1593,12 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
 
 
   return (
-    <div className="sb" hidden={hidden} inert={hidden}>
+    <div className="sb" hidden={hidden} inert={hidden}
+      onFocusCapture={(event) => {
+        const menu = event.target.closest<HTMLElement>('.vh-menu');
+        if (menu) openSidebarMenu.current = menu;
+      }}
+    >
       {/* B-720: a barely-there ASCII field behind the footer / list tail. First
           child + positioned rows after it = painted under every row, no new
           stacking context (inline modals here keep their z-index). */}
@@ -1939,11 +1969,12 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
                           terminalProjects={r.kind === 'terminal' && terminalProjectsSupported(allMachines.find((m) => m.id === r.machineId)?.daemonState)}
                           sectionId={sec.id}
                           onMoveToProject={moveRowToProject}
-                          onShare={shareRow}
+                          onShareRow={shareRow}
                           ownerChip={ownerChipOf(r)}
                           hideFirstTag={groupMode === 'tag' && orderable && !!r.tags?.[0]}
                           sheetTitle={treeNode ? r.title : undefined}
                           peekTipAnchor={peekTipAnchor}
+                          openPeeks={openPeeks}
                           fresh={isFreshRow(r, fresh)}
                           flash={!!r.sessionId && r.sessionId === highlightedSessionId}
                         />
@@ -2171,11 +2202,12 @@ const SidebarRow = memo(function SidebarRow({
   terminalProjects,
   sectionId,
   onMoveToProject,
-  onShare,
+  onShareRow,
   ownerChip,
   sheetTitle,
   hideFirstTag,
   peekTipAnchor,
+  openPeeks,
   fresh,
   flash,
 }: {
@@ -2208,7 +2240,7 @@ const SidebarRow = memo(function SidebarRow({
   terminalProjects: boolean;
   sectionId: string;
   onMoveToProject: (row: Row, sectionId: string) => void;
-  onShare: (row: Row) => void;
+  onShareRow: (row: Row) => void;
   /** B-762 (spec B-760 §5.2): ONE owner chip outside the tree — the team for a lead / member, else the project. */
   ownerChip?: { kind: 'team' | 'project'; name: string } | null;
   /** B-762: a tree row's long-press menu is a bottom sheet on touch, headed by this. */
@@ -2217,6 +2249,7 @@ const SidebarRow = memo(function SidebarRow({
   hideFirstTag?: boolean;
   /** B-588: this row hosts the one-time 「会话预览」 tip */
   peekTipAnchor?: boolean;
+  openPeeks: Set<() => void>;
   /** dispatchFeedback: started by the user and not opened yet → 「新」 */
   fresh?: boolean;
   /** dispatchFeedback: just revealed — highlighted ~3 s */
@@ -2229,8 +2262,11 @@ const SidebarRow = memo(function SidebarRow({
   const peekable = row.kind === 'session' && !!row.session;
   useFeatureTipAnchor('session-peek', rowRef, !!peekTipAnchor && peekable, { dismissOnClick: false });
   useEffect(() => {
-    if (peek.open) dismissFeatureTip('session-peek');
-  }, [peek.open]);
+    if (!peek.open) return;
+    dismissFeatureTip('session-peek');
+    openPeeks.add(peek.close);
+    return () => { openPeeks.delete(peek.close); };
+  }, [openPeeks, peek.open, peek.close]);
 
   const isTerminal = row.kind === 'terminal';
   const shownTags = (hideFirstTag ? row.tags?.slice(1) : row.tags) ?? [];
@@ -2340,13 +2376,16 @@ const SidebarRow = memo(function SidebarRow({
   const zh = lang.startsWith('zh');
   const projectMenu = rowProjectMenu(row, projects, terminalProjects, zh);
   const leave = projectMenu?.leave;
+  const onShare = (isTerminal ? row.machineId && row.terminalId : s)
+    ? () => onShareRow(row)
+    : undefined;
   // Same gate as the session header ⋯ (terminals: rename / tags / priority / close as before).
   const avail = s ? sessionMenuAvailability(s, { running: execution === 'running' || execution === 'background', mirror: isMirrorSession(s) }) : null;
   const menuItems = row.share ? [...sharedMenuItems, ...buildSessionMenu({ t, zh, onCopyLink: () => void copySessionLink(row.href, zh) })] : buildSessionMenu({
     t,
     zh,
     isTerminal,
-    onShare: avail?.share ? () => onShare(row) : undefined,
+    onShare: avail?.share ? onShare : undefined,
     onRename: () => onRenameRequest(row, false),
     onTags: !isTerminal || row.tags !== undefined ? () => onRenameRequest(row, true) : undefined,
     project: projectMenu,
@@ -2392,8 +2431,8 @@ const SidebarRow = memo(function SidebarRow({
   }
 
   // B-878: a terminal of mine shares through its own dialog (first item, like a session's 分享…).
-  if (isTerminal && row.machineId && row.terminalId && !row.share) {
-    menuItems.unshift({ key: 'share', label: t('share.menu'), icon: UsersRound, onSelect: () => onShare(row) });
+  if (isTerminal && onShare && !row.share) {
+    menuItems.unshift({ key: 'share', label: t('share.menu'), icon: UsersRound, onSelect: onShare });
   }
 
   if (peekable) {
