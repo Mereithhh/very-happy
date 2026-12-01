@@ -10,13 +10,7 @@
 
 /** @type {Map<string, string>} key → owner / reason */
 export const SMALL_TARGET_ALLOWLIST = new Map([
-    ['a.settings-return', 'B-798 follow-up（设置页「返回工作台」高 36，E 后仍在）'],
-    ['a.vh-trail-link', 'B-798 follow-up（面包屑段宽 37，E 后仍在）'],
-    ['button.bd-btn', 'B-798 follow-up（任务看板工具栏）'],
-    ['button.bd-toggle-btn', 'B-798 follow-up（任务看板视图切换）'],
-    ['a in .team-project-line', 'B-798 follow-up（团队页的「打开项目」链接）'],
-    ['a in .teams-heading-actions', 'B-798 follow-up（团队页标题旁的指南链接）'],
-    ['button.sb-tree-link', '空项目提示里的句中文字按钮（WCAG 2.5.8 inline 例外，排版为 inline-flex）'],
+    ['button.sb-tree-link', '侧栏项目提示句中的文字操作，WCAG 2.5.8 行内例外；扩区会盖住同行文字或相邻操作'],
 ]);
 
 /** @type {Map<string, string>} */

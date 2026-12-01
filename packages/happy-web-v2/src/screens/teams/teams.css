@@ -166,7 +166,10 @@
 .teams-heading-actions, .teams-work-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .teams-heading-actions a { font-size: 13px; color: var(--text-dim); }
 /* B-795: icon-only heading buttons (⋯, refresh) are full touch targets */
-@media (pointer: coarse) { .teams-heading-actions button { min-width: 44px; min-height: 44px; } }
+@media (pointer: coarse) {
+  .teams-heading-actions :is(button, a) { min-width: var(--hit); min-height: var(--hit); }
+  .teams-heading-actions > a { display: inline-flex; align-items: center; }
+}
 .teams-screen button:not(:where(.vh-select-trigger, .vh-segmented > *, .vh-back)), .teams-talk { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .teams-tabs { display: flex; gap: 16px; margin-top: 20px; border-bottom: 1px solid var(--line); }
 .teams-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 12px 0; color: var(--text-dim); }
@@ -388,6 +391,9 @@
 /* B-726 team ↔ project: header line, old-team nudge (one row, no card-in-card), settings */
 .team-project-line { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; color: var(--text-dim); font-size: var(--fs-13); min-width: 0; }
 .team-project-line a { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (pointer: coarse) {
+  .team-project-line > a { min-width: var(--hit); min-height: var(--hit); align-content: center; }
+}
 .team-project-nudge { display: flex; align-items: flex-start; gap: var(--sp-3); margin: var(--sp-3) 0; padding: var(--sp-3) 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .team-project-nudge-icon { flex-shrink: 0; margin-top: 2px; color: var(--text-dim); }
 .team-project-nudge-text { flex: 1; min-width: 0; }

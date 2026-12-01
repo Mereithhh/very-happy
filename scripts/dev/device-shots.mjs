@@ -56,6 +56,7 @@ export const DEVICES = {
     'duo-open-land': { width: 890, height: 626, dpr: 3, coarse: true, label: 'iPhone Duo 展开横屏 7.6"' },
     'duo-open-port': { width: 626, height: 890, dpr: 3, coarse: true, label: 'iPhone Duo 展开竖屏 7.6"' },
     'phone': { width: 390, height: 844, dpr: 3, coarse: true, label: 'iPhone 6.1"' },
+    'phone-sm': { width: 320, height: 640, dpr: 2, coarse: true, label: 'Small phone' },
     'desktop': { width: 1440, height: 900, dpr: 1, coarse: false, label: 'Desktop' },
 };
 
@@ -67,7 +68,7 @@ export const PAGES = {
     // Phones show the list at the root; the drawer (medium touch) opens over a session.
     sidebar: { path: (d) => (d.width < 800 ? '/' : '/session/dev-board'), prepare: 'sidebar' },
     team: { path: '/teams/team-pay' },
-    project: { path: '/projects/pj-pay' },
+    project: { path: '/projects/pj-pay', ready: '.pj-head' },
     // Single pane in the app (no sidebar), but inside the shell (B-796: the shell pads the side insets).
     settings: { path: '/settings' },
     // B-798 PR F (`--pages touch`): an ordinary session (no all-zero board strip), the prompt nav over a
@@ -129,6 +130,7 @@ export const MENUS = {
 Object.assign(PAGES, MENUS);
 PAGES.team.back = true;
 PAGES.project.back = true;
+PAGES['settings-usage'].ready = '.set-seg';
 PAGES.session.back = true;
 
 const args = process.argv.slice(2);
@@ -554,6 +556,37 @@ async function checkMenus(page, cdp, d, tag, selector) {
     }
 }
 
+/** B-1014: both narrow headers must keep their primary content readable. */
+async function checkResponsiveHeader(page, name, tag) {
+    if (name === 'project') {
+        const result = await page.evaluate(() => {
+            const head = document.querySelector('.pj-head');
+            const title = head.querySelector('h1');
+            const current = head.querySelector('[aria-current="page"]');
+            const ancestor = head.querySelector('.vh-trail-link');
+            return {
+                narrow: matchMedia('(max-width: 360px)').matches,
+                currentVisible: !!current?.getClientRects().length,
+                ancestorVisible: !!ancestor?.getClientRects().length,
+                headingFullWidth: title.getBoundingClientRect().width >= head.getBoundingClientRect().width - 1,
+            };
+        });
+        if (!result.currentVisible || result.ancestorVisible === result.narrow) {
+            fail(`${tag}: the breadcrumb must show the current project and hide its ancestor only at 360px or less`);
+        }
+        if (result.narrow && !result.headingFullWidth) fail(`${tag}: the narrow project title does not span the header`);
+    }
+    if (name === 'settings-usage') {
+        const result = await page.evaluate(() => {
+            const workspace = document.querySelector('.settings-workspace');
+            const titles = workspace.querySelector('.set-header__titles').getBoundingClientRect();
+            const controls = workspace.querySelector('.set-seg').getBoundingClientRect();
+            return { narrow: workspace.clientWidth <= 360, controlsBelow: controls.top >= titles.bottom };
+        });
+        if (result.controlsBelow !== result.narrow) fail(`${tag}: the usage range must move below the titles at 360px or less`);
+    }
+}
+
 async function captureAll(browser) {
     for (const device of devices) {
         for (const theme of themes) {
@@ -566,6 +599,7 @@ async function captureAll(browser) {
                 if (p.prepare) await prepare(page, p.prepare);
                 const m = await page.evaluate(measure, d.safeArea ?? null);
                 const tag = `${device}-${name}-${theme}`;
+                if (name === 'project' || name === 'settings-usage') await checkResponsiveHeader(page, name, tag);
                 if (p.prepare === 'offline' || p.prepare === 'recovered') {
                     // B-799: the bar has its own row — no visible shell button may start above its bottom edge,
                     // and its text stays clear of the side insets.
