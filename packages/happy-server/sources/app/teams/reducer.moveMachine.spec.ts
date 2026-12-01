@@ -167,4 +167,26 @@ describe('B-1006 move-machine', () => {
         expect(() => f.act({ type: 'move-machine', machineId: 'B' }, asBot(lead.id))).toThrow(TeamError);
         expect(f.state.machineId).toBe('A');
     });
+
+    it('review: a submitted task returned before its relaunched member came up binds that member, never stops it', () => {
+        const { f, lead, asBot, submitted } = liveTeam();
+        f.act({ type: 'move-machine', machineId: 'B' });
+        const leadOp = f.state.operations.find(o => o.machineMove && o.botId === lead.id)!;
+        f.launch(leadOp.id, 'lead-b', 'B');
+        const st = f.state.tasks.find(t => t.id === submitted)!;
+        f.act({ type: 'return', taskId: st.id, attemptId: st.currentAttemptId, goalVersion: 1, reason: 'more' }, asBot(lead.id));
+        const memberOp = f.state.operations.find(o => o.machineMove && o.botId === st.assigneeBotId)!;
+        f.launch(memberOp.id, 'member-b', 'B');
+        expect(f.state.bots.find(b => b.id === st.assigneeBotId)!.sessionId).toBe('member-b');
+        expect(f.state.operations.filter(o => o.type === 'stop' && o.status === 'pending')).toEqual([]);
+        expect(f.state.tasks.find(t => t.id === submitted)!.status).toBe('running');
+    });
+
+    it('review: an owner delegate without a directory uses the repository on the new computer', () => {
+        const { f } = liveTeam();
+        f.act({ type: 'move-machine', machineId: 'B', directory: '/home/me/post-train' });
+        f.act({ type: 'delegate', goal: 'more', acceptance: ['a'], botName: 'late', assistant: 'pi-acp' });
+        expect(f.state.bots.at(-1)!.name).toBe('late');
+        expect(f.state.operations.at(-1)!.directory).toBe('/home/me/post-train');
+    });
 });

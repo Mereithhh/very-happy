@@ -482,7 +482,7 @@ export function reduceTeam(input: TeamState, actor: TeamActor, action: TeamActio
             if (bot && actor.kind === 'agent') requireTeam(currentBot?.root || bot.id === actor.botId || s.tasks.some(t => actorCanReadTask(s, actor, t) && t.assigneeBotId === bot!.id), 'bot_outside_scope', 403);
             let reused = false;
             if (!bot) {
-                const fresh: TeamBot = { id: id(), name: action.botName ?? 'Worker', sessionId: null, generation: 1, root: false, managed: true, assistant: action.assistant ?? s.defaults?.assistant ?? 'claude', ...(action.model ? { model: action.model } : (!action.assistant || action.assistant === s.defaults?.assistant) && s.defaults?.model ? { model: s.defaults.model } : {}), directory: action.directory ?? currentBot?.directory ?? s.bots.find(b => b.root)?.directory ?? null };
+                const fresh: TeamBot = { id: id(), name: action.botName ?? 'Worker', sessionId: null, generation: 1, root: false, managed: true, assistant: action.assistant ?? s.defaults?.assistant ?? 'claude', ...(action.model ? { model: action.model } : (!action.assistant || action.assistant === s.defaults?.assistant) && s.defaults?.model ? { model: s.defaults.model } : {}), directory: action.directory ?? currentBot?.directory ?? (s.machineMoves?.length ? teamMoveRepository(s) : s.bots.find(b => b.root)?.directory) ?? null };
                 // B-850d: the delegate's account > the team default (same agent only: accounts are per agent) > B-902 the project's for this agent on this machine.
                 const account = delegateAccount(action.agentProfile, fresh.assistant, s.defaults, ctx.projectAccounts);
                 if (account !== undefined) fresh.agentProfile = account;
@@ -699,6 +699,9 @@ export function reduceTeam(input: TeamState, actor: TeamActor, action: TeamActio
                     // B-962: a restored member whose task waits for review is bound again (a return reaches it).
                     // B-1006: so is one relaunched by 「换到另一台电脑」.
                     else if ((op.restoreVersion === 1 || op.machineMove === true) && t.currentAttemptId === op.attemptId && t.status === 'submitted') { /* bound, awaiting review */ }
+                    // B-1006: a relaunch (move / restore) whose submitted task was returned before the session came up: the
+                    // returned attempt is this member's (same generation) and its revision message waits for this session.
+                    else if ((op.restoreVersion === 1 || op.machineMove === true) && t.status === 'running' && t.assigneeBotId === bot.id && t.attempts.find(a => a.id === t.currentAttemptId)?.generation === op.generation) { /* bound to the returned attempt */ }
                     else operation(t, bot, 'stop', op.attemptId);
                 } else {
                     if (t.currentAttemptId === op.attemptId) t.cleanup = 'done';

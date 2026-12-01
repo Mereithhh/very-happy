@@ -46,7 +46,7 @@ import { ChangeTeamProjectModal } from "@/screens/projects/ChangeTeamProjectModa
 import { TeamDialog } from "./TeamDialog";
 import { LeadReviveNotice } from "./LeadReviveNotice";
 import { TeamMoveDialog, TeamMoveNotice } from "./TeamMoveMachine";
-import { useTeamMoveCopy } from "./teamMove";
+import { teamMoveDefaultDirectory, useTeamMoveCopy } from "./teamMove";
 import { TeamRestoreNotice, TeamRestoreOutcomeNotice } from "./TeamRestoreNotice";
 import { archivedStatusLine, useTeamRestoreCopy } from "./teamRestore";
 import { acceptBlockedByOpenTasks, leadReviveCopyFor, ownedTasksRefusalCount } from "./leadRevive";
@@ -394,7 +394,7 @@ function TeamsContent() {
                   <input
                     name="directory"
                     required
-                    defaultValue={team.creationLaunch?.directory ?? team.bots.find(b => b.root)?.directory ?? ""}
+                    defaultValue={(team.machineMoves?.length ? teamMoveDefaultDirectory(team) : team.creationLaunch?.directory ?? team.bots.find(b => b.root)?.directory) ?? ""}
                     placeholder="/path/to/project"
                   />
                 </label>

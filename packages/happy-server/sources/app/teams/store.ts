@@ -176,7 +176,8 @@ async function guardRestore(tx: Tx, accountId: string, state: TeamState, skip: S
     requireCapacity(Number(count[0].count) < 32, 'team_limit', Number(count[0].count), 32);
     const conflicts: { botId: string; botName: string; root: boolean; sessionId: string; teamId: string; teamName: string }[] = [];
     for (const bot of restoreBots(state)) {
-        if (skip.has(bot.id) || bot.transferredTo) continue;
+        // B-1006: a member whose conversation stayed on the computer the team moved from starts fresh anyway.
+        if (skip.has(bot.id) || bot.transferredTo || bot.machineMovedAt !== undefined) continue;
         const sessionId = restoreSessionId(bot);
         if (!sessionId) continue;
         const rows = await tx.$queryRaw<{ id: string }[]>`
