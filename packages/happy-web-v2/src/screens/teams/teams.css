@@ -435,3 +435,7 @@
 .teams-restorable ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
 .teams-restorable li { overflow-wrap: anywhere; }
 .teams-restorable li span { color: var(--text-dim); }
+/* B-1006: 「换到另一台电脑」 dialog — what the move does, as a plain list. */
+.team-move-effects { margin: 0; padding-left: var(--sp-5); display: grid; gap: var(--sp-1); color: var(--text-dim); font-size: var(--fs-13); line-height: 1.5; }
+.team-move .teams-primary { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.team-move-form > * { grid-column: 1 / -1; }

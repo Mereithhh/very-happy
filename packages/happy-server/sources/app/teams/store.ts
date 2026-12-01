@@ -45,7 +45,8 @@ async function load(tx: Tx, teamId: string, accountId?: string): Promise<Row> {
  */
 async function persistTransition(tx: Tx, row: Row, team: TeamState): Promise<void> {
     const state = JSON.stringify({ ...team, messages: undefined, operations: undefined, projectId: undefined });
-    const updated = await tx.$executeRaw`UPDATE "AgentTeam" SET "version"=${team.version},"state"=${state}::jsonb,"updatedAt"=now() WHERE "id"=${row.id} AND "accountId"=${row.accountId} AND "version"=${row.version}`;
+    // B-1006: 「换到另一台电脑」 — the column is what a daemon's poll and schedule tick select by.
+    const updated = await tx.$executeRaw`UPDATE "AgentTeam" SET "version"=${team.version},"machineId"=${team.machineId},"state"=${state}::jsonb,"updatedAt"=now() WHERE "id"=${row.id} AND "accountId"=${row.accountId} AND "version"=${row.version}`;
     requireTeam(updated === 1, 'team_version_conflict');
     // B-966: no metric refuses a write any more; crossing a soft limit is logged (once, until it drops below 70%).
     const crossing = capacityCrossing(row.state, team);
@@ -175,7 +176,8 @@ async function guardRestore(tx: Tx, accountId: string, state: TeamState, skip: S
     requireCapacity(Number(count[0].count) < 32, 'team_limit', Number(count[0].count), 32);
     const conflicts: { botId: string; botName: string; root: boolean; sessionId: string; teamId: string; teamName: string }[] = [];
     for (const bot of restoreBots(state)) {
-        if (skip.has(bot.id) || bot.transferredTo) continue;
+        // B-1006: a member whose conversation stayed on the computer the team moved from starts fresh anyway.
+        if (skip.has(bot.id) || bot.transferredTo || bot.machineMovedAt !== undefined) continue;
         const sessionId = restoreSessionId(bot);
         if (!sessionId) continue;
         const rows = await tx.$queryRaw<{ id: string }[]>`
@@ -304,6 +306,8 @@ export async function actOnTeam(teamId: string, auth: { accountId: string; machi
             }
         }
         if (action.type === 'join' && p.actor.kind === 'owner' && row.state.archivedAt === undefined) await guardSessionTeam(tx, p.accountId, action.sessionId, teamId, action.transfer === true);
+        // B-1006: the computer a team moves to is one of the account's.
+        if (action.type === 'move-machine') requireTeam(await tx.machine.findFirst({ where: { id: action.machineId, accountId: p.accountId }, select: { id: true } }), 'machine_not_found', 404);
         const now = Date.now();
         // B-962: 「恢复团队」 — put back what compaction moved out (before B-962 it could), refuse a session another live team holds.
         let base = row.state;
