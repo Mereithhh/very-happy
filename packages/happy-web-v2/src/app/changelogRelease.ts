@@ -182,6 +182,15 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
     itemKeys: [],
   },
   {
+    id: '2026-12-02-message-sender-auth',
+    date: '2026-12-02',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.239',
+    titleKey: 'changelog.releases.dec02b.title',
+    summaryKey: 'changelog.releases.dec02b.summary',
+    itemKeys: [],
+  },
+  {
     id: '2026-12-02-session-read-users',
     date: '2026-12-02',
     buildVersion: __APP_VERSION__,

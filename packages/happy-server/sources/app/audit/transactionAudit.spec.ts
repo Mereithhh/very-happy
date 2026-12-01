@@ -40,17 +40,17 @@ beforeEach(() => {
 
 describe('business audit commits', () => {
     it('publishes only new messages after commit with independent encryption snapshot', async () => {
-        await storeSessionMessages({ accountId: 'account', sessionId: 'session', messages: [{ content: 'cipher-message', localId: 'local' }] });
+        await storeSessionMessages({ accountId: 'account', sessionId: 'session', messages: [{ content: 'cipher-message', localId: 'local' }], senderAuth: 'machine' });
         expect(mocks.publish).toHaveBeenCalledWith(expect.objectContaining({ kind: 'message.stored', messageId: 'message', payload: {
             content: 'cipher-message', metadata: 'cipher-metadata', dataEncryptionKey: 'AQID',
         } }));
         mocks.publish.mockClear();
         mocks.tx.sessionMessage.findMany.mockResolvedValue([{ id: 'existing', localId: 'local', seq: 1 }]);
-        await storeSessionMessages({ accountId: 'account', sessionId: 'session', messages: [{ content: 'cipher-message', localId: 'local' }] });
+        await storeSessionMessages({ accountId: 'account', sessionId: 'session', messages: [{ content: 'cipher-message', localId: 'local' }], senderAuth: 'machine' });
         expect(mocks.publish).not.toHaveBeenCalled();
     });
     it('does not publish rolled back transactions or duplicate serialization retries', async () => {
-        const write = () => storeSessionMessages({ accountId: 'account', sessionId: 'session', messages: [{ content: 'cipher', localId: 'local' }] });
+        const write = () => storeSessionMessages({ accountId: 'account', sessionId: 'session', messages: [{ content: 'cipher', localId: 'local' }], senderAuth: 'machine' });
         mocks.transaction.mockImplementationOnce(async (fn: any) => { await fn(mocks.tx); throw new Error('rollback'); });
         await expect(write()).rejects.toThrow('rollback');
         expect(mocks.publish).not.toHaveBeenCalled();

@@ -204,6 +204,9 @@ export function sessionUpdateHandler(userId: string, socket: Socket, connection:
                         accountId: userId,
                         sessionId: sid,
                         messages: [{ content: message, localId: typeof localId === 'string' ? localId : null }],
+                        // B-1009: only wrappers emit socket `message` (agent output); Web and the app
+                        // send user messages over HTTP. No login-session check here, so always machine.
+                        senderAuth: 'machine',
                     });
                 } catch (error) {
                     if (isAccountResourceLimitError(error)) {

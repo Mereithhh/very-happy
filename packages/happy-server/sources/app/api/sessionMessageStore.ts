@@ -6,6 +6,7 @@ import { inTx, afterTx, type Tx } from '@/storage/inTx';
 import { allocateSessionSeqBatch } from '@/storage/seq';
 import { chargeSessionBackfill } from '@/app/api/sessionBackfill';
 import { z } from 'zod';
+import type { SenderAuth } from '@/app/auth/senderAuth';
 
 // Align with the default Socket.IO transport ceiling. The envelope is also
 // counted by Socket.IO, so transport validation may reject slightly earlier.
@@ -28,6 +29,8 @@ export type StoredSessionMessage = {
     seq: number;
     content: PrismaJson.SessionMessageContent;
     localId: string | null;
+    /** B-1009: null only on rows written before the column existed. */
+    senderAuth: string | null;
     createdAt: Date;
     updatedAt: Date;
 };
@@ -42,6 +45,13 @@ export type StoreSessionMessagesOptions = {
     accountId: string;
     sessionId: string;
     messages: SessionMessageWrite[];
+    /**
+     * B-1009: the credential behind this write, derived by the caller from the
+     * request's own authentication (senderAuth.ts), never from client input.
+     * Required so a new writer has to decide. `null` only where the source is
+     * itself unknown (a prompt queued before the column existed).
+     */
+    senderAuth: SenderAuth | null;
     /** B-880: tagged as a history replay (`x-happy-message-origin: backfill`); counts only within a declared quota (sessionBackfill.ts). */
     backfill?: boolean;
 };
@@ -158,6 +168,7 @@ export async function storeSessionMessagesInTx(tx: Tx, options: StoreSessionMess
                     seq: seqs[index],
                     content: message.content,
                     localId: message.input.localId,
+                    senderAuth: options.senderAuth,
                 },
             });
             createdMessagesWithoutUpdates.push(created as StoredSessionMessage);

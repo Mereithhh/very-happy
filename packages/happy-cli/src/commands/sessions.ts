@@ -369,6 +369,14 @@ ${chalk.bold('Actions:')}
              Missing at, sentFrom, and localId are null. sentFrom and
              ownerTyped describe client-reported provenance and provide no
              identity authentication. Older remote daemons omit users.
+             senderAuth is recorded by the server from the credential that
+             wrote the message, and the client cannot set it: "user" (the
+             owner's live Web/App login), "machine" (CLI, daemon, agent or
+             server), "shared" (another account on a shared session), null
+             (older message or server). The owner typed it only when
+             ownerTyped is true and senderAuth is "user". Still "user": a
+             program driving the owner's signed-in browser or app, or one
+             that read its stored token. Older remote daemons omit it.
              Both list and read carry \`backgroundTasks\` ({count, tasks[]}):
              async sub-agents / backgrounded commands still running after
              the turn ended — such a session is NOT idle (absent = the
@@ -775,7 +783,8 @@ async function runSessionsCommand(args: string[]): Promise<number> {
                 for (const user of result.users) {
                     const at = user.at === null ? '?' : new Date(user.at).toISOString()
                     const text = Array.from(user.text).slice(0, 80).join('')
-                    console.log(`#${user.seq} ${at} sentFrom=${JSON.stringify(user.sentFrom)} ownerTyped=${user.ownerTyped} ${JSON.stringify(text)}`)
+                    const auth = user.senderAuth !== undefined ? ` senderAuth=${JSON.stringify(user.senderAuth)}` : ''
+                    console.log(`#${user.seq} ${at} sentFrom=${JSON.stringify(user.sentFrom)} ownerTyped=${user.ownerTyped}${auth} ${JSON.stringify(text)}`)
                 }
             }
             return timedOut ? 2 : 0

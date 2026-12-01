@@ -304,6 +304,8 @@ model SessionMessage {
     seq       Int
     /// [SessionMessageContent]
     content   Json
+    /// B-1009: credential that wrote it (`user` / `machine` / `shared`), set by the server from the request's auth; null = written before the column existed.
+    senderAuth String?
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
 
@@ -543,6 +545,8 @@ model SessionPromptQueueItem {
     position  Int
     /// [SessionMessageContent]
     content   Json
+    /// B-1009: credential of the request that enqueued (or last edited) it; dispatch copies it to SessionMessage.senderAuth.
+    senderAuth String?
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
 

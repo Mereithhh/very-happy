@@ -87,6 +87,17 @@ export const sessionUnsubscribeRequestSchema = z.object({
 });
 export type SessionUnsubscribeRequest = z.infer<typeof sessionUnsubscribeRequestSchema>;
 
+/**
+ * B-1009: which credential wrote a session message, recorded by the server
+ * (the client cannot set it). `user` = the owner with a live Web/App login;
+ * `machine` = the owner with any other token (CLI, daemon, wrapper) or the
+ * server itself; `shared` = another account on a shared session. `null` =
+ * written before the server recorded it. Optional on the wire: older servers
+ * omit it.
+ */
+export const senderAuthSchema = z.enum(['user', 'machine', 'shared']);
+export type SenderAuth = z.infer<typeof senderAuthSchema>;
+
 /** Byte-for-byte the REST `/v3/sessions/:id/messages` message shape, so the
  *  web merge entry never needs to know which path a message came from. */
 export const syncMessageSchema = z.object({
@@ -94,6 +105,8 @@ export const syncMessageSchema = z.object({
   seq: z.number().int(),
   content: z.unknown(),
   localId: z.string().nullable(),
+  /** B-1009: REST GET carries it; the socket sync snapshot does not (yet). */
+  senderAuth: senderAuthSchema.nullable().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
 });

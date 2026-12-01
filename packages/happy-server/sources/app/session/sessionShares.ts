@@ -539,6 +539,8 @@ export async function postSharedMessage(input: { granteeAccountId: string; sessi
         accountId: session.accountId,
         sessionId: session.id,
         messages: [{ localId: input.localId, content: encodeBundle(encryptWithDataKey(record, dek)) }],
+        // B-1009: another account wrote it, so never `user` even from a signed-in driver.
+        senderAuth: 'shared',
     });
     for (const message of stored.createdMessages) {
         const { updateSeq, ...storedMessage } = message;

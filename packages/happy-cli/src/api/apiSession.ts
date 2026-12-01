@@ -44,6 +44,7 @@ import type { BackgroundTaskInfo } from '@/claude/backgroundTasks';
 import { notifyDaemonBackgroundTasks, notifyDaemonTurnEvent } from '@/daemon/controlClient';
 import { OUTBOX_BATCH_LIMITS, classifyOutboxRejection, outboxItemBytes, outboxRejectedNotice, planOutboxBatch, type OutboxItem } from './outboxBatch';
 import { advanceInboundCursor } from './inboundCursor';
+import { relayMessageOriginHeader } from './relayMessageOrigin';
 
 const guardOptions = { log: (message: string) => logger.debug(message) };
 
@@ -1120,6 +1121,8 @@ export class ApiSessionClient extends EventEmitter {
             relaySocket.on('session-message-deliver', async (data: {
                 sessionId?: unknown;
                 messages?: Array<{ localId?: unknown; content?: unknown }>;
+                /** B-1009: relay-signed proof that a signed-in Web/App sent this batch; forwarded unchanged. */
+                origin?: unknown;
             }, rawCallback?: (response: unknown) => void) => {
                 // B-477: same optional-ack hazard as rpc-request, on the same
                 // relay socket — answer through safeAck from every branch.
@@ -1144,7 +1147,16 @@ export class ApiSessionClient extends EventEmitter {
                     const persisted = await axios.post<V3PostSessionMessagesResponse>(
                         `${configuration.serverUrl}/v3/sessions/${encodeURIComponent(this.sessionId)}/messages`,
                         { messages: batch },
-                        { headers: { ...this.authHeaders(), 'X-Happy-Message-Origin': 'relay-client' }, timeout: 60_000 },
+                        {
+                            headers: {
+                                ...this.authHeaders(),
+                                'X-Happy-Message-Origin': 'relay-client',
+                                // B-1009: the server checks it against these exact bytes; without it the
+                                // messages are recorded as `machine` (this wrapper's own token).
+                                ...(relayMessageOriginHeader(data.origin) ?? {}),
+                            },
+                            timeout: 60_000,
+                        },
                     );
                     const stored = Array.isArray(persisted.data.messages) ? persisted.data.messages : [];
                     const storedLocalIds = new Set(stored.map((message) => message.localId));

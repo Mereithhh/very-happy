@@ -44,7 +44,8 @@ describe('B-509 prompt queue routes', () => {
         storeMock.enqueuePrompt.mockResolvedValue({ item: { id: 'i1' }, items: [], created: true });
         const post = await app.inject({ method: 'POST', url: '/v1/sessions/s1/prompt-queue', payload: { localId: 'l1', content: 'YQ==' } });
         expect(post.statusCode).toBe(200);
-        expect(storeMock.enqueuePrompt).toHaveBeenCalledWith('account-1', 's1', { localId: 'l1', content: 'YQ==' });
+        // B-1009: no login session on this request → the item is queued as machine.
+        expect(storeMock.enqueuePrompt).toHaveBeenCalledWith('account-1', 's1', { localId: 'l1', content: 'YQ==' }, 'machine');
 
         // Static segments win over `:itemId`.
         storeMock.reorderPromptQueue.mockResolvedValue({ items: [] });

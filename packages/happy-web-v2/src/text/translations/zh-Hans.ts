@@ -3928,6 +3928,10 @@ export const zhHans: TranslationStructure = {
                 title: '触屏轻点才打开菜单',
                 summary: '在会话列表里，从 ⋯ 按钮上滑动也能正常滚动列表，不会误开菜单。',
             },
+            dec02b: {
+                title: '服务端记录每条消息是谁发的',
+                summary: '新发的会话消息会记下来自你登录的网页或 App、机器（CLI、daemon 或 agent），还是分享会话的访客；CLI 0.2.239 的 `sessions read --users` 用 `senderAuth` 显示。',
+            },
             dec02: {
                 title: 'CLI 查看近期用户消息',
                 summary: 'CLI 0.2.239 的 `sessions read --users <n>` 可查看近期用户消息及客户端自报的来源。',

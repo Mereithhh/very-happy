@@ -238,7 +238,7 @@ export async function createWriters(url: string, fixture: SharedSessionFixture):
                     await waitForLocalId(localId);
                     return;
                 case 'prompt-queue':
-                    await enqueuePrompt(fixture.ownerId, fixture.sessionId, { localId, content: Buffer.from(localId).toString('base64') });
+                    await enqueuePrompt(fixture.ownerId, fixture.sessionId, { localId, content: Buffer.from(localId).toString('base64') }, 'user');
                     await dispatchPromptQueueHead(fixture.ownerId, fixture.sessionId);
                     return;
                 case 'share-driver':

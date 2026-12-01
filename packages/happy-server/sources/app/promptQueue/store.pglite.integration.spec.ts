@@ -23,7 +23,7 @@ describe('B-509 prompt queue store (pglite)', () => {
     const root = mkdtempSync(join(parent, 'db-'));
     let db: PrismaClient; let store: typeof Store; let accountId: string; let otherAccountId: string; let sessionId: string;
     let counter = 0;
-    const enqueue = (text: string, localId = `local-${++counter}`) => store.enqueuePrompt(accountId, sessionId, { localId, content: Buffer.from(text).toString('base64') });
+    const enqueue = (text: string, localId = `local-${++counter}`) => store.enqueuePrompt(accountId, sessionId, { localId, content: Buffer.from(text).toString('base64') }, 'user');
 
     beforeAll(async () => {
         process.env.DB_PROVIDER = 'pglite'; process.env.PGLITE_DIR = join(root, 'db');
@@ -45,7 +45,7 @@ describe('B-509 prompt queue store (pglite)', () => {
     it('enqueue appends in order, is idempotent on localId, and broadcasts a full snapshot to the session', async () => {
         const first = await enqueue('one', 'same');
         const second = await enqueue('two');
-        const again = await store.enqueuePrompt(accountId, sessionId, { localId: 'same', content: Buffer.from('different').toString('base64') });
+        const again = await store.enqueuePrompt(accountId, sessionId, { localId: 'same', content: Buffer.from('different').toString('base64') }, 'user');
         expect(first.created).toBe(true);
         expect(again.created).toBe(false);
         expect(again.item.id).toBe(first.item.id);
@@ -64,7 +64,7 @@ describe('B-509 prompt queue store (pglite)', () => {
 
     it('a session the account does not own is 404 for every verb', async () => {
         await expect(store.listPromptQueue(otherAccountId, sessionId)).rejects.toMatchObject({ code: 'session_not_found', status: 404 });
-        await expect(store.enqueuePrompt(otherAccountId, sessionId, { localId: 'x', content: 'eA==' })).rejects.toMatchObject({ status: 404 });
+        await expect(store.enqueuePrompt(otherAccountId, sessionId, { localId: 'x', content: 'eA==' }, 'user')).rejects.toMatchObject({ status: 404 });
         await expect(store.dispatchPromptQueueHead(otherAccountId, sessionId)).rejects.toMatchObject({ status: 404 });
         await expect(store.removePrompt(otherAccountId, sessionId, 'nope')).rejects.toMatchObject({ status: 404 });
     });
@@ -77,12 +77,12 @@ describe('B-509 prompt queue store (pglite)', () => {
 
     it('update rewrites content, remove is idempotent, and a dispatched item is gone for both', async () => {
         const { item } = await enqueue('draft');
-        const updated = await store.updatePromptContent(accountId, sessionId, item.id, Buffer.from('final').toString('base64'));
+        const updated = await store.updatePromptContent(accountId, sessionId, item.id, Buffer.from('final').toString('base64'), 'user');
         expect(updated.item.content.c).toBe(Buffer.from('final').toString('base64'));
         const removed = await store.removePrompt(accountId, sessionId, item.id);
         expect(removed).toEqual({ removed: true, items: [] });
         expect(await store.removePrompt(accountId, sessionId, item.id)).toEqual({ removed: false, items: [] });
-        await expect(store.updatePromptContent(accountId, sessionId, item.id, 'eA==')).rejects.toMatchObject({ code: 'prompt_queue_item_gone', status: 404 });
+        await expect(store.updatePromptContent(accountId, sessionId, item.id, 'eA==', 'user')).rejects.toMatchObject({ code: 'prompt_queue_item_gone', status: 404 });
     });
 
     it('reorder follows the client list, keeps unlisted items behind it and ignores unknown ids', async () => {
@@ -136,9 +136,9 @@ describe('B-509 prompt queue store (pglite)', () => {
         await enqueue('c2', 'lid-c2');
         const rounds = await Promise.all([
             store.dispatchPromptQueueHead(accountId, sessionId),
-            storeSessionMessages({ accountId, sessionId, messages: [{ localId: 'wrapper-turn-end', content: 'ZW5k' }] }),
+            storeSessionMessages({ accountId, sessionId, messages: [{ localId: 'wrapper-turn-end', content: 'ZW5k' }], senderAuth: 'machine' }),
             store.dispatchPromptQueueHead(accountId, sessionId),
-            storeSessionMessages({ accountId, sessionId, messages: [{ localId: 'wrapper-assistant', content: 'YXNzaXN0YW50' }] }),
+            storeSessionMessages({ accountId, sessionId, messages: [{ localId: 'wrapper-assistant', content: 'YXNzaXN0YW50' }], senderAuth: 'machine' }),
         ]);
         const dispatched = [rounds[0], rounds[2]].map((round) => round.dispatched?.localId).sort();
         expect(dispatched).toEqual(['lid-c1', 'lid-c2']);
