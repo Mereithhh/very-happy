@@ -10,7 +10,7 @@
  *      断言 --app-h 保持 CSS 的 100lvh（铺满），不被夹短。
  *   3. 软键盘：iOS 键盘只缩 visualViewport。替换成可控的 visualViewport，缩到 380、
  *      平移 120 后断言会话页 composer 底边贴可见区底边、头部在可见区顶、文档不滚；
- *      新建对话弹窗（手机底部 sheet）的底边也贴键盘；收起后变量 / 属性 / 布局全部复原。
+ *      新建对话和批注的底部 sheet、主 agent 输入框也随键盘避让；收起后变量 / 属性 / 布局全部复原。
  *
  * 模拟的部分：display-mode standalone、-webkit-touch-callout、pointer: coarse（matchMedia /
  * CSS.supports 打桩，standalone 的 CSS 规则以注入样式代替），100lvh 探针高度，visualViewport。
@@ -41,6 +41,7 @@ const check = (ok, msg, detail) => {
 
 /** Runs in the page before the app: an iOS standalone web view of `sim.inner` px whose 100lvh is `sim.lvh`. */
 function simulateIos(sim) {
+    if (window !== window.top) return;
     const mm = window.matchMedia.bind(window);
     const forced = { '(display-mode: standalone)': true, '(pointer: coarse)': true };
     window.matchMedia = (q) => (q in forced ? { matches: forced[q], media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false } : mm(q));
@@ -83,7 +84,10 @@ function simulateIos(sim) {
 }
 
 async function open(browser, sim, path) {
-    const context = await browser.newContext({ viewport: { width: sim.width, height: sim.inner }, deviceScaleFactor: 2, hasTouch: true, locale: 'zh-CN' });
+    const context = await browser.newContext({ viewport: { width: sim.width, height: sim.inner }, deviceScaleFactor: 2, hasTouch: true, locale: 'zh-CN', serviceWorkers: 'block' });
+    const isProduction = (url) => url.hostname === 'veryhappy.dev' || url.hostname.endsWith('.veryhappy.dev');
+    await context.route(isProduction, (route) => route.abort());
+    await context.routeWebSocket(isProduction, (socket) => socket.close());
     await context.addInitScript(simulateIos, sim);
     const page = await context.newPage();
     const errors = [];
@@ -177,6 +181,20 @@ try {
         check(k.footPad === '0px', 'no home-indicator padding under the composer while the keyboard is up', k.footPad);
         check(k.scrollHeight === k.clientHeight, 'document still cannot scroll', { scrollHeight: k.scrollHeight, clientHeight: k.clientHeight });
         check(k.focused === 'TEXTAREA', 'composer keeps focus through the pin', k.focused);
+        const limits = await page.evaluate(() => {
+            // Measure both production CSS rules without sending a message or populating a real queue.
+            return Object.fromEntries(['ci-slash', 'ci-queue-list'].map((name) => {
+                const probe = document.createElement('div');
+                probe.className = name;
+                probe.style.cssText = 'position:fixed;visibility:hidden;height:1000px;box-sizing:border-box';
+                document.querySelector('.sd-foot').appendChild(probe);
+                const height = probe.getBoundingClientRect().height;
+                probe.remove();
+                return [name, height];
+            }));
+        });
+        check(Math.abs(limits['ci-slash'] - 133) <= 1 && Math.abs(limits['ci-queue-list'] - 106.4) <= 1,
+            'slash and queue max heights use the 380px visual viewport', limits);
         if (outDir) await page.screenshot({ path: join(outDir, 'duo-keyboard-session.png') });
 
         await page.evaluate(() => window.__simKeyboard(657, 0));
@@ -237,6 +255,43 @@ try {
         const live = await page.locator('[data-testid="vd-kb-live"]').innerText();
         check(/vv\.h=380 vv\.top=120 scrollY=0/.test(live) && /--app-h=380 \(js 380px\) open=yes root-lock=yes/.test(live), 'live line shows vv / scrollY / --app-h', live);
         if (outDir) await page.screenshot({ path: join(outDir, 'duo-diag-keyboard.png') });
+        await context.close();
+    }
+    console.log('\n[6] soft keyboard over the main agent and annotation editors');
+    for (const { name, path, input, container } of [
+        { name: 'main-agent', path: '/dev/device/main-agent#main-agent', input: '.ma-input', container: '.ma-composer' },
+        { name: 'annotation', path: '/dev/device/session/dev-plain', input: '.can-editor-input', container: '.can-editor--sheet' },
+    ]) {
+        const { context, page, errors } = await open(browser, DUO, path);
+        if (name === 'annotation') {
+            await page.evaluate(async () => {
+                const { openAnnotationEditor } = await import('/src/screens/session/chatAnnotations/chatAnnotationsStore.ts');
+                openAnnotationEditor({
+                    kind: 'new', sessionId: 'dev-plain', place: null,
+                    anchor: { seq: 1, start: 0, quote: '构建', prefix: '', suffix: '', excerpt: '跑一下构建，看看哪里报错。' },
+                });
+            });
+        }
+        const field = page.locator(input);
+        await field.fill('Keyboard test');
+        const before = await page.locator(container).evaluate((el) => el.getBoundingClientRect().bottom);
+        if (outDir) await page.screenshot({ path: join(outDir, `duo-before-keyboard-${name}.png`) });
+        await page.evaluate(() => window.__simKeyboard(380, 120));
+        await frame(page);
+        const layout = await field.evaluate((el, container) => {
+            const { top, bottom } = el.getBoundingClientRect();
+            const pane = document.querySelector(container).getBoundingClientRect();
+            return { top, bottom, paneBottom: pane.bottom, font: getComputedStyle(el).fontSize, focused: document.activeElement === el };
+        }, container);
+        check(layout.focused && layout.top >= 119 && layout.bottom <= 501 && layout.paneBottom <= 501,
+            `${name}: focused input and action area remain visible above the keyboard`, layout);
+        if (outDir) await page.screenshot({ path: join(outDir, `duo-keyboard-${name}.png`) });
+        await page.evaluate(() => window.__simKeyboard(657, 0));
+        await frame(page);
+        const after = await page.locator(container).evaluate((el) => el.getBoundingClientRect().bottom);
+        check(Math.abs(after - before) <= 1 && await field.inputValue() === 'Keyboard test',
+            `${name}: closing the keyboard restores the layout and retains the text`, { before, after });
+        check(errors.length === 0, `${name}: no page errors`, errors);
         await context.close();
     }
 } finally {

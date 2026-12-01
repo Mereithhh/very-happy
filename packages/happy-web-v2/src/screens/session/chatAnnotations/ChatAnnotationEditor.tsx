@@ -42,12 +42,23 @@ function useSheetLayout(): boolean {
 
 export function ChatAnnotationEditor({ sessionId }: { sessionId: string }) {
     const state = useAnnotationEditor();
+    // Keep backdrop-dismissed drafts for this mounted transcript, keyed to the exact comment or selection.
+    const drafts = useRef(new Map<string, string>());
     if (!state || state.sessionId !== sessionId) return null;
-    // keyed: switching to another comment starts a fresh draft
-    return <EditorCard key={state.kind === 'edit' ? state.id : `new:${state.anchor.seq}:${state.anchor.start}`} sessionId={sessionId} />;
+    const key = JSON.stringify(state.kind === 'edit'
+        ? [sessionId, state.kind, state.id]
+        : [sessionId, state.kind, state.anchor.seq, state.anchor.start, state.anchor.quote, state.anchor.prefix, state.anchor.suffix]);
+    return <EditorCard key={key} sessionId={sessionId} draft={drafts.current.get(key)} setDraft={(value) => {
+        if (value === undefined) drafts.current.delete(key);
+        else drafts.current.set(key, value);
+    }} />;
 }
 
-function EditorCard({ sessionId }: { sessionId: string }) {
+function EditorCard({ sessionId, draft, setDraft }: {
+    sessionId: string;
+    draft: string | undefined;
+    setDraft: (value?: string) => void;
+}) {
     const { t } = useTranslation();
     const state = useAnnotationEditor()!;
     const annotations = useChatAnnotations(sessionId);
@@ -57,10 +68,11 @@ function EditorCard({ sessionId }: { sessionId: string }) {
     const titleId = useId();
     const cardRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const backdropPress = useRef<{ pointerId: number; releasedOnBackdrop: boolean } | null>(null);
     const index = state.kind === 'edit' ? annotations.findIndex((a) => a.id === state.id) : -1;
     const existing = index >= 0 ? annotations[index] : null;
     const initial = existing?.body ?? '';
-    const [body, setBody] = useState(initial);
+    const [body, setBody] = useState(draft ?? initial);
     const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
     const excerpt = state.kind === 'new' ? state.anchor.excerpt : existing?.excerpt ?? '';
     const number = state.kind === 'new' ? annotations.length + 1 : index + 1;
@@ -97,7 +109,10 @@ function EditorCard({ sessionId }: { sessionId: string }) {
         el.setSelectionRange(el.value.length, el.value.length);
     }, [sheet, pos]);
 
-    const close = () => openAnnotationEditor(null);
+    const close = () => {
+        setDraft();
+        openAnnotationEditor(null);
+    };
     const report = (result: WriteResult): boolean => {
         if (result === 'ok') return true;
         toast.show(result === 'quota' ? t('session.chat.annotations.quota') : t('session.chat.annotations.saveFailed'), 'error');
@@ -187,7 +202,28 @@ function EditorCard({ sessionId }: { sessionId: string }) {
     if (typeof document === 'undefined') return null;
     return createPortal(
         sheet
-            ? <div className="vh-dialog-overlay can-sheet-backdrop" onPointerDown={(event) => { if (event.target === event.currentTarget) close(); }}>{card}</div>
+            ? <div
+                className="vh-dialog-overlay can-sheet-backdrop"
+                onPointerDown={(event) => {
+                    backdropPress.current = event.button === 0 && event.target === event.currentTarget
+                        ? { pointerId: event.pointerId, releasedOnBackdrop: false }
+                        : null;
+                }}
+                onPointerUp={(event) => {
+                    const press = backdropPress.current;
+                    if (!press || press.pointerId !== event.pointerId) return;
+                    // Touch pointers can implicitly capture the overlay even after moving onto the card.
+                    press.releasedOnBackdrop = document.elementFromPoint(event.clientX, event.clientY) === event.currentTarget;
+                }}
+                onPointerCancel={() => { backdropPress.current = null; }}
+                onClick={(event) => {
+                    const press = backdropPress.current;
+                    backdropPress.current = null;
+                    if (!press?.releasedOnBackdrop || event.target !== event.currentTarget) return;
+                    setDraft(body === initial ? undefined : body);
+                    openAnnotationEditor(null);
+                }}
+            >{card}</div>
             : card,
         document.body,
     );

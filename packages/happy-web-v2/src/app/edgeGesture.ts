@@ -155,7 +155,7 @@ export function drawerOffset(width: number, wasOpen: boolean, dx: number): numbe
 // ---------------------------------------------------------------------------
 
 /** Pans horizontally by design even before it overflows (a key bar on a wide screen). */
-const HSCROLL_SELECTOR = 'pre, table, .term-keybar, [data-no-edge-swipe]';
+const HSCROLL_SELECTOR = 'pre, table, .term-keybar, .image-preview-canvas, [data-no-edge-swipe]';
 
 /** True when the touch landed in something that pans horizontally (vetoes every edge gesture). */
 export function isInHorizontalScroller(target: EventTarget | null): boolean {
