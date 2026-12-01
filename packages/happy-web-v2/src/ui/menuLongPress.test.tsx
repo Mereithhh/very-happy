@@ -164,3 +164,81 @@ describe('B-950: ⋯ dropdown as a bottom sheet, clicked with a mouse', () => {
     expect(onShare).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('B-1010: dropdown trigger by input type', () => {
+  async function mount(disabled = false) {
+    const host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    const onRename = vi.fn();
+    await act(async () => root!.render(
+      <ActionDropdownMenu items={[{ key: 'rename', label: 'Rename', icon: Pencil, onSelect: onRename }]}>
+        <button type="button" disabled={disabled} onClick={(e) => e.stopPropagation()}>More</button>
+      </ActionDropdownMenu>,
+    ));
+    return { trigger: host.querySelector('button')!, onRename };
+  }
+
+  async function pointer(trigger: HTMLElement, type: string, pointerType: string, clientY = 20) {
+    await act(async () => {
+      trigger.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, button: 0, pointerType, pointerId: 1, isPrimary: true, clientY,
+      }));
+    });
+  }
+
+  async function click(trigger: HTMLElement) {
+    // Safari may expose the touch click as MouseEvent rather than PointerEvent.
+    await act(async () => {
+      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    });
+  }
+
+  it.each(['touch', 'pen'])('opens for %s only once the tap clicks', async (pointerType) => {
+    const { trigger, onRename } = await mount();
+    await pointer(trigger, 'pointerdown', pointerType);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    await pointer(trigger, 'pointerup', pointerType);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    await click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(onRename).not.toHaveBeenCalled();
+    const item = document.querySelector<HTMLElement>('[role=menuitem]')!;
+    await act(async () => { item.click(); });
+    expect(onRename).toHaveBeenCalledOnce();
+  });
+
+  it.each(['pointermove', 'pointercancel'])('a touch %s discards the tap even if a click follows', async (type) => {
+    const { trigger } = await mount();
+    await pointer(trigger, 'pointerdown', 'touch');
+    await pointer(trigger, type, 'touch', 40);
+    await pointer(trigger, 'pointerup', 'touch');
+    await click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('a disabled child button cannot open on touch', async () => {
+    const { trigger } = await mount(true);
+    await pointer(trigger, 'pointerdown', 'touch');
+    await pointer(trigger, 'pointerup', 'touch');
+    await click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('opens on mouse down and ignores its subsequent click', async () => {
+    const { trigger } = await mount();
+    await pointer(trigger, 'pointerdown', 'mouse');
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    await pointer(trigger, 'pointerup', 'mouse');
+    await click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it.each(['Enter', ' ', 'ArrowDown'])('opens with the %j key', async (key) => {
+    const { trigger } = await mount();
+    await act(async () => {
+      trigger.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    });
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  });
+});

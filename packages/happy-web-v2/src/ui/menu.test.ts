@@ -64,13 +64,4 @@ describe('B-798 U2: bottom sheet on narrow touch screens', () => {
     expect(menuCss.indexOf('.vh-menu--sheet {')).toBeGreaterThan(menuCss.indexOf('.vh-menu {'));
     expect(menuCss).toMatch(/\.vh-menu--sheet \{[^}]*max-height:\s*70dvh;[^}]*overflow-y:\s*auto/);
   });
-  it('the ⋯ dropdown decides through the same hook and guards its release click like long-press', () => {
-    expect(menuSrc).toContain("const sheet = useMenuSheet('dropdown', !!sheetTitle);");
-    expect(menuSrc).toContain("const sheet = useMenuSheet('context', !!sheetTitle);");
-    // Measured: without it the tap that opens a phone sheet over the finger picks 「重命名」 (device-shots --pages menus).
-    expect(menuSrc).toContain('<DropdownMenu.Trigger asChild onPointerDown={onPointerDown}>');
-    expect(menuSrc).toContain('<ContextMenu.Trigger asChild onPointerDown={onPointerDown}>');
-    expect(menuSrc).toMatch(/<DropdownMenu\.Root onOpenChange=\{onOpenChange\}>/);
-    expect(menuSrc).toMatch(/<DropdownMenu\.Content\s+ref=\{contentRef\}/);
-  });
 });

@@ -1,4 +1,5 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { TouchSafeDropdownRoot, TouchSafeDropdownTrigger } from '@/ui/Menu';
 import { Check, ChevronDown, Globe2 } from 'lucide-react';
 import { SUPPORTED_LANGUAGE_CODES, type SupportedLanguage } from '@/text/_all';
 import {
@@ -35,8 +36,8 @@ export function LanguageSwitcher({ className = '' }: { className?: string }) {
     announceLanguageChange(active);
   };
 
-  return <DropdownMenu.Root>
-    <DropdownMenu.Trigger asChild>
+  return <TouchSafeDropdownRoot>
+    <TouchSafeDropdownTrigger asChild>
       <button
         type="button"
         className={`language-switcher${className ? ` ${className}` : ''}`}
@@ -46,7 +47,7 @@ export function LanguageSwitcher({ className = '' }: { className?: string }) {
         <span className="language-switcher-value">{selectedLabel}</span>
         <ChevronDown className="language-switcher-chevron" size={13} aria-hidden="true" />
       </button>
-    </DropdownMenu.Trigger>
+    </TouchSafeDropdownTrigger>
     <DropdownMenu.Portal>
       <DropdownMenu.Content
         className="language-switcher-menu"
@@ -70,5 +71,5 @@ export function LanguageSwitcher({ className = '' }: { className?: string }) {
         </DropdownMenu.RadioGroup>
       </DropdownMenu.Content>
     </DropdownMenu.Portal>
-  </DropdownMenu.Root>;
+  </TouchSafeDropdownRoot>;
 }
