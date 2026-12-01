@@ -41,6 +41,7 @@ import {
     supportsRemoteSessionOps,
     type RemoteArgsOf,
     type RemoteCaller,
+    type RemoteReadArgs,
     type RemoteOpsErrorCode,
     type RemoteOpsResponse,
     type RemoteSessionOpsMethod,
@@ -281,15 +282,22 @@ export async function withRemoteTransport<T>(deps: RemoteClientDeps, fn: (transp
 
 // ── high-level operations (what the commands / tools call) ──────────────────
 
-export interface RemoteReadOptions { machineId?: string; limit?: number; full?: boolean }
+export interface RemoteReadOptions extends Omit<RemoteReadArgs, 'sessionId'> { machineId?: string }
+
+function remoteReadArgs(sessionId: string, { limit, full, users }: RemoteReadOptions): RemoteReadArgs {
+    return {
+        sessionId,
+        ...(limit !== undefined ? { limit } : {}),
+        ...(full ? { full: true } : {}),
+        ...(users !== undefined ? { users } : {}),
+    }
+}
 
 export async function readRemoteTranscript(sessionId: string, options: RemoteReadOptions = {}, overrides: Partial<RemoteClientDeps> = {}): Promise<RemoteReadResult> {
     const deps = withDefaults(overrides)
     return withRemoteTransport(deps, async (transport) => {
         const located = await locateRemoteSession(transport, sessionId, { machineId: options.machineId }, deps)
-        return callRemoteSessionOp<'sessions.read', RemoteReadResult>(transport, located.machine.id, 'sessions.read', {
-            sessionId, ...(options.limit !== undefined ? { limit: options.limit } : {}), ...(options.full ? { full: true } : {}),
-        }, await deps.caller())
+        return callRemoteSessionOp<'sessions.read', RemoteReadResult>(transport, located.machine.id, 'sessions.read', remoteReadArgs(sessionId, options), await deps.caller())
     })
 }
 
@@ -306,7 +314,7 @@ export async function waitForRemoteTurnEnd(
         const located = await locateRemoteSession(transport, sessionId, { machineId: options.machineId }, deps)
         const from = await deps.caller()
         const deadline = deps.now() + options.timeoutMs
-        const args = { sessionId, ...(options.limit !== undefined ? { limit: options.limit } : {}), ...(options.full ? { full: true } : {}) }
+        const args = remoteReadArgs(sessionId, options)
         while (true) {
             const read = await callRemoteSessionOp<'sessions.read', RemoteReadResult>(transport, located.machine.id, 'sessions.read', args, from)
             if (read.turn.ended) return { read, timedOut: false }

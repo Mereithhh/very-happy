@@ -34,6 +34,7 @@ import axios from 'axios'
 import { configuration } from '@/configuration'
 import { decodeBase64, decrypt } from '@/api/encryption'
 import { readTurnFailure, type TurnFailure } from '@slopus/happy-wire'
+import { collectRecentUserMessages, type RecentUserMessage } from '@/sessions/userMessages'
 import { listDaemonSessions, stopDaemonSession } from '@/daemon/controlClient'
 import { readCredentialsForConfiguredRelay, readPersistedSessions, type PersistedSession } from '@/persistence'
 import { sessionWebUrl } from '@/commands/sessionMessage'
@@ -394,6 +395,13 @@ export interface SessionTranscript {
     transcript: string
     /** B-492: where the latest turn stands, and the agent's reply to the latest prompt. */
     turn: TurnState
+    /** Recent user prompts, present only when requested. */
+    users?: RecentUserMessage[]
+}
+
+export interface SessionTranscriptOptions {
+    full?: boolean
+    users?: number
 }
 
 async function bearerToken(): Promise<string> {
@@ -483,12 +491,13 @@ export const TURN_WINDOW = 500
  * Throws when there is no local key: without it the messages cannot be
  * decrypted, and that is a different failure from "the session is empty".
  */
-export async function readSessionTranscript(sessionId: string, limit: number, options: { full?: boolean } = {}): Promise<SessionTranscript> {
+export async function readSessionTranscript(sessionId: string, limit: number, options: SessionTranscriptOptions = {}): Promise<SessionTranscript> {
     const persisted = requirePersisted(sessionId)
     const bounded = Math.max(1, Math.min(MAX_READ_LIMIT, Math.floor(limit)))
     // One fetch serves both: the transcript shows the newest `bounded`
     // entries, turn analysis needs a wider window to find the prompt.
-    const entries = await readSessionLog(sessionId, persisted, Math.max(bounded, TURN_WINDOW))
+    const pageSize = Math.max(bounded, TURN_WINDOW)
+    const entries = await readSessionLog(sessionId, persisted, pageSize)
     const shown = entries.slice(-bounded)
     // Same daemon `/list` merge as `sessions list`; unreachable daemon → [] → live: false.
     const live = await listDaemonSessions() as LiveSessionLike[]
@@ -497,6 +506,10 @@ export async function readSessionTranscript(sessionId: string, limit: number, op
         messageCount: shown.length,
         transcript: formatTranscript(shown.map((entry) => entry.body), { full: options.full }),
         turn: analyzeLatestTurn(entries),
+        ...(options.users !== undefined ? {
+            users: await collectRecentUserMessages(options.users, entries, pageSize,
+                (pageLimit, beforeSeq) => readSessionLog(sessionId, persisted, pageLimit, beforeSeq)),
+        } : {}),
     }
 }
 

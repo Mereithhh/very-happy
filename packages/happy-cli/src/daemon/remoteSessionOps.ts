@@ -27,6 +27,7 @@ import {
     lineageOf,
     type SessionSummary,
     type SessionTranscript,
+    type SessionTranscriptOptions,
 } from '@/sessions/sessionOps'
 import { deliverToSession, type DeliveryDeps, type DeliveryResult } from '@/commands/sessionDelivery'
 import { sendUserMessage } from '@/commands/sessionMessage'
@@ -35,16 +36,19 @@ import { CLI_PEER_SENDER_ID } from '@/sessions/peerMessage'
 import {
     capRemoteText,
     capRemoteTranscript,
+    capRemoteUsers,
     formatRemoteAuditLine,
     guardRemoteSessionOpsRequest,
     RemoteCallBudget,
     remoteError,
     REMOTE_ANSWER_MAX_BYTES,
     REMOTE_OP_DEADLINE_MS,
+    REMOTE_READ_FRAME_MAX_BYTES,
     REMOTE_RESUME_WAIT_MS,
     REMOTE_SEND_COMMIT_DEADLINE_MS,
     REMOTE_SESSION_OPS_METHODS,
     REMOTE_TITLE_MAX_BYTES,
+    REMOTE_TRANSCRIPT_MAX_BYTES,
     REMOTE_WRITE_CALLS_PER_MINUTE,
     type RemoteArgsOf,
     type RemoteCaller,
@@ -74,7 +78,7 @@ export interface RemoteSessionOpsDeps {
     readPersisted: () => Record<string, PersistedSession>
     listLocal: (options: { tag?: string; recentLimit?: number }) => Promise<SessionSummary[]>
     listAccount: (options: { tag?: string; recentLimit?: number; includeArchived?: boolean }) => Promise<AccountSessionSummary[]>
-    readTranscript: (sessionId: string, limit: number, options: { full?: boolean }) => Promise<SessionTranscript>
+    readTranscript: (sessionId: string, limit: number, options: SessionTranscriptOptions) => Promise<SessionTranscript>
     deliver: (
         sessionId: string,
         persisted: PersistedSession,
@@ -208,7 +212,10 @@ export function createRemoteSessionOpsHandlers(machineId: string, overrides: Par
         'sessions.read': run('sessions.read', async (args) => {
             requirePersisted(args.sessionId)
             const limit = Math.max(1, Math.min(MAX_READ_LIMIT, args.limit ?? 20))
-            const transcript = await deps.readTranscript(args.sessionId, limit, { full: args.full === true })
+            const { users, ...transcript } = await deps.readTranscript(args.sessionId, limit, {
+                full: args.full === true,
+                ...(args.users !== undefined ? { users: args.users } : {}),
+            })
             const capped = capRemoteTranscript(transcript.transcript)
             const result: RemoteReadResult = {
                 ...transcript,
@@ -218,9 +225,23 @@ export function createRemoteSessionOpsHandlers(machineId: string, overrides: Par
                 },
                 turn: { ...transcript.turn, answer: capRemoteText(transcript.turn.answer, REMOTE_ANSWER_MAX_BYTES, 'tail') },
                 transcript: capped.transcript,
+                ...(args.users !== undefined ? { users: capRemoteUsers(users ?? [], args.users) } : {}),
                 ...(capped.truncated ? { truncated: true } : {}),
                 machineId: deps.machineId,
                 host: deps.host,
+            }
+            if (args.users !== undefined) {
+                // The plain RPC handler returns JSON as a string in the Socket.IO ack.
+                const frameBytes = () => Buffer.byteLength(JSON.stringify(JSON.stringify({ ok: true, result })))
+                if (frameBytes() > REMOTE_READ_FRAME_MAX_BYTES) {
+                    // Escape-heavy history can grow well past the existing UTF-8 field caps.
+                    result.transcript = capRemoteTranscript(result.transcript, REMOTE_TRANSCRIPT_MAX_BYTES / 8).transcript
+                    result.turn.answer = capRemoteText(result.turn.answer, REMOTE_ANSWER_MAX_BYTES / 8, 'tail')
+                    result.truncated = true
+                    if (frameBytes() > REMOTE_READ_FRAME_MAX_BYTES) {
+                        throw new RemoteOpFailure('too_large', 'Session read exceeds the remote reply budget')
+                    }
+                }
             }
             return result
         }, (args) => args.sessionId),

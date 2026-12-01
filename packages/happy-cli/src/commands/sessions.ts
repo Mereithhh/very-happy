@@ -7,7 +7,7 @@
  * the shared transport lives in `@/sessions/sessionOps`.
  *
  *   very-happy sessions list [--all] [--tag <name>] [--limit <n>] [--json]
- *   very-happy sessions read <id> [--limit <n>] [--full] [--answer] [--wait [--timeout <s>]] [--json]
+ *   very-happy sessions read <id> [--limit <n>] [--full] [--answer] [--users <n>] [--wait [--timeout <s>]] [--json]
  *   very-happy sessions stop <id> [--json]
  *   very-happy sessions archive <id> [--source <name>] [--json]
  *   very-happy sessions approve <id> <requestId> [--for-session] [--json]
@@ -69,6 +69,7 @@ import {
     type AccountSessionSummary,
     type SessionSummary,
 } from '@/sessions/sessionOps'
+import { isRecentUsersCount, MAX_RECENT_USERS } from '@/sessions/userMessages'
 import { resolvePermissionRequest, type PermissionVerdict } from '@/sessions/permissionOps'
 import { isValidSessionId } from '@/assistant/ids'
 import { cliPeerSelf, executeSessionPeerTool, listPeerSessions, sendPeerMessage, type PeerToolContext, type ProjectPeerListing, type SendPeerMessageResult } from '@/sessions/peerTools'
@@ -109,6 +110,8 @@ export interface SessionsCommandOptions {
     reason?: string
     /** read: no per-entry truncation. */
     full: boolean
+    /** read: include this many recent user messages. */
+    users?: number
     /** read: print only the agent's reply to the latest prompt. */
     answer: boolean
     /** read: block until the latest turn has ended. */
@@ -230,6 +233,12 @@ export function parseSessionsArgs(args: string[]): SessionsCommandOptions {
             const value = args[++i]
             if (value === undefined) throw new Error('--tag requires a value')
             options.tag = value
+        } else if (arg === '--users') {
+            const value = args[++i]
+            if (value === undefined) throw new Error('--users requires a value')
+            const parsed = Number(value)
+            if (!isRecentUsersCount(parsed)) throw new Error(`--users must be an integer from 1 to ${MAX_RECENT_USERS}`)
+            options.users = parsed
         } else if (arg === '--limit') {
             const value = args[++i]
             if (value === undefined) throw new Error('--limit requires a value')
@@ -295,6 +304,7 @@ export function parseSessionsArgs(args: string[]): SessionsCommandOptions {
         if (options.full) throw new Error('--full only applies to `sessions read`')
         if (options.answer) throw new Error('--answer only applies to `sessions read`')
         if (options.wait) throw new Error('--wait only applies to `sessions read`')
+        if (options.users !== undefined) throw new Error('--users only applies to `sessions read`')
     }
     if (options.timeoutSec !== undefined && !options.wait) throw new Error('--timeout only applies to `sessions read --wait`')
     if (options.action !== 'peers') {
@@ -327,7 +337,7 @@ ${chalk.bold('very-happy sessions')} - Inspect and control sessions on this mach
 ${chalk.bold('Usage:')}
   very-happy sessions list [--all [--include-archived]] [--machine <id>] [--tag <name>] [--limit <n>] [--json]
   very-happy sessions read <id> [--machine <id>] [--limit <n>] [--full] [--answer]
-                          [--wait [--timeout <s>]] [--json]
+                          [--users <n>] [--wait [--timeout <s>]] [--json]
   very-happy sessions stop <id> [--json]
   very-happy sessions archive <id> [--source <name>] [--json]
   very-happy sessions approve <id> <requestId> [--for-session] [--json]
@@ -351,6 +361,14 @@ ${chalk.bold('Actions:')}
              the latest turn stands (\`turn\` in --json: ended, status and
              \`answer\` = the agent's reply to the latest prompt). A session
              another machine spawned is read through that machine's daemon.
+             --users <n> includes 1–${MAX_RECENT_USERS} recent user messages, oldest first.
+             JSON users entries contain seq (message sequence), at (Unix ms),
+             sentFrom (client-reported source), localId (client message ID),
+             ownerTyped (whether those values indicate manual typing), and
+             text (up to 2000 characters, with truncated: true when cut).
+             Missing at, sentFrom, and localId are null. sentFrom and
+             ownerTyped describe client-reported provenance and provide no
+             identity authentication. Older remote daemons omit users.
              Both list and read carry \`backgroundTasks\` ({count, tasks[]}):
              async sub-agents / backgrounded commands still running after
              the turn ended — such a session is NOT idle (absent = the
@@ -410,6 +428,8 @@ ${chalk.bold('Options:')}
                      line at 500 chars).
   --answer           read only: print just the agent's reply to the latest
                      prompt (the text after its last tool call), untruncated.
+  --users <n>        read only: include up to n recent user messages
+                     alongside the transcript or --answer.
   --wait             read only: block until the latest turn has ended
                      (claude / codex / pi), then read. Pairs with
                      \`spawn --prompt\` / \`send\` for "ask and collect".
@@ -704,6 +724,7 @@ async function runSessionsCommand(args: string[]): Promise<number> {
             let timedOut = false
             const local = !options.machine && readPersistedSessions()[sessionId] !== undefined
             let result: Awaited<ReturnType<typeof readSessionTranscript>> & { machine?: { id: string; host: string }; truncated?: boolean }
+            const transcriptOptions = { full: options.full, ...(options.users !== undefined ? { users: options.users } : {}) }
             if (local) {
                 if (options.wait) {
                     try {
@@ -714,10 +735,10 @@ async function runSessionsCommand(args: string[]): Promise<number> {
                         console.error(chalk.yellow('Timeout:'), error.message)
                     }
                 }
-                result = await readSessionTranscript(sessionId, options.limit ?? 20, { full: options.full })
+                result = await readSessionTranscript(sessionId, options.limit ?? 20, transcriptOptions)
             } else {
                 // B-506: the owning machine's daemon reads (and, with --wait, is polled).
-                const readOptions = { limit: options.limit ?? 20, full: options.full, ...(options.machine ? { machineId: options.machine } : {}) }
+                const readOptions = { limit: options.limit ?? 20, ...transcriptOptions, ...(options.machine ? { machineId: options.machine } : {}) }
                 let remote: Awaited<ReturnType<typeof readRemoteTranscript>>
                 if (options.wait) {
                     const timeoutMs = (options.timeoutSec ?? 600) * 1000
@@ -734,7 +755,11 @@ async function runSessionsCommand(args: string[]): Promise<number> {
                 result = { ...rest, machine: { id: machineId, host } }
             }
             if (options.json) {
-                console.log(JSON.stringify(options.answer ? { sessionId, turn: result.turn, ...(result.machine ? { machine: result.machine } : {}) } : result))
+                console.log(JSON.stringify(options.answer ? {
+                    sessionId, turn: result.turn,
+                    ...(result.machine ? { machine: result.machine } : {}),
+                    ...(result.users !== undefined ? { users: result.users } : {}),
+                } : result))
             } else if (options.answer) {
                 if (result.turn.answer.length > 0) console.log(result.turn.answer)
                 else console.error(chalk.dim('(the agent has not replied to the latest prompt yet)'))
@@ -744,6 +769,14 @@ async function runSessionsCommand(args: string[]): Promise<number> {
                 console.log(result.transcript.length > 0 ? result.transcript : '(no readable conversation content in this range)')
                 const turn = result.turn
                 console.log(chalk.dim(`--- latest turn: ${turn.ended ? `ended (${turn.status ?? 'unknown'})` : 'running'}${turn.error ? ` — ${turn.error}` : ''} ---`))
+            }
+            if (!options.json && result.users !== undefined) {
+                console.log('--- Recent user messages ---')
+                for (const user of result.users) {
+                    const at = user.at === null ? '?' : new Date(user.at).toISOString()
+                    const text = Array.from(user.text).slice(0, 80).join('')
+                    console.log(`#${user.seq} ${at} sentFrom=${JSON.stringify(user.sentFrom)} ownerTyped=${user.ownerTyped} ${JSON.stringify(text)}`)
+                }
             }
             return timedOut ? 2 : 0
         }

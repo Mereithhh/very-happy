@@ -3916,6 +3916,10 @@ export const zhHans: TranslationStructure = {
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
             },
+            dec02: {
+                title: 'CLI 查看近期用户消息',
+                summary: 'CLI 0.2.239 的 `sessions read --users <n>` 可查看近期用户消息及客户端自报的来源。',
+            },
             dec01d: {
                 title: '团队默认模型对已有成员生效',
                 summary: '改团队的「默认模型」后，没有单独指定模型的成员（包括负责人）下次启动就会用新模型，不再只对新成员生效。',
