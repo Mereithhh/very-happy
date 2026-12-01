@@ -24,6 +24,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1013 | 移动端会话页批注遮罩保留草稿，PWA 侧滑避开弹窗和图片预览，输入浮层随键盘限高 | bug | 12-02 移动端走查 | done | Web |
 | B-1010 | 触屏从会话行的 ⋯ 开始滑动时误开底部抽屉 | bug | Owner 12-02 | done | Web 菜单触屏轻点打开，保留鼠标按下和键盘操作。 |
 | B-1009 | **服务端记录每条会话消息是谁发的（`senderAuth`）**：`SessionMessage` 加可空列 `senderAuth`（`user` / `machine` / `shared`，旧消息 null），由服务端按写入请求的凭据填，客户端改不了；Web 经 regional relay 发的消息靠 relay 签发的短期证明记 `user`；排队消息沿用入队人的凭据；`GET /v3/sessions/:id/messages` 与 `sessions read --users` 带出。判断本人手打用 `ownerTyped && senderAuth === "user"` | feat | Owner 12-02 | doing | server（迁移 `20261202120000_session_message_sender_auth`）+ relay + CLI 0.2.239 + wire；relay 需单独发版；更新说明 dec02b |
 | B-1007 | **团队默认模型对已有成员生效**：没有单独模型的成员（含负责人）每次启动跟随团队「默认模型」；改默认模型时，照抄旧默认的成员一起换。此前只对新成员生效，成员一直跑 agent 默认模型（Opus） | fix | 用户反馈 12-01（C-166） | doing | server/Web 文案；CLI 不用升级 |

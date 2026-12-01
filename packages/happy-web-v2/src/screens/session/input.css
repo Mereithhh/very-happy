@@ -168,7 +168,7 @@
   letter-spacing: 0;
 }
 .ci-queue-list {
-  max-height: min(220px, 28vh);
+  max-height: min(220px, calc(var(--vv-h, 100dvh) * .28));
   overflow-y: auto;
 }
 .ci-queue-item {
@@ -258,7 +258,7 @@
 }
 
 /* composer */
-.ci-slash { display: flex; flex-direction: column; max-height: min(280px, 35vh); overflow-y: auto; background: var(--surface-popover); border: 0; box-shadow: var(--shadow-popover); border-radius: var(--r-md); padding: var(--sp-1); }
+.ci-slash { display: flex; flex-direction: column; max-height: min(280px, calc(var(--vv-h, 100dvh) * .35)); overflow-y: auto; background: var(--surface-popover); border: 0; box-shadow: var(--shadow-popover); border-radius: var(--r-md); padding: var(--sp-1); }
 .ci-slash-head { padding: var(--sp-1) var(--sp-2); color: var(--text-faint); font: 500 var(--chat-fs-caption)/1.4 var(--font-sans); }
 .ci-slash-item { display: flex; align-items: center; gap: var(--sp-3); min-height: 36px; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); color: var(--text); text-align: left; }
 .ci-slash-item--active { background: var(--fill-selected); }

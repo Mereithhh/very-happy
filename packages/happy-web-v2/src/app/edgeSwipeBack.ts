@@ -95,6 +95,15 @@ export function backShouldCommit(dx: number, vx: number, cfg: SwipeConfig): bool
 
 const CHEVRON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>';
 
+function hasOpenDialog(): boolean {
+  const overlays = document.querySelectorAll('dialog[open], [role="dialog"], .vh-dialog-overlay');
+  return [...overlays].some((el) =>
+    !el.closest('dialog:not([open]), [data-state="closed"], [hidden]')
+    && el.getClientRects().length > 0
+    && getComputedStyle(el).visibility === 'visible'
+  );
+}
+
 export function useEdgeSwipeBack(goBack: () => boolean, canGoBack: () => boolean): void {
   const backRef = useRef(goBack);
   backRef.current = goBack;
@@ -150,7 +159,7 @@ export function useEdgeSwipeBack(goBack: () => boolean, canGoBack: () => boolean
       cfg = swipeConfigFor(window.location.pathname);
       const safeLeft = safeAreaLeft();
       // Zone first: the scroller walk only runs for touches that start at the edge.
-      if (!inEdgeZone(p.clientX, safeLeft, { from: -safeLeft, to: cfg.edgeZone })) return;
+      if (!inEdgeZone(p.clientX, safeLeft, { from: -safeLeft, to: cfg.edgeZone }) || hasOpenDialog()) return;
       const ok = strokeMayArm({
         touchCount: e.touches.length,
         terminalSelecting: terminalIsSelecting(),
@@ -181,7 +190,7 @@ export function useEdgeSwipeBack(goBack: () => boolean, canGoBack: () => boolean
       const vx = releaseVelocity(samples, e.timeStamp);
       reset();
       if (!s || !p || !locked) return;
-      if (!backShouldCommit(p.clientX - s.x, vx, cfg)) return;
+      if (!backShouldCommit(p.clientX - s.x, vx, cfg) || hasOpenDialog()) return;
       backRef.current();
     };
 

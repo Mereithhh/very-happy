@@ -38,7 +38,7 @@
  * `--gestures`（B-800）用 CDP 原生触屏（Input.dispatchTouchEvent）逐帧拖动，断言：890×626 抽屉从左边缘右滑
  * 跟手打开（拖到一半抽屉位于半开处）、左滑关闭、慢拖不过阈值回弹、短促快滑按速度打开、浏览器下最外 16px 让给系统；
  * 390×844 手机会话页浏览器内边缘右滑不接管，standalone（navigator.standalone）下跟手出返回箭头并回到列表，
- * 在代码块 / 横向滚动区里横滑不触发。
+ * 弹窗、图片预览打开时，以及从代码块 / 横向滚动区 / 图片画布起滑时不触发。
  * 退出码：任何断言失败为 1。
  */
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
@@ -143,7 +143,8 @@ const themes = opt('themes', 'light,dark').split(',');
 const locale = opt('locale', 'zh-CN');
 
 function findChromium() {
-    for (const dir of [join(homedir(), 'Library/Caches/ms-playwright'), join(homedir(), '.cache/ms-playwright')]) {
+    for (const dir of [process.env.PLAYWRIGHT_BROWSERS_PATH, join(homedir(), 'Library/Caches/ms-playwright'), join(homedir(), '.cache/ms-playwright')]) {
+        if (!dir) continue;
         if (!existsSync(dir)) continue;
         for (const entry of readdirSync(dir).filter((d) => d.startsWith('chromium-')).sort().reverse()) {
             for (const rel of ['chrome-mac/Chromium.app/Contents/MacOS/Chromium', 'chrome-linux/chrome']) {
@@ -172,10 +173,14 @@ async function openDevice(browser, device, theme) {
     if (!d) throw new Error(`unknown device ${device}`);
     const context = await browser.newContext({
         viewport: { width: d.width, height: d.height }, screen: { width: d.width, height: d.height },
-        deviceScaleFactor: d.dpr, colorScheme: theme, hasTouch: d.coarse, isMobile: false, locale,
+        deviceScaleFactor: d.dpr, colorScheme: theme, hasTouch: d.coarse, isMobile: d.coarse, locale, serviceWorkers: 'block',
     });
+    const isProduction = (url) => url.hostname === 'veryhappy.dev' || url.hostname.endsWith('.veryhappy.dev');
+    await context.route(isProduction, (route) => route.abort());
+    await context.routeWebSocket(isProduction, (socket) => socket.close());
     // One-time nudges (PWA install, notification opt-in, feature tips) would cover the layout under test.
     await context.addInitScript(() => {
+        if (window !== window.top) return;
         localStorage.setItem('vh-pwa-install-never-v1', '1');
         localStorage.setItem('vh-notif-optin-dismissed-v1', '1');
         localStorage.setItem('vh.featureTips.seen.v1', JSON.stringify(['quick-open@1', 'prompt-rail@1', 'review-all@1', 'session-peek@1']));
@@ -194,6 +199,7 @@ async function openDevice(browser, device, theme) {
 
 /** Runs in the page: `--sa-*` (styles/base.css) stand in for env(safe-area-inset-*); the column mimics iOS's. */
 function simulateSafeArea(sa) {
+    if (window !== window.top) return;
     const install = () => {
         const style = document.createElement('style');
         style.dataset.simSafeArea = '';
@@ -847,26 +853,67 @@ async function gestureChecks(browser) {
             check(`${tag}: back cue follows the finger`, cue !== null && cue > 0, `progress=${cue}`);
             check(`${tag}: edge swipe right = back to the list`, await path() === '/dev/device', await path());
             check(`${tag}: cue removed after release`, !await page.locator('.vh-edge-back').count());
+            const assertNoBack = async (name) => {
+                let cueVisible = false;
+                await drag(cdp, page, { x: 6, y: 410 }, { x: 220, y: 412 }, {
+                    steps: 16, frameMs: 30,
+                    onMid: async () => { cueVisible = !!await page.locator('.vh-edge-back').count(); },
+                });
+                check(`${tag}: ${name} does not show the back cue or navigate`,
+                    !cueVisible && await path() === '/dev/device/session/dev-plain', await path());
+            };
             for (const [what, html] of [
-                ['code block', '<pre style="margin:0;padding:24px 8px;overflow-x:auto;white-space:pre">' + 'const x = 1; '.repeat(40) + '</pre>'],
-                ['horizontal scroller', '<div style="overflow-x:auto"><div style="width:2000px;height:60px">wide</div></div>'],
+                ['an open role=dialog', '<div role="dialog">Dialog</div>'],
+                ['an open dialog overlay', '<div class="vh-dialog-overlay">Overlay</div>'],
+                ['a code block', '<pre style="margin:0;padding:24px 8px;overflow-x:auto;white-space:pre">' + 'const x = 1; '.repeat(40) + '</pre>'],
+                ['a horizontal scroller', '<div style="overflow-x:auto"><div style="width:2000px;height:60px">wide</div></div>'],
+                // Exercise the canvas guard independently of the real preview's role=dialog.
+                ['an image preview canvas', '<div class="image-preview-canvas" style="height:60px"><span>Pan here</span></div>'],
             ]) {
                 await open();
                 await page.evaluate((h) => {
+                    document.getElementById('gesture-hscroll')?.remove();
                     const el = document.createElement('div');
                     el.id = 'gesture-hscroll';
                     el.style.cssText = 'position:fixed;left:0;top:380px;width:300px;z-index:5000;background:var(--bg-2)';
                     el.innerHTML = h;
                     document.querySelector('.app-detail').appendChild(el);
                 }, html);
-                await drag(cdp, page, { x: 6, y: 410 }, { x: 220, y: 412 }, { steps: 16, frameMs: 30 });
-                check(`${tag}: swiping inside a ${what} does not go back`, await path() === '/dev/device/session/dev-plain', await path());
+                await assertNoBack(`swiping with ${what}`);
             }
             await page.evaluate(() => document.getElementById('gesture-hscroll')?.remove());
+            await open();
+            const image = await page.evaluate(() => {
+                const canvas = document.createElement('canvas');
+                canvas.width = 800;
+                canvas.height = 600;
+                const ctx = canvas.getContext('2d');
+                ctx.fillRect(0, 0, 400, 600);
+                return canvas.toDataURL('image/png').split(',')[1];
+            });
+            await page.locator('.sd-foot input[type=file]').setInputFiles({ name: 'gesture.png', mimeType: 'image/png', buffer: Buffer.from(image, 'base64') });
+            await page.locator('.ci-att-preview').tap();
+            await page.waitForSelector('.image-preview-canvas[aria-busy="false"]');
+            await page.getByRole('button', { name: 'Original size' }).or(page.getByRole('button', { name: '原始尺寸' })).tap();
+            const preview = page.locator('.image-preview-image');
+            const beforePan = await preview.evaluate((el) => el.style.transform);
+            await assertNoBack('panning in the open image preview');
+            check('image preview stays open and pans', await preview.isVisible() && await preview.evaluate((el) => el.style.transform) !== beforePan);
+            if (outDir && await preview.isVisible()) writeFileSync(join(outDir, 'gesture-image-preview.png'), await shot(page, cdp, DEVICES.phone));
+            await page.getByRole('button', { name: 'Close image preview' }).or(page.getByRole('button', { name: '关闭图片预览' })).tap();
+
             await drag(cdp, page, { x: 6, y: 300 }, { x: 40, y: 600 }, { steps: 12, frameMs: 20 });
             check(`${tag}: a vertical stroke from the edge does not go back`, await path() === '/dev/device/session/dev-plain');
             await drag(cdp, page, { x: 60, y: 420 }, { x: 300, y: 420 }, { steps: 16, frameMs: 30 });
             check(`${tag}: a swipe away from the edge does not go back`, await path() === '/dev/device/session/dev-plain');
+            await page.evaluate(() => {
+                const dialog = document.createElement('div');
+                dialog.setAttribute('role', 'dialog');
+                dialog.hidden = true;
+                document.body.appendChild(dialog);
+            });
+            await drag(cdp, page, { x: 6, y: 420 }, { x: 200, y: 428 }, { steps: 16, frameMs: 30 });
+            check(`${tag}: a hidden dialog does not block edge back`, await path() === '/dev/device', await path());
         } else {
             check(`${tag}: no cue (the browser owns the edge)`, cue === null);
             check(`${tag}: edge swipe right is not taken over`, await path() === '/dev/device/session/dev-plain', await path());
