@@ -45,7 +45,10 @@ try {
     if (!(await username.isVisible())) await toggle.first().click();
     await username.fill(config.username, { timeout: T });
     await page.locator('input[autocomplete="current-password"]').fill(config.password);
-    await page.locator('form.auth-password-form button[type="submit"], button[type="submit"]').first().click();
+    // The password form's own submit: with e-mail sign-in on, the OTP form's
+    // (disabled) "Email me a code" comes first in the document, and the
+    // auth config can arrive after the password form is already filled.
+    await page.locator('form.auth-password-form button[type="submit"]').click({ timeout: T });
 
     step('sidebar');
     await page.locator('.sb .sb-header').waitFor({ state: 'visible', timeout: T });
