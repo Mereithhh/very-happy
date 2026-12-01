@@ -381,6 +381,10 @@
   opacity: 0.5;
   cursor: default;
 }
+@media (pointer: coarse) {
+  .bd-header-tools { flex-wrap: wrap; max-width: 100%; }
+  .bd-btn, .bd-toggle-btn { min-width: var(--hit); min-height: var(--hit); }
+}
 
 /* ---- V2: per-task swimlanes ---- */
 .bd-lanes {

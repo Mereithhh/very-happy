@@ -92,7 +92,7 @@ export function ProjectScreen() {
     <main className="pj-screen">
       <header className="pj-head">
         <div className="pj-head-text">
-          {/* B-763: 项目 › 名称 — the Projects list is the one ancestor (phones show the same two segments). */}
+          {/* The narrowest layout keeps the back button and current project. */}
           <div className="vh-back-row pj-trail"><BackButton narrow /><LocationTrail segments={projectTrail(trail)} label={trail.label}><span className="pj-trail-current">{project.name}</span></LocationTrail></div>
           <h1><FolderKanban size={22} aria-hidden />{project.name}</h1>
           {project.goal && <p className="pj-goal">{project.goal}</p>}
@@ -202,7 +202,7 @@ function useComposerAccount(detail: ProjectDetailResponse, machine: Machine | un
 function ComposerAccount({ projectId, account }: { projectId: string; account: { label: string; unset: boolean; blockText: string | null } }) {
   const { t } = useTranslation();
   return (
-    <Link className="pj-composer-account" to={projectSettingsPath(projectId, 'accounts')} title={t('accounts.composerAccountTitle')}
+    <Link className="pj-composer-account vh-hit" to={projectSettingsPath(projectId, 'accounts')} title={t('accounts.composerAccountTitle')}
       data-testid="project-composer-account" data-blocked={account.blockText ? true : undefined} data-unset={account.unset || undefined}>
       <KeyRound size={12} aria-hidden />
       <span>{t('accounts.composerAccount', { label: account.label })}{account.unset && <span className="pj-composer-account-unset"> · {t('accounts.projectNotSet')}</span>}</span>

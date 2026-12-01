@@ -17,5 +17,13 @@
   .vh-trail-link:hover { background: var(--fill-hover); color: var(--text); }
 }
 @media (pointer: coarse) {
-  .vh-trail-link { min-height: 44px; }
+  .vh-trail-link { min-height: var(--hit); position: relative; }
+  .vh-trail-link::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    left: 50%;
+    width: max(100%, var(--hit));
+    transform: translateX(-50%);
+  }
 }
