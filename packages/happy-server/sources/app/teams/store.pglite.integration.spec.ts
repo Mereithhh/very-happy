@@ -27,6 +27,23 @@ describe('agent teams persistent transactions and scoped credentials', () => {
     // B-730: a session leads or works in one live team, so every test binds its own.
     beforeEach(async () => { sessionId = (await db.session.create({ data: { accountId, tag: crypto.randomUUID(), metadata: 'metadata' } })).id; });
     afterAll(async () => { await db?.$disconnect(); rmSync(root, { recursive: true, force: true }); });
+    it('B-1006: move-machine moves the team to another computer of the account; that daemon lists it, the old one does not', async () => {
+        const team = await store.createTeam(accountId, { name: 'Move', machineId, requestId: 'move-create', launch: { goal: 'Train', directory: '/repo', assistant: 'claude' } });
+        await expect(store.actOnTeam(team.id, { accountId }, { requestId: 'move-foreign', action: { type: 'move-machine', machineId: 'not-mine' } })).rejects.toMatchObject({ code: 'machine_not_found' });
+        const other = crypto.randomUUID();
+        await db.machine.create({ data: { id: other, accountId, metadata: 'metadata' } });
+        const moved = await store.actOnTeam(team.id, { accountId }, { requestId: 'move-1', action: { type: 'move-machine', machineId: other, directory: '/home/me/repo' } });
+        expect(moved.team.machineId).toBe(other);
+        expect(moved.operation).toMatchObject({ machineId: other, type: 'spawn', status: 'pending', directory: '/home/me/repo', machineMove: true });
+        expect((await store.listTeams(accountId, other)).map(t => t.id)).toContain(team.id);
+        expect((await store.listTeams(accountId, machineId)).map(t => t.id)).not.toContain(team.id);
+        const row = await db.$queryRaw<{ machineId: string }[]>`SELECT "machineId" FROM "AgentTeam" WHERE "id"=${team.id}`;
+        expect(row[0].machineId).toBe(other);
+        const claimed = await store.actOnTeam(team.id, { accountId }, { requestId: 'move-claim', action: { type: 'claim-operation', operationId: moved.operation!.id, machineId: other, teamLaunchVersion: 1 } });
+        expect(claimed.credential).toBeTruthy();
+        // Frees the account's live-team slot for later tests.
+        await store.actOnTeam(team.id, { accountId }, { requestId: 'move-archive', action: { type: 'archive' } });
+    });
     it('creates idempotently and rejects cross-account reads', async () => {
         const input = { name: 'T', machineId, requestId: 'create-1' };
         const t = await store.createTeam(accountId, input);

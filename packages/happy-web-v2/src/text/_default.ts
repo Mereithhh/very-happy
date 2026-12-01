@@ -3767,6 +3767,11 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            dec01b: {
+                title: 'Move a team to another computer',
+                summary: 'When a team’s computer is offline, the team page offers “Move to another computer” (also under ⋯). Pick an online computer and the repository there; members with open work start again on it.',
+                keep: 'Tasks keep their goals, owners and history, and submitted results still wait for your review. Conversations and unpushed changes stay on the old computer.',
+            },
             dec01c: {
                 title: 'Type any model name on an API account',
                 summary: 'Sessions on an API URL + key account now have “Type a model name…” in the model picker, like sessions on the machine login. Enter a new model name and the session switches to it. Requires CLI 0.2.238.',

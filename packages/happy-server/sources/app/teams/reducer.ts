@@ -1,4 +1,4 @@
-import { archiveRestorable, restoreSessionId, teamRestoreFreshNote, TEAM_RESTORE_WINDOW_MS, TEAM_OWNED_TASKS_UNFINISHED, teamBotActivity, teamCleanupHoldsSession, teamCleanupIssues, teamLeadReviveBlock, teamMemberCounts, teamOwnedOpenTasks, type TeamOwnedOpenTasks, type TeamAction, type TeamArchiveRecord, type TeamCleanupIssue, type TeamState, type TeamBot, type TeamTask, type TeamOperation, type ProjectAgentProfile } from '@slopus/happy-wire';
+import { archiveRestorable, restoreSessionId, teamMoveFreshNote, teamMoveRepository, teamWorktreeSource, teamBotSourceRepository, TEAM_MOVE_DIRECTORY, teamRestoreFreshNote, TEAM_RESTORE_WINDOW_MS, TEAM_OWNED_TASKS_UNFINISHED, teamBotActivity, teamCleanupHoldsSession, teamCleanupIssues, teamLeadReviveBlock, teamMemberCounts, teamOwnedOpenTasks, type TeamOwnedOpenTasks, type TeamAction, type TeamArchiveRecord, type TeamCleanupIssue, type TeamState, type TeamBot, type TeamTask, type TeamOperation, type ProjectAgentProfile } from '@slopus/happy-wire';
 
 export type TeamActor = { kind: 'owner' } | { kind: 'agent'; botId: string; generation: number };
 export { TeamError, requireTeam } from './errors';
@@ -117,7 +117,8 @@ export function occupiedTeamWorkSlots(state: TeamState, includePending = false):
  * cleanup; the bot's first launch still records the source (operations are kept).
  */
 export function teamBotRepository(state: Pick<TeamState, 'operations'>, bot: TeamBot): string | null {
-    return state.operations.find(o => o.botId === bot.id && o.type === 'spawn' && o.directory)?.directory ?? bot.directory;
+    // B-1006: after 「换到另一台电脑」, the repository on the new computer (`bot.repository`).
+    return teamBotSourceRepository(state, bot);
 }
 
 /** B-850d: two member account choices are the same (absent ≠ null: machine default vs machine login). */
@@ -192,7 +193,7 @@ export function restoreResumePrompt(task: TeamTask, root: boolean): string {
     return `Task ${task.id}\n[Very Happy: team restored] ${what}\n\nYour task:\n${task.goal}\nAcceptance:\n${task.acceptance.join('\n')}`;
 }
 export function reduceTeam(input: TeamState, actor: TeamActor, action: TeamAction, ctx: { now: number; id: () => string; quiet?: boolean; /** B-962: who the owner is on this request (Web login or machine token), recorded on an archive. */ ownerBy?: 'owner-login' | 'machine'; /** B-902: the team's project accounts on the team's machine */ projectAccounts?: readonly ProjectAgentProfile[] | null }): { team: TeamState; credentialBotId?: string; operationId?: string; taskId?: string; scheduleId?: string } {
-    requireTeam(input.archivedAt === undefined || ['archive', 'restore', 'claim-operation', 'complete-operation', 'fail-operation', 'reconcile-operation', 'session-event'].includes(action.type), 'team_archived');
+    requireTeam(input.archivedAt === undefined || ['archive', 'restore', 'move-machine', 'claim-operation', 'complete-operation', 'fail-operation', 'reconcile-operation', 'session-event'].includes(action.type), 'team_archived');
     const s = structuredClone(input);
     const { now, id } = ctx;
     const currentBot = actor.kind === 'agent' ? s.bots.find(b => b.id === actor.botId) : undefined;
@@ -343,7 +344,7 @@ export function reduceTeam(input: TeamState, actor: TeamActor, action: TeamActio
             for (const bot of bots) {
                 const tasks = restorable.tasks.map(r => ({ r, t: s.tasks.find(t => t.id === r.id) })).filter((x): x is { r: typeof x.r; t: TeamTask } => !!x.t && x.t.assigneeBotId === bot.id && x.t.status === 'cancelled');
                 if (!tasks.length) continue;
-                const resume = skip.has(bot.id) || bot.transferredTo ? null : restoreSessionId(bot);
+                const resume = skip.has(bot.id) || bot.transferredTo || bot.machineMovedAt !== undefined ? null : restoreSessionId(bot);
                 releaseBotSession(bot); bot.generation++; assigned(bot);
                 delete bot.lastEvent; delete bot.lastEventAt; delete bot.idleEscalatedAt;
                 let launch: TeamTask | undefined;
@@ -363,12 +364,85 @@ export function reduceTeam(input: TeamState, actor: TeamActor, action: TeamActio
                 if (resume) { op.resumeSessionId = resume; op.prompt = restoreResumePrompt(launch!, bot.root); }
                 else {
                     // B-962c: the actual reason (it used to say「in use elsewhere」for every case).
-                    op.restoreFallback = skip.has(bot.id) ? 'conflict: its conversation is in another team now'
+                    op.restoreFallback = bot.machineMovedAt !== undefined ? 'moved: its conversation is on the computer the team moved from'
+                        : skip.has(bot.id) ? 'conflict: its conversation is in another team now'
                         : bot.transferredTo ? 'transferred: its conversation was moved to another team'
                         : 'no-session: no earlier conversation of this member was recorded';
                     op.prompt = `${teamRestoreFreshNote(op.restoreFallback)}\n\n${op.prompt}`;
                 }
             }
+            break;
+        }
+        case 'move-machine': {
+            // B-1006 (C-154): 「换到另一台电脑」— the team's computer died or is offline; continue on another one.
+            owner();
+            requireTeam(action.machineId !== s.machineId, 'same_machine');
+            requireTeam(action.directory === undefined || TEAM_MOVE_DIRECTORY.test(action.directory), 'directory_not_absolute', 400);
+            const from = s.machineId;
+            // A member delegated from inside the lead's worktree records that worktree as its repository; it does not exist on
+            // the new computer, so follow it back to the checkout it came from (the daemon does the same from its receipts).
+            const source = (repository: string | null) => teamWorktreeSource(s, repository);
+            const leadRepository = teamMoveRepository(s);
+            // On the new computer the team's repository is `directory` (absent = the same path); any other repository keeps its path.
+            // A worktree path that could not be followed back (its launch was compacted away) is the team's repository too.
+            const mapped = (repository: string | null) => repository === null || repository === leadRepository || /[\\/]teams[\\/]worktrees[\\/]/.test(repository) ? action.directory ?? leadRepository : repository;
+            const note = `Moved to another computer at ${new Date(now).toISOString()}: this did not finish on the previous one, whose sessions and worktrees stay there.`;
+            // Nothing the old computer was asked to do can finish now (its daemon no longer lists this team).
+            for (const op of s.operations) {
+                if (op.status === 'completed' || (op.status === 'failed' && op.error === 'task_closed_before_spawn')) continue;
+                op.status = 'completed'; op.manualResolution = { note, at: now };
+                const t = s.tasks.find(x => x.id === op.taskId);
+                if (op.type === 'stop' && t && t.currentAttemptId === op.attemptId && ['pending', 'failed'].includes(t.cleanup)) t.cleanup = 'done';
+            }
+            for (const t of s.tasks) if (['pending', 'failed'].includes(t.cleanup) && ['done', 'cancelled'].includes(t.status)) t.cleanup = 'done';
+            for (const schedule of s.schedules ?? []) schedule.machineId = action.machineId;
+            // Accounts are per computer: members start on the new computer's default login.
+            if (s.defaults) delete s.defaults.agentProfile;
+            const open = (bot: TeamBot) => s.tasks.filter(t => t.assigneeBotId === bot.id && ['queued', 'running', 'submitted'].includes(t.status));
+            let relaunched = 0; let leadOp: TeamOperation | undefined;
+            for (const bot of s.bots) {
+                delete bot.agentProfile;
+                const had = !!bot.sessionId || !!bot.previousSessionIds?.length;
+                releaseBotSession(bot);
+                if (had) bot.machineMovedAt = now;
+                delete bot.lastEvent; delete bot.lastEventAt; delete bot.idleEscalatedAt;
+                const repository = mapped(source(teamBotRepository(s, bot)));
+                if (repository) bot.repository = repository;
+                if (s.archivedAt !== undefined) continue; // 「恢复团队」 relaunches them on the new computer.
+                let tasks = open(bot);
+                let revived: string | null = null;
+                // A lead with no task of its own but open delegations comes back to close them (as 「接回负责人」).
+                if (!tasks.length && bot.root && teamOwnedOpenTasks(s, bot.id).total > 0) {
+                    const owned = teamOwnedOpenTasks(s, bot.id);
+                    const attemptId = id(); revived = id();
+                    s.tasks.push({ id: revived, parentTaskId: null, goal: leadReviveGoal(s, owned, bot.id), acceptance: ['Every task you delegated is accepted or cancelled (team_inspect shows none open).', 'Report what you accepted, returned, cancelled or handed off.'], goalVersion: 1, ownerBotId: null, assigneeBotId: bot.id, status: 'queued', attempts: [{ id: attemptId, botId: bot.id, generation: bot.generation + 1, goalVersion: 1, status: 'pending', result: null }], currentAttemptId: attemptId, cleanup: 'none' });
+                    tasks = open(bot);
+                }
+                if (!tasks.length) { if (had) bot.generation++; continue; }
+                if (!repository) throw new TeamError('directory_required', 400, { botId: bot.id, botName: bot.name });
+                bot.generation++; bot.managed = true; assigned(bot);
+                let launch: TeamTask | undefined;
+                for (const t of tasks) {
+                    t.cleanup = 'none';
+                    if (t.status !== 'submitted' && t.id !== revived) {
+                        // A new attempt for the new session; the one on the old computer can no longer submit.
+                        const previous = t.attempts.find(a => a.id === t.currentAttemptId);
+                        if (previous) previous.status = 'superseded';
+                        t.currentAttemptId = id(); t.status = 'queued';
+                        t.attempts.push({ id: t.currentAttemptId, botId: bot.id, generation: bot.generation, goalVersion: t.goalVersion, status: 'pending', result: null });
+                    }
+                    if (!launch || (launch.status === 'submitted' && t.status !== 'submitted')) launch = t;
+                }
+                const op = operation(launch!, bot, 'spawn');
+                op.machineId = action.machineId; op.machineMove = true;
+                const review = launch!.status === 'submitted' ? `\nThis task is submitted and waiting for review; you will get a message if it is returned.` : '';
+                op.prompt = `${teamMoveFreshNote(bot.root)}\n\n${op.prompt}${review}`;
+                relaunched++;
+                if (bot.root) leadOp = op;
+            }
+            s.machineMoves = [...(s.machineMoves ?? []), { from, to: action.machineId, at: now, relaunched }].slice(-8);
+            s.machineId = action.machineId;
+            operationId = leadOp?.id;
             break;
         }
         case 'join': {
@@ -617,12 +691,14 @@ export function reduceTeam(input: TeamState, actor: TeamActor, action: TeamActio
                     // generation's「idle 19:50」/「exited」described another conversation.
                     if (bot.sessionId !== action.sessionId) { delete bot.lastEvent; delete bot.lastEventAt; delete bot.idleEscalatedAt; }
                     bot.sessionId = action.sessionId; op.sessionId = action.sessionId; assigned(bot);
+                    delete bot.machineMovedAt;
                     // B-962c: the daemon could not continue this member's session (the Web lists it).
                     if (op.restoreVersion === 1 && action.restoreFallback) op.restoreFallback = action.restoreFallback;
                     if (action.workingDirectory) bot.directory = action.workingDirectory;
                     if (t.currentAttemptId === op.attemptId && t.status === 'queued') { t.status = 'running'; t.attempts.find(a => a.id === op.attemptId)!.status = 'running'; }
                     // B-962: a restored member whose task waits for review is bound again (a return reaches it).
-                    else if (op.restoreVersion === 1 && t.currentAttemptId === op.attemptId && t.status === 'submitted') { /* bound, awaiting review */ }
+                    // B-1006: so is one relaunched by 「换到另一台电脑」.
+                    else if ((op.restoreVersion === 1 || op.machineMove === true) && t.currentAttemptId === op.attemptId && t.status === 'submitted') { /* bound, awaiting review */ }
                     else operation(t, bot, 'stop', op.attemptId);
                 } else {
                     if (t.currentAttemptId === op.attemptId) t.cleanup = 'done';

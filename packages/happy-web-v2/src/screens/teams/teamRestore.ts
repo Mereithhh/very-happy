@@ -98,6 +98,7 @@ const en = {
   outcomeHint: "Their earlier work is on the previous worktree's branch if it was committed. The new session was told why.",
   lead: "Lead",
   reasons: {
+    moved: "its conversation stayed on the computer the team moved from",
     conflict: "its conversation is in another team",
     transferred: "its conversation was moved to another team",
     "no-session": "it had no earlier conversation",
@@ -146,6 +147,7 @@ const zh: typeof en = {
   outcomeHint: "之前的工作如果已提交，在原工作目录的分支上。新会话已被告知原因。",
   lead: "负责人",
   reasons: {
+    moved: "团队换了电脑，原来的对话留在旧电脑上",
     conflict: "原会话在另一个团队里",
     transferred: "原会话已转到另一个团队",
     "no-session": "之前还没有会话",

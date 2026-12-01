@@ -35,8 +35,9 @@ export function teamRestoreBlock(team: Pick<TeamState, 'archivedAt'>, now: numbe
  * writes the first three at restore time; the daemon reports the rest from its relaunch attempt
  * (`restart:restart-limit: …`, `resume-precheck:not-tracked: …`, …).
  */
-export type TeamRestoreFallbackKind = 'conflict' | 'transferred' | 'no-session' | 'restart-limit' | 'cwd-missing' | 'not-tracked' | 'conversation-missing' | 'other';
+export type TeamRestoreFallbackKind = 'moved' | 'conflict' | 'transferred' | 'no-session' | 'restart-limit' | 'cwd-missing' | 'not-tracked' | 'conversation-missing' | 'other';
 export function teamRestoreFallbackKind(reason: string): TeamRestoreFallbackKind {
+    if (reason.startsWith('moved')) return 'moved';
     if (reason.startsWith('conflict')) return 'conflict';
     if (reason.startsWith('transferred')) return 'transferred';
     if (reason.startsWith('no-session')) return 'no-session';
@@ -77,4 +78,15 @@ export function teamRestoreOutcomes(team: Pick<TeamState, 'archivedAt' | 'archiv
         const bot = team.bots.find(b => b.id === o.botId);
         return { botId: o.botId, botName: bot?.name ?? o.botId, root: bot?.root === true, ...outcome(o) };
     }).sort((a, b) => Number(b.root) - Number(a.root));
+}
+
+/**
+ * B-1006 (C-154): what a member relaunched by 「换到另一台电脑」 reads first. Its earlier conversation and
+ * worktree stayed on the previous computer: only what was pushed (or is in the shared repository) is here.
+ */
+export function teamMoveFreshNote(root: boolean): string {
+    const who = root
+        ? 'You are still its lead: your members with open work are being relaunched on this computer too, and every task keeps its goal, owner and history.'
+        : 'Your task is back with a new attempt (call team_inspect for its attemptId before team_submit).';
+    return `[Very Happy: team moved to this computer] The owner moved this team here because its previous computer went offline. ${who} Your previous conversation and worktree stayed on the previous computer, so this is a fresh session in a new worktree: work that was not pushed is not here (check the branch and git log first). Run team_inspect first.`;
 }

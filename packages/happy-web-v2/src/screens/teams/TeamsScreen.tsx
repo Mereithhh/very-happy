@@ -17,7 +17,7 @@ import { isMachineOnline, machineLabel } from "@/utils/machineUtils";
 import "./teams.css";
 import { TeamSchedules } from "./TeamSchedules";
 import { t as tr } from "@/text";
-import { Bot, UsersRound, Settings2, Clock3, LayoutDashboard, Plus, RefreshCw, Archive, Check, FolderInput, MoreHorizontal, LogOut } from "lucide-react";
+import { Bot, UsersRound, Settings2, Clock3, LayoutDashboard, Plus, RefreshCw, Archive, Check, FolderInput, MoreHorizontal, LogOut, ArrowRightLeft } from "lucide-react";
 import { confirmExitTeamMode, teamLeadSessionId } from "./teamExit";
 import { TeamAskMainAgent } from "@/assistant/askMainAgentEntries";
 import { Markdown } from "@/screens/session/Markdown";
@@ -45,6 +45,8 @@ import { teamProjectMenu } from "@/screens/projects/projectChoice";
 import { ChangeTeamProjectModal } from "@/screens/projects/ChangeTeamProjectModal";
 import { TeamDialog } from "./TeamDialog";
 import { LeadReviveNotice } from "./LeadReviveNotice";
+import { TeamMoveDialog, TeamMoveNotice } from "./TeamMoveMachine";
+import { useTeamMoveCopy } from "./teamMove";
 import { TeamRestoreNotice, TeamRestoreOutcomeNotice } from "./TeamRestoreNotice";
 import { archivedStatusLine, useTeamRestoreCopy } from "./teamRestore";
 import { acceptBlockedByOpenTasks, leadReviveCopyFor, ownedTasksRefusalCount } from "./leadRevive";
@@ -77,6 +79,8 @@ function TeamsContent() {
   const projectsSnap = useProjects();
   const isTablet = useIsTablet();
   const [changingProject, setChangingProject] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const moveCopy = useTeamMoveCopy();
   const c = useWorkspaceCopy();
   const first = useFirstUseCopy();
   const restoreCopy = useTeamRestoreCopy();
@@ -231,6 +235,8 @@ function TeamsContent() {
   const attention = team ? attentionOperations(team) : { open: [], resolved: [] };
   const executionMachine = machines.find(machine => machine.id === team?.machineId);
   const machineOnline = !!executionMachine && isMachineOnline(executionMachine);
+  // B-1006 (C-154): the machine list has loaded and the team's computer is not online (or gone from the account).
+  const machineOffline = !!team && machines.length > 0 && !machineOnline;
   const dispatchReady =
     !!team &&
     machines.some(
@@ -255,6 +261,8 @@ function TeamsContent() {
           {team && <TeamHeadingMenu label={tr("common.moreActions")} items={[
             ...(teamProjectMenu(team, projectsSnap, { zh }) ? [{ key: "change-project", label: teamProjectMenu(team, projectsSnap, { zh })!, icon: FolderInput, onSelect: () => setChangingProject(true) }] : []),
             { key: "settings", label: c.settings, icon: Settings2, onSelect: () => setView("settings") },
+            // B-1006 (C-154): the team's computer died — continue on another one.
+            { key: "move-machine", label: moveCopy.menu, icon: ArrowRightLeft, onSelect: () => setMoving(true) },
             // B-877: archive but keep the lead's session as an ordinary one (runs on the lead's machine).
             ...(team.archivedAt === undefined && teamLeadSessionId(team) ? [{ key: "exit-team-mode", label: tr("teams.exitTeamMode"), icon: LogOut, onSelect: () => {
               const lead = teamLeadSessionId(team)!;
@@ -265,6 +273,7 @@ function TeamsContent() {
         </div>
       </header>
       {changingProject && team && <ChangeTeamProjectModal team={team} onClose={() => setChangingProject(false)} />}
+      {moving && team && <TeamMoveDialog team={team} currentOnline={machineOnline} onClose={() => setMoving(false)} onMoved={() => { setMoving(false); void load(); }} />}
       {/* B-728 (UI-P1-12): "not enabled for this account" is an explanation, not a red error */}
       {unavailable && <div className="teams-empty" role="status"><UsersRound size={36} aria-hidden /><h2>{first.unavailable}</h2></div>}
       {notFound && !team && <SharedTeamNotFound fallback={<div className="teams-empty" role="status"><UsersRound size={36} aria-hidden /><h2>{first.notFound}</h2><p>{first.notFoundHint}</p><Link to="/teams">{first.allTeams} →</Link></div>} />}
@@ -311,7 +320,8 @@ function TeamsContent() {
             {([{id: "overview", label: c.overview, Icon: LayoutDashboard}, {id: "schedules", label: c.schedules, Icon: Clock3}, {id: "settings", label: c.settings, Icon: Settings2}] as const).map(({id, label, Icon}) => <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}><Icon size={16} />{label}</button>)}
           </nav>
           {view === "overview" && <>
-            {!dispatchReady && <p role="status">{tr("teams.machineRequired")}</p>}
+            {!dispatchReady && !machineOffline && <p role="status">{tr("teams.machineRequired")}</p>}
+            <TeamMoveNotice offline={machineOffline} onOpen={() => setMoving(true)} />
             <LeadReviveNotice team={team} machine={executionMachine} disabled={disabled} act={actApplied} />
             <TeamRestoreNotice team={team} machine={executionMachine} onRestored={() => void load()} />
             <TeamRestoreOutcomeNotice team={team} />

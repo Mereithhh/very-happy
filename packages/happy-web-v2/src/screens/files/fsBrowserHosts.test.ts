@@ -53,8 +53,8 @@ function declarations(selector: string): Record<string, string> {
 }
 
 describe('B-889 FsBrowser picker hosts', () => {
-    it('finds every inline folder picker (team, project, terminal)', () => {
-        expect(pickerHosts().map((h) => h.host).sort()).toEqual(['ns-browse', 'pj-folder-browser', 'team-folder-browser']);
+    it('finds every inline folder picker (team start, team move B-1006, project, terminal)', () => {
+        expect(pickerHosts().map((h) => h.host).sort()).toEqual(['ns-browse', 'pj-folder-browser', 'team-folder-browser', 'team-folder-browser']);
     });
 
     it.each(pickerHosts())('$host ($file) hands its height to the list', ({ host }) => {
