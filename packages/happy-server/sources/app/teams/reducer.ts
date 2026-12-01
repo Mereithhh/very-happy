@@ -128,6 +128,29 @@ export function sameTeamAccount(a: TeamBot['agentProfile'], b: TeamBot['agentPro
     return a.id === b.id;
 }
 
+/**
+ * B-1007 (C-166): the model a member launches with — its own, else the team default model when that is for
+ * the member's agent, else the agent's default on the machine. A member without its own model used to launch
+ * on the agent default forever, so changing 「默认模型」 never reached it.
+ */
+export function teamBotModel(s: Pick<TeamState, 'defaults'>, bot: Pick<TeamBot, 'model' | 'assistant'>): string | undefined {
+    if (bot.model) return bot.model;
+    return bot.assistant === (s.defaults?.assistant ?? 'claude') ? s.defaults?.model : undefined;
+}
+
+/**
+ * B-1007: members created while the old default model was in force carry a copy of it (the delegate path
+ * writes it onto the bot). Changing the default model moves them along: they followed the default, not a
+ * model of their own. Same agent only — a new member agent keeps the old members as they were.
+ */
+export function followDefaultModel(s: TeamState, next: TeamState['defaults']): void {
+    const before = s.defaults;
+    if (!before?.model || before.model === next?.model) return;
+    const agent = before.assistant ?? 'claude';
+    if ((next?.assistant ?? 'claude') !== agent) return;
+    for (const bot of s.bots) if (bot.assistant === agent && bot.model === before.model) delete bot.model;
+}
+
 /** B-850d: a new member's account — the delegate's choice, else the team default when it is for the same agent. */
 export function delegateAccount(explicit: TeamBot['agentProfile'], assistant: TeamBot['assistant'], defaults: TeamState['defaults'], project?: readonly ProjectAgentProfile[] | null): TeamBot['agentProfile'] {
     if (explicit !== undefined) return explicit;
@@ -215,7 +238,7 @@ export function reduceTeam(input: TeamState, actor: TeamActor, action: TeamActio
         // B-706: a launch creates its worktree from the bot's source repository, never
         // from the previous launch's worktree (bot.directory after a completed spawn).
         const directory = type === 'spawn' ? teamBotRepository(s, bot) : bot.directory;
-        const op: TeamOperation = { ...(type === 'spawn' ? { teamLaunchVersion: 1 as const } : {}), ...(bot.model ? { model: bot.model } : {}), ...(type === 'spawn' && bot.agentProfile !== undefined ? { agentProfile: bot.agentProfile } : {}), permissionMode: s.permissionMode === 'bypassPermissions' ? 'bypassPermissions' : 'default', id: id(), teamId: s.id, machineId: s.machineId, taskId: t.id, botId: bot.id, attemptId, generation: bot.generation, type, status: 'pending', claimId: null, claimedAt: null, error: null, sessionId: bot.sessionId, directory, assistant: bot.assistant, prompt: type === 'spawn' ? `Task ${t.id}\n${t.goal}\nAcceptance:\n${t.acceptance.join('\n')}` : '', createdAt: now };
+        const op: TeamOperation = { ...(type === 'spawn' ? { teamLaunchVersion: 1 as const } : {}), ...(teamBotModel(s, bot) ? { model: teamBotModel(s, bot) } : {}), ...(type === 'spawn' && bot.agentProfile !== undefined ? { agentProfile: bot.agentProfile } : {}), permissionMode: s.permissionMode === 'bypassPermissions' ? 'bypassPermissions' : 'default', id: id(), teamId: s.id, machineId: s.machineId, taskId: t.id, botId: bot.id, attemptId, generation: bot.generation, type, status: 'pending', claimId: null, claimedAt: null, error: null, sessionId: bot.sessionId, directory, assistant: bot.assistant, prompt: type === 'spawn' ? `Task ${t.id}\n${t.goal}\nAcceptance:\n${t.acceptance.join('\n')}` : '', createdAt: now };
         s.operations.push(op);
         return op;
     };
@@ -259,7 +282,7 @@ export function reduceTeam(input: TeamState, actor: TeamActor, action: TeamActio
             break;
         }
         case 'set-defaults': {
-            owner(); s.defaults = { ...action.defaults }; break;
+            owner(); followDefaultModel(s, action.defaults); s.defaults = { ...action.defaults }; break;
         }
         case 'set-bot-account': {
             // B-850d: the member's account for its next spawn; a live member keeps its
@@ -491,7 +514,7 @@ export function reduceTeam(input: TeamState, actor: TeamActor, action: TeamActio
                 // instead of growing the roster with one-shot bots. Oldest first.
                 // Only an unbound one: a bot that still holds a session (exited / stale) is
                 // inactive for counting but would be messaged rather than relaunched.
-                const candidate = s.bots.find(b => b.managed && !b.root && !b.sessionId && b.assistant === fresh.assistant && (b.model ?? null) === (fresh.model ?? null) && teamBotRepository(s, b) === fresh.directory && sameTeamAccount(b.agentProfile, fresh.agentProfile) && teamBotActivity(s, b, { now }) === 'inactive' && (actor.kind === 'owner' || currentBot?.root));
+                const candidate = s.bots.find(b => b.managed && !b.root && !b.sessionId && b.assistant === fresh.assistant && (teamBotModel(s, b) ?? null) === (teamBotModel(s, fresh) ?? null) && teamBotRepository(s, b) === fresh.directory && sameTeamAccount(b.agentProfile, fresh.agentProfile) && teamBotActivity(s, b, { now }) === 'inactive' && (actor.kind === 'owner' || currentBot?.root));
                 if (candidate) {
                     bot = candidate; reused = true;
                     // The old name stays in the record so its history still reads right.
