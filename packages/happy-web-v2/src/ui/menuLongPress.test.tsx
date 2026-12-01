@@ -187,19 +187,21 @@ describe('B-1010: dropdown trigger by input type', () => {
     });
   }
 
-  async function click(trigger: HTMLElement) {
-    // Safari may expose the touch click as MouseEvent rather than PointerEvent.
+  async function click(trigger: HTMLElement, detail = 0) {
+    // Chromium's emulated touch can report detail=0, and WebKit can use MouseEvent.
     await act(async () => {
-      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }));
     });
   }
 
-  it.each(['touch', 'pen'])('opens for %s only once the tap clicks', async (pointerType) => {
+  it.each(['touch', 'pen'])('opens for %s on click even with detail=0', async (pointerType) => {
     const { trigger, onRename } = await mount();
     await pointer(trigger, 'pointerdown', pointerType);
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     await pointer(trigger, 'pointerup', pointerType);
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    await click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
     await click(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     expect(onRename).not.toHaveBeenCalled();
@@ -213,7 +215,7 @@ describe('B-1010: dropdown trigger by input type', () => {
     await pointer(trigger, 'pointerdown', 'touch');
     await pointer(trigger, type, 'touch', 40);
     await pointer(trigger, 'pointerup', 'touch');
-    await click(trigger);
+    await click(trigger, 1);
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
@@ -230,15 +232,20 @@ describe('B-1010: dropdown trigger by input type', () => {
     await pointer(trigger, 'pointerdown', 'mouse');
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     await pointer(trigger, 'pointerup', 'mouse');
-    await click(trigger);
+    await click(trigger, 1);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
   });
 
-  it.each(['Enter', ' ', 'ArrowDown'])('opens with the %j key', async (key) => {
+  it.each(['Enter', ' ', 'ArrowDown'])('opens once with the %j key even if a click follows', async (key) => {
     const { trigger } = await mount();
+    // A previous touch may have ended without delivering a click.
+    await pointer(trigger, 'pointerdown', 'touch');
+    await pointer(trigger, 'pointerup', 'touch');
     await act(async () => {
       trigger.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     });
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    await click(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
   });
 });

@@ -209,10 +209,11 @@ const TAP_SLOP_PX = 8;
 
 export function TouchSafeDropdownTrigger({
   onPointerDown,
+  onKeyDown,
   ...props
 }: Omit<ComponentProps<typeof DropdownMenu.Trigger>, 'onClick' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel'>) {
   const toggle = useContext(DropdownToggleContext);
-  const tap = useRef<{ id: number; x: number; y: number } | null>(null);
+  const tap = useRef<{ trigger: HTMLButtonElement; id: number; x: number; y: number } | null>(null);
   if (!toggle) throw new Error('TouchSafeDropdownTrigger requires TouchSafeDropdownRoot');
 
   const cancelMovedTap = (e: ReactPointerEvent) => {
@@ -239,18 +240,25 @@ export function TouchSafeDropdownTrigger({
         if (e.defaultPrevented) return;
         // Radix checks defaultPrevented before toggling. Native scrolling can still cancel the tap.
         e.preventDefault();
-        if (e.button === 0 && !e.ctrlKey) tap.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        if (e.button === 0 && !e.ctrlKey) {
+          tap.current = { trigger: e.currentTarget, id: e.pointerId, x: e.clientX, y: e.clientY };
+        }
       }}
       onPointerMove={cancelMovedTap}
       onPointerUp={cancelMovedTap}
       onPointerCancel={(e) => {
         if (tap.current?.id === e.pointerId) tap.current = null;
       }}
+      onKeyDown={(e) => {
+        // Radix handles keyboard activation. A following click must not consume an old tap.
+        if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') tap.current = null;
+        onKeyDown?.(e);
+      }}
       onClick={(e) => {
         const pendingTap = tap.current;
         tap.current = null;
-        // WebKit can report click as MouseEvent, so use the preceding press to identify touch/pen.
-        if (pendingTap && e.detail > 0 && !e.defaultPrevented && !e.currentTarget.disabled && !props.disabled) toggle();
+        // Touch clicks can have detail=0 or arrive as MouseEvents.
+        if (pendingTap?.trigger === e.currentTarget && !e.defaultPrevented && !e.currentTarget.disabled && !props.disabled) toggle();
       }}
     />
   );
