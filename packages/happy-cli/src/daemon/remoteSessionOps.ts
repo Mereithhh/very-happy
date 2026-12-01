@@ -235,9 +235,10 @@ export function createRemoteSessionOpsHandlers(machineId: string, overrides: Par
                 const frameBytes = () => Buffer.byteLength(JSON.stringify(JSON.stringify({ ok: true, result })))
                 if (frameBytes() > REMOTE_READ_FRAME_MAX_BYTES) {
                     // Escape-heavy history can grow well past the existing UTF-8 field caps.
-                    result.transcript = capRemoteTranscript(result.transcript, REMOTE_TRANSCRIPT_MAX_BYTES / 8).transcript
+                    const tighterTranscript = capRemoteTranscript(result.transcript, REMOTE_TRANSCRIPT_MAX_BYTES / 8)
+                    result.transcript = tighterTranscript.transcript
+                    if (tighterTranscript.truncated) result.truncated = true
                     result.turn.answer = capRemoteText(result.turn.answer, REMOTE_ANSWER_MAX_BYTES / 8, 'tail')
-                    result.truncated = true
                     if (frameBytes() > REMOTE_READ_FRAME_MAX_BYTES) {
                         throw new RemoteOpFailure('too_large', 'Session read exceeds the remote reply budget')
                     }

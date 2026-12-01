@@ -106,6 +106,16 @@ describe('createRemoteSessionOpsHandlers (B-506, target daemon)', () => {
         expect(Buffer.byteLength(JSON.stringify((capped.result as { users: unknown[] }).users))).toBeLessThanOrEqual(REMOTE_USERS_MAX_BYTES)
         expect(Buffer.byteLength(JSON.stringify(JSON.stringify(capped)))).toBeLessThanOrEqual(REMOTE_READ_FRAME_MAX_BYTES)
 
+        readTranscript.mockResolvedValueOnce({
+            summary: { id: 'mine', live: true, url: 'u' },
+            messageCount: 1, transcript: 'short', users,
+            turn: { ended: true, answer: text.repeat(40), userSeq: 50, lastSeq: 51, status: null, error: null },
+        })
+        const answerOnlyCut = await read(req({ sessionId: 'mine', users: 50 }))
+        expect(answerOnlyCut).toMatchObject({ ok: true, result: { transcript: 'short', users: users.slice(-8) } })
+        expect(answerOnlyCut).not.toHaveProperty('result.truncated')
+        expect(Buffer.byteLength(JSON.stringify(JSON.stringify(answerOnlyCut)))).toBeLessThanOrEqual(REMOTE_READ_FRAME_MAX_BYTES)
+
         for (const count of [0, 51, 1.5, '5']) {
             expect(await read(req({ sessionId: 'mine', users: count }))).toMatchObject({ ok: false, error: { code: 'bad_request' } })
         }
