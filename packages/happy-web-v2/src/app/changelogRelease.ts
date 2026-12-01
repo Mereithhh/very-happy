@@ -158,6 +158,14 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-02-mobile-headers-and-touch-targets',
+    date: '2026-12-02',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec02f.title',
+    summaryKey: 'changelog.releases.dec02f.summary',
+    itemKeys: [],
+  },
+  {
     id: '2026-12-02-mobile-session-gestures',
     date: '2026-12-02',
     buildVersion: __APP_VERSION__,

@@ -414,6 +414,15 @@ input.set-value:focus {
   }
 }
 
+@container (max-width: 360px) {
+  .set-usage-header > .set-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+  .set-usage-header .set-header__right { grid-column: 1 / -1; }
+}
+
 /* segmented period selector */
 /* B-614: the shared segmented-control look (styles/surfaces.css .vh-segmented):
    999 track, 2px inset, neutral thumb, 120ms snap */
@@ -608,7 +617,8 @@ input.set-value:focus {
 @media (pointer: coarse) {
   .set-icon-btn,
   .set-voice-preview { width: var(--hit); height: var(--hit); }
-  .set-seg__btn { min-height: var(--hit); }
+  .set-seg__btn,
+  .settings-return { min-height: var(--hit); }
   .settings-content .vh-item.is-interactive { min-height: var(--hit); }
   /* the volume slider was a 4px input: the input grows, the track stays a 4px band */
   .set-range {

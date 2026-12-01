@@ -3916,6 +3916,10 @@ export const zhHans: TranslationStructure = {
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
             },
+            dec02f: {
+                title: '窄屏页头更清楚，按钮更好点',
+                summary: '窄屏上的「使用情况」和项目页头更易阅读，项目、设置、运行看板和团队里的部分控件也更容易点到。',
+            },
             dec02e: {
                 title: '移动端会话手势与键盘布局',
                 summary: '点遮罩关闭批注后重新打开可继续编辑草稿，弹窗和图片预览打开时左缘滑动不会返回，输入框菜单也会随键盘缩短。',

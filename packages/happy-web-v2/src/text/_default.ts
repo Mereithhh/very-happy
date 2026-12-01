@@ -3767,6 +3767,10 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            dec02f: {
+                title: 'Easier navigation on small screens',
+                summary: 'Usage and project headers have more room on narrow phones, and project, settings, board and team controls are easier to tap.',
+            },
             dec02e: {
                 title: 'Mobile session gestures and keyboard layout',
                 summary: 'Reopening a comment after tapping outside restores its draft, edge swipes leave dialogs and image previews open, and composer menus fit above the keyboard.',

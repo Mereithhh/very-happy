@@ -2444,24 +2444,26 @@ function Usage() {
 
   return (
     <Page>
-      <Header
-        title={t('settings.usage')}
-        subtitle={t('settings.usageSubtitle')}
-        right={
-          <div className="set-seg">
-            {periods.map((p) => (
-              <button
-                key={p.key}
-                type="button"
-                className={`set-seg__btn${period === p.key ? ' is-active' : ''}`}
-                onClick={() => setPeriod(p.key)}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        }
-      />
+      <div className="set-usage-header">
+        <Header
+          title={t('settings.usage')}
+          subtitle={t('settings.usageSubtitle')}
+          right={
+            <div className="set-seg">
+              {periods.map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  className={`set-seg__btn${period === p.key ? ' is-active' : ''}`}
+                  onClick={() => setPeriod(p.key)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          }
+        />
+      </div>
 
       {loading ? (
         <div className="set-center">
