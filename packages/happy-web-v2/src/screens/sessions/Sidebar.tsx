@@ -4,9 +4,10 @@ import { sessionTurnFailure } from '@/sync/turnFailure';
 import { showsUnreadDot } from '@/sync/unreadTransition';
 import type { RecentMachinePath } from '@/utils/quickChat';
 import { BrandIcon, BrandEnvBadge } from '@/ui/BrandMark';
-import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
+import { memo, useMemo, useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
+import { shallow } from 'zustand/shallow';
 import { isAppChord } from '@/app/appChord';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { Search, Plus, CircleHelp, TerminalSquare, HardDrive, MoreHorizontal, MessageSquare, MessagesSquare, PanelLeftClose, LayoutGrid, SlidersHorizontal, ChevronRight, X, UsersRound, ArrowDownWideNarrow, ListOrdered, FolderOpen, Clock3, Crown, Bot, RotateCcw, Cable, Trash2, History, CircleAlert, CircleHelp as UnknownStatus, Unplug, CodeXml, Asterisk, Pi, Zap, LocateFixed, FolderX, Eye, Moon, FolderKanban, FolderPlus, Tags, TriangleAlert, ListChecks, Check } from 'lucide-react';
 import { useSessions, useSetting, useLocalSetting, useLocalSettingMutable, useAllMachines, storage } from '@/sync/storage';
 import { sync } from '@/sync/sync';
@@ -19,7 +20,7 @@ import { machineLabel, isMachineOnline } from '@/utils/machineUtils';
 import { buildClosedTerminalRows, closedTerminalsOf, killAttachedSupported, terminalProjectsSupported } from '@/sync/closedTerminals';
 import { restoreClosedTerminal } from '@/app/rowActions';
 import { confirmArchiveSession, nextSessionPathAfterClose, confirmCloseTerminal, confirmKillAttachedTerminal, saveRowRename, collectAllTags, restoreSessionOrAlert } from '@/app/rowActions';
-import { canOfferRestore, useRestoreState } from '@/app/sessionRestore';
+import { canOfferRestore, useSessionRestore } from '@/app/sessionRestore';
 import { isHibernated } from '@/app/sessionHibernation';
 import { sessionUpdateTitleTags } from '@/sync/ops';
 import { priorityLevel, setPriorityLevel, sortByPriority } from '@/utils/tags';
@@ -28,20 +29,20 @@ import { useWakeExpiryTick } from '@/app/useWakeExpiryTick';
 import { groupRowsByProject, foldersOfRows, legacyGroupModeFor, resolveSidebarGrouping, showTagGroupingBackNotice, type SidebarGrouping } from './sidebarProjectGroups';
 import { buildSidebarTree, entryDepth, listShowsRow, ownerChipResolver, projectDefaultOpen, teamDefaultOpen, teamRowRole, teamsFirst, teamTreeGroupId, treeKeyAction, UNASSIGNED_GROUP_ID } from './sidebarTree';
 import { groupRowsByTag } from './sidebarTagGroups';
-import { applyLocalMembership, projectsApi, refreshProjects, useProjects } from '@/sync/projects';
+import { applyLocalMembership, projectsApi, refreshProjects, useProjects, type ProjectsSnapshot } from '@/sync/projects';
 import { toast } from '@/ui/Toast';
 import { useSessionSelect } from './sessionSelect';
 import { SessionSelectBar } from './SessionSelectBar';
 import { MoveTerminalToProjectModal, MoveToProjectModal } from '@/screens/projects/MoveToProjectModal';
 import { NewProjectDialog } from '@/screens/projects/NewProjectDialog';
 import type { ProjectView } from '@slopus/happy-wire';
-import type { Session } from '@/sync/storageTypes';
+import type { Machine, Session } from '@/sync/storageTypes';
 // aliased: keeps the name apart from lucide's `Settings` gear icon
 import type { Settings as SyncedSettings } from '@/sync/settings';
 import { TagChip, TagOverflowChip, ActionDropdownMenu, ActionContextMenu, Spinner, type MenuItemDef } from '@/ui';
 import { useSidebarPrefs } from '@/app/useSidebarPrefs';
 import { useIsDesktop } from '@/app/useMediaQuery';
-import { useTranslation } from '@/i18n/useTranslation';
+import { t, useTranslation } from '@/i18n/useTranslation';
 import { isImeGuardedEvent } from '@/utils/ime';
 import { useTerminalSessions } from '@/sync/terminalSessions';
 import { useActivityOverlay } from '@/sync/activityOverlayStore';
@@ -133,7 +134,7 @@ import { Modal } from '@/modal';
 import '../session/shared.css';
 import { dismissFeatureTip, useFeatureTipAnchor } from '@/components/featureTips/FeatureTips';
 import { BRAND } from '@/app/brand';
-import { staleWrapperNotice } from '@/app/staleWrapperPolicy';
+import { machineCliVersion, staleWrapperNotice } from '@/app/staleWrapperPolicy';
 import { AsciiField } from '@/ui/asciiField/AsciiField';
 
 function rowHref(r: Row): string {
@@ -215,6 +216,10 @@ interface SidebarSection {
   area?: { kind: 'unassigned' | 'chats'; hint: boolean };
 }
 
+function canPickRow(row: Row): boolean {
+  return row.kind === 'session' && !!row.session && !row.share && !row.teamHistoryLink;
+}
+
 function sessionRow(s: Session): Row {
   return {
     key: s.id,
@@ -234,7 +239,7 @@ function sessionRow(s: Session): Row {
   };
 }
 
-export function Sidebar() {
+export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
   const navigate = useNavigate();
   const sessions = useSessions();
   // B-906b: re-filter when a waking row's grace runs out (timer only while one is waking).
@@ -256,7 +261,12 @@ export function Sidebar() {
   const automationAttentionKeys = useMemo(() => attentionSessionIds(automationAttentionRuns), [automationAttentionRuns]);
   const refreshAutomations = useAutomations((s) => s.refreshOverview);
   useAutomationsPoll(refreshAutomations, AUTOMATIONS_SIDEBAR_POLL_MS);
-  const location = useLocation();
+  const routedLocation = useLocation();
+  const listLocation = useRef(routedLocation);
+  if (!hidden) listLocation.current = routedLocation;
+  // A phone conversation has no selected list row. Keep the list's last
+  // route so hidden navigation doesn't open groups or scroll the scroller.
+  const location = listLocation.current;
   const currentSessionId = /^\/session\/([^/]+)/.exec(location.pathname)?.[1];
   const currentTeamId = currentSessionId ? teamSessionMembership(teams).get(decodeURIComponent(currentSessionId))?.team.id : undefined;
   // B-762: the team page counts as being inside the team (its tree node opens).
@@ -454,13 +464,12 @@ export function Sidebar() {
     const sr = scroller.getBoundingClientRect();
     return { scroller, ...listScrollBand({ scrollerTop: sr.top, scrollerHeight: scroller.clientHeight, stickyBottom: stickyRef.current?.getBoundingClientRect().bottom ?? null }) };
   };
-  // ----- B-946: the phone list's place (the sidebar unmounts while a session is open) -----
-  // Save whenever it scrolls (cheap, rAF-collapsed); put it back on the next mount,
-  // once the rows are laid out. Desktop keeps the list mounted, so it is left alone.
+  // B-946: save phone scroll for reloads and returns from other screens. B-1012
+  // keeps the live scroller mounted when opening a conversation from the list.
   const listRestored = useRef(false);
   const scrollSaveRaf = useRef(0);
   useEffect(() => {
-    if (isDesktop) return;
+    if (isDesktop || hidden) return;
     const el = scrollRef.current;
     if (!el) return;
     const onScroll = () => {
@@ -476,7 +485,7 @@ export function Sidebar() {
       if (scrollSaveRaf.current) cancelAnimationFrame(scrollSaveRaf.current);
       scrollSaveRaf.current = 0;
     };
-  }, [isDesktop]);
+  }, [isDesktop, hidden]);
   const [heldKeys, setHeldKeys] = useState<string[] | null>(null);
   const heldRef = useRef<string[] | null>(null);
   /** Row keys as currently RENDERED — the snapshot taken when the hold arms. */
@@ -566,6 +575,12 @@ export function Sidebar() {
   // B-330: terminals carry the same 未读 dot, owned by the store that observes
   // their transitions (sync/terminalAgentState.ts).
   const unreadTerminalIds = useTerminalAgentStates((s) => s.unread);
+  const terminalAgentStates = useTerminalAgentStates((s) => s.states);
+  const machinesById = storage((s) => s.machines);
+  const restoreStates = useSessionRestore((s) => s.states);
+  const selectingRows = useSessionSelect((s) => s.active);
+  const pickedRows = useSessionSelect((s) => s.picked);
+  const pickedIds = useMemo(() => new Set(pickedRows.map((row) => row.id)), [pickedRows]);
 
   const statusGroups = useMemo(() => {
     if (view !== 'status' || !rows) return null;
@@ -1074,6 +1089,12 @@ export function Sidebar() {
   const [shareProject, setShareProject] = useState<string | null>(null);
   // B-878: a terminal row's 「分享…」.
   const [shareTerminal, setShareTerminal] = useState<{ machineId: string; terminalId: string; title: string; host: string | null } | null>(null);
+  const shareRow = useCallback((row: Row) => {
+    if (row.session) setShareTarget(row.session.id);
+    else if (row.machineId && row.terminalId) {
+      setShareTerminal({ machineId: row.machineId, terminalId: row.terminalId, title: row.title, host: row.machineName ?? null });
+    }
+  }, []);
   // Suggestions: every tag currently in use across sessions and terminals.
   const allTags = useMemo(() => collectAllTags(sessions, terminals), [sessions, terminals]);
 
@@ -1088,6 +1109,7 @@ export function Sidebar() {
       if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
       setCmdHeld(false);
     };
+    if (hidden) { setCmdHeld(false); return; }
     const onKeyDown = (e: KeyboardEvent) => {
       // IME guard: keys routed through a CJK composition must never trigger
       // shortcuts — this runs in the CAPTURE phase over every input. The
@@ -1150,7 +1172,7 @@ export function Sidebar() {
       window.removeEventListener('blur', clear);
       if (holdTimer) clearTimeout(holdTimer);
     };
-  }, [navigate, openRename]);
+  }, [navigate, openRename, hidden]);
 
   // Render model: list/archived = one unlabeled section; status = the three
   // lifecycle sections. `rows` holds only the VISIBLE rows (collapsed 已完成
@@ -1183,6 +1205,22 @@ export function Sidebar() {
     ];
   }, [view, statusGroups, completedRows, collapsedGroups, groupedSections, displayRows, sharedRows, t]);
 
+  const sectionsRef = useRef(sections);
+  sectionsRef.current = sections;
+  const moveRowToProject = useCallback((row: Row, sectionId: string) => {
+    if (row.kind === 'terminal' && row.terminalId) {
+      setMoveTerminalTarget(row.terminalId);
+    } else if (row.sessionId) {
+      const section = sectionsRef.current.find((item) => item.id === sectionId);
+      const candidates = section?.allRows.flatMap((candidate) => (
+        candidate.kind === 'session' && candidate.sessionId && !candidate.share && !candidate.teamHistoryLink && !candidate.team
+          ? [{ sessionId: candidate.sessionId, title: candidate.title || candidate.sessionId.slice(0, 8) }]
+          : []
+      )) ?? [];
+      setMoveProjectTarget({ sessionId: row.sessionId, candidates });
+    }
+  }, []);
+
   // ----- collapsed-header status summary (B-580) -----
   // Same inputs as the row's own status slot (SidebarRow → agentStatusSignal),
   // so a folded group still shows 等待操作 / 运行中 / 未读 counts.
@@ -1199,20 +1237,21 @@ export function Sidebar() {
   // row into the sidebar's OWN list (nearest edge; no scrollIntoView, which
   // would also scroll ancestors). Only route changes arm it, so folding the
   // current row's group afterwards sticks. "定位当前会话" re-arms it by hand.
-  const isCurrentRow = useCallback((r: Row) => {
-    if (r.team || r.teamHistoryLink) return false;
-    if (location.pathname === r.href || `${location.pathname}${location.search}` === r.href) return true;
-    return r.kind === 'terminal'
-      && location.pathname === `/terminal/${encodeURIComponent(r.machineId ?? '')}`
-      && new URLSearchParams(location.search).get('tid') === r.terminalId;
-  }, [location.pathname, location.search]);
+  const terminalTid = new URLSearchParams(location.search).get('tid');
+  const isSelected = useCallback((r: Row) => location.pathname === r.href
+    // A terminal may have a structured mirror href while the user still has its raw xterm open.
+    || (r.kind === 'terminal' && location.pathname === `/terminal/${encodeURIComponent(r.machineId ?? '')}` && terminalTid === r.terminalId),
+  [location.pathname, terminalTid]);
+  const isCurrentRow = useCallback((r: Row) => !r.team && !r.teamHistoryLink
+    && (isSelected(r) || `${location.pathname}${location.search}` === r.href),
+  [isSelected, location.pathname, location.search]);
   const onRowRoute = Boolean(currentSessionId) || location.pathname.startsWith('/terminal/');
   const [revealSeq, setRevealSeq] = useState(1);
   const revealHandled = useRef(0);
   const revealManual = useRef(false);
   const dataReady = storage((st) => st.isDataReady);
   useEffect(() => {
-    if (isDesktop || listRestored.current) return;
+    if (isDesktop || hidden || listRestored.current) return;
     if (!dataReady) return;
     const el = scrollRef.current;
     const mem = getListScroll();
@@ -1236,7 +1275,7 @@ export function Sidebar() {
       el.scrollTop = restoredScrollTop({ top: mem.top, containerHeight: el.clientHeight, contentRowTop, rowHeight });
     });
     return () => cancelAnimationFrame(raf);
-  }, [isDesktop, dataReady]);
+  }, [isDesktop, hidden, dataReady]);
 
   // Read by the route effect below: this render's groups and current-row test (the new route's).
   const revealRouteRef = useRef({ sections, isCurrentRow });
@@ -1268,7 +1307,7 @@ export function Sidebar() {
   }, [location.pathname, currentTeamId]);
   const locateCurrent = useCallback(() => { revealManual.current = true; setRevealSeq((n) => n + 1); }, []);
   useEffect(() => {
-    if (displayRows === null) return;
+    if (hidden || displayRows === null) return;
     const target = findRevealTarget(
       sections.map((sec) => ({ id: sec.id, collapsible: sec.collapsible, keys: sec.allRows })),
       isCurrentRow,
@@ -1311,7 +1350,7 @@ export function Sidebar() {
       if (top !== null) band.scroller.scrollTop = top;
     });
     return () => cancelAnimationFrame(raf);
-  }, [revealSeq, sections, displayRows, isCurrentRow, collapsedGroups, view, selectView, dataReady]);
+  }, [revealSeq, sections, displayRows, isCurrentRow, collapsedGroups, view, selectView, dataReady, hidden]);
 
   // ----- reveal a session the user just dispatched (dispatchFeedback.ts) -----
   // One shot per announcement: open its team node / folded group for this
@@ -1325,7 +1364,7 @@ export function Sidebar() {
   useEffect(() => {
     const reveal = liveReveal(dispatchReveal, Date.now());
     // Wait for the projects read: it switches the list to the tree, where a member row nests under its team.
-    if (!reveal || displayRows === null || projectsSnap.status === 'loading') return;
+    if (hidden || !reveal || displayRows === null || projectsSnap.status === 'loading') return;
     const step = planDispatchReveal({ sessionId: reveal.sessionId, teams: liveTeams, expandedTeams, teamGroupId: teamTreeGroupId, sections });
     if (step.kind === 'wait') return;
     if (step.kind === 'expand') {
@@ -1360,7 +1399,7 @@ export function Sidebar() {
       }, 400);
     });
     return () => { cancelAnimationFrame(raf); clearTimeout(settle); };
-  }, [dispatchReveal, revealRetry, sections, displayRows, liveTeams, expandedTeams, projectsSnap.status]);
+  }, [dispatchReveal, revealRetry, sections, displayRows, liveTeams, expandedTeams, projectsSnap.status, hidden]);
 
   // Quick create: spawns directly with the remembered machine/directory and
   // the settings defaults; falls back to the full dialog only when it can't
@@ -1411,6 +1450,31 @@ export function Sidebar() {
 
   const [moveProjectTarget, setMoveProjectTarget] = useState<{ sessionId: string; candidates: { sessionId: string; title: string }[] } | null>(null);
   const [moveTerminalTarget, setMoveTerminalTarget] = useState<string | null>(null);
+
+  const openSidebarMenu = useRef<HTMLElement | null>(null);
+  const openPeeks = useRef(new Set<() => void>()).current;
+  useLayoutEffect(() => {
+    if (!hidden) return;
+    // A menu portal is outside the inert sidebar. Use its normal dismissal
+    // path so Radix also releases focus, pointer and accessibility locks.
+    const menu = openSidebarMenu.current;
+    if (menu?.isConnected && menu.dataset.state === 'open') {
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    }
+    openSidebarMenu.current = null;
+    for (const close of openPeeks) close();
+    setShowNew(false);
+    setShowNewTerminal(false);
+    setShowAttachTmux(false);
+    setShowImport(null);
+    setNewProject(null);
+    setShareTarget(null);
+    setShareProject(null);
+    setShareTerminal(null);
+    setMoveProjectTarget(null);
+    setMoveTerminalTarget(null);
+    setRenameTarget(null);
+  }, [hidden, openPeeks]);
   // B-676: 新会话 first, 新项目 second (orderCreateMenu) — on the phone ＋ they are the top two rows.
   const createItems: MenuItemDef[] = orderCreateMenu([
     ...(projectsSnap.status === 'ready' ? [{
@@ -1538,11 +1602,16 @@ export function Sidebar() {
 
 
   return (
-    <div className="sb">
+    <div className="sb" hidden={hidden} inert={hidden}
+      onFocusCapture={(event) => {
+        const menu = event.target.closest<HTMLElement>('.vh-menu');
+        if (menu) openSidebarMenu.current = menu;
+      }}
+    >
       {/* B-720: a barely-there ASCII field behind the footer / list tail. First
           child + positioned rows after it = painted under every row, no new
           stacking context (inline modals here keep their z-index). */}
-      <div className="sb-ascii"><AsciiField preset="sidebar" /></div>
+      <div className="sb-ascii"><AsciiField preset="sidebar" pace={hidden ? 0 : null} /></div>
       <header className="sb-header">
 
         <button className="sb-brand sb-brand--button" type="button" onClick={() => navigate('/help')} title={t('sidebar.openHelp')} aria-label={t('sidebar.openHelp')}>
@@ -1867,6 +1936,8 @@ export function Sidebar() {
                     </div></div>;
                     const peekTipAnchor = !peekTipPlaced && r.kind === 'session' && !!r.session;
                     if (peekTipAnchor) peekTipPlaced = true;
+                    const restorePhase = r.session ? restoreStates[r.session.id]?.phase : undefined;
+                    const sessionMachineId = r.session?.metadata?.machineId;
                     return (
                       <div
                         key={r.key}
@@ -1877,6 +1948,15 @@ export function Sidebar() {
                       >
                         <SidebarRow
                           row={r}
+                          selected={isSelected(r)}
+                          navigate={navigate}
+                          lang={lang}
+                          sessionMachine={sessionMachineId ? machinesById[sessionMachineId] : undefined}
+                          killAttached={r.kind === 'terminal' && !!r.attachTmux && !!r.machineId && killAttachedSupported(machinesById[r.machineId]?.daemonState)}
+                          restoring={restorePhase === 'spawning' || restorePhase === 'awaiting-online'}
+                          selecting={selectingRows && canPickRow(r)}
+                          picked={selectingRows && !!r.sessionId && pickedIds.has(r.sessionId)}
+                          terminalAgent={r.kind === 'terminal' && r.terminalId ? terminalAgentStates[r.terminalId]?.agentKind : undefined}
                           execution={executionByKey.get(r.key) ?? (r.session?.presence === 'online' ? 'idle' : 'offline')}
                           backgroundTasks={backgroundCountByKey.get(r.key)}
                           statusNote={legacyStatusKeys.has(r.key) ? t('sidebar.agentStatusLegacy') : undefined}
@@ -1897,25 +1977,20 @@ export function Sidebar() {
                                 unreadTerminalIds.has(r.terminalId)),
                           })}
                           badge={cmdHeld && i >= 0 && i < 9 ? i + 1 : undefined}
-                          canMoveUp={i > 0}
+                          moveIndex={orderable && !grouped && !r.share ? i : undefined}
                           canMoveDown={i >= 0 && i < displayRows.length - 1}
-                          onMove={orderable && !grouped && !r.share ? (dir) => moveRow(r.key, i, dir) : undefined}
-                          onRenameRequest={(focusTags) => openRename(r, focusTags)}
-                          projectMenu={r.kind === 'terminal' && r.terminalId
-                            ? terminalProjectMenu({ projectId: r.ownProjectId }, projectsSnap, { supported: terminalProjectsSupported(allMachines.find((m) => m.id === r.machineId)?.daemonState), zh: lang.startsWith('zh') })
-                            : r.kind === 'session' && r.sessionId && !r.share && !r.teamHistoryLink ? sessionProjectMenu(r.sessionId, projectsSnap, { shared: false, zh: lang.startsWith('zh') }) : undefined}
-                          onMoveToProject={projectsSnap.status !== 'ready' ? undefined
-                            : r.kind === 'terminal' && r.terminalId ? () => setMoveTerminalTarget(r.terminalId!)
-                            : r.kind === 'session' && r.sessionId && !r.share && !r.teamHistoryLink
-                            ? () => setMoveProjectTarget({ sessionId: r.sessionId!, candidates: sec.allRows.flatMap((x) => (x.kind === 'session' && x.sessionId && !x.share && !x.teamHistoryLink && !x.team ? [{ sessionId: x.sessionId, title: x.title || x.sessionId.slice(0, 8) }] : [])) })
-                            : undefined}
-                          onShare={r.kind === 'session' && r.session ? () => setShareTarget(r.session!.id)
-                            : r.kind === 'terminal' && r.machineId && r.terminalId ? () => setShareTerminal({ machineId: r.machineId!, terminalId: r.terminalId!, title: r.title, host: r.machineName ?? null })
-                            : undefined}
+                          onMove={moveRow}
+                          onRenameRequest={openRename}
+                          projects={projectsSnap}
+                          terminalProjects={r.kind === 'terminal' && terminalProjectsSupported(allMachines.find((m) => m.id === r.machineId)?.daemonState)}
+                          sectionId={sec.id}
+                          onMoveToProject={moveRowToProject}
+                          onShareRow={shareRow}
                           ownerChip={ownerChipOf(r)}
                           hideFirstTag={groupMode === 'tag' && orderable && !!r.tags?.[0]}
                           sheetTitle={treeNode ? r.title : undefined}
                           peekTipAnchor={peekTipAnchor}
+                          openPeeks={openPeeks}
                           fresh={isFreshRow(r, fresh)}
                           flash={!!r.sessionId && r.sessionId === highlightedSessionId}
                         />
@@ -2113,8 +2188,26 @@ function GroupSummary({ summary, zh }: { summary: GroupStatusSummary; zh: boolea
   );
 }
 
-function SidebarRow({
+function rowProjectMenu(row: Row, projects: ProjectsSnapshot, terminalProjects: boolean, zh: boolean): (ReturnType<typeof sessionProjectMenu> & { moveDisabled?: boolean }) | undefined {
+  if (row.kind === 'terminal' && row.terminalId) {
+    return terminalProjectMenu({ projectId: row.ownProjectId }, projects, { supported: terminalProjects, zh });
+  }
+  if (row.kind === 'session' && row.sessionId && !row.share && !row.teamHistoryLink) {
+    return sessionProjectMenu(row.sessionId, projects, { shared: false, zh });
+  }
+}
+
+const SidebarRow = memo(function SidebarRow({
   row,
+  selected,
+  navigate,
+  lang,
+  sessionMachine,
+  killAttached,
+  restoring,
+  selecting,
+  picked,
+  terminalAgent,
   execution,
   backgroundTasks,
   statusNote,
@@ -2122,21 +2215,33 @@ function SidebarRow({
   automationAttention,
   signal,
   badge,
-  canMoveUp,
+  moveIndex,
   canMoveDown,
   onMove,
   onRenameRequest,
-  projectMenu,
+  projects,
+  terminalProjects,
+  sectionId,
   onMoveToProject,
-  onShare,
+  onShareRow,
   ownerChip,
   sheetTitle,
   hideFirstTag,
   peekTipAnchor,
+  openPeeks,
   fresh,
   flash,
 }: {
   row: Row;
+  selected: boolean;
+  navigate: NavigateFunction;
+  lang: string;
+  sessionMachine?: Machine;
+  killAttached: boolean;
+  restoring: boolean;
+  selecting: boolean;
+  picked: boolean;
+  terminalAgent?: string | null;
   execution: AgentExecution;
   /** B-507: in-flight background tasks behind a `background` verdict. */
   backgroundTasks?: number;
@@ -2152,19 +2257,16 @@ function SidebarRow({
    *  dot). Decided in the parent via rowSignalOf. */
   signal: RowSignal;
   badge?: number;
-  canMoveUp?: boolean;
-  canMoveDown?: boolean;
-  /** Adjacent swap in the full visible list — the menu reorder fallback for
-   *  coarse pointers. undefined → reordering unavailable (archived view /
-   *  search narrowing). */
-  onMove?: (dir: -1 | 1) => void;
-  onRenameRequest: (focusTags?: boolean) => void;
-  /** B-756: this row's project entries (`sessionProjectMenu`; B-868 `terminalProjectMenu` for a terminal), undefined for shared / history rows. */
-  projectMenu?: ReturnType<typeof sessionProjectMenu> & { moveDisabled?: boolean };
-  /** B-649: 「移到项目…」 (undefined hides it: projects unavailable, shared or history rows). */
-  onMoveToProject?: () => void;
-  /** B-756: 「分享…」 — the session header's share panel (owner's active sessions only). */
-  onShare?: () => void;
+  /** Adjacent swap in the visible list. Undefined in non-orderable views. */
+  moveIndex?: number;
+  canMoveDown: boolean;
+  onMove: (key: string, index: number, dir: -1 | 1) => void;
+  onRenameRequest: (row: Row, focusTags?: boolean) => void;
+  projects: ProjectsSnapshot;
+  terminalProjects: boolean;
+  sectionId: string;
+  onMoveToProject: (row: Row, sectionId: string) => void;
+  onShareRow: (row: Row) => void;
   /** B-762 (spec B-760 §5.2): ONE owner chip outside the tree — the team for a lead / member, else the project. */
   ownerChip?: { kind: 'team' | 'project'; name: string } | null;
   /** B-762: a tree row's long-press menu is a bottom sheet on touch, headed by this. */
@@ -2173,14 +2275,12 @@ function SidebarRow({
   hideFirstTag?: boolean;
   /** B-588: this row hosts the one-time 「会话预览」 tip */
   peekTipAnchor?: boolean;
+  openPeeks: Set<() => void>;
   /** dispatchFeedback: started by the user and not opened yet → 「新」 */
   fresh?: boolean;
   /** dispatchFeedback: just revealed — highlighted ~3 s */
   flash?: boolean;
 }) {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const { t, lang } = useTranslation();
   // B-588 read-only preview (chat sessions only): fine-pointer hover, the
   // row menu's 「预览」, or Alt+Enter on the focused row.
   const rowRef = useRef<HTMLDivElement | null>(null);
@@ -2188,23 +2288,16 @@ function SidebarRow({
   const peekable = row.kind === 'session' && !!row.session;
   useFeatureTipAnchor('session-peek', rowRef, !!peekTipAnchor && peekable, { dismissOnClick: false });
   useEffect(() => {
-    if (peek.open) dismissFeatureTip('session-peek');
-  }, [peek.open]);
+    if (!peek.open) return;
+    dismissFeatureTip('session-peek');
+    openPeeks.add(peek.close);
+    return () => { openPeeks.delete(peek.close); };
+  }, [openPeeks, peek.open, peek.close]);
 
   const isTerminal = row.kind === 'terminal';
   const shownTags = (hideFirstTag ? row.tags?.slice(1) : row.tags) ?? [];
-  // Terminal rows are focused when the terminal route + tid match (they were
-  // hardcoded unselected before, so the open terminal had no indicator).
-  // A terminal can have two valid faces. Keep the row highlighted when the
-  // user deliberately remains in raw xterm after the no-yank window, even if
-  // a mirror appears later and future opens now prefer its structured href.
-  const rawTerminalSelected = isTerminal
-    && location.pathname === `/terminal/${encodeURIComponent(row.machineId!)}`
-    && new URLSearchParams(location.search).get('tid') === row.terminalId;
-  const selected = rawTerminalSelected || location.pathname === row.href;
   const s = row.session;
 
-  const terminalAgent = useTerminalAgentStates(st => isTerminal && row.terminalId ? st.states[row.terminalId]?.agentKind : undefined);
   const agentLabel = codingAgentLabel(isTerminal ? terminalAgent : s?.metadata?.flavor);
   const status = agentStatusSignal(execution, signal === 'unread');
   // B-587: offline because it hibernated — same slot, a moon instead of the plug.
@@ -2234,9 +2327,7 @@ function SidebarRow({
   const slotClass = turnFailure ? 'failed' : status;
 
   // B-992: 多选 — a chat session of mine ticks instead of opening while the mode is on.
-  const pickable = !isTerminal && !!s && !row.share && !row.teamHistoryLink;
-  const selecting = useSessionSelect((st) => st.active) && pickable;
-  const picked = useSessionSelect((st) => !!s && st.picked.some((p) => p.id === s.id));
+  const pickable = canPickRow(row);
   const pick = () => useSessionSelect.getState().toggle({ id: s!.id, title: row.title });
   // B-946: remember THIS row as the one the list comes back to (see listScrollMemory).
   const open = () => {
@@ -2246,16 +2337,10 @@ function SidebarRow({
 
   // recoverability: an inactive session (archived OR merely offline) is
   // restorable; if its machine is offline the action shows but disabled.
-  const restoreMachine = storage((st) => {
-    const mid = s?.metadata?.machineId;
-    return mid ? st.machines[mid] : undefined;
-  });
-  const restorable = !isTerminal && canOfferRestore(s, restoreMachine);
+  const restorable = !isTerminal && canOfferRestore(s, sessionMachine);
   // B-894: a live session still on older CLI code than its machine (the machine page restarts them in one go).
-  const staleWrapper = !isTerminal && s?.active === true ? staleWrapperNotice(s, restoreMachine) : null;
-  const restoreBlockedOffline = restorable && !restoreMachine?.active;
-  const restoreState = useRestoreState(s?.id ?? '');
-  const restoring = restoreState?.phase === 'spawning' || restoreState?.phase === 'awaiting-online';
+  const staleWrapper = !isTerminal && s?.active === true ? staleWrapperNotice(s, sessionMachine) : null;
+  const restoreBlockedOffline = restorable && !sessionMachine?.active;
   const onRestore = () => { void restoreSessionOrAlert(s!.id); };
 
   // Archive (session) / close (terminal) — the flows, confirms included,
@@ -2277,15 +2362,8 @@ function SidebarRow({
     if (archived && selected) navigate(nextSessionPathAfterClose(row.session!.id));
   };
 
-  // B-282: attach terminals get a destructive "close together with the tmux
-  // session" item — only when this daemon run declared the capability (an
-  // old daemon would silently kill just the web terminal).
-  const attachKillMachine = storage((st) => (isTerminal && row.attachTmux && row.machineId ? st.machines[row.machineId] : undefined));
-  const canKillAttached = !!row.attachTmux && killAttachedSupported(attachKillMachine?.daemonState);
-
   // B-619: a shared-with-me row has exactly one action — leave it. Rename,
   // priority, archive and restore all write the OWNER's session.
-  const leaveShared = useSessionShares((st) => st.decline);
   const sharedMenuItems: MenuItemDef[] = row.share ? [{
     key: 'leave-shared',
     label: t('sidebar.sharedLeave'),
@@ -2295,7 +2373,7 @@ function SidebarRow({
         const ok = await Modal.confirm(t('sidebar.sharedLeaveConfirm', { owner: row.share!.owner }), undefined, { confirmText: t('sidebar.sharedLeave'), destructive: true });
         if (!ok) return;
         try {
-          await leaveShared(row.share!.grantId);
+          await useSessionShares.getState().decline(row.share!.grantId);
           sync.onSessionDeleted(row.session!.id);
           if (selected) navigate('/');
         } catch {
@@ -2307,7 +2385,11 @@ function SidebarRow({
   // ONE item list feeds both the "…" dropdown and the right-click menu, built
   // by the same function as the session header ⋯ (B-756, app/sessionMenu.ts).
   const zh = lang.startsWith('zh');
+  const projectMenu = rowProjectMenu(row, projects, terminalProjects, zh);
   const leave = projectMenu?.leave;
+  const onShare = (isTerminal ? row.machineId && row.terminalId : s)
+    ? () => onShareRow(row)
+    : undefined;
   // Same gate as the session header ⋯ (terminals: rename / tags / priority / close as before).
   const avail = s ? sessionMenuAvailability(s, { running: execution === 'running' || execution === 'background', mirror: isMirrorSession(s) }) : null;
   const menuItems = row.share ? [...sharedMenuItems, ...buildSessionMenu({ t, zh, onCopyLink: () => void copySessionLink(row.href, zh) })] : buildSessionMenu({
@@ -2315,10 +2397,10 @@ function SidebarRow({
     zh,
     isTerminal,
     onShare: avail?.share ? onShare : undefined,
-    onRename: () => onRenameRequest(false),
-    onTags: !isTerminal || row.tags !== undefined ? () => onRenameRequest(true) : undefined,
+    onRename: () => onRenameRequest(row, false),
+    onTags: !isTerminal || row.tags !== undefined ? () => onRenameRequest(row, true) : undefined,
     project: projectMenu,
-    onMoveToProject,
+    onMoveToProject: projectMenu?.move ? () => onMoveToProject(row, sectionId) : undefined,
     onLeaveProject: !leave ? undefined
       : isTerminal ? () => void leaveTerminalProject(row.terminalId!, zh)
       : s ? () => void leaveSessionProject(leave.projectId, s.id, zh) : undefined,
@@ -2334,7 +2416,7 @@ function SidebarRow({
     onCopyLink: () => void copySessionLink(row.href, zh),
     restore: restorable ? { onSelect: onRestore, disabled: restoreBlockedOffline } : undefined,
     // Full-list adjacent swap — the reorder path for coarse pointers (no touch drag).
-    reorder: onMove ? { canUp: !!canMoveUp, canDown: !!canMoveDown, onMove } : undefined,
+    reorder: moveIndex !== undefined ? { canUp: moveIndex > 0, canDown: canMoveDown, onMove: (dir) => onMove(row.key, moveIndex, dir) } : undefined,
     // B-915 收尾 / 交接给… (same gate as the session header ⋯).
     onWrapup: !isTerminal && s && avail?.wrapup ? () => void startWrapup(s.id) : undefined,
     onHandoff: !isTerminal && s && avail?.wrapup ? () => openHandoffDialog(s.id) : undefined,
@@ -2345,7 +2427,7 @@ function SidebarRow({
   // B-586: opt-in sibling of archive for a web-created worktree session (plain
   // archive never deletes). The flow inspects, double-confirms dirty work and
   // keeps the branch (app/worktreeArchive.ts).
-  if (!isTerminal && canArchiveAndDeleteWorktree(s ?? undefined, restoreMachine)) {
+  if (!isTerminal && canArchiveAndDeleteWorktree(s ?? undefined, sessionMachine)) {
     menuItems.push({
       key: 'archive-delete-worktree',
       label: worktreeCopy(lang).archiveDelete,
@@ -2373,7 +2455,8 @@ function SidebarRow({
     menuItems.push({ key: 'multi-select', label: zh ? '多选…' : 'Select multiple…', icon: ListChecks, separatorBefore: true, onSelect: () => useSessionSelect.getState().start({ id: s!.id, title: row.title }) });
   }
 
-  if (canKillAttached) {
+  // B-282: only daemons declaring the capability can close the attached tmux session too.
+  if (killAttached) {
     menuItems.push({
       key: 'kill-attached',
       label: t('sidebar.closeWithTmuxSession'),
@@ -2397,7 +2480,7 @@ function SidebarRow({
       }${flash ? ' sb-row--flash' : ''}`}
       {...(peekable ? { ...peek.rowHandlers, onKeyDown: peek.onKeyDown } : {})}
     >
-      {peekable && (
+      {peekable && peek.open && (
         <SessionPeek
           session={row.session!}
           mode={peek.open}
@@ -2515,7 +2598,30 @@ function SidebarRow({
     </div>
     </ActionContextMenu>
   );
-}
+}, (prev, next) => {
+  // Tree construction can copy Row and owner-chip objects even when their
+  // inputs are unchanged. Compare their values and keep callbacks referential.
+  const { row: prevRow, ownerChip: prevChip, projects: prevProjects, sessionMachine: prevMachine, ...prevProps } = prev;
+  const { row: nextRow, ownerChip: nextChip, projects: nextProjects, sessionMachine: nextMachine, ...nextProps } = next;
+  const { share: prevShare, ...prevRowFields } = prevRow;
+  const { share: nextShare, ...nextRowFields } = nextRow;
+  if (!shallow(prevRowFields, nextRowFields) || !shallow(prevShare, nextShare)
+    || !shallow(prevChip, nextChip) || !shallow(prevProps, nextProps)) return false;
+  // Machine heartbeat timestamps do not affect restore, worktree or wrapper notices.
+  if (prevMachine !== nextMachine && (
+    prevMachine?.id !== nextMachine?.id
+    || prevMachine?.active !== nextMachine?.active
+    || prevMachine?.metadata?.worktreeVersion !== nextMachine?.metadata?.worktreeVersion
+    || machineCliVersion(prevMachine) !== machineCliVersion(nextMachine)
+  )) return false;
+  if (prevProjects === nextProjects) return true;
+
+  // Polling returns fresh objects even when this row's project menu is unchanged.
+  const zh = next.lang.startsWith('zh');
+  const before = rowProjectMenu(nextRow, prevProjects, next.terminalProjects, zh);
+  const after = rowProjectMenu(nextRow, nextProjects, next.terminalProjects, zh);
+  return before?.move === after?.move && before?.moveDisabled === after?.moveDisabled && shallow(before?.leave, after?.leave);
+});
 
 /**
  * B-675: one-time notice on devices whose last explicit lens was tag grouping

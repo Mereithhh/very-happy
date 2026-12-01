@@ -11,12 +11,13 @@
  */
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectMemberView, ProjectView, TeamState } from '@slopus/happy-wire';
 import { sidebarTreeScene, type SceneKind } from '@/dev/sidebarTreeScene';
 
 const h = vi.hoisted(() => ({
+  rowRendered: vi.fn<(sessionId: string | undefined) => void>(),
   teams: [] as TeamState[],
   projects: { status: 'ready', projects: [] as ProjectView[], members: [] as ProjectMemberView[] },
 }));
@@ -30,6 +31,18 @@ vi.mock('@/sync/automationsStore', async (orig) => ({ ...(await orig<typeof impo
 // The decorative ASCII field is irrelevant here (its engine needs a real canvas).
 vi.mock('@/ui/asciiField/AsciiField', () => ({ AsciiField: () => null }));
 vi.mock('@/app/useMediaQuery', async (orig) => ({ ...(await orig<typeof import('@/app/useMediaQuery')>()), useIsDesktop: () => true }));
+
+vi.mock('@/app/sessionRestore', async (orig) => {
+  const actual = await orig<typeof import('@/app/sessionRestore')>();
+  return {
+    ...actual,
+    canOfferRestore: (...args: Parameters<typeof actual.canOfferRestore>) => {
+      const session = args[0];
+      h.rowRendered(session && 'id' in session && typeof session.id === 'string' ? session.id : undefined);
+      return actual.canOfferRestore(...args);
+    },
+  };
+});
 
 const { storage } = await import('@/sync/storage');
 const { setLanguage } = await import('@/text');
@@ -62,7 +75,13 @@ afterEach(async () => {
   host = null;
 });
 
-async function mount(kind: SceneKind, lens: 'project' | 'tag' | 'none', path = '/', projectsStatus: 'ready' | 'unavailable' = 'ready') {
+async function mount(
+  kind: SceneKind,
+  lens: 'project' | 'tag' | 'none',
+  path = '/',
+  projectsStatus: 'ready' | 'unavailable' = 'ready',
+  dataRouter?: (router: ReturnType<typeof createMemoryRouter>) => void,
+) {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const scene = sidebarTreeScene(kind);
   h.teams = scene.teams;
@@ -75,7 +94,12 @@ async function mount(kind: SceneKind, lens: 'project' | 'tag' | 'none', path = '
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(<ThemeProvider><MemoryRouter initialEntries={[path]}><Sidebar /></MemoryRouter></ThemeProvider>));
+  const router = dataRouter && createMemoryRouter([{ path: '*', element: <Sidebar /> }], { initialEntries: [path] });
+  if (router) dataRouter?.(router);
+  await act(async () => root!.render(<ThemeProvider>{router
+    ? <RouterProvider router={router} />
+    : <MemoryRouter initialEntries={[path]}><Sidebar /></MemoryRouter>
+  }</ThemeProvider>));
   return host;
 }
 
@@ -289,4 +313,44 @@ describe('按标签 / 最近: conversation lists', () => {
     expect(el.querySelector('.sb-lens-btn')!.textContent).toBe('最近');
     expect(chipOf(el, '后端-1 · 退款接口迁移')).toBe('Atlas 研发队');
   });
+});
+
+describe('B-1012: memoized conversation rows in the project tree', () => {
+  it('skips unchanged rows when the sidebar rerenders and updates only the two selected rows', async () => {
+    let router!: ReturnType<typeof createMemoryRouter>;
+    const el = await mount('solo', 'project', '/', 'ready', (value) => { router = value; });
+    const buttons = [...list(el).querySelectorAll<HTMLButtonElement>('.sb-row-main[data-href]')];
+    const [first, second] = buttons.map((button) => button.dataset.href!);
+    expect(buttons.length).toBeGreaterThan(2);
+    expect(h.rowRendered).toHaveBeenCalled();
+
+    expect(list(el).querySelector('.sb-tree-hint')).not.toBeNull();
+    h.rowRendered.mockClear();
+    await act(async () => storage.getState().applyLocalSettings({ sidebarProjectHintDismissed: true }));
+    expect(list(el).querySelector('.sb-tree-hint')).toBeNull();
+    expect(h.rowRendered).not.toHaveBeenCalled();
+
+    await act(async () => router.navigate(first));
+    expect(list(el).querySelector('.sb-row-main[aria-current]')).toBe(buttons[0]);
+    h.rowRendered.mockClear();
+    await act(async () => router.navigate(second));
+    expect(list(el).querySelector('.sb-row-main[aria-current]')).toBe(buttons[1]);
+    expect(h.rowRendered.mock.calls.flat().sort()).toEqual([first, second].map((href) => href.split('/').at(-1)).sort());
+  });
+});
+
+it('B-1012: parking the phone list dismisses its portaled row menu without replacing the scroller', async () => {
+  const el = await mount('solo', 'project');
+  const scroller = el.querySelector('.sb-scroll');
+  const menuButton = el.querySelector<HTMLButtonElement>('.sb-row-menu')!;
+  await act(async () => {
+    menuButton.focus();
+    menuButton.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
+  expect(document.body.querySelector('.vh-menu[data-state="open"]')).not.toBeNull();
+
+  await act(async () => root!.render(<ThemeProvider><MemoryRouter><Sidebar hidden /></MemoryRouter></ThemeProvider>));
+  expect(el.querySelector('.sb-scroll')).toBe(scroller);
+  expect(el.querySelector('.sb')?.hasAttribute('inert')).toBe(true);
+  expect(document.body.querySelector('.vh-menu[data-state="open"]')).toBeNull();
 });
