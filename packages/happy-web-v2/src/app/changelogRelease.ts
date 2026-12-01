@@ -174,6 +174,14 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
     itemKeys: [],
   },
   {
+    id: '2026-12-02-faster-session-list',
+    date: '2026-12-02',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec02d.title',
+    summaryKey: 'changelog.releases.dec02d.summary',
+    itemKeys: [],
+  },
+  {
     id: '2026-12-02-touch-dropdown-tap',
     date: '2026-12-02',
     buildVersion: __APP_VERSION__,

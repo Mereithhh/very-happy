@@ -3775,6 +3775,10 @@ export const en = {
                 title: 'Mobile session gestures and keyboard layout',
                 summary: 'Reopening a comment after tapping outside restores its draft, edge swipes leave dialogs and image previews open, and composer menus fit above the keyboard.',
             },
+            dec02d: {
+                title: 'Faster session lists',
+                summary: 'Long session lists load faster, and on phones you return to the same scroll position after opening a conversation.',
+            },
             dec02c: {
                 title: 'Touch menus open on tap',
                 summary: 'You can now swipe from a ⋯ button to scroll the session list without opening the menu.',

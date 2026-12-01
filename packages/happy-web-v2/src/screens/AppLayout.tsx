@@ -149,20 +149,26 @@ export function AppLayout({ rootPath = '/' }: { rootPath?: string } = {}) {
   }, [drawer, drawerOpen, setDrawerOpen]);
   // B-795: a fold that drops the sidebar on the same route parks it (see nextSidebarParked).
   const [parked, setParked] = useState(false);
+  const [retainedPhoneList, setRetainedPhoneList] = useState(false);
   const [shellKey, setShellKey] = useState({ mode, pathname: location.pathname });
   if (shellKey.mode !== mode || shellKey.pathname !== location.pathname) {
     const next = { mode, pathname: location.pathname };
     setShellKey(next);
     setParked(nextSidebarParked(parked, shellKey, next));
+    // Keep the list's instance only after it has been shown. A direct link
+    // to a conversation can still open without mounting a large sidebar.
+    const sessionPrefix = rootPath === '/' ? '/session/' : `${rootPath}/session/`;
+    setRetainedPhoneList(!isDesktop && mode === 'single' && location.pathname.startsWith(sessionPrefix)
+      && (shellKey.mode === 'list' || retainedPhoneList));
   }
 
   return (
     <>
       {/* B-799: 「已离线，正在重连…」 / 「已恢复」 — its own row above the shell */}
       <NetworkBanner />
-      <AppShell mode={mode} width={width} onResizeStart={onDragStart} parked={parked}
+      <AppShell mode={mode} width={width} onResizeStart={onDragStart} parked={parked || retainedPhoneList}
         drawerOpen={drawerOpen} onDrawerClose={() => setDrawerOpen(false)}
-        sidebar={<RecoverableBoundary region="sidebar"><Sidebar /></RecoverableBoundary>}
+        sidebar={<RecoverableBoundary region="sidebar"><Sidebar hidden={retainedPhoneList} /></RecoverableBoundary>}
         rail={<>
           <button className="app-rail-btn" onClick={() => (drawer ? setDrawerOpen(!drawerOpen) : setCollapsed(false))}
             aria-label={t('files.expandSidebar')} title={t('files.expandSidebar')} aria-expanded={drawer ? drawerOpen : undefined}>

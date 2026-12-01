@@ -4,6 +4,7 @@
   height: 100%;
   min-height: 0;
 }
+.sb[hidden] { display: none; }
 .sb-header {
   display: flex;
   align-items: center;
@@ -232,6 +233,8 @@
   display: flex;
   align-items: stretch;
   position: relative;
+  content-visibility: auto;
+  contain-intrinsic-size: none auto 40px;
 }
 /* Selection is a quiet surface; attention/unread keep their independent signals. */
 .sb-row { border-radius: var(--r-sm); }
@@ -781,6 +784,7 @@
 /* B-762: 项目 carries the tree's 需要你 total — the tree badge's warn tone, not an alarm. */
 .sb-nav-attn.sb-nav-attn--warn { color: var(--warn); border-color: transparent; background: var(--warn-dim); font-weight: 600; }
 @media (pointer:coarse) {
+ .sb-row { contain-intrinsic-size: none auto 44px; }
  .sb-brand--button { min-height:44px; }
  .sb-products > button, .sb-products .sb-nav-btn, .sb-row-main, .sb-row-menu { min-height:44px; }
  .sb-row-menu, .sb-list-tools .sb-icon-btn { min-width:44px; height:44px; }
