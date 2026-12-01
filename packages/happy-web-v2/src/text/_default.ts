@@ -3771,6 +3771,10 @@ export const en = {
                 title: 'Touch menus open on tap',
                 summary: 'You can now swipe from a ⋯ button to scroll the session list without opening the menu.',
             },
+            dec02b: {
+                title: 'The server records who sent each message',
+                summary: 'Each new session message now records whether it came from your signed-in Web or App, a machine (CLI, daemon or agent), or a shared-session guest; CLI 0.2.239 shows it as `senderAuth` in `sessions read --users`.',
+            },
             dec02: {
                 title: 'Recent user messages in the CLI',
                 summary: 'With CLI 0.2.239, `sessions read --users <n>` shows recent user messages and their client-reported sources.',

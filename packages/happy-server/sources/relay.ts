@@ -3,6 +3,7 @@ import { attachSocketDiagnostics } from './utils/socketDiagnostics';
 import { Server, type Socket } from 'socket.io';
 import { AccountTerminalRateLimiter, relayPayloadBytes, resolveRpcRelayLimit, resolveTerminalRelayLimit, rpcRateLimitAck } from './app/api/socket/terminalRateLimit';
 import { verifyRelayToken, type RelayTokenClaims } from './app/relay/relayToken';
+import { signMessageOrigin } from './app/relay/messageOrigin';
 import { HEALTH_ROUTE_OPTIONS } from './app/api/utils/healthRoute';
 import { decideAgentAdmission, parseAgentIdentity, SESSION_SUPERSEDED_EVENT, supersededNotice, type AgentPeer } from './app/api/socket/sessionAgentExclusivity';
 
@@ -251,9 +252,20 @@ export async function startRelayServer(env: NodeJS.ProcessEnv = process.env, opt
                 return;
             }
             try {
+                // B-1009: vouch for a signed-in Web/App sender. The wrapper forwards `origin`
+                // unchanged; the central server verifies it before recording `user`.
+                const origin = claims.lsid
+                    ? signMessageOrigin({
+                        relayTokenSecret: config.secret,
+                        accountId,
+                        sessionId: data.sessionId,
+                        loginSessionId: claims.lsid,
+                        messages: data.messages,
+                    })
+                    : undefined;
                 const responses = await io.to(sessionRoom(machineId, data.sessionId)).timeout(RPC_TIMEOUT_MS).emitWithAck(
                     'session-message-deliver',
-                    { sessionId: data.sessionId, messages: data.messages },
+                    { sessionId: data.sessionId, messages: data.messages, ...(origin ? { origin } : {}) },
                 );
                 if (responses.length !== 1) {
                     callback?.({ ok: false, error: responses.length === 0 ? 'Session unavailable' : 'Multiple session connections' });

@@ -1,4 +1,4 @@
-import { isOwnerTypedMessage } from '@slopus/happy-wire'
+import { isOwnerTypedMessage, type SenderAuth } from '@slopus/happy-wire'
 import { userPromptText, type LogEntry } from './turnState'
 
 export const MAX_RECENT_USERS = 50
@@ -11,6 +11,13 @@ export interface RecentUserMessage {
     sentFrom: string | null
     localId: string | null
     ownerTyped: boolean
+    /**
+     * B-1009: server-recorded credential (`user` / `machine` / `shared`), null
+     * when the server did not record or send it. Unlike sentFrom/ownerTyped the
+     * client cannot set it: the owner typed it iff `ownerTyped && senderAuth === 'user'`.
+     * Absent only on rows relayed by an older remote daemon.
+     */
+    senderAuth?: SenderAuth | null
     text: string
     truncated?: true
 }
@@ -46,6 +53,7 @@ export async function collectRecentUserMessages(
                 sentFrom,
                 localId,
                 ownerTyped: isOwnerTypedMessage(localId, sentFrom),
+                senderAuth: entry.senderAuth ?? null,
                 text: truncated ? chars.slice(0, MAX_TEXT_CHARS).join('') : text,
                 ...(truncated ? { truncated: true } : {}),
             })

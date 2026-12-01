@@ -33,7 +33,7 @@
 import axios from 'axios'
 import { configuration } from '@/configuration'
 import { decodeBase64, decrypt } from '@/api/encryption'
-import { readTurnFailure, type TurnFailure } from '@slopus/happy-wire'
+import { readTurnFailure, senderAuthSchema, type TurnFailure } from '@slopus/happy-wire'
 import { collectRecentUserMessages, type RecentUserMessage } from '@/sessions/userMessages'
 import { listDaemonSessions, stopDaemonSession } from '@/daemon/controlClient'
 import { readCredentialsForConfiguredRelay, readPersistedSessions, type PersistedSession } from '@/persistence'
@@ -437,7 +437,7 @@ export async function readSessionLog(sessionId: string, persisted: PersistedSess
             timeout: 15_000,
         },
     )
-    const messages: Array<{ seq: number; localId?: string | null; createdAt?: unknown; content: { t: string; c: string } }> =
+    const messages: Array<{ seq: number; localId?: string | null; createdAt?: unknown; senderAuth?: unknown; content: { t: string; c: string } }> =
         Array.isArray(response.data?.messages) ? response.data.messages : []
     // `before_seq` returns newest-first — flip to chronological order.
     messages.reverse()
@@ -445,11 +445,15 @@ export async function readSessionLog(sessionId: string, persisted: PersistedSess
     return messages.map((message) => {
         const localId = typeof message.localId === 'string' ? message.localId : null
         const at = typeof message.createdAt === 'number' ? { createdAt: message.createdAt } : {}
-        if (message.content?.t !== 'encrypted') return { seq: message.seq, body: null, localId, ...at }
+        // B-1009: kept only when the server sent the key; an unknown value reads as null.
+        const auth = 'senderAuth' in message
+            ? { senderAuth: senderAuthSchema.safeParse(message.senderAuth).data ?? null }
+            : {}
+        if (message.content?.t !== 'encrypted') return { seq: message.seq, body: null, localId, ...at, ...auth }
         try {
-            return { seq: message.seq, body: decrypt(key, persisted.encryptionVariant, decodeBase64(message.content.c)), localId, ...at }
+            return { seq: message.seq, body: decrypt(key, persisted.encryptionVariant, decodeBase64(message.content.c)), localId, ...at, ...auth }
         } catch {
-            return { seq: message.seq, body: null, localId, ...at }
+            return { seq: message.seq, body: null, localId, ...at, ...auth }
         }
     })
 }

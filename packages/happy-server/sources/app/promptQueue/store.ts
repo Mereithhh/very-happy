@@ -7,6 +7,7 @@ import { db } from '@/storage/db';
 import { afterTx, inTx, type Tx } from '@/storage/inTx';
 import { allocateUserSeq } from '@/storage/seq';
 import { randomKeyNaked } from '@/utils/randomKeyNaked';
+import { parseSenderAuth, type SenderAuth } from '@/app/auth/senderAuth';
 
 /**
  * B-509 server-side prompt queue (spec `specs/2026-09-server-prompt-queue.md`).
@@ -27,6 +28,7 @@ type Row = {
     localId: string;
     position: number;
     content: unknown;
+    senderAuth?: string | null;
     createdAt: Date;
     updatedAt: Date;
 };
@@ -90,7 +92,8 @@ export async function listPromptQueue(accountId: string, sessionId: string): Pro
     return (rows as Row[]).map(toItem);
 }
 
-export async function enqueuePrompt(accountId: string, sessionId: string, input: { localId: string; content: string }): Promise<{ item: PromptQueueItem; items: PromptQueueItem[]; created: boolean }> {
+/** B-1009: `senderAuth` is the enqueue request's credential; dispatch copies it onto the message. */
+export async function enqueuePrompt(accountId: string, sessionId: string, input: { localId: string; content: string }, senderAuth: SenderAuth): Promise<{ item: PromptQueueItem; items: PromptQueueItem[]; created: boolean }> {
     if (Buffer.byteLength(input.content, 'utf8') > SESSION_MESSAGE_CONTENT_MAX_BYTES) {
         throw new PromptQueueError('prompt_queue_content_too_large', 413, { maxBytes: SESSION_MESSAGE_CONTENT_MAX_BYTES });
     }
@@ -106,7 +109,7 @@ export async function enqueuePrompt(accountId: string, sessionId: string, input:
         }
         const position = rows.reduce((max, row) => Math.max(max, row.position), 0) + 1;
         const created = await tx.sessionPromptQueueItem.create({
-            data: { sessionId, localId: input.localId, position, content: { t: 'encrypted', c: input.content } },
+            data: { sessionId, localId: input.localId, position, content: { t: 'encrypted', c: input.content }, senderAuth },
         }) as Row;
         const after = [...rows, created];
         broadcastAfterTx(tx, accountId, sessionId, after);
@@ -114,7 +117,8 @@ export async function enqueuePrompt(accountId: string, sessionId: string, input:
     });
 }
 
-export async function updatePromptContent(accountId: string, sessionId: string, itemId: string, content: string): Promise<{ item: PromptQueueItem; items: PromptQueueItem[] }> {
+/** B-1009: an edit replaces the text, so the item now carries the editor's credential. */
+export async function updatePromptContent(accountId: string, sessionId: string, itemId: string, content: string, senderAuth: SenderAuth): Promise<{ item: PromptQueueItem; items: PromptQueueItem[] }> {
     if (Buffer.byteLength(content, 'utf8') > SESSION_MESSAGE_CONTENT_MAX_BYTES) {
         throw new PromptQueueError('prompt_queue_content_too_large', 413, { maxBytes: SESSION_MESSAGE_CONTENT_MAX_BYTES });
     }
@@ -125,7 +129,7 @@ export async function updatePromptContent(accountId: string, sessionId: string, 
         if (!target) throw new PromptQueueError('prompt_queue_item_gone', 404);
         const updated = await tx.sessionPromptQueueItem.update({
             where: { id: itemId },
-            data: { content: { t: 'encrypted', c: content } },
+            data: { content: { t: 'encrypted', c: content }, senderAuth },
         }) as Row;
         const rows = await listRows(tx, sessionId);
         broadcastAfterTx(tx, accountId, sessionId, rows);
@@ -201,6 +205,9 @@ export async function dispatchPromptQueueHead(accountId: string, sessionId: stri
             accountId,
             sessionId,
             messages: [{ localId: head.localId, content: content.c }],
+            // B-1009: whoever queued (or last edited) the text, not the wrapper that pops it.
+            // An item queued before the column existed stays unknown (null).
+            senderAuth: parseSenderAuth(head.senderAuth),
         });
         const message = stored.messages.find((candidate) => candidate.localId === head.localId);
         if (!message) throw new PromptQueueError('prompt_queue_dispatch_failed', 500);

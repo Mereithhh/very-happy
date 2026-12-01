@@ -16,6 +16,8 @@ import { closeSessionBackfill, declareSessionBackfill } from "@/app/api/sessionB
 import { resolveSessionAccess } from "@/app/session/sessionShares";
 import { randomKeyNaked } from "@/utils/randomKeyNaked";
 import { z } from "zod";
+import { parseSenderAuth, senderAuthOfMessageWrite } from "@/app/auth/senderAuth";
+import { relayFeatureConfig } from "@/app/relay/relayConfig";
 import { type Fastify } from "../types";
 
 // Pagination contract:
@@ -112,6 +114,7 @@ type SelectedMessage = {
     seq: number;
     content: unknown;
     localId: string | null;
+    senderAuth: string | null;
     createdAt: Date;
     updatedAt: Date;
 };
@@ -122,6 +125,7 @@ function toResponseMessage(message: SelectedMessage) {
         seq: message.seq,
         content: message.content,
         localId: message.localId,
+        senderAuth: parseSenderAuth(message.senderAuth),
         createdAt: message.createdAt.getTime(),
         updatedAt: message.updatedAt.getTime()
     };
@@ -176,6 +180,7 @@ export function v3SessionRoutes(app: Fastify) {
                 seq: true,
                 content: true,
                 localId: true,
+                senderAuth: true,
                 createdAt: true,
                 updatedAt: true
             }
@@ -240,6 +245,15 @@ export function v3SessionRoutes(app: Fastify) {
                 accountId: userId,
                 sessionId,
                 messages: uniqueMessages,
+                // B-1009: from this request's token (or a verified relay proof) only;
+                // the body schema strips any client-sent value.
+                senderAuth: await senderAuthOfMessageWrite({
+                    request,
+                    sessionOwnerId: userId,
+                    sessionId,
+                    messages: uniqueMessages,
+                    relayTokenSecret: () => relayFeatureConfig().tokenSecret,
+                }),
                 backfill: request.headers['x-happy-message-origin'] === 'backfill',
             });
         } catch (error) {

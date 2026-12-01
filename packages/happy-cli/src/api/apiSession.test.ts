@@ -1507,6 +1507,21 @@ describe('ApiSessionClient v3 messages API migration', () => {
         return update;
     }
 
+    it('B-1009 forwards the relay proof unchanged and drops a malformed one', async () => {
+        const { client, deliver } = await connectRelayForTest();
+        (client as any).lastSeq = 0;
+        const encrypted = encryptContent(session, { role: 'user', content: { type: 'text', text: 'proved' } });
+        mockAxiosPost.mockResolvedValueOnce({ data: { messages: [{ id: 'p1', seq: 1, localId: 'local-proof', createdAt: 1, updatedAt: 1 }] } });
+        await deliver({ sessionId: session.id, messages: [{ localId: 'local-proof', content: encrypted }], origin: 'aGVh.cGF5.c2ln' }, vi.fn());
+        // Exactly the bytes the relay hashed, plus the proof header.
+        expect(mockAxiosPost).toHaveBeenLastCalledWith(expect.stringContaining('/v3/sessions/'), { messages: [{ localId: 'local-proof', content: encrypted }] },
+            expect.objectContaining({ headers: expect.objectContaining({ 'X-Happy-Message-Attestation': 'aGVh.cGF5.c2ln' }) }));
+
+        mockAxiosPost.mockResolvedValueOnce({ data: { messages: [{ id: 'p2', seq: 2, localId: 'local-bad', createdAt: 2, updatedAt: 2 }] } });
+        await deliver({ sessionId: session.id, messages: [{ localId: 'local-bad', content: encrypted }], origin: 'bad\r\nX: 1' }, vi.fn());
+        expect(mockAxiosPost.mock.calls.at(-1)?.[2]?.headers).not.toHaveProperty('X-Happy-Message-Attestation');
+    });
+
     it('B-460 routes a relay-accepted message from the central echo while its own persist is still in flight, exactly once', async () => {
         const { client, onUserMessage, deliver } = await connectRelayForTest();
         (client as any).lastSeq = 1;

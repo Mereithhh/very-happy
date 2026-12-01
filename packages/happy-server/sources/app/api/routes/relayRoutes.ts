@@ -81,6 +81,8 @@ export function relayRoutes(app: Fastify) {
             relayId: candidate.id,
             machineId,
             clientType: 'web',
+            // B-1009: only a login-session token gets one, so the relay can vouch for its messages.
+            loginSessionId: request.authLoginSessionId,
         });
         return reply.send({
             assignment: {

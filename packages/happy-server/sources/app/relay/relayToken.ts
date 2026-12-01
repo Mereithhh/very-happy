@@ -9,6 +9,8 @@ export type RelayTokenClaims = {
     machineId: string;
     clientType: RelayClientType;
     sessionId?: string;
+    /** B-1009: on a `web` token only, when it was issued to a login-session token; lets the relay sign message-origin proofs. */
+    lsid?: string;
     iat: number;
     exp: number;
 };
@@ -23,6 +25,7 @@ export function signRelayToken(input: {
     machineId: string;
     clientType: RelayClientType;
     sessionId?: string;
+    loginSessionId?: string;
     nowSeconds?: number;
 }): { token: string; expiresAt: number } {
     const nowSeconds = input.nowSeconds ?? Math.floor(Date.now() / 1000);
@@ -32,6 +35,7 @@ export function signRelayToken(input: {
         machineId: input.machineId,
         clientType: input.clientType,
         ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+        ...(input.loginSessionId && input.clientType === 'web' ? { lsid: input.loginSessionId } : {}),
         iat: nowSeconds,
         exp: expiresAtSeconds,
     }, input.secret, {
@@ -59,6 +63,7 @@ export function verifyRelayToken(input: {
             typeof decoded.machineId !== 'string' || decoded.machineId.length === 0 ||
             (decoded.clientType !== 'machine' && decoded.clientType !== 'web' && decoded.clientType !== 'session') ||
             (decoded.clientType === 'session' && (typeof decoded.sessionId !== 'string' || decoded.sessionId.length === 0)) ||
+            (decoded.lsid !== undefined && (decoded.clientType !== 'web' || typeof decoded.lsid !== 'string' || decoded.lsid.length === 0)) ||
             typeof decoded.iat !== 'number' || typeof decoded.exp !== 'number') return null;
         return decoded as RelayTokenClaims;
     } catch {

@@ -60,7 +60,7 @@ describe('session message storage on PGlite', () => {
             { localId: 'local-two', content: 'four' },
         ];
         const startedAt = performance.now();
-        const stored = await storeSessionMessages({ accountId, sessionId, messages: writes });
+        const stored = await storeSessionMessages({ accountId, sessionId, messages: writes, senderAuth: 'machine' });
 
         expect(performance.now() - startedAt).toBeLessThan(2_000);
         expect(stored.createdMessages).toHaveLength(2);
@@ -73,7 +73,7 @@ describe('session message storage on PGlite', () => {
             where: { key: `resource-write:message:${accountId}` },
             select: { count: true },
         });
-        const replayed = await storeSessionMessages({ accountId, sessionId, messages: writes });
+        const replayed = await storeSessionMessages({ accountId, sessionId, messages: writes, senderAuth: 'machine' });
         const bucketAfterRetry = await db.authRateLimitBucket.findUniqueOrThrow({
             where: { key: `resource-write:message:${accountId}` },
             select: { count: true },
@@ -91,6 +91,7 @@ describe('session message storage on PGlite', () => {
         await storeSessionMessages({
             accountId,
             sessionId,
+            senderAuth: 'machine',
             messages: [
                 { localId: 'existing-one', content: 'abc' },
                 { localId: 'existing-two', content: 'four' },
@@ -124,6 +125,7 @@ describe('session message storage on PGlite', () => {
         await storeSessionMessages({
             accountId,
             sessionId,
+            senderAuth: 'machine',
             messages: [
                 { localId: 'quota-one', content: 'a' },
                 { localId: 'quota-two', content: 'b' },
@@ -133,6 +135,7 @@ describe('session message storage on PGlite', () => {
         await expect(storeSessionMessages({
             accountId,
             sessionId,
+            senderAuth: 'machine',
             messages: [{ localId: 'quota-three', content: 'c' }],
         })).rejects.toMatchObject({ code: 'message_count_quota_exceeded', statusCode: 429 });
         await expect(accountCounters()).resolves.toEqual({ messageCount: 2n, messageBytes: 2n });

@@ -1,3 +1,4 @@
+import type { SenderAuth } from '@slopus/happy-wire'
 /**
  * Where the latest turn of a session stands, from its decrypted message log
  * (B-492 — `very-happy sessions read --wait / --answer`). Pure; unit-tested.
@@ -26,6 +27,12 @@ export interface LogEntry {
     localId?: string | null
     /** B-924: server receive time (epoch ms) when the server sent it. */
     createdAt?: number
+    /**
+     * B-1009: server-recorded credential that wrote the message (`user` /
+     * `machine` / `shared`; null = before the server recorded it). Absent when
+     * the server did not send the field at all.
+     */
+    senderAuth?: SenderAuth | null
 }
 
 export interface TurnState {

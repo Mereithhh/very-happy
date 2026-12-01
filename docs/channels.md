@@ -424,6 +424,30 @@ authentication. For example, a process with a machine token can claim
 `sentFrom: 'web'`. A newer remote daemon may return fewer entries to fit
 its reply budget. An older daemon omits `users` and the read still succeeds.
 
+**Who wrote it: `senderAuth` (B-1009).** Each entry also has `senderAuth`,
+which the server records when it stores the message, from the credential
+that wrote it. A client can neither set nor change it:
+
+| Value | Meaning |
+|---|---|
+| `user` | The session owner's account, with a Web/App login that was still valid when the message was written. A message the Web sends through a regional relay counts too: the relay signs a short-lived proof the server checks against the exact message bytes and the live login. |
+| `machine` | The owner's account with any other credential (CLI, daemon, an agent's wrapper, `very-happy send`), or the server itself. |
+| `shared` | Another account writing to a shared session. |
+| `null` | Written before the server recorded it, or a server that does not send the field. |
+
+To know the owner typed a message, require `ownerTyped && senderAuth === "user"`.
+`ownerTyped` keeps its meaning (client-reported). A remote daemon that predates
+`senderAuth` returns entries without the key; the read still exits 0.
+`GET /v3/sessions/:id/messages` returns the same field on every message.
+
+Residual risk: a program that drives the owner's signed-in browser or app
+(for example an agent clicking and typing in it) writes `user`, and so does a
+process that reads the Web login token from that browser's local storage (any
+process of the same OS user that can read the browser profile). Anyone who can
+sign in with the account recovery key also gets `user`. Messages from before
+this release are `null`. On the relay path the value is only as trustworthy as
+the relay, which is server-trusted like the rest of the service.
+
 **Ask and collect (B-492).** `read` reports where the latest turn stands:
 `turn` in `--json` = `{ userSeq, ended, status, error, answer, lastSeq }`, where
 `answer` is the agent's reply to the latest prompt — the text it wrote after its

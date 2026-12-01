@@ -105,14 +105,14 @@ describe('sessions read --users', () => {
         expect(await handleSessionsCommand(['read', ID, '--limit', '1', '--users', '8', '--json', '--answer'])).toBe(0)
         const record = JSON.parse(stdout[0])
         expect(record.users).toEqual([
-            { seq: 2, at: 1002, sentFrom: 'web', localId: 'web-message', ownerTyped: true, text: 'prompt 2' },
-            { seq: 5, at: 1005, sentFrom: 'mobile', localId: null, ownerTyped: true, text: 'prompt 5' },
-            { seq: 6, at: 1006, sentFrom: 'cli', localId: null, ownerTyped: false, text: 'prompt 6' },
-            { seq: 7, at: 1007, sentFrom: 'session-peer', localId: null, ownerTyped: false, text: 'prompt 7' },
-            { seq: 8, at: 1008, sentFrom: 'automation', localId: null, ownerTyped: false, text: 'prompt 8' },
-            { seq: 9, at: 1009, sentFrom: 'web', localId: 'option-fake', ownerTyped: false, text: 'prompt 9' },
-            { seq: 10, at: 1010, sentFrom: 'mobile', localId: 'retry-fake', ownerTyped: false, text: 'prompt 10' },
-            { seq: 11, at: null, sentFrom: null, localId: null, ownerTyped: false, text: '😀'.repeat(2000), truncated: true },
+            { seq: 2, at: 1002, sentFrom: 'web', localId: 'web-message', ownerTyped: true, senderAuth: null, text: 'prompt 2' },
+            { seq: 5, at: 1005, sentFrom: 'mobile', localId: null, ownerTyped: true, senderAuth: null, text: 'prompt 5' },
+            { seq: 6, at: 1006, sentFrom: 'cli', localId: null, ownerTyped: false, senderAuth: null, text: 'prompt 6' },
+            { seq: 7, at: 1007, sentFrom: 'session-peer', localId: null, ownerTyped: false, senderAuth: null, text: 'prompt 7' },
+            { seq: 8, at: 1008, sentFrom: 'automation', localId: null, ownerTyped: false, senderAuth: null, text: 'prompt 8' },
+            { seq: 9, at: 1009, sentFrom: 'web', localId: 'option-fake', ownerTyped: false, senderAuth: null, text: 'prompt 9' },
+            { seq: 10, at: 1010, sentFrom: 'mobile', localId: 'retry-fake', ownerTyped: false, senderAuth: null, text: 'prompt 10' },
+            { seq: 11, at: null, sentFrom: null, localId: null, ownerTyped: false, senderAuth: null, text: '😀'.repeat(2000), truncated: true },
         ])
         expect(axios.get).toHaveBeenCalledTimes(1)
     })
@@ -139,8 +139,35 @@ describe('sessions read --users', () => {
         expect(await handleSessionsCommand(['read', ID, '--users', '1', '--answer'])).toBe(0)
         expect(stdout).toEqual([
             '--- Recent user messages ---',
-            `#1 1970-01-01T00:00:01.001Z sentFrom="web" ownerTyped=true ${JSON.stringify('a\nb' + '😀'.repeat(77))}`,
+            `#1 1970-01-01T00:00:01.001Z sentFrom="web" ownerTyped=true senderAuth=null ${JSON.stringify('a\nb' + '😀'.repeat(77))}`,
         ])
+    })
+
+    it('B-1009: carries the server-recorded senderAuth; unknown values read as null', async () => {
+        const withAuth = (message: ReturnType<typeof user>, senderAuth: unknown) => ({ ...message, senderAuth })
+        page([
+            withAuth(user(1, 'web'), 'user'), withAuth(user(2, 'web'), 'machine'), withAuth(user(3, 'shared'), 'shared'),
+            withAuth(user(4, 'web'), null), withAuth(user(5, 'web'), 'admin'), user(6, 'web'),
+        ])
+        expect(await handleSessionsCommand(['read', ID, '--users', '6', '--json'])).toBe(0)
+        const users = JSON.parse(stdout[0]).users
+        expect(users.map((entry: { seq: number; ownerTyped: boolean; senderAuth: unknown }) => [entry.seq, entry.ownerTyped, entry.senderAuth])).toEqual([
+            // A forged sentFrom 'web' with a machine credential stays ownerTyped (client claim) but senderAuth exposes it.
+            [1, true, 'user'], [2, true, 'machine'], [3, false, 'shared'], [4, true, null], [5, true, null], [6, true, null],
+        ])
+    })
+
+    it('B-1009: rows from a remote daemon that predates senderAuth keep no senderAuth key, exit 0', async () => {
+        const summary = { id: ID, live: false, url: 'https://example.test/session' }
+        const legacyRow = { seq: 3, at: 1003, sentFrom: 'web', localId: null, ownerTyped: true, text: 'hi' }
+        vi.mocked(readRemoteTranscript).mockResolvedValue({
+            summary, messageCount: 0, transcript: '', turn: TURN, machineId: 'other-machine', host: 'fixture-host', users: [legacyRow],
+        })
+        expect(await handleSessionsCommand(['read', ID, '--machine', 'other-machine', '--users', '5', '--json'])).toBe(0)
+        expect(JSON.parse(stdout[0]).users).toEqual([legacyRow])
+        stdout.length = 0
+        expect(await handleSessionsCommand(['read', ID, '--machine', 'other-machine', '--users', '5'])).toBe(0)
+        expect(stdout.at(-1)).toBe('#3 1970-01-01T00:00:01.003Z sentFrom="web" ownerTyped=true "hi"')
     })
 
     it('exits 0 and omits users when a legacy remote daemon ignores the argument', async () => {
