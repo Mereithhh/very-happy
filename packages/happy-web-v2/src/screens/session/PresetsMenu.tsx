@@ -12,6 +12,7 @@
  */
 import { useRef, useState, useEffect } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { TouchSafeDropdownRoot, TouchSafeDropdownTrigger } from '@/ui/Menu';
 import { Plus, Paperclip, Maximize2, Minimize2, BookMarked, ChevronRight, ArrowLeft } from 'lucide-react';
 import { useSettings } from '@/sync/storage';
 import { useTranslation } from '@/i18n/useTranslation';
@@ -88,8 +89,8 @@ export function PresetsMenu({
         : t('session.chat.composerTools');
 
     return (
-        <DropdownMenu.Root open={open} onOpenChange={setOpen}>
-            <DropdownMenu.Trigger asChild>
+        <TouchSafeDropdownRoot open={open} onOpenChange={setOpen}>
+            <TouchSafeDropdownTrigger asChild>
                 <button
                     type="button"
                     className="ci-icon-btn"
@@ -98,7 +99,7 @@ export function PresetsMenu({
                 >
                     <Plus size={20} />
                 </button>
-            </DropdownMenu.Trigger>
+            </TouchSafeDropdownTrigger>
             <DropdownMenu.Portal>
                 <DropdownMenu.Content
                     ref={contentRef}
@@ -146,6 +147,6 @@ export function PresetsMenu({
                     ))}
                 </DropdownMenu.Content>
             </DropdownMenu.Portal>
-        </DropdownMenu.Root>
+        </TouchSafeDropdownRoot>
     );
 }

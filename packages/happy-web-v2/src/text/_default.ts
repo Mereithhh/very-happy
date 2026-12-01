@@ -3767,6 +3767,10 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            dec02c: {
+                title: 'Touch menus open on tap',
+                summary: 'You can now swipe from a ⋯ button to scroll the session list without opening the menu.',
+            },
             dec02: {
                 title: 'Recent user messages in the CLI',
                 summary: 'With CLI 0.2.239, `sessions read --users <n>` shows recent user messages and their client-reported sources.',

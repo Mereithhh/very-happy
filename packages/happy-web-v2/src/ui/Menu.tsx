@@ -20,7 +20,7 @@
  * Deliberately NOT used by picker-style menus (ModeMenu, PresetsMenu): those
  * are selection lists with a check column, not action lists.
  */
-import { Fragment, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { createContext, Fragment, useContext, useRef, useState, type ComponentProps, type PointerEvent as ReactPointerEvent } from 'react';
 import { useMediaQuery } from '@/app/useMediaQuery';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as ContextMenu from '@radix-ui/react-context-menu';
@@ -182,15 +182,89 @@ function useMenuSheet(surface: 'dropdown' | 'context', titled: boolean): boolean
   return menuIsSheet(surface, { titled, coarse, narrowCoarse });
 }
 
+const DropdownToggleContext = createContext<(() => void) | null>(null);
+
+/** Shares the open state with the touch trigger while Radix handles mouse, keyboard and dismissal. */
+export function TouchSafeDropdownRoot({
+  open,
+  defaultOpen = false,
+  onOpenChange,
+  ...props
+}: ComponentProps<typeof DropdownMenu.Root>) {
+  const [internalOpen, setInternalOpen] = useState(defaultOpen);
+  const isOpen = open ?? internalOpen;
+  const changeOpen = (next: boolean) => {
+    if (open === undefined) setInternalOpen(next);
+    onOpenChange?.(next);
+  };
+  return (
+    <DropdownToggleContext.Provider value={() => changeOpen(!isOpen)}>
+      <DropdownMenu.Root {...props} open={isOpen} onOpenChange={changeOpen} />
+    </DropdownToggleContext.Provider>
+  );
+}
+
+// Allow minor jitter but reject drags even where the browser can't start scrolling.
+const TAP_SLOP_PX = 8;
+
+export function TouchSafeDropdownTrigger({
+  onPointerDown,
+  ...props
+}: Omit<ComponentProps<typeof DropdownMenu.Trigger>, 'onClick' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel'>) {
+  const toggle = useContext(DropdownToggleContext);
+  const tap = useRef<{ id: number; x: number; y: number } | null>(null);
+  if (!toggle) throw new Error('TouchSafeDropdownTrigger requires TouchSafeDropdownRoot');
+
+  const cancelMovedTap = (e: ReactPointerEvent) => {
+    const start = tap.current;
+    if (start?.id === e.pointerId && Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP_PX) {
+      tap.current = null;
+    }
+  };
+
+  return (
+    <DropdownMenu.Trigger
+      {...props}
+      onPointerDown={(e) => {
+        onPointerDown?.(e);
+        if (e.pointerType !== 'touch' && e.pointerType !== 'pen') {
+          tap.current = null;
+          return;
+        }
+        if (!e.isPrimary) {
+          e.preventDefault();
+          return;
+        }
+        tap.current = null;
+        if (e.defaultPrevented) return;
+        // Radix checks defaultPrevented before toggling. Native scrolling can still cancel the tap.
+        e.preventDefault();
+        if (e.button === 0 && !e.ctrlKey) tap.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      }}
+      onPointerMove={cancelMovedTap}
+      onPointerUp={cancelMovedTap}
+      onPointerCancel={(e) => {
+        if (tap.current?.id === e.pointerId) tap.current = null;
+      }}
+      onClick={(e) => {
+        const pendingTap = tap.current;
+        tap.current = null;
+        // WebKit can report click as MouseEvent, so use the preceding press to identify touch/pen.
+        if (pendingTap && e.detail > 0 && !e.defaultPrevented && !e.currentTarget.disabled && !props.disabled) toggle();
+      }}
+    />
+  );
+}
+
 /** Wires the release guard to a trigger: its pointerdown handler and the menu's onOpenChange.
  *  B-950: a mouse press is guarded too when the menu is a bottom sheet — Radix opens
  *  the dropdown on mousedown, the sheet then covers the trigger, and the mouseup
  *  over 「分享…」 selected it. A dropdown anchored to its trigger keeps press-drag-release. */
-function useReleaseClickGuard(sheet: boolean) {
+function useReleaseClickGuard(surface: 'dropdown' | 'context', sheet: boolean) {
   const [guard] = useState(() => createLongPressReleaseGuard());
   const contentRef = useRef<HTMLDivElement>(null);
   const onPointerDown = (e: ReactPointerEvent) => {
-    if (e.pointerType === 'mouse' && !sheet) return;
+    if (e.pointerType === 'mouse' ? !sheet : surface === 'dropdown') return;
     guard.press();
     const end = () => {
       document.removeEventListener('pointerup', end, true);
@@ -228,10 +302,10 @@ export function ActionDropdownMenu({
   sheetTitle?: string;
 }) {
   const sheet = useMenuSheet('dropdown', !!sheetTitle);
-  const { contentRef, onPointerDown, onOpenChange } = useReleaseClickGuard(sheet);
+  const { contentRef, onPointerDown, onOpenChange } = useReleaseClickGuard('dropdown', sheet);
   return (
-    <DropdownMenu.Root onOpenChange={onOpenChange}>
-      <DropdownMenu.Trigger asChild onPointerDown={onPointerDown}>{children}</DropdownMenu.Trigger>
+    <TouchSafeDropdownRoot onOpenChange={onOpenChange}>
+      <TouchSafeDropdownTrigger asChild onPointerDown={onPointerDown}>{children}</TouchSafeDropdownTrigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           ref={contentRef}
@@ -245,7 +319,7 @@ export function ActionDropdownMenu({
           <MenuItems items={items} parts={DROPDOWN_PARTS} title={sheet ? sheetTitle : undefined} />
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+    </TouchSafeDropdownRoot>
   );
 }
 
@@ -257,8 +331,8 @@ export function ActionDropdownMenu({
  * right after that release (`RELEASE_CLICK_MS`) is the release's own: dropped
  * when it lands in the menu, ignored elsewhere; any later tap selects as usual.
  *
- * B-798: the ⋯ dropdown opens on pointerdown for touch too, and its bottom sheet
- * can sit under the finger the same way, so both surfaces use the guard.
+ * B-1010: touch dropdowns open on click, after release. Context menus still
+ * open during a long press, and mouse presses that open a sheet need B-950.
  *
  * Pure state: `release()` says whether the press that just ended opened the menu.
  */
@@ -267,7 +341,7 @@ export function createLongPressReleaseGuard() {
   let pressDown = false;
   let openedByPress = false;
   return {
-    /** a non-mouse press began on the trigger */
+    /** a guarded press began on the trigger */
     press() { pressDown = true; openedByPress = false; },
     opened() { if (pressDown) openedByPress = true; },
     closed() { openedByPress = false; },
@@ -309,7 +383,7 @@ export function ActionContextMenu({
   sheetTitle?: string;
 }) {
   const sheet = useMenuSheet('context', !!sheetTitle);
-  const { contentRef, onPointerDown, onOpenChange } = useReleaseClickGuard(sheet);
+  const { contentRef, onPointerDown, onOpenChange } = useReleaseClickGuard('context', sheet);
   return (
     <ContextMenu.Root onOpenChange={onOpenChange}>
       <ContextMenu.Trigger asChild onPointerDown={onPointerDown}>{children}</ContextMenu.Trigger>

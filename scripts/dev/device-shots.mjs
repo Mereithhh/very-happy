@@ -520,11 +520,12 @@ async function checkMenus(page, cdp, d, tag, selector) {
         await trigger.scrollIntoViewIfNeeded();
         const where = `${tag} ⋯#${idx}`;
         if (cdp) {
-            // A real finger: the menu opens on touch-down, so the sheet can land under it; the release must not pick the item there.
+            // B-1010: a touch press may start a scroll; only its completed tap can open the menu.
             const b = await trigger.boundingBox();
             const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
             await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
             await page.waitForTimeout(80);
+            if (await page.locator('.vh-menu[data-state="open"]').count()) fail(`${where}: the menu opened before the touch was released`);
             await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         } else await trigger.click();
         await page.waitForTimeout(450); // open animation + the release's click

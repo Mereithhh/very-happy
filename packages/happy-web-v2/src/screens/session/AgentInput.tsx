@@ -21,6 +21,7 @@ import { appendMessageQuote, insertMessageQuoteAt } from './messageActionsModel'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, CloudOff, CornerDownRight, Pencil, ArrowUp, Square, Trash2, X, Shield, Gauge, MoreHorizontal, ListEnd, MessageCircleQuestion } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { TouchSafeDropdownRoot, TouchSafeDropdownTrigger } from '@/ui/Menu';
 import { randomUUID } from 'expo-crypto';
 import { sync } from '@/sync/sync';
 import { sessionAbort, sessionSetPermissionMode } from '@/sync/ops';
@@ -1850,10 +1851,10 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                                             title={t('session.chat.queueSave')}
                                         >{busy ? <Spinner size={14} /> : <Check size={15} />}</button>
                                     ) : (
-                                        <DropdownMenu.Root>
-                                            <DropdownMenu.Trigger asChild>
+                                        <TouchSafeDropdownRoot>
+                                            <TouchSafeDropdownTrigger asChild>
                                                 <button type="button" className="ci-queue-action" disabled={busy} aria-label={t('session.chat.queueMore')} title={t('session.chat.queueMore')}>{busy ? <Spinner size={14} /> : <MoreHorizontal size={16} />}</button>
-                                            </DropdownMenu.Trigger>
+                                            </TouchSafeDropdownTrigger>
                                             <DropdownMenu.Portal>
                                                 <DropdownMenu.Content className="pm-content" side="top" align="end" sideOffset={8}>
                                                     <DropdownMenu.Item className="pm-item" onSelect={() => { setEditingId(row.id); setEditingText(row.text); }}><Pencil size={14} />{t('session.chat.queueEdit')}</DropdownMenu.Item>
@@ -1866,7 +1867,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                                                     <DropdownMenu.Label className="pm-head">{row.source === 'server' ? t('session.chat.queueServerHint') : t('session.chat.queueDeviceHint')}</DropdownMenu.Label>
                                                 </DropdownMenu.Content>
                                             </DropdownMenu.Portal>
-                                        </DropdownMenu.Root>
+                                        </TouchSafeDropdownRoot>
                                     )}
                                     <button
                                         type="button"

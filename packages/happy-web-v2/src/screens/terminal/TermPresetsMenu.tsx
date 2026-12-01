@@ -34,6 +34,7 @@
  */
 import { useRef } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { TouchSafeDropdownRoot, TouchSafeDropdownTrigger } from '@/ui/Menu';
 import { BookMarked } from 'lucide-react';
 import { useSettings } from '@/sync/storage';
 import { useTranslation } from '@/i18n/useTranslation';
@@ -118,8 +119,8 @@ export function TermPresetsMenu({
         : t('terminal.presets');
 
     return (
-        <DropdownMenu.Root open={open} onOpenChange={setOpen}>
-            <DropdownMenu.Trigger asChild>
+        <TouchSafeDropdownRoot open={open} onOpenChange={setOpen}>
+            <TouchSafeDropdownTrigger asChild>
                 <button
                     type="button"
                     className={keybar ? 'term-keybar-key term-keybar-sys' : 'sb-icon-btn'}
@@ -128,7 +129,7 @@ export function TermPresetsMenu({
                 >
                     <BookMarked size={keybar ? 16 : 18} />
                 </button>
-            </DropdownMenu.Trigger>
+            </TouchSafeDropdownTrigger>
             <DropdownMenu.Portal>
                 <DropdownMenu.Content
                     className="pm-content"
@@ -175,6 +176,6 @@ export function TermPresetsMenu({
                     )}
                 </DropdownMenu.Content>
             </DropdownMenu.Portal>
-        </DropdownMenu.Root>
+        </TouchSafeDropdownRoot>
     );
 }

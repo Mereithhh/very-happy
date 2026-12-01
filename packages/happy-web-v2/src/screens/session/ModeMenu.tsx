@@ -4,6 +4,7 @@
  */
 import type { ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { TouchSafeDropdownRoot, TouchSafeDropdownTrigger } from '@/ui/Menu';
 import { Check, ChevronDown } from 'lucide-react';
 import type { ModeOption } from '@/components/modelModeOptions';
 import { Spinner } from '@/ui';
@@ -31,8 +32,8 @@ export function ModeMenu({
     const current = options.find((o) => o.key === value) ?? options[0];
 
     return (
-        <DropdownMenu.Root>
-            <DropdownMenu.Trigger asChild>
+        <TouchSafeDropdownRoot>
+            <TouchSafeDropdownTrigger asChild>
                 <button type="button" className="mm-trigger" aria-label={label} title={`${current?.name ?? value}${subtitle ? ` ${subtitle}` : ''}`} disabled={busy} aria-busy={busy}>
                     {icon && <span className="mm-icon">{icon}</span>}
                     <span className="mm-k">{label}</span>
@@ -40,7 +41,7 @@ export function ModeMenu({
                     {subtitle && <span className="mm-sub" title={subtitle}>{subtitle}</span>}
                     {busy ? <Spinner size={12} /> : <ChevronDown size={12} className="mm-caret" />}
                 </button>
-            </DropdownMenu.Trigger>
+            </TouchSafeDropdownTrigger>
             <DropdownMenu.Portal>
                 <DropdownMenu.Content className="mm-content" sideOffset={6} align="start">
                     {subtitle && <DropdownMenu.Label className="mm-note">{current?.name} {subtitle}</DropdownMenu.Label>}
@@ -59,6 +60,6 @@ export function ModeMenu({
                     ))}
                 </DropdownMenu.Content>
             </DropdownMenu.Portal>
-        </DropdownMenu.Root>
+        </TouchSafeDropdownRoot>
     );
 }
