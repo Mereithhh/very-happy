@@ -142,6 +142,21 @@ describe('high-level operations', () => {
         expect(transport.close).toHaveBeenCalledTimes(1)
     })
 
+    it('sends the optional users count and accepts an older daemon response without users', async () => {
+        const { transport, calls } = fleet({ 'fixture-machine': {
+            'sessions.list': () => ({ ok: true, result: { sessions: [{ id: 's1' }] } }),
+            'sessions.read': () => ({ ok: true, result: { ...read, turn: { ended: true } } }),
+        } })
+        const overrides = deps(transport, {
+            listMachines: async () => [{ id: 'fixture-machine', active: true, cliVersion: '0.2.238' }],
+        })
+        expect(await readRemoteTranscript('s1', { users: 5 }, overrides)).not.toHaveProperty('users')
+        expect(await waitForRemoteTurnEnd('s1', { users: 7, timeoutMs: 60_000 }, overrides)).toMatchObject({ timedOut: false })
+        expect(calls.filter(call => call.method === 'sessions.read').map(call => call.params.args)).toEqual([
+            { sessionId: 's1', users: 5 }, { sessionId: 's1', users: 7 },
+        ])
+    })
+
     it('waitForRemoteTurnEnd polls the remote read until the turn ended, or reports the timeout with the last read', async () => {
         let reads = 0
         const { transport } = fleet({ 'dev-sg': {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { PersistedSession } from '@/persistence'
 import type { DeliveryResult } from '@/commands/sessionDelivery'
-import { RemoteCallBudget, type RemoteCaller } from '@/sessions/remoteSessionOps'
+import { RemoteCallBudget, REMOTE_READ_FRAME_MAX_BYTES, REMOTE_USERS_MAX_BYTES, type RemoteCaller } from '@/sessions/remoteSessionOps'
 import { createRemoteSessionOpsHandlers, type RemoteSessionOpsDeps } from './remoteSessionOps'
 
 const { sendUserMessageMock } = vi.hoisted(() => ({ sendUserMessageMock: vi.fn(async () => undefined) }))
@@ -80,6 +80,45 @@ describe('createRemoteSessionOpsHandlers (B-506, target daemon)', () => {
         const result = (out as { ok: true; result: any }).result
         expect(result).toMatchObject({ machineId: 'dev-sg-id', host: 'dev-sg', messageCount: 100, truncated: true })
         expect(Buffer.byteLength(result.transcript)).toBeLessThanOrEqual(200 * 1024)
+    })
+
+    it('sessions.read returns the newest users that fit the serialized reply and preserves their order', async () => {
+        const text = String.fromCharCode(0).repeat(2000)
+        const users = Array.from({ length: 50 }, (_, i) => ({
+            seq: i + 1, at: null, sentFrom: 'web', localId: 'fixture', ownerTyped: true, text,
+        }))
+        const readTranscript = vi.fn<RemoteSessionOpsDeps['readTranscript']>(async (id) => ({
+            summary: { id, live: true, url: 'u' },
+            messageCount: 50, transcript: text.repeat(120), users,
+            turn: { ended: true, answer: text.repeat(40), userSeq: 50, lastSeq: 51, status: null, error: null },
+        }))
+        const { handlers } = build({ readTranscript })
+        const read = handlers['sessions.read']
+        const ordinary = await read(req({ sessionId: 'mine' }))
+        expect(ordinary).not.toHaveProperty('result.users')
+
+        const small = await read(req({ sessionId: 'mine', users: 2 }))
+        expect(small).toMatchObject({ ok: true, result: { users: users.slice(-2) } })
+        const capped = await read(req({ sessionId: 'mine', users: 50 }))
+        expect(readTranscript).toHaveBeenLastCalledWith('mine', 20, { full: false, users: 50 })
+        if (!capped.ok) throw new Error(capped.error.message)
+        expect(capped.result).toMatchObject({ truncated: true, users: users.slice(-8) })
+        expect(Buffer.byteLength(JSON.stringify((capped.result as { users: unknown[] }).users))).toBeLessThanOrEqual(REMOTE_USERS_MAX_BYTES)
+        expect(Buffer.byteLength(JSON.stringify(JSON.stringify(capped)))).toBeLessThanOrEqual(REMOTE_READ_FRAME_MAX_BYTES)
+
+        readTranscript.mockResolvedValueOnce({
+            summary: { id: 'mine', live: true, url: 'u' },
+            messageCount: 1, transcript: 'short', users,
+            turn: { ended: true, answer: text.repeat(40), userSeq: 50, lastSeq: 51, status: null, error: null },
+        })
+        const answerOnlyCut = await read(req({ sessionId: 'mine', users: 50 }))
+        expect(answerOnlyCut).toMatchObject({ ok: true, result: { transcript: 'short', users: users.slice(-8) } })
+        expect(answerOnlyCut).not.toHaveProperty('result.truncated')
+        expect(Buffer.byteLength(JSON.stringify(JSON.stringify(answerOnlyCut)))).toBeLessThanOrEqual(REMOTE_READ_FRAME_MAX_BYTES)
+
+        for (const count of [0, 51, 1.5, '5']) {
+            expect(await read(req({ sessionId: 'mine', users: count }))).toMatchObject({ ok: false, error: { code: 'bad_request' } })
+        }
     })
 
     it('sessions.send delivers through the B-501 path with the remote client tag and forwards resume/model', async () => {

@@ -367,7 +367,7 @@ Exit codes:
 
 ```bash
 very-happy sessions list [--all [--include-archived]] [--machine <id>] [--tag <name>] [--limit <n>] [--json]
-very-happy sessions read <id> [--machine <id>] [--limit <n>] [--full] [--answer] [--wait [--timeout <s>]] [--json]
+very-happy sessions read <id> [--machine <id>] [--limit <n>] [--full] [--answer] [--users <n>] [--wait [--timeout <s>]] [--json]
 very-happy sessions stop <id> [--json]
 very-happy sessions archive <id> [--json]
 very-happy sessions approve <id> <requestId> [--for-session] [--json]
@@ -406,6 +406,23 @@ skipped or refused up front (the server exposes `lastHappyClient` on
 "did not answer: its daemon is offline, restarting, or runs a CLI older than
 0.2.157" rather than a silent 30 s hang. `approve` / `deny` / `stop` /
 `archive` stay local-only.
+
+**Recent user messages.** Add `--users <n>` (an integer from 1 to 50) to
+include up to that many readable user messages, oldest first. The CLI looks
+back through at most 1,000 messages. With `--json`, each entry in `users` has
+`seq` (message sequence), `at` (server creation time in Unix milliseconds),
+`sentFrom` (client-reported source), `localId` (client message ID),
+`ownerTyped` (whether the source and ID indicate manual typing), and `text`
+(the original message, capped at 2,000 Unicode characters with
+`truncated: true` when cut). Missing `at`, `sentFrom`, or `localId` is
+`null`. Without `--json`, the “Recent user messages” section shows ISO
+timestamps and text previews of up to 80 characters.
+
+`sentFrom` and `localId` are set by the sending client, and `ownerTyped`
+uses those values. This is client-reported provenance, not identity
+authentication. For example, a process with a machine token can claim
+`sentFrom: 'web'`. A newer remote daemon may return fewer entries to fit
+its reply budget. An older daemon omits `users` and the read still succeeds.
 
 **Ask and collect (B-492).** `read` reports where the latest turn stands:
 `turn` in `--json` = `{ userSeq, ended, status, error, answer, lastSeq }`, where

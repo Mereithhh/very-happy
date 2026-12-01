@@ -22,6 +22,7 @@
 
 import type { PeerSender } from './peerMessage'
 import type { PeerScope } from './repoIdentity'
+import { isRecentUsersCount, MAX_RECENT_USERS, type RecentUserMessage } from './userMessages'
 
 /** First CLI whose daemon answers these methods. */
 export const REMOTE_SESSION_OPS_MIN_CLI_VERSION = '0.2.157'
@@ -35,6 +36,10 @@ export const REMOTE_OPS_PROTOCOL_VERSION = 1
 export const REMOTE_TEXT_MAX_BYTES = 64 * 1024
 /** Transcript bytes a remote read returns before it is cut (socket acks above ~1 MB drop the connection). */
 export const REMOTE_TRANSCRIPT_MAX_BYTES = 200 * 1024
+/** JSON budget for the optional recent user messages, including escaped strings and metadata. */
+export const REMOTE_USERS_MAX_BYTES = 96 * 1024
+/** Budget for an opt-in read reply after the JSON reply string is encoded for Socket.IO. */
+export const REMOTE_READ_FRAME_MAX_BYTES = 512 * 1024
 /** Remote READ calls (list / read / peers) one daemon accepts per minute, all callers together. */
 export const REMOTE_CALLS_PER_MINUTE = 60
 /** Remote WRITE calls (send / message) per minute — a separate bucket so a `--wait` poller cannot starve deliveries. */
@@ -99,6 +104,7 @@ export interface RemoteReadArgs {
     sessionId: string
     limit?: number
     full?: boolean
+    users?: number
 }
 
 export interface RemoteSendArgs {
@@ -225,7 +231,14 @@ export function guardRemoteSessionOpsRequest<M extends RemoteSessionOpsMethod>(
         }
         case 'sessions.read': {
             if (!isSessionId(args.sessionId)) return remoteError('bad_request', 'sessionId is required')
-            const out: RemoteReadArgs = { sessionId: args.sessionId, ...(limit !== undefined ? { limit } : {}), ...(args.full === true ? { full: true } : {}) }
+            const users = args.users
+            if (users !== undefined && !isRecentUsersCount(users)) return remoteError('bad_request', `users must be an integer from 1 to ${MAX_RECENT_USERS}`)
+            const out: RemoteReadArgs = {
+                sessionId: args.sessionId,
+                ...(limit !== undefined ? { limit } : {}),
+                ...(args.full === true ? { full: true } : {}),
+                ...(users !== undefined ? { users } : {}),
+            }
             clean = out
             break
         }
@@ -347,6 +360,19 @@ export function capRemoteTranscript(transcript: string, maxBytes: number = REMOT
     const marker = '… [truncated by the remote machine: transcript exceeded the RPC budget; use --limit] …\n'
     const tail = buffer.subarray(buffer.length - (maxBytes - Buffer.byteLength(marker))).toString('utf8')
     return { transcript: marker + tail.replace(/^�+/, ''), truncated: true }
+}
+
+/** Keep the newest complete entries that fit the serialized budget. */
+export function capRemoteUsers(users: RecentUserMessage[], count: number): RecentUserMessage[] {
+    let bytes = 2 // array brackets
+    let start = users.length
+    while (start > 0 && users.length - start < count) {
+        const entryBytes = utf8Bytes(JSON.stringify(users[start - 1])) + (start < users.length ? 1 : 0)
+        if (bytes + entryBytes > REMOTE_USERS_MAX_BYTES) break
+        bytes += entryBytes
+        start--
+    }
+    return users.slice(start)
 }
 
 /** `cli-daemon/0.2.155` (the server's plaintext `lastHappyClient`) → `0.2.155`; null when unparseable. */
