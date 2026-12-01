@@ -20,7 +20,7 @@ import { machineLabel, isMachineOnline } from '@/utils/machineUtils';
 import { buildClosedTerminalRows, closedTerminalsOf, killAttachedSupported, terminalProjectsSupported } from '@/sync/closedTerminals';
 import { restoreClosedTerminal } from '@/app/rowActions';
 import { confirmArchiveSession, nextSessionPathAfterClose, confirmCloseTerminal, confirmKillAttachedTerminal, saveRowRename, collectAllTags, restoreSessionOrAlert } from '@/app/rowActions';
-import { canOfferRestore, useRestoreState } from '@/app/sessionRestore';
+import { canOfferRestore, useSessionRestore } from '@/app/sessionRestore';
 import { isHibernated } from '@/app/sessionHibernation';
 import { sessionUpdateTitleTags } from '@/sync/ops';
 import { priorityLevel, setPriorityLevel, sortByPriority } from '@/utils/tags';
@@ -36,7 +36,7 @@ import { SessionSelectBar } from './SessionSelectBar';
 import { MoveTerminalToProjectModal, MoveToProjectModal } from '@/screens/projects/MoveToProjectModal';
 import { NewProjectDialog } from '@/screens/projects/NewProjectDialog';
 import type { ProjectView } from '@slopus/happy-wire';
-import type { Session } from '@/sync/storageTypes';
+import type { Machine, Session } from '@/sync/storageTypes';
 // aliased: keeps the name apart from lucide's `Settings` gear icon
 import type { Settings as SyncedSettings } from '@/sync/settings';
 import { TagChip, TagOverflowChip, ActionDropdownMenu, ActionContextMenu, Spinner, type MenuItemDef } from '@/ui';
@@ -134,7 +134,7 @@ import { Modal } from '@/modal';
 import '../session/shared.css';
 import { dismissFeatureTip, useFeatureTipAnchor } from '@/components/featureTips/FeatureTips';
 import { BRAND } from '@/app/brand';
-import { staleWrapperNotice } from '@/app/staleWrapperPolicy';
+import { machineCliVersion, staleWrapperNotice } from '@/app/staleWrapperPolicy';
 import { AsciiField } from '@/ui/asciiField/AsciiField';
 
 function rowHref(r: Row): string {
@@ -214,6 +214,10 @@ interface SidebarSection {
   tagToProject?: string;
   /** B-762: the 不在项目中 area head (or 「会话」 for a user without projects). */
   area?: { kind: 'unassigned' | 'chats'; hint: boolean };
+}
+
+function canPickRow(row: Row): boolean {
+  return row.kind === 'session' && !!row.session && !row.share && !row.teamHistoryLink;
 }
 
 function sessionRow(s: Session): Row {
@@ -572,6 +576,11 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
   // their transitions (sync/terminalAgentState.ts).
   const unreadTerminalIds = useTerminalAgentStates((s) => s.unread);
   const terminalAgentStates = useTerminalAgentStates((s) => s.states);
+  const machinesById = storage((s) => s.machines);
+  const restoreStates = useSessionRestore((s) => s.states);
+  const selectingRows = useSessionSelect((s) => s.active);
+  const pickedRows = useSessionSelect((s) => s.picked);
+  const pickedIds = useMemo(() => new Set(pickedRows.map((row) => row.id)), [pickedRows]);
 
   const statusGroups = useMemo(() => {
     if (view !== 'status' || !rows) return null;
@@ -1927,6 +1936,8 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
                     </div></div>;
                     const peekTipAnchor = !peekTipPlaced && r.kind === 'session' && !!r.session;
                     if (peekTipAnchor) peekTipPlaced = true;
+                    const restorePhase = r.session ? restoreStates[r.session.id]?.phase : undefined;
+                    const sessionMachineId = r.session?.metadata?.machineId;
                     return (
                       <div
                         key={r.key}
@@ -1940,6 +1951,11 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
                           selected={isSelected(r)}
                           navigate={navigate}
                           lang={lang}
+                          sessionMachine={sessionMachineId ? machinesById[sessionMachineId] : undefined}
+                          killAttached={r.kind === 'terminal' && !!r.attachTmux && !!r.machineId && killAttachedSupported(machinesById[r.machineId]?.daemonState)}
+                          restoring={restorePhase === 'spawning' || restorePhase === 'awaiting-online'}
+                          selecting={selectingRows && canPickRow(r)}
+                          picked={selectingRows && !!r.sessionId && pickedIds.has(r.sessionId)}
                           terminalAgent={r.kind === 'terminal' && r.terminalId ? terminalAgentStates[r.terminalId]?.agentKind : undefined}
                           execution={executionByKey.get(r.key) ?? (r.session?.presence === 'online' ? 'idle' : 'offline')}
                           backgroundTasks={backgroundCountByKey.get(r.key)}
@@ -2186,6 +2202,11 @@ const SidebarRow = memo(function SidebarRow({
   selected,
   navigate,
   lang,
+  sessionMachine,
+  killAttached,
+  restoring,
+  selecting,
+  picked,
   terminalAgent,
   execution,
   backgroundTasks,
@@ -2215,6 +2236,11 @@ const SidebarRow = memo(function SidebarRow({
   selected: boolean;
   navigate: NavigateFunction;
   lang: string;
+  sessionMachine?: Machine;
+  killAttached: boolean;
+  restoring: boolean;
+  selecting: boolean;
+  picked: boolean;
   terminalAgent?: string | null;
   execution: AgentExecution;
   /** B-507: in-flight background tasks behind a `background` verdict. */
@@ -2301,13 +2327,7 @@ const SidebarRow = memo(function SidebarRow({
   const slotClass = turnFailure ? 'failed' : status;
 
   // B-992: 多选 — a chat session of mine ticks instead of opening while the mode is on.
-  const pickable = !isTerminal && !!s && !row.share && !row.teamHistoryLink;
-  const selection = useSessionSelect((st) => {
-    if (!pickable || !st.active) return 'idle';
-    return st.picked.some((p) => p.id === s!.id) ? 'picked' : 'selecting';
-  });
-  const selecting = selection !== 'idle';
-  const picked = selection === 'picked';
+  const pickable = canPickRow(row);
   const pick = () => useSessionSelect.getState().toggle({ id: s!.id, title: row.title });
   // B-946: remember THIS row as the one the list comes back to (see listScrollMemory).
   const open = () => {
@@ -2317,14 +2337,10 @@ const SidebarRow = memo(function SidebarRow({
 
   // recoverability: an inactive session (archived OR merely offline) is
   // restorable; if its machine is offline the action shows but disabled.
-  const machineId = isTerminal && row.attachTmux ? row.machineId : s?.metadata?.machineId;
-  const restoreMachine = storage((st) => machineId ? st.machines[machineId] : undefined);
-  const restorable = !isTerminal && canOfferRestore(s, restoreMachine);
+  const restorable = !isTerminal && canOfferRestore(s, sessionMachine);
   // B-894: a live session still on older CLI code than its machine (the machine page restarts them in one go).
-  const staleWrapper = !isTerminal && s?.active === true ? staleWrapperNotice(s, restoreMachine) : null;
-  const restoreBlockedOffline = restorable && !restoreMachine?.active;
-  const restoreState = useRestoreState(s?.id ?? '');
-  const restoring = restoreState?.phase === 'spawning' || restoreState?.phase === 'awaiting-online';
+  const staleWrapper = !isTerminal && s?.active === true ? staleWrapperNotice(s, sessionMachine) : null;
+  const restoreBlockedOffline = restorable && !sessionMachine?.active;
   const onRestore = () => { void restoreSessionOrAlert(s!.id); };
 
   // Archive (session) / close (terminal) — the flows, confirms included,
@@ -2345,11 +2361,6 @@ const SidebarRow = memo(function SidebarRow({
     // archived detail view — land on the next session instead.
     if (archived && selected) navigate(nextSessionPathAfterClose(row.session!.id));
   };
-
-  // B-282: attach terminals get a destructive "close together with the tmux
-  // session" item — only when this daemon run declared the capability (an
-  // old daemon would silently kill just the web terminal).
-  const canKillAttached = isTerminal && !!row.attachTmux && killAttachedSupported(restoreMachine?.daemonState);
 
   // B-619: a shared-with-me row has exactly one action — leave it. Rename,
   // priority, archive and restore all write the OWNER's session.
@@ -2416,7 +2427,7 @@ const SidebarRow = memo(function SidebarRow({
   // B-586: opt-in sibling of archive for a web-created worktree session (plain
   // archive never deletes). The flow inspects, double-confirms dirty work and
   // keeps the branch (app/worktreeArchive.ts).
-  if (!isTerminal && canArchiveAndDeleteWorktree(s ?? undefined, restoreMachine)) {
+  if (!isTerminal && canArchiveAndDeleteWorktree(s ?? undefined, sessionMachine)) {
     menuItems.push({
       key: 'archive-delete-worktree',
       label: worktreeCopy(lang).archiveDelete,
@@ -2444,7 +2455,8 @@ const SidebarRow = memo(function SidebarRow({
     menuItems.push({ key: 'multi-select', label: zh ? '多选…' : 'Select multiple…', icon: ListChecks, separatorBefore: true, onSelect: () => useSessionSelect.getState().start({ id: s!.id, title: row.title }) });
   }
 
-  if (canKillAttached) {
+  // B-282: only daemons declaring the capability can close the attached tmux session too.
+  if (killAttached) {
     menuItems.push({
       key: 'kill-attached',
       label: t('sidebar.closeWithTmuxSession'),
@@ -2589,12 +2601,19 @@ const SidebarRow = memo(function SidebarRow({
 }, (prev, next) => {
   // Tree construction can copy Row and owner-chip objects even when their
   // inputs are unchanged. Compare their values and keep callbacks referential.
-  const { row: prevRow, ownerChip: prevChip, projects: prevProjects, ...prevProps } = prev;
-  const { row: nextRow, ownerChip: nextChip, projects: nextProjects, ...nextProps } = next;
+  const { row: prevRow, ownerChip: prevChip, projects: prevProjects, sessionMachine: prevMachine, ...prevProps } = prev;
+  const { row: nextRow, ownerChip: nextChip, projects: nextProjects, sessionMachine: nextMachine, ...nextProps } = next;
   const { share: prevShare, ...prevRowFields } = prevRow;
   const { share: nextShare, ...nextRowFields } = nextRow;
   if (!shallow(prevRowFields, nextRowFields) || !shallow(prevShare, nextShare)
     || !shallow(prevChip, nextChip) || !shallow(prevProps, nextProps)) return false;
+  // Machine heartbeat timestamps do not affect restore, worktree or wrapper notices.
+  if (prevMachine !== nextMachine && (
+    prevMachine?.id !== nextMachine?.id
+    || prevMachine?.active !== nextMachine?.active
+    || prevMachine?.metadata?.worktreeVersion !== nextMachine?.metadata?.worktreeVersion
+    || machineCliVersion(prevMachine) !== machineCliVersion(nextMachine)
+  )) return false;
   if (prevProjects === nextProjects) return true;
 
   // Polling returns fresh objects even when this row's project menu is unchanged.
