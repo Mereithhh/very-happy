@@ -3768,6 +3768,10 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            dec03b: {
+                title: 'Bundled Claude Agent SDK updated to 0.3.335',
+                summary: 'With CLI 0.2.241, the bundled Claude Agent SDK is updated from 0.3.330 to 0.3.335 (Claude Code 2.1.335).',
+            },
             dec03: {
                 title: 'Native parity for Claude Code, Codex, and pi',
                 summary: 'With CLI 0.2.240, managed Claude Code, Codex, and pi sessions now match native CLI capabilities across multi-model routing, subagents, worktrees, and native protocols — without changing existing defaults.',

@@ -3917,6 +3917,10 @@ export const zhHans: TranslationStructure = {
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
             },
+            dec03b: {
+                title: '内置 Claude Agent SDK 升级至 0.3.335',
+                summary: '升级到 CLI 0.2.241 后，内置 Claude Agent SDK 由 0.3.330 升级至 0.3.335（内置 Claude Code 2.1.335）。',
+            },
             dec03: {
                 title: 'Claude Code、Codex 与 pi 原生能力全面对齐',
                 summary: '升级到 CLI 0.2.240 后，受管 Claude Code、Codex 与 pi 会话在多模型搭配、子代理编排、Worktree 与原生协议上全面贴近本地直跑体验，同时保持原有默认行为不变。',
