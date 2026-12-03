@@ -6,3 +6,10 @@
  * still log.
  */
 export const HEALTH_ROUTE_OPTIONS = { logLevel: 'warn' } as const;
+
+/**
+ * High-frequency daemon polling routes (~50+ req/s fleet-wide): omit info
+ * "incoming request" / "request completed" access log lines while preserving
+ * warnings and errors.
+ */
+export const POLL_ROUTE_OPTIONS = { logLevel: 'warn' } as const;

@@ -30,7 +30,7 @@ import { storeSessionMessages, SESSION_MESSAGE_CONTENT_MAX_BYTES } from '@/app/a
 import { enforceAccountWriteRate } from '@/app/api/resourceLimits';
 import { businessAuditEnabled, publishAudit } from '@/app/audit/producer';
 import { buildUserProfile, type UserProfile } from '@/app/social/type';
-import { displayNameOf, identityOf, profileInclude, resolveAccountByHandle, type ProfileAccount } from '@/app/social/accountDirectory';
+import { displayNameOf, identitiesOf, identityOf, profileInclude, resolveAccountByHandle, type ProfileAccount } from '@/app/social/accountDirectory';
 import { RelationshipStatus } from '@prisma/client';
 import { beginOperatorTeardown, onShareCrossSlotChange, operatorGrantsChanged, type OperatorEndReason } from './operatorBroker';
 import { invalidateProjectShareCaches, noteProjectDerivedOpen, projectGranteeIds, projectSharedSessions, resolveProjectSessionAccess, wireProjectShares } from '@/app/share/projectShares';
@@ -108,14 +108,30 @@ export async function requireSessionAccess(userId: string, sessionId: string, mi
 // ---------------------------------------------------------------- keys
 
 const dekCache = new Map<string, { dek: Uint8Array; at: number }>();
+const masterSecretCache = new Map<string, { secret: Uint8Array; at: number }>();
+const redactedMetadataCache = new Map<string, { raw: string; redacted: string; at: number }>();
+const MAX_MASTER_SECRET_CACHE = 500;
+const MAX_REDACTED_METADATA_CACHE = 2_000;
 
 export async function loadMasterSecret(accountId: string): Promise<Uint8Array | null> {
+    const cached = masterSecretCache.get(accountId);
+    if (cached && Date.now() - cached.at < DEK_CACHE_TTL_MS) return cached.secret;
     // Accounts from before AccountSecret existed only hold the sealed secret on
     // their password credential; loadAccountSecret migrates it forward.
     const credential = await db.accountCredential.findUnique({ where: { accountId }, select: { secretEnc: true } });
     const secret = await loadAccountSecret(db, accountId, credential?.secretEnc);
     if (!secret) return null;
-    try { return decodeAccountSecret(secret); } catch { return null; }
+    try {
+        const decoded = decodeAccountSecret(secret);
+        if (masterSecretCache.size >= MAX_MASTER_SECRET_CACHE) {
+            const oldest = masterSecretCache.keys().next().value;
+            if (oldest !== undefined) masterSecretCache.delete(oldest);
+        }
+        masterSecretCache.set(accountId, { secret: decoded, at: Date.now() });
+        return decoded;
+    } catch {
+        return null;
+    }
 }
 
 /** Open a session's DEK with the OWNER's content key. Null = legacy session (no DEK) or owner secret unavailable. */
@@ -153,11 +169,21 @@ export function redactMetadataObject(metadata: Record<string, unknown>): Record<
 
 /** Re-encrypt the session's metadata for a grantee with the sensitive machine fields removed. Null when it cannot be opened. */
 export async function redactedMetadataFor(session: SessionKeyRow & { metadata: string }): Promise<string | null> {
+    const cached = redactedMetadataCache.get(session.id);
+    if (cached && cached.raw === session.metadata && Date.now() - cached.at < DEK_CACHE_TTL_MS) {
+        return cached.redacted;
+    }
     const dek = await openSessionDataKey(session);
     if (!dek) return null;
     const plain = decryptWithDataKey(decodeBundle(session.metadata), dek);
     if (!plain || typeof plain !== 'object') return null;
-    return encodeBundle(encryptWithDataKey(redactMetadataObject(plain as Record<string, unknown>), dek));
+    const redacted = encodeBundle(encryptWithDataKey(redactMetadataObject(plain as Record<string, unknown>), dek));
+    if (redactedMetadataCache.size >= MAX_REDACTED_METADATA_CACHE) {
+        const oldest = redactedMetadataCache.keys().next().value;
+        if (oldest !== undefined) redactedMetadataCache.delete(oldest);
+    }
+    redactedMetadataCache.set(session.id, { raw: session.metadata, redacted, at: Date.now() });
+    return redacted;
 }
 
 /**
@@ -442,10 +468,11 @@ export async function listSharedSessionRows<T extends SessionKeyRow & { metadata
     opts: { projects?: boolean; onlySessionId?: string } = {},
 ): Promise<Array<{ row: T; share: SharedRowShare; dataEncryptionKey: Buffer; metadata: string }>> {
     const grants = await db.sessionGrant.findMany({
-        where: { granteeAccountId, status: 'active', ...unexpiredGrant() },
+        where: { granteeAccountId, status: 'active', ...(opts.onlySessionId ? { sessionId: opts.onlySessionId } : {}), ...unexpiredGrant() },
         include: { grantedBy: { select: { id: true, firstName: true, lastName: true, username: true } }, session: { select: { ...select, id: true, accountId: true, dataEncryptionKey: true, metadata: true } } },
         orderBy: { createdAt: 'desc' },
     });
+    const grantIdentities = await identitiesOf(grants.map((g) => g.grantedBy.id));
     const out: Array<{ row: T; share: SharedRowShare; dataEncryptionKey: Buffer; metadata: string }> = [];
     for (const grant of grants) {
         const row = grant.session as unknown as T;
@@ -453,7 +480,7 @@ export async function listSharedSessionRows<T extends SessionKeyRow & { metadata
         if (!metadata) continue; // owner secret missing: nothing we can safely show
         out.push({
             row,
-            share: { grantId: grant.id, role: grant.role, operate: grant.operate, modeCap: grant.operate ? grant.operateModeCap ?? 'default' : null, expiresAt: grant.expiresAt ? grant.expiresAt.getTime() : null, owner: { id: grant.grantedBy.id, displayName: displayNameOf(grant.grantedBy, await identityOf(grant.grantedBy.id)) } },
+            share: { grantId: grant.id, role: grant.role, operate: grant.operate, modeCap: grant.operate ? grant.operateModeCap ?? 'default' : null, expiresAt: grant.expiresAt ? grant.expiresAt.getTime() : null, owner: { id: grant.grantedBy.id, displayName: displayNameOf(grant.grantedBy, grantIdentities.get(grant.grantedBy.id)) } },
             dataEncryptionKey: Buffer.from(grant.granteeDataEncryptionKey),
             metadata,
         });
@@ -472,24 +499,31 @@ export async function listSharedSessionRows<T extends SessionKeyRow & { metadata
     if (missing.length === 0) return out;
     const publicKey = await granteeContentPublicKey(granteeAccountId);
     if (!publicKey) return out;
-    const owners = new Map<string, { id: string; displayName: string }>();
     const rows = await db.session.findMany({ where: { id: { in: missing } }, select: { ...select, id: true, accountId: true, dataEncryptionKey: true, metadata: true } });
+    const missingOwnerIds = [...new Set(rows.map((raw) => derived.get(raw.id)?.ownerId).filter((id): id is string => !!id))];
+    const [ownerRows, ownerIdentities] = await Promise.all([
+        missingOwnerIds.length > 0
+            ? db.account.findMany({ where: { id: { in: missingOwnerIds } }, select: { id: true, firstName: true, lastName: true, username: true } })
+            : Promise.resolve([]),
+        identitiesOf(missingOwnerIds),
+    ]);
+    const owners = new Map<string, { id: string; displayName: string }>();
+    for (const owner of ownerRows) {
+        owners.set(owner.id, { id: owner.id, displayName: displayNameOf(owner, ownerIdentities.get(owner.id)) });
+    }
     for (const raw of rows) {
         const row = raw as unknown as T;
         const access = derived.get(row.id);
         if (!access || row.accountId !== access.ownerId) continue;
+        const owner = owners.get(access.ownerId);
+        if (!owner) continue;
         const dek = await openSessionDataKey(row);
         const metadata = dek ? await redactedMetadataFor(row) : null;
         if (!dek || !metadata) continue;
-        if (!owners.has(access.ownerId)) {
-            const owner = await db.account.findUnique({ where: { id: access.ownerId }, select: { id: true, firstName: true, lastName: true, username: true } });
-            if (!owner) continue;
-            owners.set(access.ownerId, { id: owner.id, displayName: displayNameOf(owner, await identityOf(owner.id)) });
-        }
         noteProjectDerivedOpen(granteeAccountId, access, row.id);
         out.push({
             row,
-            share: { grantId: access.projectGrantId, role: access.role, operate: false, modeCap: null, expiresAt: null, owner: owners.get(access.ownerId)!, via: 'project', projectId: access.projectId, projectGrantId: access.projectGrantId },
+            share: { grantId: access.projectGrantId, role: access.role, operate: false, modeCap: null, expiresAt: null, owner, via: 'project', projectId: access.projectId, projectGrantId: access.projectGrantId },
             dataEncryptionKey: Buffer.from(wrapDataEncryptionKey(dek, publicKey)),
             metadata,
         });

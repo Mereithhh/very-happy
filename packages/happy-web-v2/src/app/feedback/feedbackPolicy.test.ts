@@ -3,6 +3,7 @@ import {
   activeDayPatch, buildFeedbackDiagnostics, feedbackChangelogWaitMs, feedbackPromptBlock, feedbackPromptDue, isFreshEscape, localDay, routePattern,
   FEEDBACK_AFTER_CHANGELOG_MS, FEEDBACK_PROMPT_INTERVAL_DAYS, FEEDBACK_PROMPT_MIN_ACTIVE_DAYS, type FeedbackPromptState,
 } from './feedbackPolicy';
+import { settingsRateLimitWaitMs } from '@/sync/settings';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date(2026, 9, 27, 10, 0).getTime();
@@ -22,6 +23,18 @@ describe('feedback prompt policy (B-836)', () => {
     expect(activeDayPatch({ feedbackActiveDays: 3, feedbackLastActiveDay: '2026-10-26' }, NOW)).toEqual({ feedbackActiveDays: 4, feedbackLastActiveDay: '2026-10-27' });
     // a garbage count from an old client restarts at 1 instead of NaN
     expect(activeDayPatch({ feedbackActiveDays: -2, feedbackLastActiveDay: null }, NOW)?.feedbackActiveDays).toBe(1);
+    // cross-timezone ping-pong guard: a tab in an earlier timezone (e.g. UTC on
+    // 10-27) must never roll back a later date written by a UTC+8 tab (10-28)
+    expect(activeDayPatch({ feedbackActiveDays: 5, feedbackLastActiveDay: '2026-10-28' }, NOW)).toBeNull();
+  });
+
+  it('clamps settings 429 Retry-After wait to [5s, 120s] with 30s fallback', () => {
+    expect(settingsRateLimitWaitMs(null)).toBe(30_000);
+    expect(settingsRateLimitWaitMs('invalid')).toBe(30_000);
+    expect(settingsRateLimitWaitMs('0')).toBe(30_000);
+    expect(settingsRateLimitWaitMs('2')).toBe(5_000);
+    expect(settingsRateLimitWaitMs('45')).toBe(45_000);
+    expect(settingsRateLimitWaitMs('999')).toBe(120_000);
   });
 
   it('may show once active days are reached and nothing blocks it', () => {

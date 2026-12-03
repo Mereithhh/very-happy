@@ -1,12 +1,14 @@
 import { Fastify } from "../types";
-import { log } from "@/utils/log";
+import { debug, log, logger } from "@/utils/log";
 import { auth } from "@/app/auth/auth";
 
 export function enableAuthentication(app: Fastify) {
     app.decorate('authenticate', async function (request: any, reply: any) {
         try {
             const authHeader = request.headers.authorization;
-            log({ module: 'auth-decorator' }, authCheckLog(safeRequestPath(request.url), !!authHeader));
+            if (logger.isLevelEnabled('debug')) {
+                debug({ module: 'auth-decorator' }, authCheckLog(safeRequestPath(request.url), !!authHeader));
+            }
             if (!authHeader || !authHeader.startsWith('Bearer ')) {
                 log({ module: 'auth-decorator' }, `Auth failed - missing or invalid header`);
                 return reply.code(401).send({ error: 'Missing authorization header' });
@@ -19,7 +21,9 @@ export function enableAuthentication(app: Fastify) {
                 return reply.code(401).send({ error: 'Invalid token' });
             }
 
-            log({ module: 'auth-decorator', userId: verified.userId }, 'Authentication succeeded');
+            if (logger.isLevelEnabled('debug')) {
+                debug({ module: 'auth-decorator', userId: verified.userId }, 'Authentication succeeded');
+            }
             request.userId = verified.userId;
             request.authLoginSessionId = typeof verified.extras?.loginSessionId === 'string'
                 ? verified.extras.loginSessionId

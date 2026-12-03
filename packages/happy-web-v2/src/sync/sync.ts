@@ -35,6 +35,7 @@ import { applyIssueCommentUpdate, applyIssueRunUpdate, applyIssueUpdate } from '
 import type { ApiEphemeralActivityUpdate } from './apiTypes';
 import { Session, Machine } from './storageTypes';
 import { InvalidateSync } from '@/utils/sync';
+import { delay } from '@/utils/time';
 import { ActivityUpdateAccumulator } from './reducer/activityUpdateAccumulator';
 import { randomUUID } from 'expo-crypto';
 import * as Notifications from 'expo-notifications';
@@ -58,7 +59,7 @@ import { planOutboxAdoption } from './outboxAdoption';
 import { isTabAlive, thisTabId, withTabLock } from './tabLiveness';
 import { checkCacheAnchor } from './cache/segment';
 import { NormalizedMessage, normalizeRawMessage, RawRecord, type SessionEventPayload } from './typesRaw';
-import { applySettings, Settings, settingsDefaults, settingsParse, settingsToSyncPayload, SUPPORTED_SCHEMA_VERSION } from './settings';
+import { applySettings, Settings, settingsDefaults, settingsParse, settingsRateLimitWaitMs, settingsToSyncPayload, SUPPORTED_SCHEMA_VERSION } from './settings';
 import { migrateTerminalCommands } from './shortcutPresets';
 import { Profile, profileParse } from './profile';
 import { clearDiffCommentDrafts, loadPendingSettings, savePendingSettings } from './persistence';
@@ -2761,6 +2762,10 @@ class Sync {
                         'X-Happy-Client': getHappyClientId(),
                     }
                 });
+                if (response.status === 429) {
+                    await delay(settingsRateLimitWaitMs(response.headers.get('retry-after')));
+                    throw new Error('Failed to sync settings: rate limited (429)');
+                }
                 const data = await response.json() as {
                     success: false,
                     error: string,

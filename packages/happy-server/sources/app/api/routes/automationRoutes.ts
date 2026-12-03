@@ -4,6 +4,7 @@ import {
     AutomationReportSchema, AutomationRunsQuerySchema, AutomationStickyDeleteSchema, AutomationStickyPutSchema, AutomationUpdateSchema,
 } from '@slopus/happy-wire';
 import type { Fastify } from '../types';
+import { POLL_ROUTE_OPTIONS } from '../utils/healthRoute';
 import { AutomationError } from '@/app/automations/errors';
 import {
     ackRun, cancelRun, claimRuns, createAutomation, deleteAutomation, deleteSticky, fireAutomation, getAutomation, getAutomationByName, getRun,
@@ -31,7 +32,7 @@ export function automationRoutes(app: Fastify) {
     app.get('/v1/automations', { ...auth, schema: { querystring: AutomationListQuerySchema } }, async (request, reply) => handle(reply, async () => ({ automations: await listAutomations(request.userId, request.query.machineId) })));
     app.post('/v1/automations', { ...auth, schema: { body: AutomationCreateSchema } }, async (request, reply) => handle(reply, async () => ({ automation: await createAutomation(request.userId, request.body) })));
     // Static segments are registered before `/:id` so `claim`, `runs` and `by-name` never resolve as ids.
-    app.post('/v1/automations/claim', { ...auth, schema: { body: AutomationClaimSchema } }, async (request, reply) => handle(reply, () => claimRuns(request.userId, request.body)));
+    app.post('/v1/automations/claim', { ...POLL_ROUTE_OPTIONS, ...auth, schema: { body: AutomationClaimSchema } }, async (request, reply) => handle(reply, () => claimRuns(request.userId, request.body)));
     app.get('/v1/automations/runs', { ...auth, schema: { querystring: AutomationRunsQuerySchema } }, async (request, reply) => handle(reply, async () => {
         const q = request.query;
         return { runs: await listRuns(request.userId, { automationId: q.automationId, name: q.name, status: q.status, attention: q.attention === '1' || q.attention === 'true', limit: q.limit }) };

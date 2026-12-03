@@ -163,3 +163,19 @@ export function settingsToSyncPayload(settings: Settings): Partial<Settings> {
     }
     return result;
 }
+
+export const SETTINGS_RATE_LIMIT_MIN_WAIT_MS = 5_000;
+export const SETTINGS_RATE_LIMIT_DEFAULT_WAIT_MS = 30_000;
+export const SETTINGS_RATE_LIMIT_MAX_WAIT_MS = 120_000;
+
+/**
+ * Pure: milliseconds to wait before retrying after `POST /v1/account/settings`
+ * returns HTTP 429. Honors numeric `Retry-After` seconds, clamped to [5s, 120s],
+ * with a 30s fallback when the header is missing or unparseable.
+ */
+export function settingsRateLimitWaitMs(retryAfterHeader: string | null | undefined): number {
+    if (!retryAfterHeader) return SETTINGS_RATE_LIMIT_DEFAULT_WAIT_MS;
+    const parsedSec = Number(retryAfterHeader.trim());
+    if (!Number.isFinite(parsedSec) || parsedSec <= 0) return SETTINGS_RATE_LIMIT_DEFAULT_WAIT_MS;
+    return Math.min(SETTINGS_RATE_LIMIT_MAX_WAIT_MS, Math.max(SETTINGS_RATE_LIMIT_MIN_WAIT_MS, Math.ceil(parsedSec * 1000)));
+}

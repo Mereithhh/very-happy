@@ -35,10 +35,16 @@ export function localDay(now: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** The settings patch that counts today — from the store's latest state, not a render snapshot (B-857b), or null when today is already counted (one write per day). */
+/**
+ * The settings patch that counts today — from the store's latest state, not a
+ * render snapshot (B-857b), or null when today (or a later calendar day) is
+ * already counted. Monotonic (`>=` on ISO YYYY-MM-DD) so two tabs in different
+ * timezones (e.g. UTC vs UTC+8 around midnight) never ping-pong the date
+ * backwards and forwards in a 429 write storm.
+ */
 export function activeDayPatch(state: Pick<FeedbackPromptState, 'feedbackActiveDays' | 'feedbackLastActiveDay'>, now: number): Pick<FeedbackPromptState, 'feedbackActiveDays' | 'feedbackLastActiveDay'> | null {
   const today = localDay(now);
-  if (state.feedbackLastActiveDay === today) return null;
+  if (state.feedbackLastActiveDay !== null && state.feedbackLastActiveDay >= today) return null;
   return { feedbackActiveDays: Math.max(0, state.feedbackActiveDays || 0) + 1, feedbackLastActiveDay: today };
 }
 

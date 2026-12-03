@@ -53,6 +53,26 @@ export async function identityOf(accountId: string, tx: Prisma.TransactionClient
     return { handle: credential?.username ?? null, email };
 }
 
+export async function identitiesOf(accountIds: readonly string[], tx: Prisma.TransactionClient = db): Promise<Map<string, AccountIdentity>> {
+    const unique = [...new Set(accountIds)];
+    const out = new Map<string, AccountIdentity>();
+    if (unique.length === 0) return out;
+    const [credentials, emails] = await Promise.all([
+        tx.accountCredential.findMany({ where: { accountId: { in: unique } }, select: { accountId: true, username: true } }),
+        tx.accountIdentity.findMany({ where: { accountId: { in: unique }, email: { not: null } }, select: { accountId: true, email: true }, orderBy: { createdAt: 'asc' } }),
+    ]);
+    const handleByAccount = new Map<string, string>();
+    for (const c of credentials) handleByAccount.set(c.accountId, c.username);
+    const emailByAccount = new Map<string, string>();
+    for (const e of emails) {
+        if (e.email && !emailByAccount.has(e.accountId)) emailByAccount.set(e.accountId, e.email);
+    }
+    for (const id of unique) {
+        out.set(id, { handle: handleByAccount.get(id) ?? null, email: emailByAccount.get(id) ?? null });
+    }
+    return out;
+}
+
 /** Public-facing profile: UserProfile plus a display name that never comes back empty. */
 export type DirectoryProfile = UserProfile & { displayName: string; email: string | null };
 
