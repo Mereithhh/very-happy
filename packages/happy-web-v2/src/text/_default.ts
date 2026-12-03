@@ -2515,6 +2515,7 @@ export const en = {
         moveToTop: 'Move to top',
         moveUp: 'Move up',
         moveDown: 'Move down',
+        moveTop: 'Move to top',
         // sort-mode switch (列表 view only) — the label states the CURRENT
         // mode and what a click does, since one icon carries both.
         sortByRecent: 'Sorted by recent activity — click for manual order',
@@ -3767,6 +3768,10 @@ export const en = {
                 summary: 'Claude sessions can pick Kimi K3.1 Pro and DeepSeek V4.1 Flash straight from the model list, without typing a custom model.',
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
+            },
+            dec03e: {
+                title: 'Session list controls on touch screens',
+                summary: 'In the ungrouped session list, use the row menu to move a session up, down, or to the top, and use Copy title to copy its name without selecting text.',
             },
             dec03f: {
                 title: 'Clearer MCP tool arguments',

@@ -399,6 +399,10 @@
   pointer-events: none;
 }
 @media (pointer: fine) {
+  button.sb-row-main .sb-row-title {
+    -webkit-user-select: text;
+    user-select: text;
+  }
   .sb-list.is-dragging .sb-row-main,
   .sb-list.is-dragging .sb-row-menu {
     cursor: grabbing;
@@ -784,6 +788,11 @@
 /* B-762: 项目 carries the tree's 需要你 total — the tree badge's warn tone, not an alarm. */
 .sb-nav-attn.sb-nav-attn--warn { color: var(--warn); border-color: transparent; background: var(--warn-dim); font-weight: 600; }
 @media (pointer:coarse) {
+ button.sb-row-main {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+ }
  /* Chromium loses native fling with auto visibility on each row. */
  .sb-row { content-visibility: visible; }
  .sb-brand--button { min-height:44px; }

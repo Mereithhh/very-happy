@@ -412,6 +412,7 @@ structured parity with Claude.
   attachments, and resume.
 - Real tmux browser terminals with reconnect, scrollback, search, mobile input,
   archived sessions, file access, and automatic recovery.
+- In the ungrouped sidebar list, open ⋯ or long-press a row on touch to reorder it within its priority level. Use Copy title from the row menu.
 - [Projects](docs/projects.md): the sidebar groups sessions by project, project
   sessions start with shared instructions and decisions, and a project page
   shows each session's status; `very-happy spawn --project`.

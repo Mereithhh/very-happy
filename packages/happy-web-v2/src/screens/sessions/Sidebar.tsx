@@ -62,7 +62,7 @@ import { AttachTmuxModal } from './AttachTmuxModal';
 import { ImportHistoryModal, type ImportHistoryAgent } from './ImportHistoryModal';
 import { RenameModal } from './RenameModal';
 import { splitPinnedRows } from './sidebarPins';
-import { sortRowsByManualOrder, mergeLegacyPinned, planSidebarOrder, pruneEntries } from './sidebarOrder';
+import { sortRowsByManualOrder, mergeLegacyPinned, planSidebarOrder, pruneEntries, placeSidebarRow, sidebarMoveTarget, type SidebarMove } from './sidebarOrder';
 import {
   resolveSidebarSort,
   sortRowsByRecent,
@@ -81,7 +81,7 @@ import { issuesCopyFor } from '@/screens/issues/issuesCopy';
 import { attentionSessionIds } from '@/screens/automations/automationPresentation';
 import { buildSessionMenu, sessionMenuAvailability } from '@/app/sessionMenu';
 import { openHandoffDialog, startWrapup } from '@/app/sessionWrapup';
-import { copySessionLink, leaveSessionProject, leaveTerminalProject, stopSessionTurn } from '@/app/sessionMenuActions';
+import { copySessionLink, copySessionTitle, leaveSessionProject, leaveTerminalProject, stopSessionTurn } from '@/app/sessionMenuActions';
 import { sessionProjectMenu, terminalProjectMenu } from '@/screens/projects/projectChoice';
 import { ShareDialog } from '@/screens/session/ShareDialog';
 import { TerminalShareDialog } from '@/screens/terminal/TerminalShareDialog';
@@ -340,6 +340,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
   const [tagNoticeDismissed, setTagNoticeDismissed] = useLocalSettingMutable('tagGroupingBackNoticeDismissed');
   const groupMode = resolveSidebarGrouping(grouping);
   const grouped = orderable && groupMode !== 'none';
+  const canReorderRows = orderable && !grouped;
   const selectGroupMode = useCallback((mode: SidebarGrouping) => {
     setGrouping(mode);
     const legacy = legacyGroupModeFor(mode);
@@ -890,7 +891,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
   // everything (legacy pins folded in); afterwards the plan is minimal
   // (usually a single entry). Invisible keyed entries are carried untouched.
   //
-  // Dragging in RECENT mode also flips `sidebarSort` to 'manual': the gesture
+  // Reordering in RECENT mode also flips `sidebarSort` to 'manual': the gesture
   // IS the expression of manual intent, and asking the user to find a toggle
   // first (or silently discarding their drag) would both be worse. The switch
   // is seamless because `seqKeys` is the recent order they were looking at,
@@ -908,25 +909,19 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
     if (Object.keys(delta).length > 0) sync.applySettings(delta);
   }, []);
 
-  // Menu fallback (the only reorder path on coarse pointers): swap with the
-  // adjacent row in the full visible list. `index` is where the row was
-  // RENDERED when the menu opened — in recent mode the list can have
-  // re-sorted since (opening the menu moves the pointer out of the list and
-  // releases the hold), so the key is the truth and the index only a hint.
-  const moveRow = useCallback((key: string, index: number, dir: -1 | 1) => {
+  // The hold can release while a menu is open, so resolve the move from the
+  // current visible list by key at the time the action is selected.
+  const moveRow = useCallback((key: string, move: SidebarMove) => {
     const list = rowsRef.current;
-    if (!list) return;
-    const from = list[index]?.key === key ? index : list.findIndex((r) => r.key === key);
-    if (from < 0) return;
-    const j = from + dir;
-    if (j < 0 || j >= list.length) return;
-    const keys = list.map((r) => r.key);
-    [keys[from], keys[j]] = [keys[j], keys[from]];
-    commitSeq(keys, key);
-  }, [commitSeq]);
+    if (!canReorderRows || !list) return;
+    const from = list.findIndex((row) => row.key === key);
+    const target = sidebarMoveTarget(list, from, move);
+    if (target === null) return;
+    commitSeq(placeSidebarRow(list.map((row) => row.key), key, target), key);
+  }, [canReorderRows, commitSeq]);
 
   // Drag ANY row to ANY position (fine pointers only; coarse pointers use the
-  // row menu's move up/down instead). Pointer-event hand-rolled — same school
+  // row menu instead). Pointer-event hand-rolled — same school
   // as SidebarResizeHandle, no dnd dependency. While dragging, an accent
   // insertion line tracks the drop slot; the list stays put (insertion-line
   // model, no live reorder) and the settings write happens once, on drop.
@@ -940,7 +935,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
     // archived is a plain activity list. Dragging works in BOTH sort modes —
     // in recent mode the drop switches the mode (see commitSeq). Grouped-by-
     // tag disables dragging: the sequence is derived from tags (B-091).
-    if (!orderable || grouped) return;
+    if (!canReorderRows) return;
     if (typeof window.matchMedia === 'function' && !window.matchMedia('(pointer: fine)').matches) return;
     if ((e.target as HTMLElement).closest('.sb-row-menu')) return;
     const list = listRef.current;
@@ -949,11 +944,11 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
     const state = { active: false, lastY: startY, raf: 0, drop: null as number | null };
 
     // Recompute the drop index + insertion line from a pointer Y. Rows are
-    // measured from the live DOM ([data-dragkey], DOM order = display order);
+    // measured from the live DOM ([data-reorderable], DOM order = display order);
     // the dragged row itself doesn't count, so `drop` is the insertion index
     // over the OTHER rows.
     const update = (clientY: number) => {
-      const els = Array.from(list.querySelectorAll<HTMLElement>('[data-dragkey]'));
+      const els = Array.from(list.querySelectorAll<HTMLElement>('[data-reorderable]'));
       const others = els.filter((el) => el.dataset.dragkey !== key);
       let idx = 0;
       for (const el of others) {
@@ -1021,12 +1016,8 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
       // Final visible sequence = the other rows (live DOM order) with the
       // dragged row inserted at the drop index. commitSeq materializes /
       // plans the order keys and writes settings once.
-      const keys = Array.from(list.querySelectorAll<HTMLElement>('[data-dragkey]'))
-        .map((el) => el.dataset.dragkey!)
-        .filter((k) => k !== key);
-      const idx = Math.max(0, Math.min(keys.length, drop));
-      keys.splice(idx, 0, key);
-      commitSeq(keys, key);
+      const keys = Array.from(list.querySelectorAll<HTMLElement>('[data-reorderable]'), (el) => el.dataset.dragkey!);
+      if (keys.includes(key)) commitSeq(placeSidebarRow(keys, key, drop), key);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -1937,15 +1928,17 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
                     </div></div>;
                     const peekTipAnchor = !peekTipPlaced && r.kind === 'session' && !!r.session;
                     if (peekTipAnchor) peekTipPlaced = true;
+                    const reorderable = canReorderRows && i >= 0;
                     const restorePhase = r.session ? restoreStates[r.session.id]?.phase : undefined;
                     const sessionMachineId = r.session?.metadata?.machineId;
                     return (
                       <div
                         key={r.key}
                         data-dragkey={r.key}
+                        data-reorderable={reorderable ? '' : undefined}
                         className={`sb-drag-item${treeNode ? ' sb-tree-node' : ''}${dragKey === r.key ? ' is-drag' : ''}`}
                         {...treeNode}
-                        onPointerDown={(e) => onRowPointerDown(e, r.key)}
+                        onPointerDown={reorderable ? (e) => onRowPointerDown(e, r.key) : undefined}
                       >
                         <SidebarRow
                           row={r}
@@ -1978,8 +1971,8 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
                                 unreadTerminalIds.has(r.terminalId)),
                           })}
                           badge={cmdHeld && i >= 0 && i < 9 ? i + 1 : undefined}
-                          moveIndex={orderable && !grouped && !r.share ? i : undefined}
-                          canMoveDown={i >= 0 && i < displayRows.length - 1}
+                          canMoveUp={reorderable ? sidebarMoveTarget(displayRows, i, -1) !== null : undefined}
+                          canMoveDown={reorderable && sidebarMoveTarget(displayRows, i, 1) !== null}
                           onMove={moveRow}
                           onRenameRequest={openRename}
                           projects={projectsSnap}
@@ -2217,7 +2210,7 @@ const SidebarRow = memo(function SidebarRow({
   automationAttention,
   signal,
   badge,
-  moveIndex,
+  canMoveUp,
   canMoveDown,
   onMove,
   onRenameRequest,
@@ -2259,10 +2252,10 @@ const SidebarRow = memo(function SidebarRow({
    *  dot). Decided in the parent via rowSignalOf. */
   signal: RowSignal;
   badge?: number;
-  /** Adjacent swap in the visible list. Undefined in non-orderable views. */
-  moveIndex?: number;
+  /** Undefined in non-orderable views. */
+  canMoveUp?: boolean;
   canMoveDown: boolean;
-  onMove: (key: string, index: number, dir: -1 | 1) => void;
+  onMove: (key: string, move: SidebarMove) => void;
   onRenameRequest: (row: Row, focusTags?: boolean) => void;
   projects: ProjectsSnapshot;
   terminalProjects: boolean;
@@ -2332,7 +2325,16 @@ const SidebarRow = memo(function SidebarRow({
   const pickable = canPickRow(row);
   const pick = () => useSessionSelect.getState().toggle({ id: s!.id, title: row.title });
   // B-946: remember THIS row as the one the list comes back to (see listScrollMemory).
-  const open = () => {
+  const pressPoint = useRef<{ x: number; y: number } | null>(null);
+  const open = (event: React.MouseEvent<HTMLButtonElement>) => {
+    // The mouseup after selecting a title can also dispatch a button click.
+    const start = pressPoint.current;
+    pressPoint.current = null;
+    if (event.detail > 0 && start && (event.clientX !== start.x || event.clientY !== start.y)) {
+      const button = event.currentTarget;
+      const selection = button.ownerDocument.getSelection();
+      if (selection && !selection.isCollapsed && button.contains(selection.anchorNode)) return;
+    }
     if (selecting) { pick(); return; }
     rememberOpenedRow(row.key); navigate(row.href);
   };
@@ -2364,8 +2366,7 @@ const SidebarRow = memo(function SidebarRow({
     if (archived && selected) navigate(nextSessionPathAfterClose(row.session!.id));
   };
 
-  // B-619: a shared-with-me row has exactly one action — leave it. Rename,
-  // priority, archive and restore all write the OWNER's session.
+  // B-619: leaving is the only state-changing action on a shared-with-me row.
   const sharedMenuItems: MenuItemDef[] = row.share ? [{
     key: 'leave-shared',
     label: t('sidebar.sharedLeave'),
@@ -2394,7 +2395,8 @@ const SidebarRow = memo(function SidebarRow({
     : undefined;
   // Same gate as the session header ⋯ (terminals: rename / tags / priority / close as before).
   const avail = s ? sessionMenuAvailability(s, { running: execution === 'running' || execution === 'background', mirror: isMirrorSession(s) }) : null;
-  const menuItems = row.share ? [...sharedMenuItems, ...buildSessionMenu({ t, zh, onCopyLink: () => void copySessionLink(row.href, zh) })] : buildSessionMenu({
+  const onCopyTitle = () => void copySessionTitle(row.title, zh);
+  const menuItems = row.share ? [...sharedMenuItems, ...buildSessionMenu({ t, zh, onCopyTitle, onCopyLink: () => void copySessionLink(row.href, zh) })] : buildSessionMenu({
     t,
     zh,
     isTerminal,
@@ -2415,10 +2417,10 @@ const SidebarRow = memo(function SidebarRow({
         ? (level) => useTerminalSessions.getState().update(row.terminalId!, { tags: setPriorityLevel(row.tags, level) })
         : (level) => { void sessionUpdateTitleTags(s!.id, { tags: setPriorityLevel(s!.metadata?.tags, level) }).catch(() => {}); },
     },
+    onCopyTitle,
     onCopyLink: () => void copySessionLink(row.href, zh),
     restore: restorable ? { onSelect: onRestore, disabled: restoreBlockedOffline } : undefined,
-    // Full-list adjacent swap — the reorder path for coarse pointers (no touch drag).
-    reorder: moveIndex !== undefined ? { canUp: moveIndex > 0, canDown: canMoveDown, onMove: (dir) => onMove(row.key, moveIndex, dir) } : undefined,
+    reorder: canMoveUp === undefined ? undefined : { canUp: canMoveUp, canDown: canMoveDown, onMove: (move) => onMove(row.key, move) },
     // B-915 收尾 / 交接给… (same gate as the session header ⋯).
     onWrapup: !isTerminal && s && avail?.wrapup ? () => void startWrapup(s.id) : undefined,
     onHandoff: !isTerminal && s && avail?.wrapup ? () => openHandoffDialog(s.id) : undefined,
@@ -2507,6 +2509,7 @@ const SidebarRow = memo(function SidebarRow({
         title={`${row.title} · ${row.subtitle}`}
         aria-label={`${row.title} · ${row.subtitle}`}
         data-href={row.href}
+        onMouseDown={(event) => { pressPoint.current = { x: event.clientX, y: event.clientY }; }}
         onClick={open}
         aria-current={selected ? 'page' : undefined}
         aria-pressed={selecting ? picked : undefined}

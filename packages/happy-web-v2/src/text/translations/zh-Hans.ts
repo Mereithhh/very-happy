@@ -2664,6 +2664,7 @@ export const zhHans: TranslationStructure = {
         moveToTop: '移到顶部',
         moveUp: '上移',
         moveDown: '下移',
+        moveTop: '移到最上面',
         sortByRecent: '按最近活跃排序 · 点击改为手动排序',
         sortManual: '手动排序 · 点击改为按最近活跃排序',
         // B-947: the list order is fixed per page load; this re-sorts it once.
@@ -3916,6 +3917,10 @@ export const zhHans: TranslationStructure = {
                 summary: 'Claude 会话的模型列表里新增 Kimi K3.1 Pro 和 DeepSeek V4.1 Flash，不用再手动填自定义模型。',
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
+            },
+            dec03e: {
+                title: '触屏会话列表操作',
+                summary: '在不分组的会话列表中，用行菜单上移、下移或移到最上面，长按不再选字，复制会话名可用「复制标题」。',
             },
             dec03f: {
                 title: 'MCP 工具参数更易填写',

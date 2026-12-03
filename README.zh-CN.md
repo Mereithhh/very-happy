@@ -339,6 +339,7 @@ Agent Client Protocol 与同样缩写为 ACP 的旧 Agent Communication Protocol
 
 - 结构化 Claude 对话：工具调用、Diff、权限、用量、附件与恢复。
 - 真实 tmux 浏览器终端：重连、回滚记录、搜索、移动端输入、归档会话、文件访问与自动恢复。
+- 在不分组的侧栏列表，点行尾 ⋯ 或在触屏上长按，可在同一优先级内调整顺序，也可在行菜单中「复制标题」。
 - [项目](docs/projects.md)：侧栏按项目分组，项目里的会话开局就带共享说明和已做的决定，项目页一览各会话状态；`very-happy spawn --project`。
 - [产物](docs/artifacts.md)：agent 把 HTML、Markdown、SVG 或图片文件发布成账号里的页面（`artifact_publish` 或 `very-happy artifact publish`）；从聊天卡片、会话「产物」tab 或 `/artifacts` 在任何设备打开，保留最近 20 个版本，可建能撤销的公开链接；页面在沙箱里渲染，不能联网（CLI 0.2.235）。
 - 一个搜索入口（`Command/Ctrl+K`，`Command/Ctrl+Shift+F` 同一面板）：一处搜命令、标题、项目、标签和每台在线机器上的对话历史，点命中片段直接打开到那条消息。

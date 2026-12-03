@@ -23,6 +23,32 @@
  * unkeyed-on-top semantics.
  */
 import { orderKeyBetween } from '@/sync/boardTaskOps';
+import { priorityLevel } from '@/utils/tags';
+
+export type SidebarMove = -1 | 1 | 'top';
+
+/** Priority tags outrank manual order, so menu moves stay in the row's band. */
+export function sidebarMoveTarget(
+  rows: readonly { tags?: string[] }[],
+  from: number,
+  move: SidebarMove,
+): number | null {
+  const row = rows[from];
+  if (!row) return null;
+  const level = priorityLevel(row.tags);
+  const sameBand = (index: number) => rows[index] && priorityLevel(rows[index].tags) === level;
+  if (move !== 'top') return sameBand(from + move) ? from + move : null;
+  let target = from;
+  while (sameBand(target - 1)) target--;
+  return target === from ? null : target;
+}
+
+/** Both menu moves and drag drops insert at an index among the other rows. */
+export function placeSidebarRow(keys: readonly string[], key: string, index: number): string[] {
+  const sequence = keys.filter((candidate) => candidate !== key);
+  sequence.splice(Math.max(0, Math.min(sequence.length, index)), 0, key);
+  return sequence;
+}
 
 export interface SidebarOrderEntry {
   key: string;

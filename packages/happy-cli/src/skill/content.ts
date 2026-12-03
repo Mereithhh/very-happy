@@ -31,7 +31,7 @@ export const SKILL_AREAS: readonly SkillArea[] = [
         summary: 'start, message, read, stop, archive, fork or resume agent sessions; approve permission requests',
         body: () => `# Sessions
 
-An agent session is a Claude / Codex / pi / Gemini / OpenClaw process run by a machine's daemon and mirrored to the Web.
+An agent session is a Claude / Codex / pi / Gemini / OpenClaw process run by a machine's daemon and mirrored to the Web. In the ungrouped Web session list, open ⋯ or long-press the row on touch to reorder it within its priority level. The row menu also offers Copy title.
 
 ## CLI
 - \`very-happy spawn --dir <path> --prompt <text> [--agent claude|codex|pi] [--model <id>] [--permission-mode <m>] [--project <id>] [--json]\`: new session through this machine's daemon; \`--fork <sessionId>\` copies an existing one. For pi the model id is \`provider/id\` as \`pi --list-models\` on that machine prints it; the daemon publishes that table so the Web picker offers the models before a pi session exists.

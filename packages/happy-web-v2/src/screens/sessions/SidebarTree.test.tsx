@@ -48,6 +48,7 @@ const { storage } = await import('@/sync/storage');
 const { setLanguage } = await import('@/text');
 const { ThemeProvider } = await import('@/ui/theme');
 const { Sidebar } = await import('./Sidebar');
+const { planSidebarOrder } = await import('./sidebarOrder');
 const { COLLAPSED_GROUPS_STORAGE_KEY } = await import('./sidebarCollapsedGroups');
 const pristine = storage.getState();
 
@@ -312,6 +313,81 @@ describe('按标签 / 最近: conversation lists', () => {
     expect(list(el).querySelector('.sb-section-head')).toBeNull();
     expect(el.querySelector('.sb-lens-btn')!.textContent).toBe('最近');
     expect(chipOf(el, '后端-1 · 退款接口迁移')).toBe('Atlas 研发队');
+  });
+});
+
+describe('B-1024 / B-1025: sidebar row menu', () => {
+  const moveLabels = ['上移', '下移', '移到最上面'];
+  const rowKeys = (el: HTMLElement) =>
+    [...list(el).querySelectorAll<HTMLElement>('[data-reorderable]')].map((row) => row.dataset.dragkey!);
+
+  async function openMenu(el: HTMLElement, index: number) {
+    const trigger = list(el).querySelectorAll<HTMLButtonElement>('.sb-row-menu')[index]!;
+    await act(async () => trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    const entries = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(entries.some((item) => item.textContent?.trim() === '复制标题')).toBe(true);
+    return entries.filter((item) => moveLabels.includes(item.textContent?.trim() ?? ''));
+  }
+
+  it.each(['project', 'tag'] as const)('hides reorder actions in the %s grouping', async (lens) => {
+    const el = await mount('solo', lens);
+    expect(rowKeys(el)).toEqual([]);
+    expect(await openMenu(el, 0)).toEqual([]);
+  });
+
+  it.each([
+    { from: 0, disabled: ['上移', '下移', '移到最上面'] }, // Only P1 row.
+    { from: 1, disabled: ['上移', '移到最上面'] },
+    { from: 2, disabled: [] },
+    { from: 3, disabled: ['下移'] },
+  ])('disables only the unavailable moves for row $from', async ({ from, disabled }) => {
+    const el = await mount('solo', 'none');
+    expect(rowKeys(el)).toHaveLength(4);
+    const items = await openMenu(el, from);
+    expect(items.map((item) => item.textContent?.trim())).toEqual(moveLabels);
+    expect(items.filter((item) => item.hasAttribute('data-disabled')).map((item) => item.textContent?.trim())).toEqual(disabled);
+  });
+
+  it('finishing a pointer text selection preserves the selection and leaves the list open', async () => {
+    let router!: ReturnType<typeof createMemoryRouter>;
+    const el = await mount('solo', 'none', '/', 'ready', (value) => { router = value; });
+    const button = list(el).querySelector<HTMLButtonElement>('button.sb-row-main')!;
+    const title = button.querySelector('.sb-row-title')!;
+    const selection = document.getSelection()!;
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const click = (startX: number, endX: number) => act(async () => {
+      button.dispatchEvent(new MouseEvent('mousedown', { clientX: startX, bubbles: true }));
+      button.dispatchEvent(new MouseEvent('click', { detail: 1, clientX: endX, bubbles: true }));
+    });
+
+    await click(25, 85);
+    expect(selection.toString()).toBe(title.textContent);
+    expect(router.state.location.pathname).toBe('/');
+    await click(50, 50);
+    expect(router.state.location.pathname).toBe(button.dataset.href);
+    selection.removeAllRanges();
+  });
+
+  it.each([
+    { label: '上移', from: 2, drop: 1 },
+    { label: '下移', from: 1, drop: 2 },
+    { label: '移到最上面', from: 3, drop: 1 },
+  ])('$label writes the same manual order as dropping at index $drop', async ({ label, from, drop }) => {
+    const el = await mount('solo', 'none');
+    const before = rowKeys(el);
+    const key = before[from];
+    const afterDrop = before.filter((other) => other !== key);
+    afterDrop.splice(drop, 0, key);
+    const expected = planSidebarOrder([], afterDrop, key);
+
+    const item = (await openMenu(el, from)).find((entry) => entry.textContent?.trim() === label)!;
+    await act(async () => item.click());
+
+    expect(storage.getState().settings.sidebarOrder).toEqual(expected);
+    expect(rowKeys(el)).toEqual(afterDrop);
   });
 });
 
