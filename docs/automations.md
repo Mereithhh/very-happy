@@ -130,6 +130,12 @@ only fills the main agent's box for you to send. Wrap-up asks for one checklist 
 (`wrapup_suggest`), the same card the evening wrap-up posts: nothing is wrapped up
 until you tick it there.
 
+Picking works like a desktop file list: ⌘/Ctrl+click a session starts multi-select
+with the open session and that one, Shift+click picks every row in between, and
+⌘/Ctrl+A (or **All** in the bar) picks every visible session. The bar also has
+**Move to project…** for the whole selection (up to 200; the two main-agent actions
+take at most 20).
+
 **Failed automations and the main agent.** The main agent's machine wakes it for a failing
 automation once per *fault*, not per run: a streak of consecutive failures of one automation
 with the same kind of error (upstream transient — 429 / 529 / overloaded / timeout; sign-in;

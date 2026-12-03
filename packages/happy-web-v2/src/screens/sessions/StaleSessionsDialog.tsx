@@ -58,6 +58,7 @@ function StaleSessionsDialogBody({ onClose }: { onClose: () => void }) {
     }), [machines, sessions, restartStates, leaseBump]);
     const [choices, setChoices] = useState<Record<string, boolean>>({});
     const [running, setRunning] = useState(false);
+    const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
     const [skipped, setSkipped] = useState<Record<string, StaleSessionSkip>>({});
     const byId = new Map(sessions.map((s) => [s.id, s]));
     const selected = new Set(groups.flatMap((g) => g.entries.filter((e) => choices[e.id] ?? e.defaultSelected).map((e) => e.id)));
@@ -71,7 +72,7 @@ function StaleSessionsDialogBody({ onClose }: { onClose: () => void }) {
         if (!ok) return;
         setRunning(true);
         try {
-            const outcomes = await restartIdleStaleSessions(ids);
+            const outcomes = await restartIdleStaleSessions(ids, { onProgress: (done, total) => setProgress({ done, total }) });
             const restarted = outcomes.filter((o) => o.result === 'restarted').length;
             const nowSkipped = Object.fromEntries(outcomes.flatMap((o) => o.result === 'skipped' ? [[o.id, o.reason]] : []));
             const failed = outcomes.filter((o) => o.result === 'failed').length;
@@ -80,6 +81,7 @@ function StaleSessionsDialogBody({ onClose }: { onClose: () => void }) {
             if (failed > 0) toast.error(summary); else toast.success(summary);
         } finally {
             setRunning(false);
+            setProgress(null);
         }
     };
 
@@ -124,8 +126,8 @@ function StaleSessionsDialogBody({ onClose }: { onClose: () => void }) {
                 <p className="pj-muted mtp-note">{t('staleSessions.footer')}</p>
                 <div className="ns-actions vh-dialog-foot">
                     <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
-                    <Button variant="primary" loading={running} disabled={ids.length === 0 || running} onClick={() => void run()}>
-                        {t('staleSessions.restartIdle', { count: ids.length })}
+                    <Button variant="primary" loading={running && !progress} disabled={ids.length === 0 || running} onClick={() => void run()}>
+                        {progress ? t('staleSessions.progress', progress) : t('staleSessions.restartIdle', { count: ids.length })}
                     </Button>
                 </div>
             </div>

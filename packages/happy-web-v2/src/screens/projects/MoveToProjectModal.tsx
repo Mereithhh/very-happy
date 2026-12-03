@@ -1,11 +1,11 @@
 import { reportProjectUx } from '@/sync/projectUx';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Checkbox } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
 import { applyLocalMembership, projectsApi, refreshProjects, useProjects } from '@/sync/projects';
 import { useTerminalSessions } from '@/sync/terminalSessions';
 import { toast } from '@/ui/Toast';
-import { planMove, tagQuickPicks } from './moveToProject';
+import { planMove, shiftRange, tagQuickPicks } from './moveToProject';
 import { ProjectPicker } from './ProjectPicker';
 import { DialogHead } from '@/ui/DialogHead';
 import '@/screens/sessions/newsession.css';
@@ -17,21 +17,31 @@ import { DialogBackdrop } from '@/ui/DialogBackdrop';
  * from the same group in one go (multi-select). Moving is the only way a
  * session changes project — dragging never does (spec §6.1).
  */
-export function MoveToProjectModal({ initialSessionId, candidates, onClose }: {
+export function MoveToProjectModal({ initialSessionId, candidates, initialSelected, onMoved, onClose }: {
   initialSessionId: string;
   /** Sessions shown as extra checkboxes (same sidebar group), with titles (and tags for 「选中 #tag」). */
   candidates: { sessionId: string; title: string; tags?: string[] }[];
+  /** B-1027: pre-checked sessions (the sidebar 多选 bar hands over everything it picked). Default: just the initial one. */
+  initialSelected?: string[];
+  /** Called after a successful move, before onClose. */
+  onMoved?: () => void;
   onClose: () => void;
 }) {
   const zh = useTranslation().lang.startsWith('zh');
-  const initialTitle = candidates.find((c) => c.sessionId === initialSessionId)?.title;
+  const initialIds = initialSelected?.length ? initialSelected : [initialSessionId];
+  const initialTitle = initialIds.length > 1
+    ? (zh ? `${initialIds.length} 个会话` : `${initialIds.length} sessions`)
+    : candidates.find((c) => c.sessionId === initialSessionId)?.title;
   const snap = useProjects();
   const projects = snap.projects.filter((p) => !p.archivedAt);
   const currentMember = snap.members.find((m) => m.sessionId === initialSessionId);
   const current = currentMember?.projectId ?? '';
   const viaTeam = currentMember?.via === 'team';
   const [target, setTarget] = useState<string>(current);
-  const [selected, setSelected] = useState<Set<string>>(() => new Set([initialSessionId]));
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(initialIds));
+  // B-1027: Shift+click a checkbox ticks (or unticks) the whole run from the last one clicked.
+  const anchor = useRef<string | null>(initialSessionId);
+  const shiftHeld = useRef(false);
   const [busy, setBusy] = useState(false);
   // initial focus on the project picker trigger (the old field was autoFocus)
   useEffect(() => { document.getElementById('mtp-project')?.focus(); }, []);
@@ -40,7 +50,11 @@ export function MoveToProjectModal({ initialSessionId, candidates, onClose }: {
   const allSelected = allIds.length > 0 && allIds.every((id) => selected.has(id));
   const quickPicks = tagQuickPicks(candidates);
   const selectMany = (ids: string[]) => setSelected((prev) => new Set([...prev, ...ids]));
-  const toggle = (id: string) => setSelected((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  const toggle = (id: string, checked: boolean) => {
+    const run = shiftHeld.current ? shiftRange(allIds, anchor.current, id) : [id];
+    anchor.current = id;
+    setSelected((prev) => { const next = new Set(prev); for (const x of run) { if (checked) next.add(x); else next.delete(x); } return next; });
+  };
   const apply = async () => {
     const plan = planMove([...selected], target || null, snap.members);
     setBusy(true);
@@ -48,6 +62,7 @@ export function MoveToProjectModal({ initialSessionId, candidates, onClose }: {
       if (plan.add) await projectsApi.addMembers(plan.add.projectId, plan.add.sessionIds);
       for (const r of plan.remove) await projectsApi.removeMember(r.projectId, r.sessionId);
       applyLocalMembership(target || null, [...selected]);
+      onMoved?.();
       // B-651 ①: a move is a dispatch decision too (entry 'move').
       for (let i = 0; i < selected.size; i++) reportProjectUx({ kind: 'dispatch', entry: 'move', inProject: !!target });
       onClose();
@@ -80,9 +95,13 @@ export function MoveToProjectModal({ initialSessionId, candidates, onClose }: {
                 </Button>
               ))}
             </div>
-            <div className="mtp-list">
+            <div
+              className="mtp-list"
+              onPointerDownCapture={(e) => { shiftHeld.current = e.shiftKey; }}
+              onKeyDownCapture={(e) => { shiftHeld.current = e.shiftKey; }}
+            >
               {candidates.map((c) => (
-                <Checkbox key={c.sessionId} className="mtp-item" checked={selected.has(c.sessionId)} onCheckedChange={() => toggle(c.sessionId)}>
+                <Checkbox key={c.sessionId} className="mtp-item" checked={selected.has(c.sessionId)} onCheckedChange={(checked) => toggle(c.sessionId, checked)}>
                   {c.title}
                 </Checkbox>
               ))}

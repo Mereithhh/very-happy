@@ -3942,6 +3942,13 @@ export const zhHans: TranslationStructure = {
                 title: '下拉重连',
                 summary: '从会话列表顶部或会话页头下拉即可重连并补同步，无需刷新页面。',
             },
+            dec03g: {
+                title: 'Shift 连选会话、多选后移到项目、升级旧版会话更快',
+                summary: '会话列表多选像桌面文件列表一样用，选中的会话可以直接移到项目；升级旧版会话改为同时重启多个。',
+                select: '会话列表里 ⌘/Ctrl+点击开始多选，Shift+点击选中中间一整段，⌘/Ctrl+A 或「全选」选中所有可见会话。「移到项目…」的列表里也能 Shift 连选。',
+                move: '多选栏在「让主 agent 总结 / 交给主 agent 收尾」旁边加了「移到项目…」，选中的会话全部预先勾好。',
+                upgrade: '「升级旧版会话…」改为同时重启 4 个，不再一个个排队，按钮上显示进度。',
+            },
             dec03a: {
                 title: '一键升级旧版会话、手动改的标题不再被改、批量移到项目',
                 summary: '针对会话很多时的三处改进：一个对话框升级所有空闲的旧版会话；手动改的会话名不再被 agent 改掉；「移到项目…」可以整批选中。',
@@ -7679,6 +7686,7 @@ export const zhHans: TranslationStructure = {
         allTitle: '升级旧版会话',
         allDescription: '所有机器上，仍在跑旧版 CLI 的在线会话。',
         allEmpty: '在线会话都已是所在机器的当前版本。',
+        progress: ({ done, total }: { done: number; total: number }) => `正在重启… ${done}/${total}`,
         done: ({ restarted, skipped, failed }: { restarted: number; skipped: number; failed: number }) =>
             [`已重启 ${restarted} 个`, skipped ? `跳过 ${skipped} 个` : '', failed ? `失败 ${failed} 个` : ''].filter(Boolean).join(' · '),
     },

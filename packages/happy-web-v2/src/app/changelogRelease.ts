@@ -158,6 +158,14 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-03-multi-select-move',
+    date: '2026-12-03',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec03g.title',
+    summaryKey: 'changelog.releases.dec03g.summary',
+    itemKeys: ['changelog.releases.dec03g.select', 'changelog.releases.dec03g.move', 'changelog.releases.dec03g.upgrade'],
+  },
+  {
     id: '2026-12-03-sidebar-touch-menu',
     date: '2026-12-03',
     buildVersion: __APP_VERSION__,

@@ -44,7 +44,8 @@ it('lists stale sessions across machines and restarts the idle ones with one but
     const run = [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'staleSessions.restartIdle:2')!;
     await act(async () => { run.click(); });
     expect(mock.confirm).toHaveBeenCalledOnce();
-    expect(mock.restart).toHaveBeenCalledExactlyOnceWith(['b', 'a']);
+    expect(mock.restart).toHaveBeenCalledOnce();
+    expect(mock.restart.mock.calls[0][0]).toEqual(['b', 'a']);
 });
 
 it('says so when nothing is stale', () => {
