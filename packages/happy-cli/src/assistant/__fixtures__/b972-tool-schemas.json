@@ -2456,17 +2456,6 @@
   "team_delegate": {
    "type": "object",
    "properties": {
-    "requestId": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 128,
-     "description": "Unique operation ID. Reuse the same ID and arguments after an uncertain response."
-    },
-    "goal": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 32000
-    },
     "acceptance": {
      "minItems": 1,
      "maxItems": 32,
@@ -2476,38 +2465,6 @@
       "minLength": 1,
       "maxLength": 32000
      }
-    },
-    "parentTaskId": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 128
-    },
-    "assigneeBotId": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 128
-    },
-    "botName": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 128
-    },
-    "directory": {
-     "type": "string",
-     "minLength": 1
-    },
-    "assistant": {
-     "type": "string",
-     "enum": [
-      "claude",
-      "codex",
-      "pi-acp"
-     ]
-    },
-    "model": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 256
     },
     "agentProfile": {
      "description": "Account a member spawns on (id from `very-happy account list`; null = machine login; omit = team default). Unusable → the launch is refused, never the machine login.",
@@ -2535,6 +2492,82 @@
       }
      ]
     },
+    "assigneeBotId": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "assistant": {
+     "type": "string",
+     "enum": [
+      "claude",
+      "codex",
+      "pi-acp"
+     ]
+    },
+    "baseBranch": {
+     "description": "Base branch/ref to branch the new worktree from",
+     "maxLength": 200,
+     "minLength": 1,
+     "type": "string"
+    },
+    "botName": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "directory": {
+     "type": "string",
+     "minLength": 1
+    },
+    "effort": {
+     "description": "Reasoning / thinking effort level for the worker",
+     "enum": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "ultra"
+     ],
+     "type": "string"
+    },
+    "goal": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 32000
+    },
+    "model": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 256
+    },
+    "parentTaskId": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "permissionMode": {
+     "description": "Permission mode for the worker (bypassPermissions/yolo requires team bypass or owner)",
+     "enum": [
+      "default",
+      "acceptEdits",
+      "plan",
+      "auto",
+      "dontAsk",
+      "bypassPermissions",
+      "read-only",
+      "safe-yolo",
+      "yolo"
+     ],
+     "type": "string"
+    },
+    "requestId": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128,
+     "description": "Unique operation ID. Reuse the same ID and arguments after an uncertain response."
+    },
     "risk": {
      "type": "string",
      "enum": [
@@ -2543,6 +2576,14 @@
       "production"
      ],
      "description": "Required. none = stays inside Very Happy / this machine; external = the result is sent or published where other people see it (messages, mail, comments, PRs, pushes, shares); production = writes production data or infrastructure. Non-none goes to the owner's decision board first."
+    },
+    "worktreeMode": {
+     "description": "Worktree isolation: \"new\" (default isolated worktree) or \"none\" (run directly in directory)",
+     "enum": [
+      "new",
+      "none"
+     ],
+     "type": "string"
     }
    },
    "required": [
@@ -4621,17 +4662,6 @@
   "team_delegate": {
    "type": "object",
    "properties": {
-    "requestId": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 128,
-     "description": "Unique operation ID. Reuse the same ID and arguments after an uncertain response."
-    },
-    "goal": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 32000
-    },
     "acceptance": {
      "minItems": 1,
      "maxItems": 32,
@@ -4641,38 +4671,6 @@
       "minLength": 1,
       "maxLength": 32000
      }
-    },
-    "parentTaskId": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 128
-    },
-    "assigneeBotId": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 128
-    },
-    "botName": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 128
-    },
-    "directory": {
-     "type": "string",
-     "minLength": 1
-    },
-    "assistant": {
-     "type": "string",
-     "enum": [
-      "claude",
-      "codex",
-      "pi-acp"
-     ]
-    },
-    "model": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 256
     },
     "agentProfile": {
      "description": "Account a member spawns on (id from `very-happy account list`; null = machine login; omit = team default). Unusable → the launch is refused, never the machine login.",
@@ -4699,6 +4697,90 @@
        "type": "null"
       }
      ]
+    },
+    "assigneeBotId": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "assistant": {
+     "type": "string",
+     "enum": [
+      "claude",
+      "codex",
+      "pi-acp"
+     ]
+    },
+    "baseBranch": {
+     "description": "Base branch/ref to branch the new worktree from",
+     "maxLength": 200,
+     "minLength": 1,
+     "type": "string"
+    },
+    "botName": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "directory": {
+     "type": "string",
+     "minLength": 1
+    },
+    "effort": {
+     "description": "Reasoning / thinking effort level for the worker",
+     "enum": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "ultra"
+     ],
+     "type": "string"
+    },
+    "goal": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 32000
+    },
+    "model": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 256
+    },
+    "parentTaskId": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "permissionMode": {
+     "description": "Permission mode for the worker (bypassPermissions/yolo requires team bypass or owner)",
+     "enum": [
+      "default",
+      "acceptEdits",
+      "plan",
+      "auto",
+      "dontAsk",
+      "bypassPermissions",
+      "read-only",
+      "safe-yolo",
+      "yolo"
+     ],
+     "type": "string"
+    },
+    "requestId": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128,
+     "description": "Unique operation ID. Reuse the same ID and arguments after an uncertain response."
+    },
+    "worktreeMode": {
+     "description": "Worktree isolation: \"new\" (default isolated worktree) or \"none\" (run directly in directory)",
+     "enum": [
+      "new",
+      "none"
+     ],
+     "type": "string"
     }
    },
    "required": [

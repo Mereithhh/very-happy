@@ -85,7 +85,7 @@ export async function resolveTeamWorktreeBase(repository: string, log: (line: st
     return reason ? { commit, ref: `${remote}/${branch}`, source: 'cached', reason } : { commit, ref: `${remote}/${branch}`, source: 'fetched' };
 }
 
-export async function prepareTeamWorktree(home: string, repository: string, id: string, origin: 'teams' | 'automation' = 'teams', log?: (line: string) => void): Promise<{ directory: string; repository: string; branch: string }> {
+export async function prepareTeamWorktree(home: string, repository: string, id: string, origin: 'teams' | 'automation' = 'teams', log?: (line: string) => void, baseBranch?: string): Promise<{ directory: string; repository: string; branch: string }> {
     // Resolve on the execution machine, never relative to the daemon's private home.
     repository = expandHome(repository);
     if (!isAbsolute(repository) || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new Error('A team task requires an absolute repository path and valid operation id');
@@ -101,9 +101,14 @@ export async function prepareTeamWorktree(home: string, repository: string, id: 
         const expected = await git(repository, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
         if (resolve(common) !== resolve(expected)) throw new Error('Team worktree belongs to another repository');
     } else {
-        // B-912: members start from the fresh remote default branch; automations keep the checkout's HEAD.
+        // B-912 / B-1018: honor explicit baseBranch when specified, else fresh remote default branch (teams) or HEAD (automations).
         // A commit id (not `origin/main`) so the new branch gets no upstream that a bare `git push` could hit.
-        const base = origin === 'teams' ? (await resolveTeamWorktreeBase(repository, log)).commit : 'HEAD';
+        let base: string;
+        if (baseBranch && !baseBranch.startsWith('-')) {
+            base = await git(repository, ['rev-parse', '--verify', '--quiet', `${baseBranch}^{commit}`]);
+        } else {
+            base = origin === 'teams' ? (await resolveTeamWorktreeBase(repository, log)).commit : 'HEAD';
+        }
         await git(repository, ['worktree', 'add', '-b', branch, directory, base]);
         // Fresh worktree only (a reused one was initialized when it was created). Never throws.
         await initializeOwnedWorktree({ source: repository, worktree: directory, branch, origin });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolve } from 'node:path';
-import { resolveSessionWorktree } from './sessionWorktree';
+import { resolveSessionWorktree, extractNativeWorktreeTransition } from './sessionWorktree';
 
 function fakeFs(files: Record<string, string>, dirs: string[]) {
     const norm = (p: string) => resolve(p);
@@ -27,5 +27,21 @@ describe('B-586 session worktree metadata', () => {
         expect(resolveSessionWorktree('/r/sub', fakeFs({}, ['/r/.git']))).toBeNull();
         expect(resolveSessionWorktree('/r/mod', fakeFs({ [resolve('/r/mod/.git')]: 'gitdir: ../.git/modules/mod' }, []))).toBeNull();
         expect(resolveSessionWorktree('/tmp/none', fakeFs({}, []))).toBeNull();
+    });
+
+    it('B-1018: extracts EnterWorktree and ExitWorktree transitions from tool results and inputs', () => {
+        expect(extractNativeWorktreeTransition('EnterWorktree', {}, 'Created worktree at /repo.worktrees/feat-a')).toEqual({
+            action: 'enter',
+            path: '/repo.worktrees/feat-a',
+        });
+        expect(extractNativeWorktreeTransition('EnterWorktree', {}, JSON.stringify({ worktreePath: '/repo.worktrees/feat-b' }))).toEqual({
+            action: 'enter',
+            path: '/repo.worktrees/feat-b',
+        });
+        expect(extractNativeWorktreeTransition('ExitWorktree', {}, 'Returned to /repo')).toEqual({
+            action: 'exit',
+            path: '/repo',
+        });
+        expect(extractNativeWorktreeTransition('Bash', { command: 'pwd' }, '/repo')).toBeNull();
     });
 });

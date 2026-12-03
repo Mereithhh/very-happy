@@ -177,6 +177,56 @@ describe.skipIf(process.platform === 'win32')('B-585/B-586 worktree service', ()
         const next = new WorktreeService({ home, machineId: 'm1' });
         expect(['interrupted']).toContain(next.store.get(location)!.setup.state);
     });
+
+    it('B-1018: waitForSetup awaits an approved setup script before returning from create', async () => {
+        writeConfig({ setup: 'echo ready > ready.txt' });
+        const svc = service();
+        const loc1 = join(base, 'wt-w1');
+        await svc.create({ path: repo, branch: 'w1', baseRef: 'main', location: loc1 });
+        svc.approve(loc1, (svc.status(loc1) as { pending: { hash: string } }).pending.hash);
+        await waitFor(() => svc.store.get(loc1)!.setup.state, (s) => s !== 'running');
+
+        const loc2 = join(base, 'wt-w2');
+        const created = await svc.create({ path: repo, branch: 'w2', baseRef: 'main', location: loc2, waitForSetup: true });
+        expect(created.init.setup.state).toBe('succeeded');
+        expect(existsSync(join(loc2, 'ready.txt'))).toBe(true);
+    });
+
+    it('B-1018: merge and rebase work on clean tracked worktrees and abort cleanly on conflict', async () => {
+        git(repo, ['config', 'user.name', 'wt']);
+        git(repo, ['config', 'user.email', 'wt@example.invalid']);
+        const svc = service();
+        const loc = join(base, 'wt-m');
+        await svc.create({ path: repo, branch: 'feat-merge', baseRef: 'main', location: loc });
+        writeFileSync(join(loc, 'feature.txt'), 'hello\n');
+        git(loc, ['add', 'feature.txt']);
+        git(loc, ['commit', '-m', 'add feature']);
+
+        // Advance main on a disjoint file so rebase has work to do
+        writeFileSync(join(repo, 'main.txt'), 'main\n');
+        git(repo, ['add', 'main.txt']);
+        git(repo, ['commit', '-m', 'main change']);
+
+        const rebased = await svc.rebase(loc, 'main');
+        expect(rebased).toMatchObject({ rebased: true, branch: 'feat-merge', ontoRef: 'main' });
+        expect(existsSync(join(loc, 'main.txt'))).toBe(true);
+
+        const merged = await svc.merge(loc, 'main');
+        expect(merged).toMatchObject({ merged: true, sourceBranch: 'feat-merge', targetBranch: 'main' });
+        expect(existsSync(join(repo, 'feature.txt'))).toBe(true);
+
+        // Conflict case: dirty or conflicting edits abort cleanly
+        const conflictLoc = join(base, 'wt-c');
+        await svc.create({ path: repo, branch: 'feat-conflict', baseRef: 'main', location: conflictLoc });
+        writeFileSync(join(conflictLoc, 'README.md'), 'branch version\n');
+        git(conflictLoc, ['commit', '-am', 'branch readme']);
+        writeFileSync(join(repo, 'README.md'), 'main version\n');
+        git(repo, ['commit', '-am', 'main readme']);
+
+        await expect(svc.merge(conflictLoc, 'main')).rejects.toThrow('merge-conflict');
+        // Repo should be clean (merge aborted)
+        expect(git(repo, ['status', '--porcelain']).trim()).toBe('');
+    });
 });
 
 describe('porcelain helpers', () => {

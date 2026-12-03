@@ -19,6 +19,8 @@ export const WORKTREE_RPC_METHODS = [
     'worktree-setup-log',
     'worktree-inspect',
     'worktree-remove',
+    'worktree-merge',
+    'worktree-rebase',
 ] as const;
 
 /** Machine-metadata capability the web gates the feature on. */
@@ -31,7 +33,7 @@ export function registerWorktreeHandlers(rpc: RpcHandlerManager, service: Worktr
     rpc.registerHandler('worktree-info', async (params: unknown) => service.info(obj(params).path as string));
     rpc.registerHandler('worktree-create', async (params: unknown) => {
         const p = obj(params);
-        return service.create({ path: p.path, branch: p.branch, baseRef: p.baseRef, location: p.location });
+        return service.create({ path: p.path, branch: p.branch, baseRef: p.baseRef, location: p.location, waitForSetup: p.waitForSetup });
     });
     rpc.registerHandler('worktree-setup-status', async (params: unknown) => service.status(obj(params).path));
     rpc.registerHandler('worktree-setup-approve', async (params: unknown) => service.approve(obj(params).path, obj(params).hash));
@@ -39,4 +41,12 @@ export function registerWorktreeHandlers(rpc: RpcHandlerManager, service: Worktr
     rpc.registerHandler('worktree-setup-log', async (params: unknown) => service.log(obj(params).path, obj(params).offset));
     rpc.registerHandler('worktree-inspect', async (params: unknown) => service.inspect(obj(params).path));
     rpc.registerHandler('worktree-remove', async (params: unknown) => service.remove(obj(params).path, obj(params).discardChanges, obj(params).expectedFingerprint));
+    rpc.registerHandler('worktree-merge', async (params: unknown) => {
+        const p = obj(params);
+        return service.merge(p.path, p.targetBranch, { squash: p.squash, noFastForward: p.noFastForward });
+    });
+    rpc.registerHandler('worktree-rebase', async (params: unknown) => {
+        const p = obj(params);
+        return service.rebase(p.path, p.ontoRef);
+    });
 }

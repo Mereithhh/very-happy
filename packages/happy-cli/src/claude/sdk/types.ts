@@ -47,7 +47,7 @@ export interface QueryOptions {
     hooks?: import('@anthropic-ai/claude-agent-sdk').Options['hooks']
     maxTurns?: number
     mcpServers?: Record<string, unknown>
-    permissionMode?: 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan'
+    permissionMode?: 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan' | 'auto' | 'dontAsk'
     allowDangerouslySkipPermissions?: boolean
     continue?: boolean
     resume?: string
@@ -60,6 +60,28 @@ export interface QueryOptions {
     supportedDialogKinds?: string[]
     /** Path to a settings JSON file to pass to Claude via --settings */
     settingsPath?: string
+    /** B-1015: Optional path to host Claude Code binary (omit = SDK bundled binary). */
+    pathToClaudeCodeExecutable?: string
+    /** B-1015: Custom main agent name (--agent). */
+    agent?: string
+    /** B-1015: Programmatic custom subagents (--agents). */
+    agents?: import('@anthropic-ai/claude-agent-sdk').Options['agents']
+    /** B-1015: Session-scoped plugins (--plugin-dir). */
+    plugins?: import('@anthropic-ai/claude-agent-sdk').Options['plugins']
+    /** B-1015: Native SDK sandbox settings (replaces fake-sandbox bypassPermissions in Remote). */
+    sandbox?: import('@anthropic-ai/claude-agent-sdk').Options['sandbox']
+    /** B-1015: Beta headers (--betas). */
+    betas?: import('@anthropic-ai/claude-agent-sdk').Options['betas']
+    /** B-1015: Thinking config (adaptive / enabled / disabled). */
+    thinking?: import('@anthropic-ai/claude-agent-sdk').Options['thinking']
+    maxThinkingTokens?: number
+    maxBudgetUsd?: number
+    /** B-1015: Periodic AI progress summaries for running subagents (default true). */
+    agentProgressSummaries?: boolean
+    /** B-1015: Emit hook lifecycle events (hook_started / hook_progress / hook_response). */
+    includeHookEvents?: boolean
+    /** B-1015: Extra CLI flags merged with replay-user-messages (e.g. chrome, worktree). */
+    extraArgs?: Record<string, string | null>
     /**
      * Effort level passed straight through to the Claude Agent SDK option
      * of the same name — controls how much thinking/reasoning Claude

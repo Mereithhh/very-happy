@@ -42,10 +42,10 @@ export function readPiModelTable(daemon: unknown, now = Date.now()): PiModelTabl
 }
 
 /**
- * The thinking levels pi-acp 0.0.33 accepts (`isThinkingLevel`): one set for
- * every model; pi applies it only to a model that reasons.
+ * The thinking levels pi accepts (native `pi --mode rpc` supports `max` too;
+ * pi applies it only to a model that reasons).
  */
-export const PI_THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
+export const PI_THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 /** Marker on a machine-reported catalog (not a session field): which source filled it. */
 export type PiMachineCatalog = Pick<Metadata, 'flavor' | 'machineId' | 'models' | 'thoughtLevels'> & { piModelSource: PiModelSource };

@@ -21,20 +21,12 @@ import {
     type SessionAccountsFile,
 } from './store';
 
-/** Credentials / routing a bound session must not inherit from the daemon env. */
-export const ACCOUNT_STRIPPED_ENV_KEYS = [
+/** Credentials and endpoint routing a bound session must never inherit from the daemon env. */
+export const ACCOUNT_CREDENTIAL_STRIPPED_ENV_KEYS = [
     'ANTHROPIC_API_KEY',
     'ANTHROPIC_AUTH_TOKEN',
     'ANTHROPIC_BASE_URL',
     'ANTHROPIC_CUSTOM_HEADERS',
-    'ANTHROPIC_MODEL',
-    'ANTHROPIC_DEFAULT_OPUS_MODEL',
-    'ANTHROPIC_DEFAULT_SONNET_MODEL',
-    'ANTHROPIC_DEFAULT_HAIKU_MODEL',
-    'ANTHROPIC_SMALL_FAST_MODEL',
-    'CLAUDE_CODE_SUBAGENT_MODEL',
-    'CLAUDE_CODE_NO_MODEL_FALLBACK',
-    'CLAUDE_CODE_MAX_CONTEXT_TOKENS',
     'CLAUDE_CODE_OAUTH_TOKEN',
     'CLAUDE_CODE_OAUTH_REFRESH_TOKEN',
     'CLAUDE_CODE_OAUTH_SCOPES',
@@ -43,6 +35,19 @@ export const ACCOUNT_STRIPPED_ENV_KEYS = [
     'CLAUDE_CODE_USE_BEDROCK',
     'CLAUDE_CODE_USE_VERTEX',
     'CLAUDE_CODE_USE_FOUNDRY',
+] as const;
+
+/** Credentials / routing / model slots a bound session must not inherit from the daemon env. */
+export const ACCOUNT_STRIPPED_ENV_KEYS = [
+    ...ACCOUNT_CREDENTIAL_STRIPPED_ENV_KEYS,
+    'ANTHROPIC_MODEL',
+    'ANTHROPIC_DEFAULT_OPUS_MODEL',
+    'ANTHROPIC_DEFAULT_SONNET_MODEL',
+    'ANTHROPIC_DEFAULT_HAIKU_MODEL',
+    'ANTHROPIC_SMALL_FAST_MODEL',
+    'CLAUDE_CODE_SUBAGENT_MODEL',
+    'CLAUDE_CODE_NO_MODEL_FALLBACK',
+    'CLAUDE_CODE_MAX_CONTEXT_TOKENS',
 ] as const;
 
 /**
@@ -109,11 +114,42 @@ export function buildApiKeyHelper(nodePath: string, keyPath: string): string {
     return `"${nodePath}" -e "process.stdout.write(require('fs').readFileSync(process.argv[1],'utf8').trim())" "${keyPath}"`;
 }
 
-/** Pure: model slots for an API account (B-794/B-794b semantics, no credential). */
+/** Pure: map explicit per-slot model overrides to Claude Code env vars (B-1015). */
+export function buildClaudeModelSlotEnv(slots: AccountRecord['modelSlots']): Record<string, string> {
+    if (!slots) return {};
+    const out: Record<string, string> = {};
+    if (slots.opus) out.ANTHROPIC_DEFAULT_OPUS_MODEL = slots.opus;
+    if (slots.sonnet) out.ANTHROPIC_DEFAULT_SONNET_MODEL = slots.sonnet;
+    if (slots.haiku) out.ANTHROPIC_DEFAULT_HAIKU_MODEL = slots.haiku;
+    if (slots.smallFast) out.ANTHROPIC_SMALL_FAST_MODEL = slots.smallFast;
+    if (slots.subagent) out.CLAUDE_CODE_SUBAGENT_MODEL = slots.subagent;
+    return out;
+}
+
+/**
+ * Pure: model slots for an API account (B-794/B-794b single-model default + B-1015 multi-model pairing).
+ *
+ * When `record.modelSlots` is configured or `record.unpinModels` is true, we do NOT
+ * force all 6 slots to one model or disable fallback (unless `allowModelFallback === false`).
+ * Legacy single-model custom endpoints keep exact B-794 pinning so unknown Haiku IDs never 404.
+ */
 export function buildApiModelEnv(record: AccountRecord, model: string | undefined): Record<string, string> {
     const env: Record<string, string> = { ANTHROPIC_BASE_URL: record.baseUrl ?? '', CLAUDE_CODE_OAUTH_TOKEN: UNAVAILABLE_PLACEHOLDER_TOKEN };
+    const slotEnv = buildClaudeModelSlotEnv(record.modelSlots);
+    const hasExplicitSlots = Object.keys(slotEnv).length > 0;
+    const contextWindow = model ? record.contextWindows?.[model] : undefined;
+
+    if (record.unpinModels || hasExplicitSlots) {
+        return {
+            ...env,
+            ...(model && !record.unpinModels ? { ANTHROPIC_MODEL: model } : {}),
+            ...slotEnv,
+            ...(record.allowModelFallback === false ? { CLAUDE_CODE_NO_MODEL_FALLBACK: '1' } : {}),
+            ...(contextWindow ? { CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(contextWindow) } : {}),
+        };
+    }
+
     if (!model) return env;
-    const contextWindow = record.contextWindows?.[model];
     return {
         ...env,
         ANTHROPIC_MODEL: model,
@@ -122,7 +158,7 @@ export function buildApiModelEnv(record: AccountRecord, model: string | undefine
         ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
         ANTHROPIC_SMALL_FAST_MODEL: model,
         CLAUDE_CODE_SUBAGENT_MODEL: model,
-        CLAUDE_CODE_NO_MODEL_FALLBACK: '1',
+        ...(record.allowModelFallback === true ? {} : { CLAUDE_CODE_NO_MODEL_FALLBACK: '1' }),
         ...(contextWindow ? { CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(contextWindow) } : {}),
     };
 }
@@ -163,8 +199,8 @@ export function resolveClaudeAccount(sessionId: string, deps: ClaudeAccountDeps)
             kind: 'active',
             id,
             profile: { id, label, kind, status: 'active' },
-            env: { CLAUDE_CODE_OAUTH_TOKEN: token },
-            unset: ACCOUNT_STRIPPED_ENV_KEYS,
+            env: { CLAUDE_CODE_OAUTH_TOKEN: token, ...buildClaudeModelSlotEnv(record.modelSlots) },
+            unset: record.preserveModelEnv ? ACCOUNT_CREDENTIAL_STRIPPED_ENV_KEYS : ACCOUNT_STRIPPED_ENV_KEYS,
             settings: {},
         };
     }
@@ -189,6 +225,7 @@ export function resolveClaudeAccount(sessionId: string, deps: ClaudeAccountDeps)
         return unavailable(id, label, kind, 'missing-secret');
     }
     const model = binding.model ?? record.models?.[0];
+    const shouldPinModel = Boolean(model) && !record.unpinModels;
     return {
         kind: 'active',
         id,
@@ -196,7 +233,7 @@ export function resolveClaudeAccount(sessionId: string, deps: ClaudeAccountDeps)
         env: buildApiModelEnv(record, model),
         unset: ACCOUNT_STRIPPED_ENV_KEYS,
         settings: { apiKeyHelper: helper },
-        ...(model ? { pinnedModel: model } : {}),
+        ...(shouldPinModel ? { pinnedModel: model } : {}),
         ...(envKeyCopy ? { envKeyCopy } : {}),
     };
 }

@@ -9,18 +9,27 @@
  * （CLI 也接受）；其余（含 dontAsk）→ `default`——deny→ask 不放大权限，语义不等价但可接受
  * （真正支持 dontAsk/auto 另立 backlog）。
  */
+import { CLAUDE_NATIVE_MODES_CAPABILITY } from '@slopus/happy-wire';
 import type { AgentDefaultOverrides } from './agentDefaults';
 
 export const CLAUDE_OUTBOUND_MODES = ['default', 'acceptEdits', 'plan', 'bypassPermissions'] as const;
 export type ClaudeOutboundMode = typeof CLAUDE_OUTBOUND_MODES[number];
+export const CLAUDE_NATIVE_OUTBOUND_MODES = [...CLAUDE_OUTBOUND_MODES, 'auto', 'dontAsk'] as const;
+export type ClaudeNativeOutboundMode = typeof CLAUDE_NATIVE_OUTBOUND_MODES[number];
 
 export function isClaudeOutboundMode(value: unknown): value is ClaudeOutboundMode {
     return typeof value === 'string' && (CLAUDE_OUTBOUND_MODES as readonly string[]).includes(value);
 }
 
-export function normalizeClaudeOutboundMode(value: string | null | undefined): ClaudeOutboundMode | null {
+export function normalizeClaudeOutboundMode(
+    value: string | null | undefined,
+    capabilities?: readonly string[] | null,
+): ClaudeNativeOutboundMode | null {
     if (value === null || value === undefined) return null;
     if (value === 'yolo') return 'bypassPermissions';
+    if ((value === 'auto' || value === 'dontAsk') && capabilities?.includes(CLAUDE_NATIVE_MODES_CAPABILITY)) {
+        return value;
+    }
     return isClaudeOutboundMode(value) ? value : 'default';
 }
 

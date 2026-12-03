@@ -2,7 +2,7 @@ import type { Metadata } from '@/sync/storageTypes';
 import type { SimpleTranslationKey } from '@/text';
 import { hackModes } from '@/sync/modeHacks';
 import { CLAUDE_FABLE_52_MODEL, CLAUDE_HAIKU_55_MODEL, CLAUDE_SONNET_55_MODEL, getCodeAgentDefaults, isPiAgent, supportsClaudeFable52, supportsClaudeHaiku55, supportsClaudeOpus55, supportsClaudeSonnet55 } from '@/sync/agentDefaults';
-import { getLatestModelTier, type LatestModelTable } from '@slopus/happy-wire';
+import { CLAUDE_NATIVE_MODES_CAPABILITY, PI_RPC_CAPABILITY, getLatestModelTier, type LatestModelTable } from '@slopus/happy-wire';
 
 export type ModeOption = {
     key: string;
@@ -60,13 +60,19 @@ export function relabelDefaultModel(options: ModelMode[], label: string): ModelM
         : option);
 }
 
-export function getClaudePermissionModes(translate: Translate): PermissionMode[] {
+export function getClaudePermissionModes(
+    translate: Translate,
+    capabilities?: readonly string[] | null,
+): PermissionMode[] {
+    const nativeModes = capabilities?.includes(CLAUDE_NATIVE_MODES_CAPABILITY) === true;
     return [
         { key: 'default', name: translate('agentInput.permissionMode.default'), description: null },
         { key: 'plan', name: translate('agentInput.permissionMode.plan'), description: null },
-        // `dontAsk` deliberately absent (B-262): no released CLI accepts it —
-        // its MessageMetaSchema enum rejects the whole message silently.
         { key: 'acceptEdits', name: translate('agentInput.permissionMode.acceptEdits'), description: null },
+        ...(nativeModes ? [
+            { key: 'auto', name: translate('agentInput.permissionMode.auto'), description: null },
+            { key: 'dontAsk', name: translate('agentInput.permissionMode.dontAsk'), description: null },
+        ] : []),
         { key: 'bypassPermissions', name: translate('agentInput.permissionMode.bypassPermissions'), description: translate('agentInput.permissionMode.autoRunDescription') },
     ];
 }
@@ -398,14 +404,30 @@ export function getOpenClawPermissionModes(translate: Translate): PermissionMode
  * `plan`/`acceptEdits` are treated as `default` there, so offering them would
  * promise a plan mode / auto-accepted edits that do not exist.
  */
-export function getPiPermissionModes(translate: Translate): PermissionMode[] {
+export function getPiPermissionModes(
+    translate: Translate,
+    capabilities?: readonly string[] | null,
+): PermissionMode[] {
+    const rpcNative = capabilities?.includes(PI_RPC_CAPABILITY) === true;
+    if (rpcNative) {
+        return [
+            { key: 'default', name: translate('agentInput.permissionMode.default'), description: null },
+            { key: 'plan', name: translate('agentInput.permissionMode.plan'), description: null },
+            { key: 'acceptEdits', name: translate('agentInput.permissionMode.acceptEdits'), description: null },
+            { key: 'bypassPermissions', name: translate('agentInput.permissionMode.bypassPermissions'), description: translate('agentInput.permissionMode.autoRunDescription') },
+        ];
+    }
     return [
         { key: 'default', name: translate('agentInput.permissionMode.default'), description: null },
         { key: 'bypassPermissions', name: translate('agentInput.permissionMode.bypassPermissions'), description: translate('agentInput.permissionMode.autoRunDescription') },
     ];
 }
 
-export function getHardcodedPermissionModes(flavor: AgentFlavor, translate: Translate): PermissionMode[] {
+export function getHardcodedPermissionModes(
+    flavor: AgentFlavor,
+    translate: Translate,
+    capabilities?: readonly string[] | null,
+): PermissionMode[] {
     if (flavor === 'codex') {
         return getCodexPermissionModes(translate);
     }
@@ -415,11 +437,14 @@ export function getHardcodedPermissionModes(flavor: AgentFlavor, translate: Tran
     if (flavor === 'openclaw') {
         return getOpenClawPermissionModes(translate);
     }
-    // B-952: dsh has the same two modes as pi — ask (default) or auto-approve (yolo).
-    if (isPiAgent(flavor) || flavor === 'dsh') {
+    // B-952: dsh has the same two modes as legacy pi — ask (default) or auto-approve (yolo).
+    if (isPiAgent(flavor)) {
+        return getPiPermissionModes(translate, capabilities);
+    }
+    if (flavor === 'dsh') {
         return getPiPermissionModes(translate);
     }
-    return getClaudePermissionModes(translate);
+    return getClaudePermissionModes(translate, capabilities);
 }
 
 export function getOpenClawModelModes(): ModelMode[] {
@@ -547,14 +572,14 @@ export function getAvailablePermissionModes(
     translate: Translate,
 ): PermissionMode[] {
     if (flavor === 'claude' || flavor === 'codex' || flavor === 'openclaw') {
-        return hackModes(getHardcodedPermissionModes(flavor, translate));
+        return hackModes(getHardcodedPermissionModes(flavor, translate, metadata?.capabilities));
     }
     // pi: `metadata.operatingModes` is pi-acp's legacy `modes` field, which
     // carries the THINKING level ("Thinking: off/minimal/…/xhigh"; probed on 23
     // sessions 2026-09-07), not a permission mode. Its permission layer is the
-    // pi-side gate (B-350) with the fixed vocabulary above.
+    // pi-side gate (B-350 / B-1017 native RPC 4-mode support).
     if (isPiAgent(flavor)) {
-        return hackModes(getHardcodedPermissionModes(flavor, translate));
+        return hackModes(getHardcodedPermissionModes(flavor, translate, metadata?.capabilities));
     }
 
     const metadataModes = mapMetadataOptions(metadata?.operatingModes);
@@ -566,7 +591,7 @@ export function getAvailablePermissionModes(
         }));
     }
 
-    return hackModes(getHardcodedPermissionModes(flavor, translate));
+    return hackModes(getHardcodedPermissionModes(flavor, translate, metadata?.capabilities));
 }
 
 export function findOptionByKey<T extends ModeOption>(options: T[], key: string | null | undefined): T | null {

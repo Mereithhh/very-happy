@@ -30,6 +30,8 @@ const VALID_PERMISSION_MODES: readonly PermissionMode[] = [
     'acceptEdits',
     'bypassPermissions',
     'plan',
+    'auto',
+    'dontAsk',
     'read-only',
     'safe-yolo',
     'yolo',

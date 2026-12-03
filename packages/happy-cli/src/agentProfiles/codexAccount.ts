@@ -59,9 +59,16 @@ export type CodexAccountDeps = {
     envKeyCopyPath: (id: string) => string;
 };
 
-/** Pure: provider keys a bound session must not inherit. */
-export function codexStrippedEnvKeys(providers: CodexProviderDef[]): string[] {
-    return [...new Set([...CODEX_ALWAYS_STRIPPED_ENV_KEYS, ...providers.map((p) => p.envKey).filter((k): k is string => !!k)])];
+/** Pure: provider keys a bound session must not inherit.
+ * B-1016: when `onlyProviderId` is set (preserveOtherProviders), strip only
+ * always-stripped keys + the active provider's own env_key so cross-provider
+ * `[agents.*]` sub-agents keep their env keys intact.
+ */
+export function codexStrippedEnvKeys(providers: CodexProviderDef[], onlyProviderId?: string): string[] {
+    const filtered = onlyProviderId !== undefined
+        ? providers.filter((p) => p.id === onlyProviderId)
+        : providers;
+    return [...new Set([...CODEX_ALWAYS_STRIPPED_ENV_KEYS, ...filtered.map((p) => p.envKey).filter((k): k is string => !!k)])];
 }
 
 /** Pure (all IO injected): the Codex session's account, or machine login. */
@@ -76,13 +83,16 @@ export function resolveCodexAccount(sessionId: string, deps: CodexAccountDeps): 
     });
     if (!record) return unavailable(id, 'unknown', 'missing');
     const { label, kind } = record;
+    const effectiveUnset = record.preserveOtherProviders
+        ? codexStrippedEnvKeys(deps.providers, record.provider ?? '')
+        : unset;
     if (record.agent !== 'codex') return unavailable(label, kind, 'agent-mismatch');
     if (record.check?.status === 'expired' || record.check?.status === 'invalid') return unavailable(label, kind, record.check.status);
     if (kind === 'codex-chatgpt') {
         const codexHome = accountCodexHomePath(deps.home, id);
         if (!deps.fileReadable(`${codexHome}/auth.json`)) return unavailable(label, kind, 'missing-secret');
         return {
-            kind: 'active', id, unset, codexHome, modelProvider: 'openai',
+            kind: 'active', id, unset: effectiveUnset, codexHome, modelProvider: 'openai',
             profile: { id, label, kind, status: 'active', ...(binding.model ? { model: binding.model } : {}) },
             ...(binding.model ? { pinnedModel: binding.model } : {}),
         };
@@ -106,7 +116,7 @@ export function resolveCodexAccount(sessionId: string, deps: CodexAccountDeps): 
     const modelProvider = accountProviderId(id);
     const model = binding.model ?? record.models?.[0];
     return {
-        kind: 'active', id, unset, modelProvider,
+        kind: 'active', id, unset: effectiveUnset, modelProvider,
         profile: { id, label, kind, status: 'active', ...(model ? { model } : {}) },
         config: {
             model_providers: {

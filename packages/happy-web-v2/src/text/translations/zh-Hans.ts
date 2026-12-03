@@ -2186,6 +2186,7 @@ export const zhHans: TranslationStructure = {
             default: '默认',
             acceptEdits: '接受编辑',
             plan: '计划模式',
+            auto: '智能自动',
             dontAsk: '不再询问',
             bypassPermissions: '自动执行',
             badgeAcceptAllEdits: '接受所有编辑',
@@ -3915,6 +3916,14 @@ export const zhHans: TranslationStructure = {
                 summary: 'Claude 会话的模型列表里新增 Kimi K3.1 Pro 和 DeepSeek V4.1 Flash，不用再手动填自定义模型。',
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
+            },
+            dec03: {
+                title: 'Claude Code、Codex 与 pi 原生能力全面对齐',
+                summary: '升级到 CLI 0.2.240 后，受管 Claude Code、Codex 与 pi 会话在多模型搭配、子代理编排、Worktree 与原生协议上全面贴近本地直跑体验，同时保持原有默认行为不变。',
+                claude: 'Claude Code：支持多模型账号槽位（Opus/Sonnet/Haiku/子代理）与免强制锁死，开放原生 `auto` / `dontAsk` 权限模式，收紧 `plan` 模式只读门控，接入 SDK 沙箱、子代理进度摘要与 `--agents` / `--add-dir` / `--plugin-dir` / `--mcp-profile` / `--native-clean` 参数。',
+                codex: 'Codex：完整支持 `app-server` v2 实时事件流（MCP 调用、网页搜索、计划增量、用户提问与权限审批），透传 `-c` / `--enable` / `--profile` / `--add-dir` 等原生参数，新增 `/review`、子线程中断与追问控制，以及跨 provider 环境变量保留。',
+                pi: 'pi：默认直连原生 `pi --mode rpc`（不再强依赖 `pi-acp`，保留 `HAPPY_PI_BACKEND=acp` 回退），解锁 4 档权限模式、`max` 思考档位、真实 token 与费用统计、扩展交互与命令、原生 `/compact` 及分支树/fork 能力。',
+                worktreeTeams: 'Worktree 与团队：实时感知原生 `EnterWorktree` / `ExitWorktree` 目录切换，新增 `worktree-merge` / `worktree-rebase` 与 `waitForSetup`；`team_delegate` 支持按任务指定 `effort`、`permissionMode`、`worktreeMode` 与 `baseBranch`。',
             },
             dec02f: {
                 title: '窄屏页头更清楚，按钮更好点',

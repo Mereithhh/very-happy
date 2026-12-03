@@ -19,6 +19,7 @@ import { sanitizeSpawnModel } from '@/daemon/spawnModel';
 import { normalizeAcpPermissionMode, type AcpPermissionMode } from './sessionModeFile';
 import { sanitizeAgentSessionId } from './acpSessionResume';
 import { AGENT_SEARCH_LOCATIONS } from '@/utils/agentSearchLocations';
+import { PI_NATIVE_BOOL_FLAGS, PI_NATIVE_VALUE_FLAGS } from '@/pi/piNativeArgs';
 
 export type PiRunnerArgs = {
   model?: string;
@@ -140,6 +141,17 @@ export function parsePiRunnerArgs(args: readonly string[], runner: { command: st
     if (IGNORED_FLAGS_WITH_VALUE.has(arg)) {
       i++;
       continue;
+    }
+    if (runner.command === 'pi') {
+      if (PI_NATIVE_BOOL_FLAGS.has(arg)) {
+        parsed.passthrough.push(arg);
+        continue;
+      }
+      if (PI_NATIVE_VALUE_FLAGS.has(arg)) {
+        const nextVal = args[++i];
+        if (nextVal !== undefined) parsed.passthrough.push(arg, nextVal);
+        continue;
+      }
     }
     throw new Error(`Unknown option for very-happy ${runner.command}: ${arg} (use -- to pass args to ${runner.adapter})`);
   }

@@ -78,8 +78,9 @@ type PendingRequest = {
 type LegacyPatchChanges = Record<string, Record<string, unknown>>;
 
 export type ApprovalHandler = (params: {
-    type: 'exec' | 'patch' | 'mcp';
+    type: 'exec' | 'patch' | 'mcp' | 'permissions';
     callId: string;
+    threadId?: string;
     command?: string[];
     cwd?: string;
     fileChanges?: Record<string, unknown>;
@@ -88,7 +89,14 @@ export type ApprovalHandler = (params: {
     input?: unknown;
     serverName?: string;
     message?: string;
+    permissions?: unknown;
 }) => Promise<ReviewDecision>;
+
+export type UserInputHandler = (params: {
+    callId: string;
+    threadId?: string;
+    questions: unknown[];
+}) => Promise<Record<string, unknown> | null>;
 
 /**
  * Check that `codex app-server` is available.
@@ -199,6 +207,8 @@ export class CodexAppServerClient {
     /** B-852: agent version from the last `initialize` (null = unknown). */
     serverVersion: string | null = null;
     private sandboxConfig?: SandboxConfig;
+    private extraProcessArgs: string[] = [];
+    private userInputHandler: UserInputHandler | null = null;
     private sandboxCleanup: (() => Promise<void>) | null = null;
     public sandboxEnabled = false;
 
@@ -373,6 +383,15 @@ export class CodexAppServerClient {
 
     setEventHandler(handler: (msg: EventMsg) => void): void {
         this.eventHandler = handler;
+    }
+
+    /** B-1016: Extra process-level flags (-c, --enable, --disable, --strict-config) passed before `app-server`. */
+    setExtraProcessArgs(args: readonly string[]): void {
+        this.extraProcessArgs = [...args];
+    }
+
+    setUserInputHandler(handler: UserInputHandler | null): void {
+        this.userInputHandler = handler;
     }
 
     setApprovalHandler(handler: ApprovalHandler): void {
@@ -615,7 +634,17 @@ export class CodexAppServerClient {
         }
 
         if (method === 'thread/status/changed') {
-            if (!this.isOwnThreadFrame(params)) return true;
+            if (!this.isOwnThreadFrame(params)) {
+                const child = this.childItemFields(params);
+                if (child.subagent) {
+                    this.eventHandler?.({
+                        type: 'child_thread_status',
+                        status: params?.status?.type ?? null,
+                        ...child,
+                    });
+                }
+                return true;
+            }
             const statusType = params?.status?.type;
             // B-625: a stopped thread is not a turn end by itself. Codex ends every
             // turn it opened with exactly one `turn/completed` (a failed one after its
@@ -632,7 +661,17 @@ export class CodexAppServerClient {
         }
 
         if (method === 'thread/closed') {
-            if (this.isOwnThreadFrame(params) && this.pendingTurnCompletion) {
+            if (!this.isOwnThreadFrame(params)) {
+                const child = this.childItemFields(params);
+                if (child.subagent) {
+                    this.eventHandler?.({
+                        type: 'child_thread_closed',
+                        ...child,
+                    });
+                }
+                return true;
+            }
+            if (this.pendingTurnCompletion) {
                 this.emitRawTurnCompletion(
                     this.pendingTurnCompletion.turnId ?? this._turnId,
                     'aborted',
@@ -660,13 +699,62 @@ export class CodexAppServerClient {
             return true;
         }
 
+        // B-1016: Raw v2 streaming deltas (previously dropped because params.item is absent on delta frames).
+        const child = this.childItemFields(params);
+        if (method === 'item/agentMessage/delta' && typeof params?.delta === 'string') {
+            this.eventHandler?.({
+                type: 'agent_message_delta',
+                delta: params.delta,
+                item_id: params.itemId,
+                turn_id: this.extractTurnId(params),
+                ...child,
+            });
+            return true;
+        }
+        if ((method === 'item/reasoning/summaryTextDelta' || method === 'item/reasoning/textDelta') && typeof params?.delta === 'string') {
+            this.eventHandler?.({
+                type: 'agent_reasoning_delta',
+                delta: params.delta,
+                item_id: params.itemId,
+                turn_id: this.extractTurnId(params),
+                ...child,
+            });
+            return true;
+        }
+        if (method === 'item/commandExecution/outputDelta' && typeof params?.delta === 'string') {
+            this.eventHandler?.({
+                type: 'exec_command_output_delta',
+                call_id: params.itemId,
+                delta: params.delta,
+                ...child,
+            });
+            return true;
+        }
+        if (method === 'item/fileChange/outputDelta' && typeof params?.delta === 'string') {
+            this.eventHandler?.({
+                type: 'file_change_output_delta',
+                call_id: params.itemId,
+                delta: params.delta,
+                ...child,
+            });
+            return true;
+        }
+        if (method === 'item/plan/delta' && typeof params?.delta === 'string') {
+            this.eventHandler?.({
+                type: 'plan_delta',
+                delta: params.delta,
+                item_id: params.itemId,
+                ...child,
+            });
+            return true;
+        }
+
         const item = params?.item;
         if (!item || typeof item !== 'object') {
             return method.startsWith('item/');
         }
 
         // B-628: an item from a child thread is the child's work (see childItemFields).
-        const child = this.childItemFields(params);
 
         if ((method === 'item/started' || method === 'item/completed') && (item.type === 'collabAgentToolCall' || item.type === 'subAgentActivity')) {
             this.rememberChildLabels(item);
@@ -776,6 +864,105 @@ export class CodexAppServerClient {
             return true;
         }
 
+        // B-1016: Forward previously dropped raw v2 item types (reasoning, mcpToolCall, webSearch, plan, contextCompaction).
+        if (method === 'item/completed' && item.type === 'reasoning') {
+            const summary = Array.isArray(item.summary) ? item.summary.filter((s: unknown): s is string => typeof s === 'string').join('\n') : '';
+            const content = Array.isArray(item.content) ? item.content.filter((s: unknown): s is string => typeof s === 'string').join('\n') : '';
+            const text = (summary || content).trim();
+            if (text) {
+                this.eventHandler?.({
+                    type: 'agent_reasoning',
+                    text,
+                    item_id: item.id,
+                    turn_id: this.extractTurnId(params),
+                    ...child,
+                });
+            }
+            return true;
+        }
+
+        if (item.type === 'mcpToolCall') {
+            const callId = typeof item.id === 'string' ? item.id : '';
+            if (method === 'item/started') {
+                this.eventHandler?.({
+                    type: 'mcp_tool_call_begin',
+                    call_id: callId,
+                    callId,
+                    server: item.server,
+                    tool: item.tool,
+                    arguments: item.arguments,
+                    ...child,
+                });
+                return true;
+            }
+            if (method === 'item/completed') {
+                this.eventHandler?.({
+                    type: 'mcp_tool_call_end',
+                    call_id: callId,
+                    callId,
+                    server: item.server,
+                    tool: item.tool,
+                    result: item.result,
+                    error: item.error,
+                    status: item.status,
+                    duration_ms: item.durationMs ?? null,
+                    ...child,
+                });
+                return true;
+            }
+        }
+
+        if (item.type === 'webSearch') {
+            const callId = typeof item.id === 'string' ? item.id : '';
+            if (method === 'item/started') {
+                this.eventHandler?.({
+                    type: 'web_search_begin',
+                    call_id: callId,
+                    callId,
+                    query: item.query,
+                    action: item.action,
+                    ...child,
+                });
+                return true;
+            }
+            if (method === 'item/completed') {
+                this.eventHandler?.({
+                    type: 'web_search_end',
+                    call_id: callId,
+                    callId,
+                    query: item.query,
+                    result: item.result,
+                    status: item.status,
+                    ...child,
+                });
+                return true;
+            }
+        }
+
+        if (method === 'item/completed' && item.type === 'plan') {
+            const text = typeof item.text === 'string' ? item.text.trim() : '';
+            if (text) {
+                this.eventHandler?.({
+                    type: 'plan_update',
+                    item_id: item.id,
+                    text,
+                    turn_id: this.extractTurnId(params),
+                    ...child,
+                });
+            }
+            return true;
+        }
+
+        if (method === 'item/completed' && item.type === 'contextCompaction') {
+            this.eventHandler?.({
+                type: 'context_compacted',
+                item_id: item.id,
+                turn_id: this.extractTurnId(params),
+                ...child,
+            });
+            return true;
+        }
+
         return method.startsWith('item/');
     }
 
@@ -796,7 +983,8 @@ export class CodexAppServerClient {
 
         let command = 'codex';
         // B-934: a bound session's provider is the process's too (Codex ≥0.167 checks).
-        const appServerArgs = [...codexProcessProviderArgs(this.accountOverrides), 'app-server', '--listen', 'stdio://'];
+        // B-1016: forward native CLI process flags (-c, --enable, --disable, --strict-config).
+        const appServerArgs = [...codexProcessProviderArgs(this.accountOverrides), ...this.extraProcessArgs, 'app-server', '--listen', 'stdio://'];
         let args = appServerArgs;
         this.sandboxEnabled = false;
 
@@ -1559,7 +1747,10 @@ export class CodexAppServerClient {
         cwd?: string;
         approvalPolicy?: ApprovalPolicy;
         sandbox?: SandboxMode;
+        writableRoots?: string[];
         effort?: ReasoningEffort;
+        serviceTier?: string;
+        collaborationMode?: string;
     }): Promise<void> {
         if (!this._threadId) {
             throw new Error('No active thread. Call startThread first.');
@@ -1580,12 +1771,18 @@ export class CodexAppServerClient {
         if (opts?.approvalPolicy) params.approvalPolicy = opts.approvalPolicy;
         if (opts?.model) params.model = opts.model;
         if (opts?.effort) params.effort = opts.effort;
+        if (opts?.serviceTier && opts.serviceTier !== 'default') params.serviceTier = opts.serviceTier;
+        if (opts?.collaborationMode && opts.collaborationMode !== 'default') {
+            params.collaborationMode = { mode: opts.collaborationMode };
+        }
 
         // Map sandbox mode to the camelCase policy format the server expects
         if (opts?.sandbox) {
             switch (opts.sandbox) {
                 case 'workspace-write':
-                    params.sandboxPolicy = { type: 'workspaceWrite' };
+                    params.sandboxPolicy = opts.writableRoots?.length
+                        ? { type: 'workspaceWrite', writableRoots: opts.writableRoots }
+                        : { type: 'workspaceWrite' };
                     break;
                 case 'danger-full-access':
                     params.sandboxPolicy = { type: 'dangerFullAccess' };
@@ -1634,7 +1831,10 @@ export class CodexAppServerClient {
         cwd?: string;
         approvalPolicy?: ApprovalPolicy;
         sandbox?: SandboxMode;
+        writableRoots?: string[];
         effort?: ReasoningEffort;
+        serviceTier?: string;
+        collaborationMode?: string;
         turnTimeoutMs?: number;
         /** B-625: test hook for the thread-stop grace (see armThreadStopGrace). */
         threadStopGraceMs?: number;
@@ -1871,10 +2071,55 @@ export class CodexAppServerClient {
      * Throws when this Codex has no `config/read` — the caller then reports
      * nothing (unknown) and the web sends no model.
      */
-    async readConfiguredModel(cwd: string): Promise<string | null> {
-        const response = await this.request('config/read', { cwd }, 10_000) as { config?: { model?: unknown } };
+    /** B-1016: Interrupt a running child agent thread (multi-agent sub-agent control). */
+    async interruptChildThread(childThreadId: string, turnId?: string): Promise<void> {
+        await this.ensureConnected();
+        await this.request('turn/interrupt', {
+            threadId: childThreadId,
+            ...(turnId ? { turnId } : {}),
+        });
+    }
+
+    /** B-1016: Send follow-up input to a child agent thread. */
+    async sendChildThreadMessage(childThreadId: string, text: string): Promise<unknown> {
+        await this.ensureConnected();
+        return this.request('turn/start', {
+            threadId: childThreadId,
+            input: [{ type: 'text', text }],
+        });
+    }
+
+    /** B-1016: Run native Codex `/review` (`review/start`) in its own turn. */
+    async startReviewAndWait(opts?: {
+        target?: string;
+        turnTimeoutMs?: number;
+        threadStopGraceMs?: number;
+    }): Promise<{ aborted: boolean; failed: boolean }> {
+        return this.runTurnAndWait(async () => {
+            const threadId = this.requireThreadId();
+            const target = opts?.target?.trim();
+            await this.request('review/start', {
+                threadId,
+                ...(target ? { target: { type: 'custom', instructions: target } } : { target: { type: 'uncommittedChanges' } }),
+            });
+        }, opts);
+    }
+
+    /** B-1016: Read configured model + reasoning effort from `config/read` so we respect `~/.codex/config.toml`. */
+    async readConfiguredDefaults(cwd: string): Promise<{ model: string | null; reasoningEffort: ReasoningEffort | null }> {
+        const response = await this.request('config/read', { cwd }, 10_000) as {
+            config?: { model?: unknown; model_reasoning_effort?: unknown };
+        };
         const model = response?.config?.model;
-        return typeof model === 'string' && model.trim() ? model.trim() : null;
+        const effort = response?.config?.model_reasoning_effort;
+        return {
+            model: typeof model === 'string' && model.trim() ? model.trim() : null,
+            reasoningEffort: typeof effort === 'string' && effort.trim() ? effort.trim() : null,
+        };
+    }
+
+    async readConfiguredModel(cwd: string): Promise<string | null> {
+        return (await this.readConfiguredDefaults(cwd)).model;
     }
 
     private request(method: string, params?: unknown, timeoutMs?: number): Promise<unknown> {
@@ -2060,11 +2305,47 @@ export class CodexAppServerClient {
     }
 
     private async handleServerRequestInner(id: number, method: string, params: any): Promise<void> {
+        const threadId = this.extractThreadId(params) ?? undefined;
+
+        if (method === 'item/tool/requestUserInput') {
+            const callId = params?.itemId ?? params?.callId ?? String(id);
+            const questions = Array.isArray(params?.questions) ? params.questions : [];
+            if (this.userInputHandler) {
+                try {
+                    const answers = await this.userInputHandler({ callId, threadId, questions });
+                    this.respond(id, { answers: answers ?? {} });
+                    return;
+                } catch (err) {
+                    logger.debug('[CodexAppServer] User input handler error:', err);
+                }
+            }
+            this.respond(id, { answers: {} });
+            return;
+        }
+
+        if (method === 'item/permissions/requestApproval') {
+            const callId = params?.itemId ?? params?.callId ?? String(id);
+            const decision = await this.handleApproval({
+                type: 'permissions',
+                callId,
+                threadId,
+                permissions: params?.permissions,
+                reason: params?.reason,
+            });
+            const approved = decision === 'approved' || decision === 'approved_for_session';
+            this.respond(id, {
+                permissions: approved ? (params?.permissions ?? {}) : {},
+                ...(approved ? { scope: decision === 'approved_for_session' ? 'session' : 'turn' } : {}),
+            });
+            return;
+        }
+
         if (method === 'mcpServer/elicitation/request') {
             const toolName = this.parseToolNameFromElicitationMessage(params?.message) ?? params?.serverName ?? 'McpTool';
             const decision = await this.handleApproval({
                 type: 'mcp',
                 callId: `${params?.serverName ?? 'mcp'}:${id}`,
+                threadId,
                 toolName,
                 input: params?._meta?.tool_params ?? {},
                 serverName: params?.serverName,
@@ -2081,6 +2362,7 @@ export class CodexAppServerClient {
             const decision = await this.handleApproval({
                 type: 'exec',
                 callId,
+                threadId,
                 command: params.command != null ? [params.command] : [],
                 cwd: params.cwd,
                 reason: params.reason,
@@ -2096,6 +2378,7 @@ export class CodexAppServerClient {
             const decision = await this.handleApproval({
                 type: 'patch',
                 callId,
+                threadId,
                 fileChanges: params.fileChanges ?? (typeof callId === 'string'
                     ? this.rawFileChangesByItemId.get(callId)
                     : undefined),
@@ -2140,6 +2423,11 @@ export class CodexAppServerClient {
 
         // codex/event notifications: either `codex/event` or `codex/event/<type>`
         if (method === 'codex/event' || method.startsWith('codex/event/')) {
+            // B-1016: Once v2 raw protocol is active, do NOT downgrade back to legacy
+            // on stray codex/event frames (otherwise v2 sub-agent routing & deltas stop).
+            if (this.notificationProtocol === 'raw') {
+                return;
+            }
             this.notificationProtocol = 'legacy';
             const msg = params?.msg;
             if (msg) {
@@ -2218,8 +2506,20 @@ export class CodexAppServerClient {
         }
 
         if (method === 'error') {
-            // B-625: a child thread's error is the child's.
-            if (!this.isOwnThreadFrame(params)) return;
+            // B-625 / B-1016: a child thread's error belongs to the child — forward as subagent error rather than dropping silently.
+            if (!this.isOwnThreadFrame(params)) {
+                const child = this.childItemFields(params);
+                if (child.subagent) {
+                    const errObj = params?.error ?? {};
+                    this.eventHandler?.({
+                        type: 'child_thread_error',
+                        message: typeof errObj.message === 'string' ? errObj.message : 'Child agent error',
+                        will_retry: params?.willRetry === true,
+                        ...child,
+                    });
+                }
+                return;
+            }
             const error = params?.error ?? {};
             const turnId = typeof params?.turnId === 'string' && params.turnId.length > 0 ? params.turnId : null;
             // B-622: Codex's own retry notice — a 5xx or a dropped stream it is about

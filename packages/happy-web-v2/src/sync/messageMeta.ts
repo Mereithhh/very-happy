@@ -48,13 +48,15 @@ export function resolveMessageModeMeta(
     // normalized so a dead selector key (dontAsk) can never make the CLI
     // drop the whole message (its MessageMetaSchema enum would reject it).
     if (session.permissionMode !== null && session.permissionMode !== undefined) {
-        const normalized = claudeModeVocab ? normalizeClaudeOutboundMode(session.permissionMode) : session.permissionMode;
+        const normalized = claudeModeVocab
+            ? normalizeClaudeOutboundMode(session.permissionMode, isClaude ? session.metadata?.capabilities : undefined)
+            : session.permissionMode;
         if (normalized) meta.permissionMode = normalized as PermissionModeKey;
     } else if (agentOverrides.permissionMode !== undefined) {
         if (claudeModeVocab) {
             // Upgrade-only fallback: a synced override of `plan`/`acceptEdits`
             // must not pull a session another device just put in yolo back down.
-            const normalized = normalizeClaudeOutboundMode(agentOverrides.permissionMode);
+            const normalized = normalizeClaudeOutboundMode(agentOverrides.permissionMode, isClaude ? session.metadata?.capabilities : undefined);
             if (normalized === 'bypassPermissions') meta.permissionMode = normalized;
         } else {
             meta.permissionMode = agentOverrides.permissionMode as PermissionModeKey;

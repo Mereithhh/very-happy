@@ -12,6 +12,10 @@ export const MessageMetaSchema = z.object({
     allowedTools: z.array(z.string()).nullable().optional(), // Allowed tools for this message (null = reset)
     disallowedTools: z.array(z.string()).nullable().optional(), // Disallowed tools for this message (null = reset)
     effort: z.string().nullable().optional(), // Reasoning / thinking effort for this message (null = reset)
+    serviceTier: z.enum(['fast', 'flex']).nullable().optional(), // B-1016: Codex service tier
+    codexCollaborationMode: z.enum(['default', 'plan']).nullable().optional(), // B-1016: Codex collaboration mode
+    mcpProfile: z.enum(['full', 'minimal', 'none']).nullable().optional(), // B-1015: Claude MCP profile
+    additionalDirectories: z.array(z.string()).nullable().optional(), // B-1015/B-1016: Extra workspace dirs
     modelIntent: z.string().optional(), // B-849b: picker choice behind `model` (the wrapper records it)
     effortIntent: z.string().optional(), // B-849b: picker choice behind `effort`
     delivery: z.enum(['queue', 'steer']).optional(), // Omitted/queue = next turn; steer = current live turn

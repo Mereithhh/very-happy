@@ -8,8 +8,18 @@
 import { AsyncLock } from '@/utils/lock';
 
 // Lifecycle frames must follow their delayed tool-use frame through the same
-// queue. Other SDK system frames are housekeeping, not transcript content.
-const transcriptSystemSubtypes = new Set(['task_started', 'task_updated', 'task_progress', 'task_notification']);
+// queue. B-1015: include hook lifecycle, file checkpointing, and compact boundary frames.
+const transcriptSystemSubtypes = new Set([
+    'task_started',
+    'task_updated',
+    'task_progress',
+    'task_notification',
+    'hook_started',
+    'hook_progress',
+    'hook_response',
+    'files_persisted',
+    'compact_boundary',
+]);
 
 interface QueueItem {
     id: number;                    // Incremental ID for ordering

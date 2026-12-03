@@ -34,7 +34,7 @@ export type {
  * - safe-yolo → default
  * - read-only → default
  */
-export type PermissionMode = 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan' | 'read-only' | 'safe-yolo' | 'yolo'
+export type PermissionMode = 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan' | 'auto' | 'dontAsk' | 'read-only' | 'safe-yolo' | 'yolo'
 
 /**
  * Usage data type from Claude
@@ -598,7 +598,7 @@ export type Machine = {
  */
 export const MessageMetaSchema = z.object({
   sentFrom: z.string().optional(), // Source identifier
-  permissionMode: z.enum(['default', 'acceptEdits', 'bypassPermissions', 'plan', 'read-only', 'safe-yolo', 'yolo']).optional(), // Permission mode for this message
+  permissionMode: z.enum(['default', 'acceptEdits', 'bypassPermissions', 'plan', 'auto', 'dontAsk', 'read-only', 'safe-yolo', 'yolo']).optional(), // Permission mode for this message
   model: z.string().nullable().optional(), // Model name for this message (null = reset)
   fallbackModel: z.string().nullable().optional(), // Fallback model for this message (null = reset)
   customSystemPrompt: z.string().nullable().optional(), // Custom system prompt for this message (null = reset)
@@ -623,6 +623,14 @@ export const MessageMetaSchema = z.object({
   effortIntent: z.string().optional(),
   /** B-977: Codex 「上下文」 ('standard' | 'extended'); plain string (AGENTS #14), whitelisted by runCodex. */
   codexContext: z.string().optional(),
+  /** B-1016: Codex service tier ('default' | 'fast' | 'flex'); plain string (AGENTS #14). */
+  serviceTier: z.string().nullable().optional(),
+  /** B-1016: Codex collaboration mode ('default' | 'plan'); plain string (AGENTS #14). */
+  codexCollaborationMode: z.string().nullable().optional(),
+  /** B-1015: Claude MCP profile ('full' | 'minimal' | 'none'); plain string (AGENTS #14). */
+  mcpProfile: z.string().nullable().optional(),
+  /** B-1015/B-1016: Extra workspace directories (--add-dir). */
+  additionalDirectories: z.array(z.string()).nullable().optional(),
   /** Omitted/queue waits for the current turn; steer targets the live turn. */
   delivery: z.enum(['queue', 'steer']).optional()
 })

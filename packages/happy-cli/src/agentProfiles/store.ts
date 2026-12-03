@@ -52,6 +52,14 @@ export function isApiKind(kind: AccountKind): kind is 'claude-api' | 'codex-prov
     return kind === 'claude-api' || kind === 'codex-provider' || kind === 'dsh-api';
 }
 
+export type ClaudeModelSlots = {
+    opus?: string;
+    sonnet?: string;
+    haiku?: string;
+    smallFast?: string;
+    subagent?: string;
+};
+
 export type AccountRecord = {
     label: string;
     agent: AccountAgent;
@@ -62,6 +70,16 @@ export type AccountRecord = {
     models?: string[];
     /** B-794b: model id → real context window. */
     contextWindows?: Record<string, number>;
+    /** B-1015: per-slot model overrides (opus/sonnet/haiku/smallFast/subagent) for multi-model pairing. */
+    modelSlots?: ClaudeModelSlots;
+    /** B-1015: do not pin all Claude slots to a single model or block per-message model switching. */
+    unpinModels?: boolean;
+    /** B-1015: explicitly enable/disable CLAUDE_CODE_NO_MODEL_FALLBACK (default allows fallback when unpinned or modelSlots set). */
+    allowModelFallback?: boolean;
+    /** B-1015: on claude-subscription, preserve host model routing env vars (ANTHROPIC_DEFAULT_* / CLAUDE_CODE_SUBAGENT_MODEL). */
+    preserveModelEnv?: boolean;
+    /** B-1016: on codex-provider/chatgpt, preserve other config.toml provider env_keys for cross-provider [agents.*]. */
+    preserveOtherProviders?: boolean;
     /** API kinds: where the key lives. claude-subscription always uses the stored secret. */
     key?: AccountKey;
     /** codex-provider: the `[model_providers.<id>]` of ~/.codex/config.toml it is based on. */
@@ -181,6 +199,19 @@ export function parseAccountsFile(raw: unknown): AccountsFile {
                 }
             }
             if (typeof a.expiresAt === 'number') rec.expiresAt = a.expiresAt;
+            if (a.modelSlots && typeof a.modelSlots === 'object') {
+                const rawSlots = a.modelSlots as Record<string, unknown>;
+                const slots: ClaudeModelSlots = {};
+                for (const slotKey of ['opus', 'sonnet', 'haiku', 'smallFast', 'subagent'] as const) {
+                    const val = rawSlots[slotKey];
+                    if (typeof val === 'string' && val.trim()) slots[slotKey] = val.trim();
+                }
+                if (Object.keys(slots).length > 0) rec.modelSlots = slots;
+            }
+            if (typeof a.unpinModels === 'boolean') rec.unpinModels = a.unpinModels;
+            if (typeof a.allowModelFallback === 'boolean') rec.allowModelFallback = a.allowModelFallback;
+            if (typeof a.preserveModelEnv === 'boolean') rec.preserveModelEnv = a.preserveModelEnv;
+            if (typeof a.preserveOtherProviders === 'boolean') rec.preserveOtherProviders = a.preserveOtherProviders;
             if (a.check && typeof a.check === 'object') {
                 const c = a.check as Record<string, unknown>;
                 if (typeof c.status === 'string' && typeof c.at === 'number') {

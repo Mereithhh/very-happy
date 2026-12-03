@@ -13,6 +13,7 @@
  * `publishPermissionMode` when it is present.
  */
 import type { MessageMeta } from '@/api/types';
+import { normalizeClaudeMcpProfile, type ClaudeMcpProfile } from '@slopus/happy-wire';
 import { withAssistantDenylist } from '@/assistant/dispatcherTools';
 import type { ClaudeEffort, EnhancedMode, PermissionMode } from './loop';
 import { resolveRemoteClaudePermissionMode } from './utils/permissionMode';
@@ -27,6 +28,8 @@ export type ClaudeModeState = {
     allowedTools?: string[];
     disallowedTools?: string[];
     effort?: ClaudeEffort;
+    mcpProfile?: ClaudeMcpProfile;
+    additionalDirectories?: string[];
 };
 
 export type ResolveMessageModeContext = {
@@ -106,6 +109,16 @@ export function resolveMessageMode(
         }
     }
 
+    if (has(meta, 'mcpProfile')) {
+        next.mcpProfile = normalizeClaudeMcpProfile((meta as Record<string, unknown>).mcpProfile);
+    }
+    if (has(meta, 'additionalDirectories')) {
+        const raw = (meta as Record<string, unknown>).additionalDirectories;
+        next.additionalDirectories = Array.isArray(raw)
+            ? raw.filter((d): d is string => typeof d === 'string' && d.trim().length > 0)
+            : undefined;
+    }
+
     return {
         ...result,
         next,
@@ -118,6 +131,8 @@ export function resolveMessageMode(
             allowedTools: next.allowedTools,
             disallowedTools: next.disallowedTools,
             effort: next.effort,
+            ...(next.mcpProfile ? { mcpProfile: next.mcpProfile } : {}),
+            ...(next.additionalDirectories?.length ? { additionalDirectories: next.additionalDirectories } : {}),
         },
     };
 }

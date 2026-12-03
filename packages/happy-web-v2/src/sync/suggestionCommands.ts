@@ -4,8 +4,9 @@
  */
 
 import Fuse from 'fuse.js';
+import { CLAUDE_NATIVE_MODES_CAPABILITY, CODEX_V2_PARITY_CAPABILITY, PI_RPC_CAPABILITY } from '@slopus/happy-wire';
 import { storage } from './storage';
-import { buildCommandItems, type CommandItem } from './suggestionCommandItems';
+import { buildCommandItems, NATIVE_UNLOCKABLE_COMMANDS, type CommandItem } from './suggestionCommandItems';
 import { compactSupport } from '@/screens/session/compactCommand';
 import { goalSupport } from './codexGoal';
 export { buildCommandItems, IGNORED_COMMANDS } from './suggestionCommandItems';
@@ -23,9 +24,15 @@ function getCommandsFromSession(sessionId: string): CommandItem[] {
         return buildCommandItems();
     }
 
+    const caps = session.metadata.capabilities ?? [];
+    const hasNativeUnlock = caps.includes(CLAUDE_NATIVE_MODES_CAPABILITY) || caps.includes(PI_RPC_CAPABILITY);
+    const hasCodexReview = session.metadata.flavor === 'codex' && caps.includes(CODEX_V2_PARITY_CAPABILITY);
+
     return buildCommandItems(session.metadata.slashCommands, session.metadata.skills, {
         compactUnavailable: compactSupport(session) === 'unsupported',
         ...(goalSupport(session) === 'supported' ? { goal: 'available' as const } : goalSupport(session) === 'unsupported' ? { goal: 'unavailable' as const } : {}),
+        ...(hasCodexReview ? { review: true } : {}),
+        ...(hasNativeUnlock ? { allowNativeCommands: NATIVE_UNLOCKABLE_COMMANDS } : {}),
     });
 }
 

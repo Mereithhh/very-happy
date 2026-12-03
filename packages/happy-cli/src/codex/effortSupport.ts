@@ -22,6 +22,9 @@ export function unsupportedEffortReason(
     if (!effort) return null;
     const selected = catalog.find((entry) => model ? entry.model === model : entry.isDefault);
     if (!selected) return null;
+    // B-1016: custom provider models without catalog effort metadata (supportedReasoningEfforts: [])
+    // are left for Codex / the upstream endpoint to validate, rather than rejecting every effort.
+    if (selected.supportedReasoningEfforts.length === 0) return null;
     if (selected.supportedReasoningEfforts.some((option) => option.reasoningEffort === effort)) return null;
     return `Reasoning effort "${effort}" is not supported by ${model ?? 'the default model'}. Choose a supported level.`;
 }

@@ -136,4 +136,59 @@ describe('B-850a Claude account resolution', () => {
         expect(overridingUserSettings({ apiKeyHelper: 'x' }, 'claude-api')).toEqual([]);
         expect(overridingUserSettings(undefined, 'claude-api')).toEqual([]);
     });
+
+    it('B-1015: supports multi-model slots and unpinModels on claude-api without forcing single-model pinning', () => {
+        const multiAccounts = parseAccountsFile({
+            accounts: {
+                gateway: {
+                    agent: 'claude',
+                    kind: 'claude-api',
+                    label: 'Multi-model Gateway',
+                    baseUrl: 'https://hub',
+                    key: { source: 'file', path: '/keys/hub' },
+                    models: ['claude-opus-4-8', 'claude-sonnet-4-6', 'claude-haiku-4-5'],
+                    unpinModels: true,
+                    modelSlots: {
+                        opus: 'claude-opus-4-8',
+                        sonnet: 'claude-sonnet-4-6',
+                        haiku: 'claude-haiku-4-5',
+                        smallFast: 'claude-haiku-4-5',
+                        subagent: 'claude-sonnet-4-6',
+                    },
+                },
+                'sub-keep': {
+                    agent: 'claude',
+                    kind: 'claude-subscription',
+                    label: 'Sub Preserve',
+                    expiresAt: 1_000,
+                    preserveModelEnv: true,
+                    modelSlots: { subagent: 'claude-sonnet-4-6' },
+                },
+            },
+        });
+        const files: Record<string, string> = {
+            '/keys/hub': 'hub-key',
+            [accountSecretPath(HOME, 'sub-keep')]: OAT + 'SUBKEEP\n',
+        };
+        const r = resolveClaudeAccount('s', deps(
+            { s: { account: 'gateway', model: 'claude-opus-4-8' } },
+            { accounts: multiAccounts, fileReadable: (p) => !!files[p], readSecret: (p) => files[p] ?? '' },
+        ));
+        if (r.kind !== 'active') throw new Error(r.kind);
+        expect(r.pinnedModel).toBeUndefined();
+        expect(r.env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe('claude-opus-4-8');
+        expect(r.env.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe('claude-sonnet-4-6');
+        expect(r.env.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe('claude-haiku-4-5');
+        expect(r.env.CLAUDE_CODE_SUBAGENT_MODEL).toBe('claude-sonnet-4-6');
+        expect(r.env.CLAUDE_CODE_NO_MODEL_FALLBACK).toBeUndefined();
+
+        const sub = resolveClaudeAccount('s2', deps(
+            { s2: { account: 'sub-keep' } },
+            { accounts: multiAccounts, fileReadable: (p) => !!files[p], readSecret: (p) => files[p] ?? '' },
+        ));
+        if (sub.kind !== 'active') throw new Error(sub.kind);
+        expect(sub.unset).not.toContain('ANTHROPIC_DEFAULT_OPUS_MODEL');
+        expect(sub.unset).toContain('ANTHROPIC_API_KEY');
+        expect(sub.env.CLAUDE_CODE_SUBAGENT_MODEL).toBe('claude-sonnet-4-6');
+    });
 });

@@ -21,7 +21,8 @@ import { acpNoticeMessage, type AcpNotice } from './acpNotices';
 import { describeAcpTurnFailure } from './acpTurnFailure';
 import { DefaultTransport } from '@/agent/transport';
 import { AcpSessionManager } from './AcpSessionManager';
-import { DSH_CONTEXT_CAPABILITY, ISSUE_SESSION_CAPABILITY, PI_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, type SessionEnvelope } from '@slopus/happy-wire';
+import { DSH_CONTEXT_CAPABILITY, ISSUE_SESSION_CAPABILITY, PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, type SessionEnvelope } from '@slopus/happy-wire';
+import { PiRpcBackend } from '@/pi/PiRpcBackend';
 import { issueSessionMetadata } from '@/issues/sessionMetadata';
 import { createProjectInjector } from '@/projects/injector';
 import { sharedProjectsClient } from '@/projects/client';
@@ -540,9 +541,12 @@ export async function runAcp(opts: {
    * of a pi session passes its `piSessionId` with HAPPY_RECONNECT_* so the
    * same Happy session row continues.
    */
+  /** B-1017: Connect directly to native `pi --mode rpc` instead of `pi-acp`. */
+  piNativeRpc?: boolean;
   resumeAgentSessionId?: string;
 }): Promise<void> {
   const verbose = opts.verbose === true;
+  const useNativePiRpc = opts.agentName === 'pi' && opts.piNativeRpc === true;
   const sessionTag = randomUUID();
   connectionState.setBackend(opts.agentName);
 
@@ -568,6 +572,9 @@ export async function runAcp(opts: {
     // daemon can restart it onto new code after an upgrade.
     capabilities: [PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, ...(opts.agentName === 'dsh' ? [DSH_LIVE_PERMISSION_CAPABILITY] : []), ...(opts.agentName === 'pi' && opts.startedBy === 'daemon' ? [AUTO_RESTART_CAPABILITY] : [])],
   });
+  if (useNativePiRpc) {
+    metadata.capabilities = [...(metadata.capabilities ?? []), PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY];
+  }
   // B-874: issue_* tools (via HAPPY_MCP_URL) + issue digest (spec §5).
   metadata.capabilities = [...(metadata.capabilities ?? []), ISSUE_SESSION_CAPABILITY];
   // B-970: dsh's usage_update is mirrored into agentState.dshContextUsage (composer meter).
@@ -826,7 +833,24 @@ export async function runAcp(opts: {
     log: (message) => logger.debug(`[B-985] ${message}`),
   });
   sessionManager.setModelRequestIdSource(agentTagging.takeRequestIds);
-  const createBackend = () => new AcpBackend({
+  const createBackend = () => useNativePiRpc
+    ? new PiRpcBackend({
+      cwd: process.cwd(),
+      command: opts.command,
+      args: opts.args,
+      env: {
+        ...teamsPiEnv,
+        ...agentTagging.env,
+        HAPPY_MCP_URL: happyServer.url,
+        ...(happyServer.contextUsageUrl ? { HAPPY_CONTEXT_USAGE_URL: happyServer.contextUsageUrl } : {}),
+        HAPPY_SESSION_ID: session.sessionId,
+        VH_PEER_SESSION_ID: session.sessionId,
+        HAPPY_PERMISSION_MODE: initialPermissionMode,
+      },
+      permissionHandler,
+      verbose,
+    })
+    : new AcpBackend({
     agentName: opts.agentName,
     cwd: process.cwd(),
     command: opts.command,
@@ -849,7 +873,27 @@ export async function runAcp(opts: {
     verbose,
   });
   // B-629: `let` — the agent process can die mid-session, and the next message starts a new one.
-  let backend = createBackend();
+  let backend: AcpBackend | PiRpcBackend = createBackend();
+
+  // B-1017: Native pi RPC session tree & fork RPCs.
+  if (useNativePiRpc) {
+    session.rpcHandlerManager.registerHandler('pi-tree', async () => {
+      if (!(backend instanceof PiRpcBackend)) return { error: 'Native pi RPC not active' };
+      try { return await backend.getTree(); }
+      catch (err) { return { error: err instanceof Error ? err.message : 'Failed to get session tree' }; }
+    });
+    session.rpcHandlerManager.registerHandler('pi-fork-messages', async () => {
+      if (!(backend instanceof PiRpcBackend)) return { error: 'Native pi RPC not active' };
+      try { return { messages: await backend.getForkMessages() }; }
+      catch (err) { return { error: err instanceof Error ? err.message : 'Failed to list fork messages' }; }
+    });
+    session.rpcHandlerManager.registerHandler('pi-fork', async (args: { entryId?: unknown }) => {
+      if (!(backend instanceof PiRpcBackend)) return { error: 'Native pi RPC not active' };
+      if (typeof args?.entryId !== 'string' || !args.entryId) return { error: 'entryId is required' };
+      try { return await backend.fork(args.entryId); }
+      catch (err) { return { error: err instanceof Error ? err.message : 'Fork failed' }; }
+    });
+  }
 
   // The keepAlive `thinking` lease is TURN-scoped, not backend-status-scoped
   // (B-376). The web has exactly one liveness signal — this 2s heartbeat
@@ -1329,10 +1373,6 @@ export async function runAcp(opts: {
         return;
       }
 
-      // B-632 ①: 「Steer」 on a queued message — into the running pi turn when the
-      // extension takes it; otherwise (nothing running, no extension, attachments,
-      // not taken in time) it is queued as the next turn exactly as before.
-      // B-940: another session's message never joins a running turn (a steer is the user's input there).
       const fromPeer = isSessionPeerPrompt(message.meta);
       if (message.meta?.delivery === 'steer' && !fromPeer && piSteer?.ready && thinking && !attachments?.length) {
         if (await piSteer.offer(message.content.text, PI_STEER_OFFER_TIMEOUT_MS)) {
@@ -1340,6 +1380,15 @@ export async function runAcp(opts: {
           return;
         }
         logger.debug(`[${opts.agentName}] Steer not taken; queued for the next turn`);
+      } else if (message.meta?.delivery === 'steer' && !fromPeer && backend instanceof PiRpcBackend && thinking) {
+        // B-1017: Native `pi --mode rpc` steer supports mid-turn steering INCLUDING images!
+        try {
+          await backend.steer(message.content.text, attachments);
+          logger.debug(`[${opts.agentName}] User message steered natively via pi RPC`);
+          return;
+        } catch (err) {
+          logger.debug(`[${opts.agentName}] Native pi RPC steer failed; queuing:`, err);
+        }
       }
 
       const queued = {
@@ -1595,7 +1644,15 @@ export async function runAcp(opts: {
         promptInFlight = true;
         let outcome: Awaited<ReturnType<typeof backend.sendPrompt>>;
         try {
-          outcome = await backend.sendPrompt(acpSessionId, appendStagedAttachmentsToPrompt(prompt, staged), attachments);
+          const compactMatch = backend instanceof PiRpcBackend && slashCommand
+            ? /^\/compact(?:\s+([\s\S]+))?$/.exec(prompt.trim())
+            : null;
+          if (compactMatch && backend instanceof PiRpcBackend) {
+            await backend.compact(compactMatch[1]?.trim() || undefined);
+            outcome = { stopReason: 'end_turn' };
+          } else {
+            outcome = await backend.sendPrompt(acpSessionId, appendStagedAttachmentsToPrompt(prompt, staged), attachments);
+          }
         } finally {
           promptInFlight = false;
         }

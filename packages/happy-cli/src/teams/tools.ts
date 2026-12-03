@@ -126,6 +126,10 @@ export function registerTeamsTools(server: AssistantToolRegistrar, sessionId?: s
         { requestId, ...fields }, async ({ requestId: key, ...raw }) => { const args = guard(name, raw, key); return teamActionReceipt(await client.action({ type: name, ...args, ...(name === 'delegate' && args.directory === undefined ? { directory: process.cwd() } : {}) }, key), args.taskId as string | undefined); }, required);
     action('delegate', 'Delegate a goal with acceptance criteria. Use parentTaskId for subdelegation. Existing assigneeBotId or a managed worker may execute it.', {
         goal: fixedText('goal'), acceptance: z.array(text, { error: fix('acceptance', 'an array of strings: wrap a single criterion as ["…"]') }).min(1).max(32), parentTaskId: id.optional(), assigneeBotId: id.optional(), botName: id.optional(), directory: z.string().min(1).optional(), assistant: z.enum(['claude', 'codex', 'pi-acp']).optional(), model: z.string().trim().min(1).max(256).optional(),
+        effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']).optional().describe('Reasoning / thinking effort level for the worker'),
+        permissionMode: z.enum(['default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions', 'read-only', 'safe-yolo', 'yolo']).optional().describe('Permission mode for the worker (bypassPermissions/yolo requires team bypass or owner)'),
+        worktreeMode: z.enum(['new', 'none']).optional().describe('Worktree isolation: "new" (default isolated worktree) or "none" (run directly in directory)'),
+        baseBranch: z.string().trim().min(1).max(200).optional().describe('Base branch/ref to branch the new worktree from'),
         agentProfile: z.object({ id: z.string().min(1).max(64), label: z.string().min(1).max(200).optional() }).nullable().optional().describe('Account a member spawns on (id from `very-happy account list`; null = machine login; omit = team default). Unusable → the launch is refused, never the machine login.'),
     });
     const taskId = fixedId('taskId');
