@@ -21,3 +21,25 @@ export function planMove(sessionIds: string[], target: string | null, members: P
   });
   return { add: null, remove };
 }
+
+/**
+ * B-1021 (C-224): quick picks for a long 「移到项目…」 list — sub-agents a session
+ * dispatched carry its origin tag (`very-happy spawn --spawned-by ale-batch02`),
+ * so 「选中 #tag」 picks the whole batch in one click. Only tags at least two
+ * candidates share; the most common first; at most `max`.
+ */
+export function tagQuickPicks(candidates: readonly { sessionId: string; tags?: readonly string[] }[], max = 4): { tag: string; sessionIds: string[] }[] {
+  const byTag = new Map<string, string[]>();
+  for (const c of candidates) {
+    for (const tag of new Set(c.tags ?? [])) {
+      const ids = byTag.get(tag) ?? [];
+      ids.push(c.sessionId);
+      byTag.set(tag, ids);
+    }
+  }
+  return [...byTag.entries()]
+    .filter(([, ids]) => ids.length >= 2)
+    .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+    .slice(0, max)
+    .map(([tag, sessionIds]) => ({ tag, sessionIds }));
+}

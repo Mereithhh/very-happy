@@ -7828,6 +7828,11 @@ export const en = {
         confirmTitle: ({ count }: { count: number }) => count === 1 ? 'Restart 1 old session?' : `Restart ${count} old sessions?`,
         confirmBody: 'Each one stops and comes back on the current version with its conversation kept. A session that starts working before its turn is skipped.',
         confirmAction: 'Restart',
+        // B-1021: the sidebar's cross-machine batch.
+        menu: 'Update old sessions…',
+        allTitle: 'Update old sessions',
+        allDescription: 'Live sessions, on every machine, still running an older CLI than their machine.',
+        allEmpty: 'Every live session is on its machine\'s current version.',
         done: ({ restarted, skipped, failed }: { restarted: number; skipped: number; failed: number }) =>
             [`Restarted ${restarted}`, skipped ? `skipped ${skipped}` : '', failed ? `failed ${failed}` : ''].filter(Boolean).join(' · '),
     },

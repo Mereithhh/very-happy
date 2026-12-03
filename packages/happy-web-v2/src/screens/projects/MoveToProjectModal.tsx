@@ -5,7 +5,7 @@ import { useTranslation } from '@/i18n/useTranslation';
 import { applyLocalMembership, projectsApi, refreshProjects, useProjects } from '@/sync/projects';
 import { useTerminalSessions } from '@/sync/terminalSessions';
 import { toast } from '@/ui/Toast';
-import { planMove } from './moveToProject';
+import { planMove, tagQuickPicks } from './moveToProject';
 import { ProjectPicker } from './ProjectPicker';
 import { DialogHead } from '@/ui/DialogHead';
 import '@/screens/sessions/newsession.css';
@@ -19,8 +19,8 @@ import { DialogBackdrop } from '@/ui/DialogBackdrop';
  */
 export function MoveToProjectModal({ initialSessionId, candidates, onClose }: {
   initialSessionId: string;
-  /** Sessions shown as extra checkboxes (same sidebar group), with titles. */
-  candidates: { sessionId: string; title: string }[];
+  /** Sessions shown as extra checkboxes (same sidebar group), with titles (and tags for 「选中 #tag」). */
+  candidates: { sessionId: string; title: string; tags?: string[] }[];
   onClose: () => void;
 }) {
   const zh = useTranslation().lang.startsWith('zh');
@@ -35,6 +35,11 @@ export function MoveToProjectModal({ initialSessionId, candidates, onClose }: {
   const [busy, setBusy] = useState(false);
   // initial focus on the project picker trigger (the old field was autoFocus)
   useEffect(() => { document.getElementById('mtp-project')?.focus(); }, []);
+  // B-1021: 全选 / 清空 and 「选中 #tag」 for long lists (a batch of dispatched sub-agents).
+  const allIds = candidates.map((c) => c.sessionId);
+  const allSelected = allIds.length > 0 && allIds.every((id) => selected.has(id));
+  const quickPicks = tagQuickPicks(candidates);
+  const selectMany = (ids: string[]) => setSelected((prev) => new Set([...prev, ...ids]));
   const toggle = (id: string) => setSelected((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const apply = async () => {
     const plan = planMove([...selected], target || null, snap.members);
@@ -65,6 +70,16 @@ export function MoveToProjectModal({ initialSessionId, candidates, onClose }: {
         {candidates.length > 1 && (
           <>
             <label className="ns-label">{zh ? `会话（已选 ${selected.size}）` : `Sessions (${selected.size} selected)`}</label>
+            <div className="mtp-quick" role="group" aria-label={zh ? '快速选择' : 'Quick select'}>
+              <Button size="sm" variant="ghost" onClick={() => (allSelected ? setSelected(new Set([initialSessionId])) : selectMany(allIds))}>
+                {allSelected ? (zh ? '只留当前' : 'Only this one') : (zh ? `全选（${allIds.length}）` : `Select all (${allIds.length})`)}
+              </Button>
+              {quickPicks.map((p) => (
+                <Button key={p.tag} size="sm" variant="ghost" onClick={() => selectMany(p.sessionIds)}>
+                  {zh ? `选中 #${p.tag}（${p.sessionIds.length}）` : `Select #${p.tag} (${p.sessionIds.length})`}
+                </Button>
+              ))}
+            </div>
             <div className="mtp-list">
               {candidates.map((c) => (
                 <Checkbox key={c.sessionId} className="mtp-item" checked={selected.has(c.sessionId)} onCheckedChange={() => toggle(c.sessionId)}>

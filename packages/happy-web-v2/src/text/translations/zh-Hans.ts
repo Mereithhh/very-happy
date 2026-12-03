@@ -7642,6 +7642,11 @@ export const zhHans: TranslationStructure = {
         confirmTitle: ({ count }: { count: number }) => `重启 ${count} 个旧会话？`,
         confirmBody: '每个会话会停下并以当前版本重新启动，对话保留。轮到它之前开始干活的会话会被跳过。',
         confirmAction: '重启',
+        // B-1021: 侧栏跨机器批量升级。
+        menu: '升级旧版会话…',
+        allTitle: '升级旧版会话',
+        allDescription: '所有机器上，仍在跑旧版 CLI 的在线会话。',
+        allEmpty: '在线会话都已是所在机器的当前版本。',
         done: ({ restarted, skipped, failed }: { restarted: number; skipped: number; failed: number }) =>
             [`已重启 ${restarted} 个`, skipped ? `跳过 ${skipped} 个` : '', failed ? `失败 ${failed} 个` : ''].filter(Boolean).join(' · '),
     },

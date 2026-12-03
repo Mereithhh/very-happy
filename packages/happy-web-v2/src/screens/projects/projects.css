@@ -191,6 +191,7 @@
 }
 
 /* B-649 移到项目 — multi-select list inside the dialog (rows, no inner frame) */
+.mtp-quick { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -6px 4px; }
 .mtp-list { display: flex; flex-direction: column; max-height: 240px; overflow: auto; margin: 0 -6px; }
 .mtp-item { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 6px; border-radius: var(--r-sm); cursor: pointer; overflow: hidden; }
 @media (hover: hover) and (pointer: fine) { .mtp-item:hover { background: var(--fill-hover); } }

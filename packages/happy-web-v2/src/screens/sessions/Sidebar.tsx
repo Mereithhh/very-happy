@@ -8,7 +8,7 @@ import { memo, useMemo, useState, useEffect, useLayoutEffect, useRef, useCallbac
 import { shallow } from 'zustand/shallow';
 import { isAppChord } from '@/app/appChord';
 import { useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
-import { Search, Plus, CircleHelp, TerminalSquare, HardDrive, MoreHorizontal, MessageSquare, MessagesSquare, PanelLeftClose, LayoutGrid, SlidersHorizontal, ChevronRight, X, UsersRound, ArrowDownWideNarrow, ListOrdered, FolderOpen, Clock3, Crown, Bot, RotateCcw, Cable, Trash2, History, CircleAlert, CircleHelp as UnknownStatus, Unplug, CodeXml, Asterisk, Pi, Zap, LocateFixed, FolderX, Eye, Moon, FolderKanban, FolderPlus, Tags, TriangleAlert, ListChecks, Check } from 'lucide-react';
+import { Search, Plus, CircleHelp, TerminalSquare, HardDrive, MoreHorizontal, MessageSquare, MessagesSquare, PanelLeftClose, LayoutGrid, SlidersHorizontal, ChevronRight, X, UsersRound, ArrowDownWideNarrow, ListOrdered, FolderOpen, Clock3, Crown, Bot, RotateCcw, Cable, Trash2, History, CircleAlert, CircleHelp as UnknownStatus, Unplug, CodeXml, Asterisk, Pi, Zap, LocateFixed, FolderX, Eye, Moon, FolderKanban, FolderPlus, Tags, TriangleAlert, ListChecks, Check, RefreshCw } from 'lucide-react';
 import { useSessions, useSetting, useLocalSetting, useLocalSettingMutable, useAllMachines, storage } from '@/sync/storage';
 import { sync } from '@/sync/sync';
 import { createTerminalAt, createTerminalHere } from '@/app/newTerminal';
@@ -32,6 +32,7 @@ import { groupRowsByTag } from './sidebarTagGroups';
 import { applyLocalMembership, projectsApi, refreshProjects, useProjects, type ProjectsSnapshot } from '@/sync/projects';
 import { toast } from '@/ui/Toast';
 import { useSessionSelect } from './sessionSelect';
+import { StaleSessionsDialog, useStaleSessionsDialog } from './StaleSessionsDialog';
 import { SessionSelectBar } from './SessionSelectBar';
 import { MoveTerminalToProjectModal, MoveToProjectModal } from '@/screens/projects/MoveToProjectModal';
 import { NewProjectDialog } from '@/screens/projects/NewProjectDialog';
@@ -1214,7 +1215,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
       const section = sectionsRef.current.find((item) => item.id === sectionId);
       const candidates = section?.allRows.flatMap((candidate) => (
         candidate.kind === 'session' && candidate.sessionId && !candidate.share && !candidate.teamHistoryLink && !candidate.team
-          ? [{ sessionId: candidate.sessionId, title: candidate.title || candidate.sessionId.slice(0, 8) }]
+          ? [{ sessionId: candidate.sessionId, title: candidate.title || candidate.sessionId.slice(0, 8), tags: candidate.tags }]
           : []
       )) ?? [];
       setMoveProjectTarget({ sessionId: row.sessionId, candidates });
@@ -2114,6 +2115,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
       {shareTarget && <ShareDialog key={`share:${shareTarget}`} sessionId={shareTarget} open onOpenChange={(open) => { if (!open) setShareTarget(null); }} />}
       {shareProject && <ProjectShareDialog key={`share-proj:${shareProject}`} projectId={shareProject} open onOpenChange={(open) => { if (!open) setShareProject(null); }} />}
       {shareTerminal && <TerminalShareDialog key={`share-term:${shareTerminal.machineId}:${shareTerminal.terminalId}`} {...shareTerminal} open onOpenChange={(open) => { if (!open) setShareTerminal(null); }} />}
+      <StaleSessionsDialog />
       {moveProjectTarget && <MoveToProjectModal initialSessionId={moveProjectTarget.sessionId} candidates={moveProjectTarget.candidates} onClose={() => setMoveProjectTarget(null)} />}
       {moveTerminalTarget && <MoveTerminalToProjectModal terminalId={moveTerminalTarget} onClose={() => setMoveTerminalTarget(null)} />}
       {renameTarget && (
@@ -2448,6 +2450,11 @@ const SidebarRow = memo(function SidebarRow({
 
   if (peekable) {
     menuItems.unshift({ key: 'peek', label: t('sessionPeek.preview'), icon: Eye, onSelect: peek.openExplicit });
+  }
+
+  // B-1021: a 「旧版」 row opens the cross-machine batch (StaleSessionsDialog).
+  if (staleWrapper && !row.share) {
+    menuItems.push({ key: 'upgrade-stale', label: t('staleSessions.menu'), icon: RefreshCw, separatorBefore: true, onSelect: () => useStaleSessionsDialog.getState().show() });
   }
 
   // B-992: pick several sessions and hand them to the main agent (sessionSelect.ts).
