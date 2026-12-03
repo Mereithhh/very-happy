@@ -193,6 +193,8 @@ describe.skipIf(process.platform === 'win32')('B-585/B-586 worktree service', ()
     });
 
     it('B-1018: merge and rebase work on clean tracked worktrees and abort cleanly on conflict', async () => {
+        git(repo, ['config', 'user.name', 'wt']);
+        git(repo, ['config', 'user.email', 'wt@example.invalid']);
         const svc = service();
         const loc = join(base, 'wt-m');
         await svc.create({ path: repo, branch: 'feat-merge', baseRef: 'main', location: loc });
