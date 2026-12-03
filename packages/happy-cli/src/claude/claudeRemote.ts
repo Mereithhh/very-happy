@@ -605,7 +605,7 @@ export async function claudeRemote(opts: {
             stopTask: (id) => response.stopTask(id),
             backgroundTasks: (id) => response.backgroundTasks(id),
             rewindFiles: (id, options) => response.rewindFiles(id, options),
-            setPermissionMode: (mode: string) => response.setPermissionMode(mode as any),
+            setPermissionMode: async (mode: string) => { await response.setPermissionMode(mode as any); },
             setModel: (model?: string) => response.setModel(modelTarget(model)),
             interrupt: async () => {
                 // B-631: a Stop also withdraws the steers still queued behind the
