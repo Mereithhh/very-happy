@@ -34,6 +34,23 @@ function formatLocalTime(timestamp?: number) {
     return `${hours}:${mins}:${secs}.${ms}`;
 }
 
+const VALID_LOG_LEVELS = new Set<pino.LevelWithSilent>(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
+
+export function resolveLogLevel(env: NodeJS.ProcessEnv = process.env): pino.LevelWithSilent {
+    const raw = env.LOG_LEVEL?.trim().toLowerCase();
+    if (raw && VALID_LOG_LEVELS.has(raw as pino.LevelWithSilent)) {
+        return raw as pino.LevelWithSilent;
+    }
+    return env.NODE_ENV === 'production' ? 'info' : 'debug';
+}
+
+export function shouldUsePrettyLogs(env: NodeJS.ProcessEnv = process.env): boolean {
+    const format = env.LOG_FORMAT?.trim().toLowerCase();
+    if (format === 'json') return false;
+    if (format === 'pretty') return true;
+    return env.NODE_ENV !== 'production';
+}
+
 // IMPORTANT: do NOT use pino's `transport` option here.
 //
 // pino transports run the target (pino-pretty, pino/file) in a worker_thread,
@@ -42,18 +59,23 @@ function formatLocalTime(timestamp?: number) {
 // Bun's virtual $bunfs there is no node_modules/pino-pretty for the worker to
 // load, so the threaded transport crashes at startup.
 //
-// Synchronous in-process streams (pino-pretty as a stream + pino.destination,
+// In-process streams (pino.destination in production, pino-pretty in dev,
 // composed with pino.multistream) need no worker and no on-disk resolution, so
 // they work identically whether bundled or run from source.
-const prettyStream = pretty({
-    colorize: true,
-    translateTime: 'HH:MM:ss.l',
-    ignore: 'pid,hostname',
-    messageFormat: '{levelLabel} {msg} | [{time}]',
-    errorLikeObjectKeys: ['err', 'error'],
-});
+// Production defaults to async JSON stdout to avoid formatting ~1.5k+ lines/s
+// synchronously on the Node event loop.
+const logLevel = resolveLogLevel();
+const primaryStream = shouldUsePrettyLogs()
+    ? pretty({
+        colorize: true,
+        translateTime: 'HH:MM:ss.l',
+        ignore: 'pid,hostname',
+        messageFormat: '{levelLabel} {msg} | [{time}]',
+        errorLikeObjectKeys: ['err', 'error'],
+    })
+    : pino.destination({ fd: 1, sync: false });
 
-const loggerStreams: pino.StreamEntry[] = [{ level: 'debug', stream: prettyStream }];
+const loggerStreams: pino.StreamEntry[] = [{ level: logLevel === 'silent' ? 'fatal' : logLevel, stream: primaryStream }];
 
 if (process.env.DANGEROUSLY_LOG_TO_SERVER_FOR_AI_AUTO_DEBUGGING && consolidatedLogFile) {
     loggerStreams.push({
@@ -65,7 +87,7 @@ if (process.env.DANGEROUSLY_LOG_TO_SERVER_FOR_AI_AUTO_DEBUGGING && consolidatedL
 // Shared core options: both loggers add localTime to every entry and emit the
 // same timestamp shape. Stream selection (pretty/file) is layered on top.
 const baseOptions = {
-    level: 'debug',
+    level: logLevel,
     formatters: {
         log: (object: any) => {
             // Add localTime to every log entry
@@ -78,7 +100,7 @@ const baseOptions = {
     timestamp: () => `,"time":${Date.now()},"localTime":"${formatLocalTime()}"`,
 } satisfies pino.LoggerOptions;
 
-// Main server logger with local time formatting
+// Main server logger with local time formatting (always multistream so tests/hooks can attach sinks via streamSym.add)
 export const logger = pino(baseOptions, pino.multistream(loggerStreams));
 
 // Optional file-only logger for remote logs from CLI/mobile
@@ -90,17 +112,21 @@ function sanitizeLogArgument(value: unknown): any {
 }
 
 export function log(src: any, ...args: any[]) {
+    if (!logger.isLevelEnabled('info')) return;
     logger.info(sanitizeLogArgument(src), ...args.map(sanitizeLogArgument));
 }
 
 export function warn(src: any, ...args: any[]) {
+    if (!logger.isLevelEnabled('warn')) return;
     logger.warn(sanitizeLogArgument(src), ...args.map(sanitizeLogArgument));
 }
 
 export function error(src: any, ...args: any[]) {
+    if (!logger.isLevelEnabled('error')) return;
     logger.error(sanitizeLogArgument(src), ...args.map(sanitizeLogArgument));
 }
 
 export function debug(src: any, ...args: any[]) {
+    if (!logger.isLevelEnabled('debug')) return;
     logger.debug(sanitizeLogArgument(src), ...args.map(sanitizeLogArgument));
 }

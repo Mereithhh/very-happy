@@ -294,6 +294,10 @@ model Session {
     @@unique([accountId, tag])
     @@index([accountId, updatedAt(sort: Desc)])
     @@index([accountId, archivedAt])
+    // Database partial index on ("accountId", "active" DESC, "updatedAt" DESC)
+    // WHERE "archivedAt" IS NULL accelerates `GET /v1/sessions?scope=unarchived`.
+    // Prisma cannot express partial indexes; migration 20261204033500_perf_indexes
+    // is the index source.
 }
 
 model SessionMessage {
@@ -862,6 +866,7 @@ model TeamOperation {
     state Json
     createdAt DateTime @default(now())
     @@index([teamId])
+    @@index([teamId, createdAt, id])
 }
 
 model TeamMessage {
@@ -871,6 +876,7 @@ model TeamMessage {
     state Json
     createdAt DateTime @default(now())
     @@index([teamId])
+    @@index([teamId, createdAt, id])
 }
 
 /// B-822: records compaction moved out of a team's live state (`kind`: task | message | operation). Never loaded with the team.

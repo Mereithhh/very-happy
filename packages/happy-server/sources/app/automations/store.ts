@@ -516,11 +516,45 @@ async function skipUnsupportedPrecheck(tx: Tx, run: RunRow, now: Date): Promise<
  * have a claimed/running run. Precheck runs are only handed to daemons that
  * announce the `precheck` capability (B-548); otherwise they are skipped.
  */
+const CLAIM_CURSOR_REFRESH_MS = 60_000;
+
 export async function claimRuns(accountId: string, input: AutomationClaim): Promise<AutomationClaimResponse> {
     assertAutomationsEnabled(accountId);
     const now = new Date();
     const leaseMs = input.leaseMs ?? AUTOMATION_DEFAULT_LEASE_MS;
     const limit = input.limit ?? AUTOMATION_CLAIM_MAX_RUNS;
+    const stale = new Date(now.getTime() - AUTOMATION_QUEUED_ATTENTION_MS);
+
+    // Fast read-only preflight: idle 5 s daemon polls (the common case when no
+    // automation is due, queued, or in-flight) skip opening a SERIALIZABLE write
+    // transaction and only refresh the 10-minute liveness cursor every 60 s.
+    const [preflight] = await db.$queryRaw<Array<{
+        has_machine: boolean;
+        has_due: boolean;
+        has_inflight: boolean;
+        has_queued: boolean;
+        has_stale_queued: boolean;
+        last_claim_at: Date | null;
+    }>>`SELECT
+        EXISTS(SELECT 1 FROM "Machine" WHERE "id"=${input.machineId} AND "accountId"=${accountId}) AS has_machine,
+        EXISTS(SELECT 1 FROM "Automation" WHERE "accountId"=${accountId} AND "machineId"=${input.machineId} AND "status"='active' AND "nextRunAt" <= ${now}) AS has_due,
+        EXISTS(SELECT 1 FROM "AutomationRun" WHERE "accountId"=${accountId} AND "status" IN ('claimed', 'running')) AS has_inflight,
+        EXISTS(SELECT 1 FROM "AutomationRun" WHERE "accountId"=${accountId} AND "machineId"=${input.machineId} AND "status"='queued') AS has_queued,
+        EXISTS(SELECT 1 FROM "AutomationRun" WHERE "accountId"=${accountId} AND "status"='queued' AND "offlineFlaggedAt" IS NULL AND "createdAt" < ${stale}) AS has_stale_queued,
+        (SELECT "lastClaimAt" FROM "AutomationClaimCursor" WHERE "accountId"=${accountId} AND "machineId"=${input.machineId}) AS last_claim_at`;
+    requireAutomation(preflight?.has_machine, 'machine_not_found', 404);
+    if (!preflight.has_due && !preflight.has_inflight && !preflight.has_queued && !preflight.has_stale_queued) {
+        const lastClaimMs = preflight.last_claim_at ? new Date(preflight.last_claim_at).getTime() : null;
+        if (lastClaimMs === null || now.getTime() - lastClaimMs >= CLAIM_CURSOR_REFRESH_MS) {
+            await db.automationClaimCursor.upsert({
+                where: { accountId_machineId: { accountId, machineId: input.machineId } },
+                create: { accountId, machineId: input.machineId, lastClaimAt: now },
+                update: { lastClaimAt: now },
+            });
+        }
+        return { runs: [], leaseMs };
+    }
+
     return inTx(async tx => {
         await requireMachine(tx, accountId, input.machineId);
         await tx.automationClaimCursor.upsert({ where: { accountId_machineId: { accountId, machineId: input.machineId } }, create: { accountId, machineId: input.machineId, lastClaimAt: now }, update: { lastClaimAt: now } });

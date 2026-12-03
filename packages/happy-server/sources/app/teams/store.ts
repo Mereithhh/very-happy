@@ -8,7 +8,7 @@ import { db } from '@/storage/db';
 import { inTx, type Tx } from '@/storage/inTx';
 import { encryptString, decryptString } from '@/modules/encrypt';
 import { advanceSchedules } from './schedules';
-import { escalateIdleMembers } from './teamIdle';
+import { escalateIdleMembers, TEAM_IDLE_ESCALATE_MS } from './teamIdle';
 import { capacityCrossing, extremeCrossing, TEAM_EXTREME_FACTOR, TEAM_SOFT_LIMITS, compactTeam, messageArchivable, operationArchivable, repositorySpawnIds, taskArchivable, mergeArchivedMessages } from './compaction';
 import { requireCapacity } from './errors';
 import { machineJoinRefusal, ownerGuardMode } from '@/app/auth/ownerGuard';
@@ -241,19 +241,91 @@ export async function createTeam(accountId: string, input: { name: string; machi
         return { ...adopted, projectId: bound.state.projectId };
     });
 }
+async function loadMany(tx: Tx, rows: Row[]): Promise<TeamState[]> {
+    if (rows.length === 0) return [];
+    const teamIdsJson = JSON.stringify(rows.map(r => r.id));
+    const [ops, msgs] = await Promise.all([
+        tx.$queryRaw<{ teamId: string; state: TeamOperation }[]>`SELECT "teamId", "state" FROM "TeamOperation" WHERE "teamId" IN (SELECT jsonb_array_elements_text(${teamIdsJson}::jsonb)) ORDER BY "createdAt", "id"`,
+        tx.$queryRaw<{ teamId: string; state: TeamMessage }[]>`SELECT "teamId", "state" FROM "TeamMessage" WHERE "teamId" IN (SELECT jsonb_array_elements_text(${teamIdsJson}::jsonb)) ORDER BY "createdAt", "id"`,
+    ]);
+    const opsByTeam = new Map<string, TeamOperation[]>();
+    for (const row of ops) {
+        const list = opsByTeam.get(row.teamId);
+        if (list) list.push(row.state);
+        else opsByTeam.set(row.teamId, [row.state]);
+    }
+    const msgsByTeam = new Map<string, TeamMessage[]>();
+    for (const row of msgs) {
+        const list = msgsByTeam.get(row.teamId);
+        if (list) list.push(row.state);
+        else msgsByTeam.set(row.teamId, [row.state]);
+    }
+    return rows.map(row => ({
+        ...row.state,
+        version: row.version,
+        operations: opsByTeam.get(row.id) ?? [],
+        messages: msgsByTeam.get(row.id) ?? [],
+        projectId: row.projectId ?? undefined,
+    }));
+}
+
+async function withOpenTaskArchiveMany(tx: Tx, states: TeamState[]): Promise<TeamState[]> {
+    const openByTeam = new Map<string, Set<string>>();
+    const allOpenTaskIds = new Set<string>();
+    for (const state of states) {
+        const open = state.tasks.filter(t => t.status !== 'done' && t.status !== 'cancelled').map(t => t.id);
+        if (open.length) {
+            openByTeam.set(state.id, new Set(open));
+            for (const id of open) allOpenTaskIds.add(id);
+        }
+    }
+    if (openByTeam.size === 0) return states;
+    const archivedRows = await tx.$queryRaw<{ teamId: string; state: TeamMessage }[]>`
+        SELECT "teamId", "state" FROM "TeamArchive"
+        WHERE "teamId" IN (SELECT jsonb_array_elements_text(${JSON.stringify([...openByTeam.keys()])}::jsonb))
+          AND "kind"='message'
+          AND "state"->>'taskId' IN (SELECT jsonb_array_elements_text(${JSON.stringify([...allOpenTaskIds])}::jsonb))`;
+    if (!archivedRows.length) return states;
+    const archivedByTeam = new Map<string, TeamMessage[]>();
+    for (const row of archivedRows) {
+        const open = openByTeam.get(row.teamId);
+        if (!open || !row.state.taskId || !open.has(row.state.taskId)) continue;
+        const list = archivedByTeam.get(row.teamId);
+        if (list) list.push(row.state);
+        else archivedByTeam.set(row.teamId, [row.state]);
+    }
+    return states.map(state => {
+        const extra = archivedByTeam.get(state.id);
+        return extra?.length ? { ...state, messages: mergeArchivedMessages(state.messages, extra) } : state;
+    });
+}
+
 export async function listTeams(accountId: string, machineId?: string, opts: { restorable?: boolean } = {}): Promise<TeamState[]> {
     assertTeamsEnabled(accountId);
     return inTx(async tx => {
         const rows = machineId
-            ? await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "AgentTeam" WHERE "accountId"=${accountId} AND "machineId"=${machineId} ORDER BY "createdAt"`
+            ? await tx.$queryRaw<Row[]>`
+                SELECT * FROM "AgentTeam" t
+                WHERE t."accountId"=${accountId} AND t."machineId"=${machineId}
+                  AND (
+                    t."state"->>'archivedAt' IS NULL
+                    OR EXISTS (
+                      SELECT 1 FROM "TeamOperation" o
+                      WHERE o."teamId"=t."id"
+                        AND o."state"->>'status' IN ('pending', 'claimed', 'unknown', 'failed')
+                        AND COALESCE(o."state"->>'error', '') <> 'task_closed_before_spawn'
+                    )
+                  )
+                ORDER BY t."createdAt"`
             : opts.restorable
-                ? await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "AgentTeam" WHERE "accountId"=${accountId} AND ("state"->>'archivedAt' IS NULL OR ("state"->>'archivedAt')::numeric > ${Date.now() - TEAM_RESTORE_WINDOW_MS}) ORDER BY "createdAt"`
-                : await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "AgentTeam" WHERE "accountId"=${accountId} AND "state"->>'archivedAt' IS NULL ORDER BY "createdAt"`;
-        const teams: TeamState[] = [];
+                ? await tx.$queryRaw<Row[]>`SELECT * FROM "AgentTeam" WHERE "accountId"=${accountId} AND ("state"->>'archivedAt' IS NULL OR ("state"->>'archivedAt')::numeric > ${Date.now() - TEAM_RESTORE_WINDOW_MS}) ORDER BY "createdAt"`
+                : await tx.$queryRaw<Row[]>`SELECT * FROM "AgentTeam" WHERE "accountId"=${accountId} AND "state"->>'archivedAt' IS NULL ORDER BY "createdAt"`;
+        if (rows.length === 0) return [];
+        const loaded = await loadMany(tx, rows);
         // B-959: the Web list carries open tasks' archived messages; the daemon's poll (machineId) does not need them.
-        for (const row of rows) { const { state } = await load(tx, row.id, accountId); teams.push(machineId ? state : await withOpenTaskArchive(tx, state)); }
+        const teams = machineId ? loaded : await withOpenTaskArchiveMany(tx, loaded);
         return teams.filter(team => team.archivedAt === undefined || (opts.restorable && !machineId) || (machineId && team.operations.some(op => ['pending', 'claimed', 'unknown', 'failed'].includes(op.status) && op.error !== 'task_closed_before_spawn')));
-    });
+    }, { isolationLevel: 'RepeatableRead' });
 }
 export async function readTeam(teamId: string, auth: { accountId: string } | { token: string }): Promise<TeamState> {
     return inTx(async tx => {
@@ -349,14 +421,49 @@ async function teamProjectAccounts(tx: Tx, teamId: string, projectId: string | n
     return projectAgentProfilesFor(readDefaults(project.defaults).agentProfiles, team.machineId);
 }
 
+/**
+ * Pure pre-filter for `tickTeamSchedules`: returns true if `advanceSchedules` or
+ * `escalateIdleMembers` could possibly fire for this team at `now`. Operates on
+ * `AgentTeam.state` alone so empty 5 s polls skip opening a SERIALIZABLE tx and
+ * loading `TeamOperation` / `TeamMessage`. Sound superset — when true, the caller
+ * still loads full messages inside `inTx` for exact `idleSince` evaluation.
+ */
+export function teamNeedsScheduleTick(
+    state: {
+        archivedAt?: number;
+        schedules?: ReadonlyArray<{ status: string; nextRunAt: number | null; pendingMessageId?: string }>;
+        bots?: ReadonlyArray<{ id: string; sessionId?: string | null; lastEvent?: string; lastEventAt?: number; workAssignedAt?: number; idleEscalatedAt?: number }>;
+        tasks?: ReadonlyArray<{ assigneeBotId?: string | null; ownerBotId?: string | null; status: string }>;
+    },
+    now: number,
+): boolean {
+    if (state.archivedAt !== undefined) return false;
+    for (const schedule of state.schedules ?? []) {
+        if (schedule.status === 'active' && schedule.nextRunAt !== null && schedule.nextRunAt <= now && !schedule.pendingMessageId) {
+            return true;
+        }
+    }
+    for (const bot of state.bots ?? []) {
+        if (!bot.sessionId || bot.lastEvent !== 'idle' || bot.lastEventAt === undefined) continue;
+        const at = Math.max(bot.lastEventAt, bot.workAssignedAt ?? -Infinity);
+        if (now - at < TEAM_IDLE_ESCALATE_MS || bot.idleEscalatedAt === at) continue;
+        if ((state.tasks ?? []).some(t => t.assigneeBotId === bot.id && !!t.ownerBotId && (t.status === 'queued' || t.status === 'running'))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** Server clock + per-team transaction: empty polls never grow the idempotency ledger. */
 export async function tickTeamSchedules(accountId: string, machineId: string): Promise<{ fired: number; errors: { teamId: string; error: string }[] }> {
     assertTeamsEnabled(accountId);
     requireTeam(await db.machine.findFirst({ where: { id: machineId, accountId }, select: { id: true } }), 'machine_not_found', 404);
-    const rows = await db.$queryRaw<{ id: string }[]>`SELECT "id" FROM "AgentTeam" WHERE "accountId"=${accountId} AND "machineId"=${machineId} AND "state"->>'archivedAt' IS NULL`;
+    const rows = await db.$queryRaw<{ id: string; state: TeamState }[]>`SELECT "id", "state" FROM "AgentTeam" WHERE "accountId"=${accountId} AND "machineId"=${machineId} AND "state"->>'archivedAt' IS NULL`;
+    const checkNow = Date.now();
+    const candidates = rows.filter(row => teamNeedsScheduleTick(row.state, checkNow));
     let fired = 0;
     const errors: { teamId: string; error: string }[] = [];
-    for (const { id } of rows) {
+    for (const { id } of candidates) {
         try {
             fired += await inTx(async tx => {
                 const row = await load(tx, id, accountId);

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { db } from '@/storage/db';
 import { Fastify } from '../types';
+import { POLL_ROUTE_OPTIONS } from '../utils/healthRoute';
 import { RELAY_ASSIGNMENT_TTL_MS, relayFeatureConfig } from '@/app/relay/relayConfig';
 import { relayRegistry } from '@/app/relay/relayRegistry';
 import { signRelayToken } from '@/app/relay/relayToken';
@@ -15,7 +16,7 @@ async function ownsSession(accountId: string, sessionId: string): Promise<boolea
 }
 
 export function relayRoutes(app: Fastify) {
-    app.get('/v1/relays', { preHandler: app.authenticate }, async (_request, reply) => {
+    app.get('/v1/relays', { ...POLL_ROUTE_OPTIONS, preHandler: app.authenticate }, async (_request, reply) => {
         const config = relayFeatureConfig();
         return reply.send({
             enabled: config.enabled,
@@ -25,6 +26,7 @@ export function relayRoutes(app: Fastify) {
     });
 
     app.post('/v1/relays/machines/:machineId/claim', {
+        ...POLL_ROUTE_OPTIONS,
         preHandler: app.authenticate,
         schema: {
             params: z.object({ machineId: z.string().min(1).max(256) }),

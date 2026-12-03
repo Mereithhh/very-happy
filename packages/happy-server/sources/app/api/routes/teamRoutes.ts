@@ -9,6 +9,7 @@ import { TeamError } from '@/app/teams/reducer';
 import { teamActionReceipt } from '@/app/teams/receipt';
 import { requestTokenKind } from '@/app/auth/tokenKind';
 import { guardOwnerAction, guardTeamAction, guardTeamCreate } from '@/app/auth/ownerGuard';
+import { POLL_ROUTE_OPTIONS } from '../utils/healthRoute';
 
 const params = z.object({ id: z.string().min(1).max(128) });
 /** B-912: seconds a client should wait before retrying a team 429 (CLI team_* tools back off on it). */
@@ -37,8 +38,8 @@ export function teamRoutes(app: Fastify) {
         if (!guardTeamCreate(request, reply, request.body.launch)) return reply;
         return handle(reply, async () => ({ team: await createTeam(request.userId, request.body) }));
     });
-    app.post('/v1/teams/schedules/tick', { preHandler: app.authenticate, schema: { body: z.object({ machineId: z.string().min(1).max(128) }) } }, async (request, reply) => handle(reply, () => tickTeamSchedules(request.userId, request.body.machineId)));
-    app.get('/v1/teams/operations', { preHandler: app.authenticate, schema: { querystring: z.object({ machineId: z.string().min(1).max(128), schedulesVersion: z.coerce.number().int().min(1).max(1).optional(), teamLaunchVersion: z.coerce.number().int().min(1).max(1).optional(), teamArchiveVersion: z.coerce.number().int().min(1).max(1).optional(), teamRestoreVersion: z.coerce.number().int().min(1).max(1).optional() }) } }, async (request, reply) => handle(reply, async () => {
+    app.post('/v1/teams/schedules/tick', { ...POLL_ROUTE_OPTIONS, preHandler: app.authenticate, schema: { body: z.object({ machineId: z.string().min(1).max(128) }) } }, async (request, reply) => handle(reply, () => tickTeamSchedules(request.userId, request.body.machineId)));
+    app.get('/v1/teams/operations', { ...POLL_ROUTE_OPTIONS, preHandler: app.authenticate, schema: { querystring: z.object({ machineId: z.string().min(1).max(128), schedulesVersion: z.coerce.number().int().min(1).max(1).optional(), teamLaunchVersion: z.coerce.number().int().min(1).max(1).optional(), teamArchiveVersion: z.coerce.number().int().min(1).max(1).optional(), teamRestoreVersion: z.coerce.number().int().min(1).max(1).optional() }) } }, async (request, reply) => handle(reply, async () => {
         const allTeams = await listTeams(request.userId, request.query.machineId);
         const teams = request.query.schedulesVersion === 1 ? allTeams : allTeams.map(team => ({ ...team, messages: team.messages.filter(message => !message.scheduleId) }));
         return { teams, operations: teamPollOperations(teams, request.query) };
