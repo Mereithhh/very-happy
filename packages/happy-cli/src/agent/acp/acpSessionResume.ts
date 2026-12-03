@@ -59,7 +59,22 @@ function oneLine(text: string): string {
     return flat.length > 160 ? `${flat.slice(0, 157)}…` : flat;
 }
 
-/** What `--resume` may carry: a pi session id (uuid-like), never something that parses as a flag. */
+const SHORT_AGENT_SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const ABSOLUTE_JSONL_PATH_RE = /^(?:\/|[A-Za-z]:[\\/])[^\0\r\n\t]{1,1018}\.jsonl$/;
+const PATH_TRAVERSAL_SEGMENT_RE = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
+
+/**
+ * What `--resume` may carry:
+ *   1. A short session id (UUID / slug, e.g. pi-acp / dsh), OR
+ *   2. A safe absolute `.jsonl` session file path (native `pi --mode rpc` reports
+ *      `state.sessionFile` and reopens it via `pi --session <path>`).
+ * Never accepts flags (`--...`), control chars, NUL bytes, or `..` traversal.
+ */
 export function sanitizeAgentSessionId(value: unknown): string | null {
-    return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value) ? value : null;
+    if (typeof value !== 'string' || value.length === 0 || value.startsWith('-')) return null;
+    if (SHORT_AGENT_SESSION_ID_RE.test(value)) return value;
+    if (value.length <= 1024 && ABSOLUTE_JSONL_PATH_RE.test(value) && !PATH_TRAVERSAL_SEGMENT_RE.test(value)) {
+        return value;
+    }
+    return null;
 }

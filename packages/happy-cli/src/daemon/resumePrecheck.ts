@@ -4,6 +4,7 @@
  * The daemon feeds in the filesystem facts; nothing here touches disk.
  */
 import type { Metadata } from '@/api/types';
+import { sanitizeAgentSessionId } from '@/agent/acp/acpSessionResume';
 import { isClaudeSessionId } from '@/terminal/liveTerminals';
 
 export type ResumePrecheckReason =
@@ -23,13 +24,17 @@ export function resumePrecheck(
     fs: ResumePrecheckFs,
 ): { ok: true } | { ok: false; reason: ResumePrecheckReason; detail: string } {
     const flavor = metadata.flavor ?? 'claude';
-    // B-633: a pi session (ACP flavor) that recorded its pi session id can be
-    // reopened (`pi --resume` → pi-acp `session/load`). The pi session file is
-    // pi-acp's to find; a vanished one degrades to a fresh conversation inside
-    // the wrapper (with a one-line notice), not a precheck failure.
+    // B-633 / B-1020: a pi session (ACP flavor) that recorded a valid pi session
+    // id or `.jsonl` session path can be reopened (`pi --resume`). Validate with
+    // the exact same sanitizer `parsePiRunnerArgs` uses BEFORE stopping a live
+    // wrapper during auto-restart so a rejected `--resume` can never kill an
+    // active session.
     if (flavor === 'acp' && metadata.piSessionId) {
         if (!metadata.path || !fs.cwdExists(metadata.path)) {
             return { ok: false, reason: 'missing-cwd', detail: `working directory ${metadata.path ?? '(none)'} does not exist` };
+        }
+        if (!sanitizeAgentSessionId(metadata.piSessionId)) {
+            return { ok: false, reason: 'no-backend-id', detail: 'session has an invalid pi resume identifier' };
         }
         return { ok: true };
     }
@@ -39,7 +44,7 @@ export function resumePrecheck(
         if (!metadata.path || !fs.cwdExists(metadata.path)) {
             return { ok: false, reason: 'missing-cwd', detail: `working directory ${metadata.path ?? '(none)'} does not exist` };
         }
-        if (!metadata.dshSessionId) return { ok: false, reason: 'no-backend-id', detail: 'session has no DeepSeek Harness session id' };
+        if (!sanitizeAgentSessionId(metadata.dshSessionId)) return { ok: false, reason: 'no-backend-id', detail: 'session has no DeepSeek Harness session id' };
         return { ok: true };
     }
     if (flavor !== 'claude' && flavor !== 'codex') {

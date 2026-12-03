@@ -19,9 +19,16 @@ describe('pi session resume (B-633)', () => {
         expect(piRestartNotice('pi', 'agent-exit', {})).toBe('pi was restarted after its process exited; it does not remember the earlier conversation (the transcript here is kept).');
     });
 
-    it('a resume id never parses as a flag', () => {
+    it('a resume id never parses as a flag, and accepts native pi .jsonl session paths (B-1020)', () => {
         expect(sanitizeAgentSessionId('3f2a1b2c-0000-4000-8000-000000000000')).toBe('3f2a1b2c-0000-4000-8000-000000000000');
+        const piPath = '/home/ubuntu/.pi/agent/sessions/--fsx-ai-discover-ai-p1-2-ai-cto-code--/2026-12-03T05-21-24-929Z_01a23a59-abc1-7002-93bc-201c0b63525b.jsonl';
+        expect(sanitizeAgentSessionId(piPath)).toBe(piPath);
+        expect(sanitizeAgentSessionId('C:\\Users\\dev\\.pi\\sessions\\2026-12-03_abc.jsonl')).toBe('C:\\Users\\dev\\.pi\\sessions\\2026-12-03_abc.jsonl');
         expect(sanitizeAgentSessionId('--model')).toBeNull();
+        expect(sanitizeAgentSessionId('/tmp/../etc/passwd.jsonl')).toBeNull();
+        expect(sanitizeAgentSessionId('/tmp/not-jsonl.txt')).toBeNull();
+        expect(sanitizeAgentSessionId('relative/path.jsonl')).toBeNull();
+        expect(sanitizeAgentSessionId('/tmp/bad\nline.jsonl')).toBeNull();
         expect(sanitizeAgentSessionId('')).toBeNull();
         expect(sanitizeAgentSessionId(undefined)).toBeNull();
     });

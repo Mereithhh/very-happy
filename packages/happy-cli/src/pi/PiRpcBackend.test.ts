@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { PiRpcBackend } from './PiRpcBackend';
 import { missingPiRpcPrerequisites, resolvePiBackendMode, splitPiModelSpec } from './piNativeArgs';
 import type { AgentMessage } from '@/agent/core';
+import { resumePrecheck } from '@/daemon/resumePrecheck';
+import { buildResumeLaunch } from '@/resume/handleResumeCommand';
+import { parsePiRunnerArgs } from '@/agent/acp/piRunnerArgs';
 
 function createFakePiProcess() {
     const stdin = new PassThrough();
@@ -213,6 +216,42 @@ describe('B-1017 PiRpcBackend', () => {
         await new Promise((r) => setTimeout(r, 10));
         expect(fake.sent.some((c) => c.type === 'extension_ui_response' && c.id === 'ui-1' && c.value === 'Option B')).toBe(true);
         expect(messages.some((m) => m.type === 'event' && m.name === 'pi_ui_notify')).toBe(true);
+
+        await backend.dispose();
+    });
+
+    it('B-1020: agentSessionId emitted by startSession() passes resumePrecheck, buildResumeLaunch, and parsePiRunnerArgs end-to-end', async () => {
+        const longSessionFile = '/mnt/shared/workspace/project/code/.pi/agent/sessions/--mnt-shared-workspace-project-code--/2026-12-03T05-21-24-929Z_01a23a59-abc1-7002-93bc-201c0b63525b.jsonl';
+        const fake = createFakePiProcess();
+        fake.setHandler((cmd) => {
+            if (cmd.type === 'get_state') {
+                fake.emitLine({
+                    id: cmd.id,
+                    type: 'response',
+                    command: 'get_state',
+                    success: true,
+                    data: { sessionId: '01a23a59-abc1-7002-93bc-201c0b63525b', sessionFile: longSessionFile },
+                });
+            } else if (cmd.type === 'get_available_models') {
+                fake.emitLine({ id: cmd.id, type: 'response', command: 'get_available_models', success: true, data: { models: [] } });
+            } else if (cmd.type === 'get_available_thinking_levels') {
+                fake.emitLine({ id: cmd.id, type: 'response', command: 'get_available_thinking_levels', success: true, data: { levels: [] } });
+            } else if (cmd.type === 'get_commands') {
+                fake.emitLine({ id: cmd.id, type: 'response', command: 'get_commands', success: true, data: { commands: [] } });
+            }
+        });
+
+        const backend = new PiRpcBackend({ cwd: '/mnt/shared/repo', spawnProcess: () => fake.proc });
+        const started = await backend.startSession();
+        expect(started.agentSessionId).toBe(longSessionFile);
+
+        const metadata = { path: '/mnt/shared/repo', host: 'worker-01', flavor: 'acp', piSessionId: started.agentSessionId } as any;
+        expect(resumePrecheck(metadata, { cwdExists: () => true, conversationExists: () => false })).toEqual({ ok: true });
+
+        const launch = buildResumeLaunch({ id: 'happy-1', active: false, metadata }, { startedBy: 'daemon' });
+        expect(launch.args[0]).toBe('pi');
+        const parsedArgs = parsePiRunnerArgs(launch.args.slice(1));
+        expect(parsedArgs.resume).toBe(longSessionFile);
 
         await backend.dispose();
     });
