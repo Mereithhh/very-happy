@@ -23,6 +23,18 @@ export const en = {
         syncingMessages: 'Syncing messages…',
         unstable: 'Connection unstable',
     },
+    pullReconnect: {
+        pull: 'Pull down to reconnect',
+        release: 'Release to reconnect',
+        connecting: 'Reconnecting…',
+        connected: 'Reconnected',
+        offline: 'You’re offline. Check your connection.',
+        unavailable: 'No active connection. Sign in again if needed.',
+        handover: 'The server is switching over. Try again shortly.',
+        refused: 'Sign-in expired. Sign in again.',
+        failed: 'Couldn’t reach the server. Check your connection.',
+        timeout: 'Connection timed out. Pull down to try again.',
+    },
     relayBadge: {
         route: "Data route",
         state: "Connection",
@@ -3776,6 +3788,10 @@ export const en = {
             dec03f: {
                 title: 'Clearer MCP tool arguments',
                 summary: 'Session messages and briefing board posts accept common parameter aliases, project notes can take their title from the body, and argument errors show how to fix the call.',
+            },
+            dec03d: {
+                title: 'Pull down to reconnect',
+                summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
             dec03a: {
                 title: 'Update old sessions in one go, keep your own titles, move a batch to a project',

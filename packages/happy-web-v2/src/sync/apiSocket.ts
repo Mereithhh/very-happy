@@ -72,6 +72,9 @@ export type MachineRelayStatus = {
 };
 
 export type LivenessResult = 'alive' | 'reconnected' | 'skipped';
+export type ManualReconnectResult = 'connected' | 'offline' | 'unavailable' | 'handover' | 'refused' | 'failed' | 'timeout';
+
+const MANUAL_RECONNECT_TIMEOUT_MS = 12_000;
 
 export type SessionDeliveryResult = {
     ok: boolean;
@@ -100,6 +103,8 @@ class ApiSocket {
     private recoveredListeners: Set<() => void> = new Set();
     private livenessInFlight: Promise<LivenessResult> | null = null;
     private livenessEpoch = -1;
+    private manualReconnectInFlight: Promise<ManualReconnectResult> | null = null;
+    private manualReconnectGeneration = 0;
     /**
      * B-803b: resume epoch in which the control socket's current connect
      * attempt began — at connect(), or when the manager's reconnect loop
@@ -570,6 +575,7 @@ class ApiSocket {
      * share the in-flight run (one action per resume).
      */
     checkLiveness(): Promise<LivenessResult> {
+        if (this.manualReconnectInFlight) return Promise.resolve('skipped');
         const epoch = getResumeVisibilityEpoch();
         if (this.livenessInFlight && this.livenessEpoch === epoch) return this.livenessInFlight;
         this.livenessEpoch = epoch;
@@ -589,11 +595,13 @@ class ApiSocket {
         if (!this.isCurrentForeground(epoch)) return 'skipped';
         const socket = this.socket;
         if (!socket) return 'skipped';
+        const generation = this.manualReconnectGeneration;
         // Step 1: one emit. If the engine's ping deadline already passed while
         // we were frozen, socket.io-client closes it on the next microtask.
         this.sendAppState(getCurrentAppState());
         // Step 2: let that close chain (all synchronous inside one microtask) run.
         await Promise.resolve();
+        if (generation !== this.manualReconnectGeneration) return 'skipped';
         // Step 3.
         const probe = decideProbe({
             connectedAfterEmit: socket.connected,
@@ -628,6 +636,10 @@ class ApiSocket {
         // Step 5: re-validate before acting — a queued `close` may have
         // rejected the ack via _clearAcks, and the manager is then already
         // reconnecting; disconnecting again would kill its own attempt.
+        if (generation !== this.manualReconnectGeneration) {
+            await relays;
+            return 'skipped';
+        }
         const decision = decideAfterProbe({
             acked,
             sameSocket: this.socket === socket,
@@ -659,10 +671,49 @@ class ApiSocket {
      */
     reconnectIfDown(): boolean {
         const socket = this.socket;
+        if (this.manualReconnectInFlight) return true;
         if (!socket || socket.connected || this.handoverInFlight) return false;
         if (this.isVerboseLogging()) console.log('🔌 SyncSocket: retry with the socket down — reconnecting now');
         this.forceReconnect(socket);
         return true;
+    }
+
+    /** An explicit retry, even if the current link still appears connected. */
+    reconnectNow(): Promise<ManualReconnectResult> {
+        if (this.manualReconnectInFlight) return this.manualReconnectInFlight;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve('offline');
+        const socket = this.socket;
+        if (!socket || isAuthLatched()) return Promise.resolve('unavailable');
+        if (this.handoverInFlight) return Promise.resolve('handover');
+
+        this.manualReconnectGeneration++;
+        const run = Promise.resolve().then(() => new Promise<ManualReconnectResult>((resolve) => {
+            if (this.socket !== socket || isAuthLatched()) { resolve('unavailable'); return; }
+            if (this.handoverInFlight) { resolve('handover'); return; }
+
+            const finish = (result: ManualReconnectResult) => {
+                clearTimeout(timer);
+                socket.off('connect', connected);
+                socket.off('connect_error', failed);
+                resolve(result);
+            };
+            // The control socket's existing connect handler runs first and starts catch-up.
+            const connected = () => finish('connected');
+            const failed = (error: Error) => {
+                if (typeof navigator !== 'undefined' && navigator.onLine === false) finish('offline');
+                else finish(isSocketTokenRejection(error) ? 'refused' : 'failed');
+            };
+            const timer = setTimeout(() => finish('timeout'), MANUAL_RECONNECT_TIMEOUT_MS);
+            socket.on('connect', connected);
+            socket.on('connect_error', failed);
+            try {
+                this.forceReconnect(socket);
+            } catch {
+                finish('failed');
+            }
+        })).finally(() => { this.manualReconnectInFlight = null; });
+        this.manualReconnectInFlight = run;
+        return run;
     }
 
     private forceReconnect(socket: Socket) {

@@ -1,3 +1,4 @@
+import { PullReconnect } from '@/app/PullReconnect';
 import { PluginWidgetChips } from '@/plugins/PluginWidgets';
 import { ClaudeRuntimeDialog } from './ClaudeRuntimeDialog';
 import { useTeamNavigation } from '@/screens/sessions/useTeamNavigation';
@@ -301,6 +302,7 @@ export function ChatHeader({
 
     return (
         <header className="ch" ref={headerRef}>
+            <PullReconnect surfaceRef={headerRef} disabled={editing} />
             <BackButton />
             <div className="ch-main">
                 {editing ? (

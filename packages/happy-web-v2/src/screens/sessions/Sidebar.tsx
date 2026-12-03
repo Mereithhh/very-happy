@@ -1,3 +1,4 @@
+import { PullReconnect } from '@/app/PullReconnect';
 import { PluginSidebarGroup } from '@/plugins/PluginSidebarGroup';
 import { agentStatusSignal, codingAgentLabel, type AgentExecution } from '@/sync/agentStatus';
 import { sessionTurnFailure } from '@/sync/turnFailure';
@@ -1637,6 +1638,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
 
       {/* B-935: the nav rows scroll away with the list (one scroller); the 列表/状态/归档 bar sticks at its top. */}
       <div className="sb-scroll vh-scroll-fade" ref={scrollRef}>
+      <PullReconnect surfaceRef={scrollRef} scrollable disabled={hidden} />
       {/* B-916a: the main agent, always first under the header (desktop + phone) */}
       <MainAgentEntry />
 

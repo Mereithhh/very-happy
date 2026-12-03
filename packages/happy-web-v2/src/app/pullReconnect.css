@@ -1,0 +1,41 @@
+@media (pointer: coarse) {
+  .sb-scroll:has(> .pull-reconnect),
+  .ch:has(> .pull-reconnect) {
+    position: relative;
+  }
+
+  .pull-reconnect {
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    z-index: 5;
+    display: grid;
+    justify-items: center;
+    pointer-events: none;
+  }
+
+  .ch > .pull-reconnect {
+    top: 100%;
+  }
+
+  .pull-reconnect > span {
+    margin: var(--sp-2);
+    padding: var(--sp-1) var(--sp-3);
+    background: var(--bg-1);
+    color: var(--text);
+    box-shadow: var(--shadow-modal);
+    border-radius: var(--r-pill);
+    font-size: var(--fs-13);
+    text-align: center;
+  }
+}
+
+@media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
+  .pull-reconnect > span {
+    animation: pull-reconnect-enter var(--motion-fast);
+  }
+
+  @keyframes pull-reconnect-enter {
+    from { opacity: 0; transform: translateY(-4px); }
+  }
+}

@@ -25,6 +25,18 @@ export const zhHans: TranslationStructure = {
         syncingMessages: '同步消息中…',
         unstable: '连接不稳定',
     },
+    pullReconnect: {
+        pull: '下拉重连',
+        release: '松开重连',
+        connecting: '正在重连…',
+        connected: '已重连',
+        offline: '当前离线，请检查网络。',
+        unavailable: '当前连接不可用，如有需要请重新登录。',
+        handover: '服务器正在切换，稍后再试。',
+        refused: '登录已过期，请重新登录。',
+        failed: '连不上服务器，请检查网络。',
+        timeout: '连接超时，下拉可重试。',
+    },
     relayBadge: {
         route: "数据通道",
         state: "连接状态",
@@ -3925,6 +3937,10 @@ export const zhHans: TranslationStructure = {
             dec03f: {
                 title: 'MCP 工具参数更易填写',
                 summary: '会话消息和汇报板发帖接受常见参数别名，项目记录可用正文首行作标题，参数有误时会给出正确写法。',
+            },
+            dec03d: {
+                title: '下拉重连',
+                summary: '从会话列表顶部或会话页头下拉即可重连并补同步，无需刷新页面。',
             },
             dec03a: {
                 title: '一键升级旧版会话、手动改的标题不再被改、批量移到项目',

@@ -175,6 +175,14 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
     itemKeys: [],
   },
   {
+    id: '2026-12-03-pull-to-reconnect',
+    date: '2026-12-03',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec03d.title',
+    summaryKey: 'changelog.releases.dec03d.summary',
+    itemKeys: [],
+  },
+  {
     id: '2026-12-03-session-housekeeping',
     date: '2026-12-03',
     buildVersion: __APP_VERSION__,
