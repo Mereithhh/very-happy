@@ -64,3 +64,32 @@ it('选中 #tag adds the batch; 全选 then 只留当前 toggles back', async ()
   expect(document.body.textContent).toContain('已选 1');
   expect(checkedCount()).toBeGreaterThanOrEqual(0);
 });
+
+it('B-1027: Shift+click ticks the whole run from the last box clicked', async () => {
+  const boxes = () => [...document.querySelectorAll<HTMLInputElement>('.mtp-list input[type="checkbox"]')];
+  const list = document.querySelector('.mtp-list')!;
+  // s1 is the anchor (the session the dialog opened for); Shift+click s4 → s1..s4.
+  await act(async () => {
+    list.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, shiftKey: true }));
+    boxes()[3].click();
+  });
+  expect(boxes().map((b) => b.checked)).toEqual([true, true, true, true, false]);
+  // a plain click moves the anchor; Shift+click back unticks the run s2..s4 (the clicked box's new state)
+  await act(async () => {
+    list.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, shiftKey: false }));
+    boxes()[3].click();
+  });
+  await act(async () => {
+    list.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, shiftKey: true }));
+    boxes()[1].click();
+  });
+  expect(boxes().map((b) => b.checked)).toEqual([true, false, false, false, false]);
+});
+
+it('B-1027: initialSelected pre-checks a batch handed over from the sidebar 多选 bar', async () => {
+  await act(async () => root!.unmount());
+  root = createRoot(host);
+  await act(async () => root!.render(<MoveToProjectModal initialSessionId="s1" candidates={candidates.slice(0, 3)} initialSelected={['s1', 's2', 's3']} onClose={() => {}} />));
+  expect(document.body.textContent).toContain('已选 3');
+  expect(document.body.textContent).toContain('3 个会话');
+});

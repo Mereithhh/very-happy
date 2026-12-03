@@ -43,3 +43,16 @@ export function tagQuickPicks(candidates: readonly { sessionId: string; tags?: r
     .slice(0, max)
     .map(([tag, sessionIds]) => ({ tag, sessionIds }));
 }
+
+/**
+ * B-1027 (C-224 「全选能否像桌面一样按 Shift」): the ids from `anchorId` to `targetId`, both included, in
+ * list order — Shift+click in the 「移到项目…」 list applies the clicked box's new state to the whole run.
+ * Without a usable anchor it is just the target.
+ */
+export function shiftRange(ids: readonly string[], anchorId: string | null, targetId: string): string[] {
+  const to = ids.indexOf(targetId);
+  if (to < 0) return [targetId];
+  const from = anchorId ? ids.indexOf(anchorId) : -1;
+  if (from < 0) return [targetId];
+  return ids.slice(Math.min(from, to), Math.max(from, to) + 1);
+}

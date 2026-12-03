@@ -39,6 +39,7 @@ export function MachineStaleSessionsGroup({ machine, online }: { machine: Machin
     // Explicit choices only; anything untouched follows its default (team sessions unchecked).
     const [choices, setChoices] = useState<Record<string, boolean>>({});
     const [running, setRunning] = useState(false);
+    const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
     const [skipped, setSkipped] = useState<Record<string, StaleSessionSkip>>({});
     if (entries.length === 0) return null;
     const selected = new Set(entries.filter((e) => choices[e.id] ?? e.defaultSelected).map((e) => e.id));
@@ -54,7 +55,7 @@ export function MachineStaleSessionsGroup({ machine, online }: { machine: Machin
         if (!ok) return;
         setRunning(true);
         try {
-            const outcomes = await restartIdleStaleSessions(ids);
+            const outcomes = await restartIdleStaleSessions(ids, { onProgress: (done, total) => setProgress({ done, total }) });
             const restarted = outcomes.filter((o) => o.result === 'restarted').length;
             const nowSkipped = Object.fromEntries(outcomes.flatMap((o) => o.result === 'skipped' ? [[o.id, o.reason]] : []));
             const failed = outcomes.filter((o) => o.result === 'failed').length;
@@ -63,6 +64,7 @@ export function MachineStaleSessionsGroup({ machine, online }: { machine: Machin
             if (failed > 0) toast.error(summary); else toast.success(summary);
         } finally {
             setRunning(false);
+            setProgress(null);
         }
     };
 
@@ -95,8 +97,8 @@ export function MachineStaleSessionsGroup({ machine, online }: { machine: Machin
                 );
             })}
             <div className="set-note" style={{ padding: 'var(--sp-2) var(--sp-3) var(--sp-3)' }}>
-                <Button variant="secondary" loading={running} disabled={block !== null} onClick={() => void run()}>
-                    {t('staleSessions.restartIdle', { count: ids.length })}
+                <Button variant="secondary" loading={running && !progress} disabled={block !== null || running} onClick={() => void run()}>
+                    {progress ? t('staleSessions.progress', progress) : t('staleSessions.restartIdle', { count: ids.length })}
                 </Button>
                 {block === 'needs-cli-upgrade' && <div style={{ marginTop: 'var(--sp-2)' }}>{t('staleSessions.needsCliUpgrade')}</div>}
             </div>

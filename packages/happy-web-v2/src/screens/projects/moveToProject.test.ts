@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planMove, tagQuickPicks } from './moveToProject';
+import { planMove, shiftRange, tagQuickPicks } from './moveToProject';
 
 const m = (projectId: string, sessionId: string, via = 'explicit') => ({ projectId, sessionId, via, machineId: null, createdAt: 1 });
 
@@ -32,5 +32,15 @@ describe('tagQuickPicks (B-1021)', () => {
   it('caps the number of picks', () => {
     const many = ['t1', 't2', 't3'].flatMap((tag) => [{ sessionId: `${tag}a`, tags: [tag] }, { sessionId: `${tag}b`, tags: [tag] }]);
     expect(tagQuickPicks(many, 2).map((p) => p.tag)).toEqual(['t1', 't2']);
+  });
+});
+
+describe('B-1027 shiftRange', () => {
+  it('the run between anchor and target, either direction; no anchor → just the target', () => {
+    const ids = ['a', 'b', 'c', 'd'];
+    expect(shiftRange(ids, 'b', 'd')).toEqual(['b', 'c', 'd']);
+    expect(shiftRange(ids, 'd', 'a')).toEqual(['a', 'b', 'c', 'd']);
+    expect(shiftRange(ids, null, 'c')).toEqual(['c']);
+    expect(shiftRange(ids, 'x', 'c')).toEqual(['c']);
   });
 });

@@ -32,7 +32,7 @@ import { buildSidebarTree, entryDepth, listShowsRow, ownerChipResolver, projectD
 import { groupRowsByTag } from './sidebarTagGroups';
 import { applyLocalMembership, projectsApi, refreshProjects, useProjects, type ProjectsSnapshot } from '@/sync/projects';
 import { toast } from '@/ui/Toast';
-import { useSessionSelect } from './sessionSelect';
+import { pickRange, useSessionSelect, visiblePickOrder } from './sessionSelect';
 import { StaleSessionsDialog, useStaleSessionsDialog } from './StaleSessionsDialog';
 import { SessionSelectBar } from './SessionSelectBar';
 import { MoveTerminalToProjectModal, MoveToProjectModal } from '@/screens/projects/MoveToProjectModal';
@@ -2326,6 +2326,24 @@ const SidebarRow = memo(function SidebarRow({
   // B-992: 多选 — a chat session of mine ticks instead of opening while the mode is on.
   const pickable = canPickRow(row);
   const pick = () => useSessionSelect.getState().toggle({ id: s!.id, title: row.title });
+  // B-1027: desktop-list picking — Shift+click a run from the last clicked row, ⌘/Ctrl+click
+  // starts the mode with the open session and this one (Shift from the open one: a run).
+  const pickWithKeys = (event: React.MouseEvent<HTMLButtonElement>): boolean => {
+    if (!pickable || !(event.shiftKey || event.metaKey || event.ctrlKey)) return false;
+    const root = event.currentTarget.closest('.sb-scroll') ?? event.currentTarget.ownerDocument;
+    const ordered = visiblePickOrder(root);
+    const st = useSessionSelect.getState();
+    if (selecting) {
+      if (event.shiftKey) st.add(pickRange(ordered, st.anchor, s!.id));
+      else pick();
+      return true;
+    }
+    const openId = root.querySelector<HTMLElement>('[data-pick-id][aria-current="page"]')?.dataset.pickId ?? null;
+    const me = { id: s!.id, title: row.title };
+    if (event.shiftKey) st.start(pickRange(ordered, openId, s!.id), openId ?? s!.id);
+    else st.start([...ordered.filter((p) => p.id === openId), me], s!.id);
+    return true;
+  };
   // B-946: remember THIS row as the one the list comes back to (see listScrollMemory).
   const pressPoint = useRef<{ x: number; y: number } | null>(null);
   const open = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -2337,6 +2355,7 @@ const SidebarRow = memo(function SidebarRow({
       const selection = button.ownerDocument.getSelection();
       if (selection && !selection.isCollapsed && button.contains(selection.anchorNode)) return;
     }
+    if (pickWithKeys(event)) return;
     if (selecting) { pick(); return; }
     rememberOpenedRow(row.key); navigate(row.href);
   };
@@ -2511,7 +2530,13 @@ const SidebarRow = memo(function SidebarRow({
         title={`${row.title} · ${row.subtitle}`}
         aria-label={`${row.title} · ${row.subtitle}`}
         data-href={row.href}
-        onMouseDown={(event) => { pressPoint.current = { x: event.clientX, y: event.clientY }; }}
+        data-pick-id={pickable ? s!.id : undefined}
+        data-pick-title={pickable ? row.title : undefined}
+        onMouseDown={(event) => {
+          pressPoint.current = { x: event.clientX, y: event.clientY };
+          // B-1027: Shift+click picks a run — keep the browser from also selecting the text between.
+          if (pickable && event.shiftKey) event.preventDefault();
+        }}
         onClick={open}
         aria-current={selected ? 'page' : undefined}
         aria-pressed={selecting ? picked : undefined}

@@ -10,36 +10,80 @@
  * 收尾 never wraps anything up by itself: the prompt asks for ONE `wrapup_suggest` checklist card (the same card
  * the evening wrap-up automation posts) and forbids `session_wrapup`; only what the owner ticks on that card is
  * wrapped up (`wrapup_selected`).
+ *
+ * B-1027 (C-224): picking works like a desktop file list — Shift+click picks the run between the last
+ * clicked row and this one, ⌘/Ctrl+click starts the mode from the open session, ⌘/Ctrl+A picks every
+ * visible row — and the bar also offers 「移到项目…」 for the picked sessions. Moving has no per-turn
+ * budget, so the cap on picks is SESSION_PICK_MAX; only the main-agent actions keep SESSION_SELECT_MAX.
  */
 import type { AskMainAgentRequest, MainAgentRef } from '@/assistant/askMainAgent';
 import { create } from 'zustand';
 
 export type PickedSession = { id: string; title: string };
 
-/** sessions_search / session_read stay comfortably inside one turn. */
+/** sessions_search / session_read stay comfortably inside one turn: the main-agent actions' cap. */
 export const SESSION_SELECT_MAX = 20;
+/** B-1027: how many rows one selection holds (「移到项目…」 has no per-turn budget). */
+export const SESSION_PICK_MAX = 200;
 
 /** Pure: tick / untick one session; a full list refuses a new one (returns the same list). */
-export function togglePicked(list: readonly PickedSession[], session: PickedSession, max = SESSION_SELECT_MAX): readonly PickedSession[] {
+export function togglePicked(list: readonly PickedSession[], session: PickedSession, max = SESSION_PICK_MAX): readonly PickedSession[] {
     if (list.some((p) => p.id === session.id)) return list.filter((p) => p.id !== session.id);
     if (list.length >= max) return list;
     return [...list, session];
 }
 
+/** Pure: add sessions not picked yet, in order, up to the cap (a run or 全选 never unticks). */
+export function addPicked(list: readonly PickedSession[], more: readonly PickedSession[], max = SESSION_PICK_MAX): readonly PickedSession[] {
+    const have = new Set(list.map((p) => p.id));
+    const out = [...list];
+    for (const p of more) {
+        if (out.length >= max) break;
+        if (have.has(p.id)) continue;
+        have.add(p.id);
+        out.push(p);
+    }
+    return out.length === list.length ? list : out;
+}
+
+/** Pure: the rows from `anchorId` to `targetId` (either direction, both ends included) in list order.
+ *  An anchor no longer visible (group collapsed, filtered out) gives just the target. */
+export function pickRange(ordered: readonly PickedSession[], anchorId: string | null, targetId: string): PickedSession[] {
+    const to = ordered.findIndex((p) => p.id === targetId);
+    if (to < 0) return [];
+    const from = anchorId ? ordered.findIndex((p) => p.id === anchorId) : -1;
+    if (from < 0) return [ordered[to]];
+    return ordered.slice(Math.min(from, to), Math.max(from, to) + 1);
+}
+
+/** The pickable rows on screen, top to bottom (rows mark themselves `data-pick-id` / `data-pick-title`). */
+export function visiblePickOrder(root: ParentNode): PickedSession[] {
+    return [...root.querySelectorAll<HTMLElement>('[data-pick-id]')].map((el) => ({ id: el.dataset.pickId!, title: el.dataset.pickTitle ?? '' }));
+}
+
 interface SessionSelectState {
     active: boolean;
     picked: readonly PickedSession[];
-    start: (first?: PickedSession) => void;
+    /** The row a Shift+click run starts from: the last row clicked (or the one the mode started with). */
+    anchor: string | null;
+    start: (first?: PickedSession | readonly PickedSession[], anchor?: string) => void;
     toggle: (session: PickedSession) => void;
+    /** Shift+click / 全选: add these (never untick); the anchor stays. */
+    add: (sessions: readonly PickedSession[]) => void;
     stop: () => void;
 }
 
 export const useSessionSelect = create<SessionSelectState>((set) => ({
     active: false,
     picked: [],
-    start: (first) => set({ active: true, picked: first ? [first] : [] }),
-    toggle: (session) => set((s) => ({ picked: togglePicked(s.picked, session) })),
-    stop: () => set({ active: false, picked: [] }),
+    anchor: null,
+    start: (first, anchor) => {
+        const list = !first ? [] : Array.isArray(first) ? addPicked([], first as readonly PickedSession[]) : [first as PickedSession];
+        set({ active: true, picked: list, anchor: anchor ?? list[list.length - 1]?.id ?? null });
+    },
+    toggle: (session) => set((s) => ({ picked: togglePicked(s.picked, session), anchor: session.id })),
+    add: (sessions) => set((s) => ({ picked: addPicked(s.picked, sessions) })),
+    stop: () => set({ active: false, picked: [], anchor: null }),
 }));
 
 /** A session title as one plain line (the owner's own words; never a second line of instructions). */

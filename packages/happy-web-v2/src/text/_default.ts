@@ -3793,6 +3793,13 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec03g: {
+                title: 'Shift-select sessions, move a selection to a project, faster old-session updates',
+                summary: 'Multi-select in the session list works like a desktop file list, the selection can go straight to a project, and updating old sessions restarts several at once.',
+                select: 'In the session list, ⌘/Ctrl+click starts multi-select, Shift+click picks every row in between, and ⌘/Ctrl+A or 「All」 picks every visible session. Shift+click also works in the 「Move to project…」 list.',
+                move: 'The multi-select bar has 「Move to project…」 next to the main-agent actions; everything picked is pre-checked.',
+                upgrade: '「Update old sessions…」 restarts four sessions at a time instead of one by one and shows its progress.',
+            },
             dec03a: {
                 title: 'Update old sessions in one go, keep your own titles, move a batch to a project',
                 summary: 'Three fixes for long session lists: one dialog updates every idle old-version session, a title you set by hand stays, and 「Move to project…」 picks a whole batch.',
@@ -7865,6 +7872,8 @@ export const en = {
         allTitle: 'Update old sessions',
         allDescription: 'Live sessions, on every machine, still running an older CLI than their machine.',
         allEmpty: 'Every live session is on its machine\'s current version.',
+        // B-1027: the batch restarts several at once and counts up.
+        progress: ({ done, total }: { done: number; total: number }) => `Restarting… ${done}/${total}`,
         done: ({ restarted, skipped, failed }: { restarted: number; skipped: number; failed: number }) =>
             [`Restarted ${restarted}`, skipped ? `skipped ${skipped}` : '', failed ? `failed ${failed}` : ''].filter(Boolean).join(' · '),
     },

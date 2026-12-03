@@ -48,6 +48,7 @@ const { storage } = await import('@/sync/storage');
 const { setLanguage } = await import('@/text');
 const { ThemeProvider } = await import('@/ui/theme');
 const { Sidebar } = await import('./Sidebar');
+const { useSessionSelect } = await import('./sessionSelect');
 const { planSidebarOrder } = await import('./sidebarOrder');
 const { COLLAPSED_GROUPS_STORAGE_KEY } = await import('./sidebarCollapsedGroups');
 const pristine = storage.getState();
@@ -429,4 +430,36 @@ it('B-1012: parking the phone list dismisses its portaled row menu without repla
   expect(el.querySelector('.sb-scroll')).toBe(scroller);
   expect(el.querySelector('.sb')?.hasAttribute('inert')).toBe(true);
   expect(document.body.querySelector('.vh-menu[data-state="open"]')).toBeNull();
+});
+
+describe('B-1027 多选 like a desktop file list (the real rows)', () => {
+  const rows = (el: HTMLElement) => [...list(el).querySelectorAll<HTMLButtonElement>('.sb-row-main[data-pick-id]')];
+  const click = (b: HTMLElement, init: MouseEventInit = {}) => b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ...init }));
+  afterEach(() => useSessionSelect.getState().stop());
+
+  it('⌘/Ctrl+click starts the mode with that row; Shift+click adds the run from it; plain clicks tick', async () => {
+    const el = await mount('atlas', 'none');
+    const r = rows(el);
+    expect(r.length).toBeGreaterThanOrEqual(5);
+    const ids = r.map((b) => b.dataset.pickId!);
+    await act(async () => { click(r[1], { metaKey: true }); });
+    expect(useSessionSelect.getState()).toMatchObject({ active: true, anchor: ids[1] });
+    expect(useSessionSelect.getState().picked.map((p) => p.id)).toEqual([ids[1]]);
+    await act(async () => { click(rows(el)[4], { shiftKey: true }); });
+    expect(useSessionSelect.getState().picked.map((p) => p.id)).toEqual([ids[1], ids[2], ids[3], ids[4]]);
+    await act(async () => { click(rows(el)[2]); });
+    expect(useSessionSelect.getState().picked.map((p) => p.id)).toEqual([ids[1], ids[3], ids[4]]);
+    // the bar offers 移到项目… for the selection
+    expect(el.querySelector('[data-action="move-project"]')).not.toBeNull();
+  });
+
+  it('Shift+click outside the mode picks the run from the open session', async () => {
+    const el0 = await mount('atlas', 'none');
+    const ids = rows(el0).map((b) => b.dataset.pickId!);
+    await act(async () => root!.unmount());
+    host?.remove();
+    const el = await mount('atlas', 'none', `/session/${ids[0]}`);
+    await act(async () => { click(rows(el)[2], { shiftKey: true }); });
+    expect(useSessionSelect.getState().picked.map((p) => p.id)).toEqual([ids[0], ids[1], ids[2]]);
+  });
 });
