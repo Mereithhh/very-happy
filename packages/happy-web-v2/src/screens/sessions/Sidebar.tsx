@@ -2325,7 +2325,16 @@ const SidebarRow = memo(function SidebarRow({
   const pickable = canPickRow(row);
   const pick = () => useSessionSelect.getState().toggle({ id: s!.id, title: row.title });
   // B-946: remember THIS row as the one the list comes back to (see listScrollMemory).
-  const open = () => {
+  const pressPoint = useRef<{ x: number; y: number } | null>(null);
+  const open = (event: React.MouseEvent<HTMLButtonElement>) => {
+    // The mouseup after selecting a title can also dispatch a button click.
+    const start = pressPoint.current;
+    pressPoint.current = null;
+    if (event.detail > 0 && start && (event.clientX !== start.x || event.clientY !== start.y)) {
+      const button = event.currentTarget;
+      const selection = button.ownerDocument.getSelection();
+      if (selection && !selection.isCollapsed && button.contains(selection.anchorNode)) return;
+    }
     if (selecting) { pick(); return; }
     rememberOpenedRow(row.key); navigate(row.href);
   };
@@ -2500,6 +2509,7 @@ const SidebarRow = memo(function SidebarRow({
         title={`${row.title} · ${row.subtitle}`}
         aria-label={`${row.title} · ${row.subtitle}`}
         data-href={row.href}
+        onMouseDown={(event) => { pressPoint.current = { x: event.clientX, y: event.clientY }; }}
         onClick={open}
         aria-current={selected ? 'page' : undefined}
         aria-pressed={selecting ? picked : undefined}

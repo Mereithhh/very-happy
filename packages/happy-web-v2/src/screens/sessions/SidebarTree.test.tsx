@@ -348,6 +348,29 @@ describe('B-1024 / B-1025: sidebar row menu', () => {
     expect(items.filter((item) => item.hasAttribute('data-disabled')).map((item) => item.textContent?.trim())).toEqual(disabled);
   });
 
+  it('finishing a pointer text selection preserves the selection and leaves the list open', async () => {
+    let router!: ReturnType<typeof createMemoryRouter>;
+    const el = await mount('solo', 'none', '/', 'ready', (value) => { router = value; });
+    const button = list(el).querySelector<HTMLButtonElement>('button.sb-row-main')!;
+    const title = button.querySelector('.sb-row-title')!;
+    const selection = document.getSelection()!;
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const click = (startX: number, endX: number) => act(async () => {
+      button.dispatchEvent(new MouseEvent('mousedown', { clientX: startX, bubbles: true }));
+      button.dispatchEvent(new MouseEvent('click', { detail: 1, clientX: endX, bubbles: true }));
+    });
+
+    await click(25, 85);
+    expect(selection.toString()).toBe(title.textContent);
+    expect(router.state.location.pathname).toBe('/');
+    await click(50, 50);
+    expect(router.state.location.pathname).toBe(button.dataset.href);
+    selection.removeAllRanges();
+  });
+
   it.each([
     { label: '上移', from: 2, drop: 1 },
     { label: '下移', from: 1, drop: 2 },

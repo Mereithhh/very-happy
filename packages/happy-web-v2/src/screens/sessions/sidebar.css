@@ -399,7 +399,10 @@
   pointer-events: none;
 }
 @media (pointer: fine) {
-  button.sb-row-main .sb-row-title { user-select: text; }
+  button.sb-row-main .sb-row-title {
+    -webkit-user-select: text;
+    user-select: text;
+  }
   .sb-list.is-dragging .sb-row-main,
   .sb-list.is-dragging .sb-row-menu {
     cursor: grabbing;
