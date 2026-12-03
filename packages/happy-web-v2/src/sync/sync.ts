@@ -968,6 +968,9 @@ class Sync {
         this.trackMessagesCatchUp(viewing);
     }
 
+    /** Restart the control socket; its connect handler catches the current view up. */
+    reconnectNow = () => apiSocket.reconnectNow();
+
     /** B-804: resume / reconnect / recovered / retry — the prompt queue is re-read whatever path the messages take. */
     private reloadViewedPromptQueue() {
         const viewing = storage.getState().currentViewingSessionId;

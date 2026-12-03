@@ -88,6 +88,11 @@ work with the visible desktop sidebar and on the mobile list, but not from a
 collapsed-sidebar/mobile-detail surface. Use the visible title or row action in
 those states.
 
+If updates stall on a touch device, pull down from the top of the session list
+or from the session header and release when prompted. The Web client reconnects
+and catches up without reloading. Scroll to the top of the conversation itself
+to load older messages.
+
 While the saved shortcut menu is open, digits `1`–`9` choose the corresponding
 entry. Chat entries are inserted for review. In a terminal, ordinary entries
 are pasted without Enter, while entries explicitly marked with `$` are run

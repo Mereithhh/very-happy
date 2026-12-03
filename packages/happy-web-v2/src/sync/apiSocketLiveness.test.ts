@@ -122,6 +122,81 @@ describe('ApiSocket resume liveness', () => {
         return { detach, set(value: string) { doc.visibilityState = value; doc.dispatchEvent(new Event('visibilitychange')); } };
     }
 
+    it('coalesces explicit requests into one restart and starts normal catch-up before reporting success', async () => {
+        const { apiSocket, control } = await load();
+        const catchUp = vi.fn();
+        apiSocket.onReconnected(catchUp);
+        control.off = vi.fn();
+
+        const first = apiSocket.reconnectNow();
+        expect(apiSocket.reconnectNow()).toBe(first);
+        await Promise.resolve();
+        expect(control.disconnect).toHaveBeenCalledTimes(1);
+        expect(control.connect).toHaveBeenCalledTimes(1);
+        await expect(apiSocket.checkLiveness()).resolves.toBe('skipped');
+        expect(catchUp).not.toHaveBeenCalled();
+
+        for (const [event, handler] of control.on.mock.calls) {
+            if (event === 'connect') handler();
+        }
+        await expect(first).resolves.toBe('connected');
+        expect(catchUp).toHaveBeenCalledTimes(1);
+        expect(control.off.mock.calls.map(([event]: [string]) => event)).toEqual(['connect', 'connect_error']);
+    });
+
+    it('does not let a probe from before the manual restart disconnect the fresh link', async () => {
+        const { apiSocket, control } = await load();
+        const visibility = await visibilityHarness();
+        control.off = vi.fn();
+        let reject!: (error: Error) => void;
+        state.centralAck.mockImplementation(() => new Promise((_resolve, fail) => { reject = fail; }));
+        try {
+            const probe = apiSocket.checkLiveness();
+            await Promise.resolve();
+
+            const manual = apiSocket.reconnectNow();
+            await Promise.resolve();
+            for (const [event, handler] of control.on.mock.calls) {
+                if (event === 'connect') handler();
+            }
+            await expect(manual).resolves.toBe('connected');
+
+            reject(new Error('old probe failed'));
+            await expect(probe).resolves.toBe('skipped');
+            expect(control.disconnect).toHaveBeenCalledTimes(1);
+            expect(control.connect).toHaveBeenCalledTimes(1);
+        } finally {
+            visibility.detach();
+        }
+    });
+
+    it('reports a failed handshake and removes the temporary listeners', async () => {
+        const { apiSocket, control } = await load();
+        control.off = vi.fn();
+        const run = apiSocket.reconnectNow();
+        await Promise.resolve();
+        for (const [event, handler] of control.on.mock.calls) {
+            if (event === 'connect_error') handler(new Error('transport error'));
+        }
+        await expect(run).resolves.toBe('failed');
+        expect(control.off).toHaveBeenCalledTimes(2);
+    });
+
+    it('reports a timeout when the server never answers', async () => {
+        const { apiSocket, control } = await load();
+        control.off = vi.fn();
+        vi.useFakeTimers();
+        try {
+            const run = apiSocket.reconnectNow();
+            await vi.advanceTimersByTimeAsync(12_000);
+            await expect(run).resolves.toBe('timeout');
+            expect(control.connect).toHaveBeenCalledTimes(1);
+            expect(control.off).toHaveBeenCalledTimes(2);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('does not force a control reconnect when the page hid during the probe', async () => {
         const { apiSocket, control } = await load();
         const visibility = await visibilityHarness();
