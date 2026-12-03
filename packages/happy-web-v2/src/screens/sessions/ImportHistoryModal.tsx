@@ -27,7 +27,7 @@ import { useNavigate } from 'react-router-dom';
 import { Check, Search } from 'lucide-react';
 import { storage, useAllMachines, useLocalSetting, useSetting } from '@/sync/storage';
 import { isMachineOnline, machineLabel, pickDefaultMachineId } from '@/utils/machineUtils';
-import { machineImportClaudeSession, machineImportCodexSession, machineListClaudeHistory, machineListCodexHistory, sessionUpdateTitle } from '@/sync/ops';
+import { machineImportClaudeSession, machineImportCodexSession, machineListClaudeHistory, machineListCodexHistory, sessionUpdateTitleTags } from '@/sync/ops';
 import { sync } from '@/sync/sync';
 import { claudeHistorySupported, codexHistorySupported } from '@/sync/closedTerminals';
 import { historySearchSupported } from './historySearch';
@@ -180,7 +180,8 @@ export function ImportHistoryModal({ onClose, initialMachineId, initialAgent = '
     try {
       if (!storage.getState().sessions[sessionId]) await sync.refreshSessions();
       if (storage.getState().sessions[sessionId]?.metadata?.summary?.text) return;
-      await sessionUpdateTitle(sessionId, title);
+      // B-1022: the imported transcript's own title, not typed by the user — no lock.
+      await sessionUpdateTitleTags(sessionId, { title, lockTitle: false });
     } catch {
       // Cosmetic only: an untitled imported session is still fully usable.
     }

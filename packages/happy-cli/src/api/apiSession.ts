@@ -44,6 +44,7 @@ import type { BackgroundTaskInfo } from '@/claude/backgroundTasks';
 import { notifyDaemonBackgroundTasks, notifyDaemonTurnEvent } from '@/daemon/controlClient';
 import { OUTBOX_BATCH_LIMITS, classifyOutboxRejection, outboxItemBytes, outboxRejectedNotice, planOutboxBatch, type OutboxItem } from './outboxBatch';
 import { advanceInboundCursor } from './inboundCursor';
+import { shouldApplyAgentTitle, userLockedTitle } from './titleLock';
 import { relayMessageOriginHeader } from './relayMessageOrigin';
 
 const guardOptions = { log: (message: string) => logger.debug(message) };
@@ -1362,14 +1363,31 @@ export class ApiSessionClient extends EventEmitter {
 
         // Update metadata with summary if this is a summary message
         if (body.type === 'summary' && 'summary' in body && 'leafUuid' in body) {
-            this.updateMetadata((metadata) => ({
-                ...metadata,
-                summary: {
-                    text: body.summary,
-                    updatedAt: Date.now()
-                }
-            }));
+            this.applyAgentTitle(body.summary);
         }
+    }
+
+    /**
+     * B-1022: the single funnel for agent / auto titles (change_title MCP,
+     * title generator, Claude transcript `summary` lines). A title the user
+     * set by hand (`summary.source === 'user'`) is never overwritten — checked
+     * now and again inside the write, which replays on a version-mismatch
+     * rebase, so a rename racing this write still wins.
+     */
+    applyAgentTitle(text: string): { applied: true } | { applied: false; lockedTitle: string } {
+        const locked = userLockedTitle(this.metadata);
+        if (locked !== null) {
+            logger.debug(`[API] agent title ignored: the user set this title by hand (${text.length} chars)`);
+            return { applied: false, lockedTitle: locked };
+        }
+        this.updateMetadata((metadata) => {
+            if (!shouldApplyAgentTitle(metadata)) {
+                logger.debug('[API] agent title ignored on rebase: the user set this title by hand');
+                return metadata;
+            }
+            return { ...metadata, summary: { text, updatedAt: Date.now() } };
+        });
+        return { applied: true };
     }
 
     /**

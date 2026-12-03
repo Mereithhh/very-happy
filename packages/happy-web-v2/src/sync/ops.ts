@@ -12,6 +12,7 @@ import { sync } from './sync';
 import { storage } from './storage';
 import { normalizeClaudeOutboundMode } from './permissionModeOutbound';
 import type { MachineMetadata, Metadata } from './storageTypes';
+import { applyTitleTagsChanges, type TitleTagsChanges } from './sessionTitle';
 import { ClaudeAuthStateSchema, type ClaudeAuthState } from './claudeAuth';
 import { commitSessionResume } from './sessionResumeFlow';
 import { parseClaudeHistory, parseCodexHistory, type ClaudeHistoryEntry, type CodexHistoryEntry } from '@/screens/sessions/claudeHistoryImport';
@@ -1533,29 +1534,10 @@ export async function sessionUpdateTitle(
  */
 export async function sessionUpdateTitleTags(
     sessionId: string,
-    changes: { title?: string; tags?: string[] },
+    changes: TitleTagsChanges,
     maxRetries: number = 3
 ): Promise<void> {
-    const applyChanges = (base: Metadata): Metadata => {
-        const next: Metadata = { ...base };
-        if (changes.title !== undefined) {
-            const trimmed = changes.title.trim();
-            if (trimmed.length === 0) {
-                delete next.summary;
-            } else {
-                next.summary = { text: trimmed, updatedAt: Date.now() };
-            }
-        }
-        if (changes.tags !== undefined) {
-            if (changes.tags.length === 0) {
-                delete next.tags;
-            } else {
-                next.tags = changes.tags;
-            }
-        }
-        return next;
-    };
-    await sessionApplyMetadata(sessionId, applyChanges, maxRetries);
+    await sessionApplyMetadata(sessionId, (base) => applyTitleTagsChanges(base, changes), maxRetries);
 }
 
 /**

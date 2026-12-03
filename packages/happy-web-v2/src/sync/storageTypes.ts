@@ -65,7 +65,12 @@ export const MetadataSchema = z.object({
     os: z.string().optional(),
     summary: z.object({
         text: z.string(),
-        updatedAt: z.number()
+        updatedAt: z.number(),
+        /** B-1022: 'user' = renamed by hand on Web; the CLI then never lets the
+         *  agent / auto-title overwrite it. Clearing the title unlocks. Plain
+         *  string + read whitelist (=== 'user') so a future value never fails
+         *  the whole metadata parse. Optional only — NO .default() (铁律 1). */
+        source: z.string().optional(),
     }).optional(),
     machineId: z.string().optional(),
     claudeSessionId: z.string().optional(), // Claude Code session ID
