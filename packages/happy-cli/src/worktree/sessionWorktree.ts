@@ -54,3 +54,76 @@ export function sessionWorktreeMetadata(cwd: string): { worktree?: SessionWorktr
         return {};
     }
 }
+
+export interface NativeWorktreeTransition {
+    action: 'enter' | 'exit';
+    path?: string;
+}
+
+function extractPathFromUnknown(value: unknown): string | undefined {
+    if (!value) return undefined;
+    if (typeof value === 'string') {
+        const trimmed = value.trim();
+        if (!trimmed) return undefined;
+        if (trimmed.startsWith('{')) {
+            try {
+                const parsed = JSON.parse(trimmed);
+                const nested = extractPathFromUnknown(parsed);
+                if (nested) return nested;
+            } catch { /* fall through to regex */ }
+        }
+        // Match explicit path fields or absolute paths in tool result prose (e.g. "Created worktree at /path/to/wt")
+        const explicit = trimmed.match(/(?:worktree(?:_path|Path)?|path|directory|cwd)\s*[:=]\s*["'`]?(\/[^\s"'`<>,;]+|[A-Za-z]:\\[^\s"'`<>,;]+)/i);
+        if (explicit?.[1]) return explicit[1].replace(/[.)]+$/, '');
+        const atPath = trimmed.match(/\b(?:at|in|to)\s+["'`]?(\/[^\s"'`<>,;]+|[A-Za-z]:\\[^\s"'`<>,;]+)/i);
+        if (atPath?.[1]) return atPath[1].replace(/[.)]+$/, '');
+        if (isAbsolute(trimmed) && !trimmed.includes('\n')) return trimmed;
+        return undefined;
+    }
+    if (Array.isArray(value)) {
+        for (const entry of value) {
+            const found = extractPathFromUnknown(entry);
+            if (found) return found;
+        }
+        return undefined;
+    }
+    if (typeof value === 'object') {
+        const record = value as Record<string, unknown>;
+        for (const key of ['worktreePath', 'worktree_path', 'path', 'directory', 'cwd', 'root']) {
+            if (typeof record[key] === 'string' && isAbsolute(record[key] as string)) {
+                return record[key] as string;
+            }
+        }
+        if (typeof record.text === 'string') {
+            const found = extractPathFromUnknown(record.text);
+            if (found) return found;
+        }
+        if (record.content !== undefined) {
+            const found = extractPathFromUnknown(record.content);
+            if (found) return found;
+        }
+    }
+    return undefined;
+}
+
+/**
+ * B-1018: Detect native worktree transitions (`EnterWorktree` / `ExitWorktree`)
+ * from Claude tool invocations so session metadata (`path`, `worktree`) tracks
+ * live worktree switches instead of freezing at startup cwd.
+ */
+export function extractNativeWorktreeTransition(
+    toolName: string,
+    toolInput: unknown,
+    toolResult?: unknown,
+): NativeWorktreeTransition | null {
+    const normalized = toolName.trim();
+    if (normalized === 'EnterWorktree' || normalized === 'enter_worktree') {
+        const path = extractPathFromUnknown(toolResult) ?? extractPathFromUnknown(toolInput);
+        return { action: 'enter', ...(path ? { path } : {}) };
+    }
+    if (normalized === 'ExitWorktree' || normalized === 'exit_worktree') {
+        const path = extractPathFromUnknown(toolResult) ?? extractPathFromUnknown(toolInput);
+        return { action: 'exit', ...(path ? { path } : {}) };
+    }
+    return null;
+}

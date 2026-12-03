@@ -634,3 +634,44 @@ describe('B-962: a restore launch continues the member\'s own session in its own
         expect(spawn).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('B-1018: team_delegate effort, permissionMode, worktreeMode and baseBranch', () => {
+    it('worktreeMode: none skips worktree creation, forwards effort & permissionMode, and cleans up without worktree removal', async () => {
+        const directDir = join(home, 'direct-repo');
+        mkdirSync(directDir, { recursive: true });
+        const operation: TeamOperation = {
+            ...op(),
+            id: 'op-direct',
+            directory: directDir,
+            worktreeMode: 'none',
+            effort: 'high',
+            permissionMode: 'acceptEdits',
+        };
+        setup(operation);
+        const worker = start(); await settled(worker);
+        expect(mocks.prepare).not.toHaveBeenCalled();
+        expect(spawn).toHaveBeenCalledWith(expect.objectContaining({
+            directory: directDir,
+            permissionMode: 'acceptEdits',
+        }));
+        expect(mocks.send).toHaveBeenCalledWith(
+            'session1',
+            expect.anything(),
+            expect.any(String),
+            'teams',
+            expect.objectContaining({ effort: 'high' }),
+        );
+        expect(readReceipt(home, 'op-direct')).toMatchObject({ directory: directDir, noWorktree: true, phase: 'completed' });
+    });
+
+    it('forwards baseBranch to prepareTeamWorktree when worktreeMode is default/new', async () => {
+        const operation: TeamOperation = {
+            ...op(),
+            id: 'op-branch',
+            baseBranch: 'release/v2',
+        };
+        setup(operation);
+        const worker = start(); await settled(worker);
+        expect(mocks.prepare).toHaveBeenCalledWith(home, '/repo', 'op-branch', 'teams', expect.any(Function), 'release/v2');
+    });
+});

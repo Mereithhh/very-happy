@@ -24,9 +24,17 @@ export function codexGoalText(text: string): string | null {
     return command ? codexGoalCommandText(command) : null;
 }
 
+/** B-1016: `/review [target]` → target string (empty string = default uncommitted review), else null. */
+export function codexReviewCommand(text: string): { target: string } | null {
+    const trimmed = text.trim();
+    if (trimmed === '/review') return { target: '' };
+    if (trimmed.startsWith('/review ')) return { target: trimmed.slice('/review '.length).trim() };
+    return null;
+}
+
 /** A command the wrapper runs itself: never steered into a turn or sent to the model. */
 export function isCodexControlText(text: string): boolean {
-    return isCodexClearText(text) || codexCompactCommand(text) !== null || codexGoalText(text) !== null;
+    return isCodexClearText(text) || codexCompactCommand(text) !== null || codexGoalText(text) !== null || codexReviewCommand(text) !== null;
 }
 
 export function enqueueCodexUserText<T>(opts: {
@@ -38,7 +46,7 @@ export function enqueueCodexUserText<T>(opts: {
     attachments?: PendingAttachment[];
     /** B-940: another session's message — a turn of its own, never joined with the owner's text. */
     nonUser?: boolean;
-}): 'clear' | 'compact' | 'goal' | 'queued' {
+}): 'clear' | 'compact' | 'goal' | 'review' | 'queued' {
     if (isCodexClearText(opts.text)) {
         opts.queue.pushIsolateAndClear(opts.text, opts.mode, opts.attachments, opts.sourceId);
         return 'clear';
@@ -56,6 +64,13 @@ export function enqueueCodexUserText<T>(opts: {
     if (goal !== null) {
         opts.queue.pushIsolate(goal, opts.mode, opts.attachments, opts.sourceId);
         return 'goal';
+    }
+
+    // B-1016: `/review` invokes native `review/start` as its own isolated turn.
+    const review = codexReviewCommand(opts.text);
+    if (review !== null) {
+        opts.queue.pushIsolate(opts.text.trim(), opts.mode, opts.attachments, opts.sourceId);
+        return 'review';
     }
 
     if (opts.nonUser) opts.queue.pushNonUser(opts.text, opts.mode, opts.attachments, opts.sourceId);

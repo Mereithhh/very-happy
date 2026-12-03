@@ -25,7 +25,8 @@ import type { EnhancedMode, PermissionMode } from './loop';
 import type { MessageMeta } from '@/api/types';
 import type { QueueDiscardEntry } from '@/utils/MessageQueue2';
 import { spawnOriginTags } from '@/utils/createSessionMetadata';
-import { AGENT_PROFILE_SESSION_CAPABILITY, ATTACHMENT_REUSE_CAPABILITY, CLAUDE_CONFIG_MODEL_CAPABILITY, ISSUE_SESSION_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, RUN_INTENT_CAPABILITY, TURN_FAILURE_CAPABILITY, restoredEffort, restoredModel } from '@slopus/happy-wire';
+import { AGENT_PROFILE_SESSION_CAPABILITY, ATTACHMENT_REUSE_CAPABILITY, CLAUDE_CONFIG_MODEL_CAPABILITY, CLAUDE_NATIVE_MODES_CAPABILITY, ISSUE_SESSION_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, RUN_INTENT_CAPABILITY, TURN_FAILURE_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, restoredEffort, restoredModel } from '@slopus/happy-wire';
+import { parseClaudeRemoteArgs } from './remoteArgs';
 import { recordRunIntents, registerRunIntentRpc, withoutEffort } from '@/utils/runIntent';
 import { announceForkBackfill, FORK_BACKFILL_CAPABILITY, publishForkBackfillWhenCommitted } from '@/utils/forkBackfill';
 import { configuration } from '@/configuration';
@@ -296,6 +297,8 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
     metadata.capabilities = [...(metadata.capabilities ?? []), ISSUE_SESSION_CAPABILITY];
     // B-913: this wrapper records model / API turn failures (agentState.turnFailure).
     metadata.capabilities = [...metadata.capabilities, TURN_FAILURE_CAPABILITY];
+    // B-1015 / B-1018: native permission modes (auto / dontAsk) and live EnterWorktree/ExitWorktree metadata updates.
+    metadata.capabilities = [...metadata.capabilities, CLAUDE_NATIVE_MODES_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY];
 
     // Check for session reconnection env vars (set by daemon for resume-in-place)
     const reconnectSessionId = reconnectEnv.HAPPY_RECONNECT_SESSION_ID;
@@ -745,7 +748,8 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
     const mainAgent = isAssistantVariant && !process.env.VH_TEAM_SCOPE_FILE ? await prepareMainAgentForSession(api, session, credentials) : undefined;
     // B-924g: the gate-1 / gate-2 cards' owner choices are run by the wrapper (systemCardChoice.ts).
     if (mainAgent) registerSystemCardRunner('gates', mainAgent.boardChoice);
-    const happyServer = await startHappyServer(session, { assistant: isAssistantVariant, mainAgent, selfReportState: boardSelfReport, push: { sendAttention: (input) => api.push().sendAttention(input) } });
+    const initialRemoteArgs = parseClaudeRemoteArgs(options.claudeArgs, { env: claudeEnv });
+    const happyServer = await startHappyServer(session, { assistant: isAssistantVariant, mainAgent, selfReportState: boardSelfReport, mcpProfile: initialRemoteArgs.mcpProfile, push: { sendAttention: (input) => api.push().sendAttention(input) } });
     logger.debug(`[START] Happy MCP server started at ${happyServer.url}`);
 
     // Variable to track current session instance (updated via onSessionReady callback)

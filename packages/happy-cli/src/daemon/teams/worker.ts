@@ -179,11 +179,19 @@ export function createTeamWorker(deps: TeamWorkerDeps) {
                     if (!credential) credential = (await action(op.teamId, `claim-${op.id}`, { type: 'claim-operation', operationId: op.id, machineId: deps.machineId, ...(op.teamLaunchVersion === 1 ? { teamLaunchVersion: 1 as const } : {}) })).credential;
                     if (!credential) throw new Error('No scoped credential for worker');
                     if (!op.directory) throw new Error('No repository selected for worker');
-                    let resource: Awaited<ReturnType<typeof prepareTeamWorktree>>;
+                    let resource: { directory: string; repository: string; branch?: string; noWorktree?: true };
                     try {
-                        // B-706: reactivating a bot must never reuse its removed worktree path.
-                        const repository = await resolveTeamRepository(home, op.directory, id => { try { return readReceipt(home, id)?.repository; } catch { return undefined; } });
-                        resource = await prepareTeamWorktree(home, repository, op.id, 'teams', deps.log);
+                        if (op.worktreeMode === 'none') {
+                            // B-1018: run directly in the specified directory without creating a worktree.
+                            if (!existsSync(op.directory)) throw new Error(`Directory does not exist: ${op.directory}`);
+                            resource = { directory: op.directory, repository: op.directory, noWorktree: true };
+                        } else {
+                            // B-706: reactivating a bot must never reuse its removed worktree path.
+                            const repository = await resolveTeamRepository(home, op.directory, id => { try { return readReceipt(home, id)?.repository; } catch { return undefined; } });
+                            resource = op.baseBranch
+                                ? await prepareTeamWorktree(home, repository, op.id, 'teams', deps.log, op.baseBranch)
+                                : await prepareTeamWorktree(home, repository, op.id, 'teams', deps.log);
+                        }
                     } catch (error) {
                         // A preflight failure is definite (nothing was spawned): report the cause and
                         // back off like a startup failure instead of failing again on every poll.
@@ -202,7 +210,8 @@ export function createTeamWorker(deps: TeamWorkerDeps) {
                     receipt = { ...receipt, ...resource, scopeFile, phase: 'spawning' };
                     writeReceipt(home, receipt); // BEFORE spawn; uncertainty never authorizes a second spawn
                     const account = teamOperationAccount(op);
-                    const spawned = await deps.spawn({ directory: resource.directory, agent: op.assistant === 'pi-acp' ? 'pi' : op.assistant, permissionMode: op.permissionMode === 'bypassPermissions' ? 'bypassPermissions' : 'default', spawnedBy: 'teams', environmentVariables: { VH_TEAM_SCOPE_FILE: scopeFile, VH_TEAM_OPERATION_ID: op.id }, ...(account !== undefined ? { agentProfileId: account } : {}) });
+                    const spawnPermissionMode = op.permissionMode === 'bypassPermissions' ? 'bypassPermissions' : (op.permissionMode ?? 'default');
+                    const spawned = await deps.spawn({ directory: resource.directory, agent: op.assistant === 'pi-acp' ? 'pi' : op.assistant, permissionMode: spawnPermissionMode, spawnedBy: 'teams', environmentVariables: { VH_TEAM_SCOPE_FILE: scopeFile, VH_TEAM_OPERATION_ID: op.id }, ...(account !== undefined ? { agentProfileId: account } : {}) });
                     if (spawned.type === 'error' && agentProfileUnavailableReason(spawned.errorMessage)) {
                         // The account went bad between the check and the spawn: nothing started.
                         await refuseForAccount(op, receipt, teamAccountError(spawned.errorMessage));
@@ -253,7 +262,7 @@ export function createTeamWorker(deps: TeamWorkerDeps) {
                     // B-962c: op.prompt is the「continue where you left off」text; a fresh session gets the task with the actual reason.
                     const base = receipt.restoreFallback && task ? `Task ${task.id}\n${teamRestoreFreshNote(receipt.restoreFallback)}\n\nYour task:\n${task.goal}\nAcceptance:\n${task.acceptance.join('\n')}` : op.prompt;
                     const prompt = receipt.restoring ? op.prompt : teamInitialPrompt(base, bot?.root === true, receipt.directory, detectTeamUserLanguage(teamOwnerText(current.tasks) ?? op.prompt));
-                    await sendUserMessage(receipt.sessionId!, key, prompt, 'teams', { localId: `teams-initial-${op.id}`, sentFrom: 'team', ...(receipt.restoring ? {} : teamInitialModelMeta(op.model)) });
+                    await sendUserMessage(receipt.sessionId!, key, prompt, 'teams', { localId: `teams-initial-${op.id}`, ...(op.effort ? { effort: op.effort } : {}), sentFrom: 'team', ...(receipt.restoring ? {} : teamInitialModelMeta(op.model)) });
                     receipt = { ...receipt, phase: 'delivered' };
                     writeReceipt(home, receipt);
                 }
@@ -293,6 +302,11 @@ export function createTeamWorker(deps: TeamWorkerDeps) {
                 const origins = team.operations.filter(candidate => candidate.type === 'spawn' && candidate.botId === op.botId && candidate.generation === op.generation && candidate.sessionId === op.sessionId);
                 if (origins.length !== 1) throw new Error('Original worktree ownership is unknown; manual reconciliation required');
                 const resource = readReceipt(home, origins[0].id);
+                if (resource?.noWorktree || origins[0].worktreeMode === 'none') {
+                    // B-1018: worker ran directly in the target directory without a dedicated worktree.
+                    await complete(op, receipt);
+                    return;
+                }
                 if (!resource?.directory || !resource.repository || !resource.branch) throw new Error('Original worktree receipt is missing; manual reconciliation required');
                 // B-945: a member delegated from its lead's worktree recorded that worktree as its repository;
                 // once the lead's cleanup removed it, every member cleanup failed (`git -C <removed>`). Follow

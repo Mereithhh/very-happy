@@ -3,11 +3,26 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getProjectPath } from "./path";
 
-export function claudeCheckSession(sessionId: string, path: string) {
+export function resolveClaudeTranscriptFile(
+    sessionId: string,
+    path: string,
+    transcriptPathHints?: { get(id: string): string | undefined },
+): string {
+    const hinted = transcriptPathHints?.get(sessionId);
+    if (hinted && existsSync(hinted)) {
+        return hinted;
+    }
     const projectDir = getProjectPath(path);
+    return join(projectDir, `${sessionId}.jsonl`);
+}
 
-    // Check if session id is in the project dir
-    const sessionFile = join(projectDir, `${sessionId}.jsonl`);
+export function claudeCheckSession(
+    sessionId: string,
+    path: string,
+    transcriptPathHints?: { get(id: string): string | undefined },
+) {
+    // Check if session id is in the hinted transcript path (e.g. native worktree) or project dir
+    const sessionFile = resolveClaudeTranscriptFile(sessionId, path, transcriptPathHints);
     const sessionExists = existsSync(sessionFile);
     if (!sessionExists) {
         logger.debug(`[claudeCheckSession] Path ${sessionFile} does not exist`);

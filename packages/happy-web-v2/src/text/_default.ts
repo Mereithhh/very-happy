@@ -2023,6 +2023,7 @@ export const en = {
             default: 'default permissions',
             acceptEdits: 'accept edits',
             plan: 'plan',
+            auto: 'auto',
             dontAsk: "don't ask",
             bypassPermissions: 'Auto-run',
             badgeAcceptAllEdits: 'accept all edits',
@@ -3766,6 +3767,14 @@ export const en = {
                 summary: 'Claude sessions can pick Kimi K3.1 Pro and DeepSeek V4.1 Flash straight from the model list, without typing a custom model.',
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
+            },
+            dec03: {
+                title: 'Native parity for Claude Code, Codex, and pi',
+                summary: 'With CLI 0.2.240, managed Claude Code, Codex, and pi sessions now match native CLI capabilities across multi-model routing, subagents, worktrees, and native protocols — without changing existing defaults.',
+                claude: 'Claude Code: supports multi-model account slots (Opus/Sonnet/Haiku/subagent), native `auto` and `dontAsk` permission modes, stricter `plan` mode read-only enforcement, SDK sandboxing, subagent progress summaries, and `--agents`/`--add-dir`/`--plugin-dir`/`--mcp-profile`/`--native-clean` flags.',
+                codex: 'Codex: full `app-server` v2 event streaming (live MCP calls, web search, plan deltas, user-input & permission prompts), native CLI flag passthrough (`-c`/`--enable`/`--profile`/`--add-dir`), `/review`, child-thread interrupt/follow-up controls, and cross-provider subagent env preservation.',
+                pi: 'pi: connects directly to native `pi --mode rpc` (no `pi-acp` required, with `HAPPY_PI_BACKEND=acp` fallback), unlocking 4 permission modes, `max` thinking level, real token/cost stats, extension UI & commands, native `/compact`, and session tree/fork.',
+                worktreeTeams: 'Worktree & Teams: tracks native `EnterWorktree`/`ExitWorktree` switches live, adds `worktree-merge`/`worktree-rebase` and `waitForSetup`, and lets `team_delegate` specify `effort`, `permissionMode`, `worktreeMode`, and `baseBranch`.',
             },
             dec02f: {
                 title: 'Easier navigation on small screens',

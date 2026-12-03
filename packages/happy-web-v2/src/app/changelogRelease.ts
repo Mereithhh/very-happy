@@ -158,6 +158,20 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-03-native-runner-parity',
+    date: '2026-12-03',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.240',
+    titleKey: 'changelog.releases.dec03.title',
+    summaryKey: 'changelog.releases.dec03.summary',
+    itemKeys: [
+      'changelog.releases.dec03.claude',
+      'changelog.releases.dec03.codex',
+      'changelog.releases.dec03.pi',
+      'changelog.releases.dec03.worktreeTeams',
+    ],
+  },
+  {
     id: '2026-12-02-mobile-headers-and-touch-targets',
     date: '2026-12-02',
     buildVersion: __APP_VERSION__,

@@ -43,7 +43,7 @@ import { readSettings } from "@/persistence";
 import { getSessionNotificationBody } from "@/api/pushNotifications";
 import { checkPreviewPath } from "./previewPath";
 import { checkPreviewTarget } from "./downloadTarget";
-import { AGENT_ARTIFACT_SESSION_CAPABILITY, ATTENTION_SESSION_CAPABILITY, WRAPUP_SESSION_CAPABILITY } from "@slopus/happy-wire";
+import { AGENT_ARTIFACT_SESSION_CAPABILITY, ATTENTION_SESSION_CAPABILITY, WRAPUP_SESSION_CAPABILITY, type ClaudeMcpProfile } from "@slopus/happy-wire";
 import { sharedAttentionClient } from "@/attention/client";
 import { attachLeadBoard, createLeadBoard, resolveTeamLead } from "@/attention/leadBoard";
 import { OWNER_BOARD_TOOL_NAMES, registerOwnerBoardTools } from "@/attention/tools";
@@ -103,6 +103,8 @@ export interface StartHappyServerOptions {
     mainAgentProactive?: ProactiveSurfaceDeps;
     /** B-510: push client for `request_human` (absent → the tool only marks the board). */
     push?: { sendAttention: (input: { sessionId: string; reason: string; url: string; sessionTitle?: string }) => Promise<{ sent: boolean; kind?: string; error?: string }> };
+    /** B-1015: MCP tool profile ('full' default; 'minimal' = 5 core UI tools only). */
+    mcpProfile?: ClaudeMcpProfile;
 }
 
 /** B-766: the first `tools/list` waits this long for the board probe, so a lead sees `owner_board_*` from its first turn. */
@@ -155,33 +157,36 @@ function createMcpServer(handlers: HappyMcpHandlers, options?: StartHappyServerO
     // B-925: outside the gate, so the gate keeps the recording handler (an approved dispatch is recorded too).
     // B-925 QA: the turn guards sit on the server side of the gate, so they run before the gate can park a call;
     // the follow-up recording sits outside, on what the gate finally runs.
+    const minimalOnly = options?.mcpProfile === 'minimal' && !mainAgent && !process.env.VH_TEAM_SCOPE_FILE;
     const gated = mainAgent ? options!.mainAgent!.gate.wrap(mcp) : mcp;
     const dispatchRegistrar = mainAgent && options?.mainAgentProactive ? withMainAgentProactive(gated, options.mainAgentProactive) : gated;
-    registerTeamsTools(dispatchRegistrar, sessionId, undefined, { refusalTracker });
-    // B-496: account-level automations, same trust level as the session itself.
-    registerAutomationTools(dispatchRegistrar);
-    // B-497: message / list the other sessions on this machine (identity = this session).
-    if (client) registerSessionPeerTools(dispatchRegistrar, createSessionPeerToolExecutor(client));
-    // B-645: project_context / project_note — always registered (a fixed tools prefix); "not in a project" otherwise.
-    if (client) registerProjectTools(mcp, createProjectToolExecutor(() => client.sessionId, undefined, () => {
-        const parent = (client.getMetadata?.() as { parentSessionId?: unknown } | null | undefined)?.parentSessionId;
-        return typeof parent === 'string' ? parent : null;
-    }), replaced);
-    // B-874: issue_get / issue_update / issue_comment / issue_list — always registered; "issue_not_bound" outside an issue run.
-    if (client) registerIssueTools(mcp, createIssueToolExecutor(() => client.sessionId), replaced);
-    // B-994c: artifact_publish / artifact_get / artifact_list — publish to the account, card in this session.
-    if (client) registerArtifactTools(mcp, createArtifactToolExecutor(sessionArtifactContext({
-        sessionId: () => client.sessionId,
-        cwd: () => client.getMetadata?.()?.path || process.cwd(),
-        agent: () => client.getMetadata?.()?.flavor ?? undefined,
-    })));
-    // B-911: the agent asks the daemon to restart its own session once idle (the daemon matches this wrapper's pid).
-    // B-924f: owner_only tools go through the gate as well (taint check in the owner's turn; dispatchGate.ts).
-    if (client) registerIdleRestartTool(dispatchRegistrar, async () => idleRestartToolResult(await requestIdleRestartViaDaemon(client.sessionId, process.pid)));
-    // B-915: wrapup_report / handoff_send / session_wrapup / session_handoff — every session.
-    // Rebase onto B-916b: the main agent registers its own session_wrapup / session_handoff (mainAgentTools.ts),
-    // so on its surface only wrapup_report / handoff_send come from here (a second registration throws).
-    if (wrapup) registerWrapupTools(dispatchRegistrar, wrapup, mainAgent ? MAIN_AGENT_TOOL_NAMES : []);
+    if (!minimalOnly) {
+        registerTeamsTools(dispatchRegistrar, sessionId, undefined, { refusalTracker });
+        // B-496: account-level automations, same trust level as the session itself.
+        registerAutomationTools(dispatchRegistrar);
+        // B-497: message / list the other sessions on this machine (identity = this session).
+        if (client) registerSessionPeerTools(dispatchRegistrar, createSessionPeerToolExecutor(client));
+        // B-645: project_context / project_note — always registered (a fixed tools prefix); "not in a project" otherwise.
+        if (client) registerProjectTools(mcp, createProjectToolExecutor(() => client.sessionId, undefined, () => {
+            const parent = (client.getMetadata?.() as { parentSessionId?: unknown } | null | undefined)?.parentSessionId;
+            return typeof parent === 'string' ? parent : null;
+        }), replaced);
+        // B-874: issue_get / issue_update / issue_comment / issue_list — always registered; "issue_not_bound" outside an issue run.
+        if (client) registerIssueTools(mcp, createIssueToolExecutor(() => client.sessionId), replaced);
+        // B-994c: artifact_publish / artifact_get / artifact_list — publish to the account, card in this session.
+        if (client) registerArtifactTools(mcp, createArtifactToolExecutor(sessionArtifactContext({
+            sessionId: () => client.sessionId,
+            cwd: () => client.getMetadata?.()?.path || process.cwd(),
+            agent: () => client.getMetadata?.()?.flavor ?? undefined,
+        })));
+        // B-911: the agent asks the daemon to restart its own session once idle (the daemon matches this wrapper's pid).
+        // B-924f: owner_only tools go through the gate as well (taint check in the owner's turn; dispatchGate.ts).
+        if (client) registerIdleRestartTool(dispatchRegistrar, async () => idleRestartToolResult(await requestIdleRestartViaDaemon(client.sessionId, process.pid)));
+        // B-915: wrapup_report / handoff_send / session_wrapup / session_handoff — every session.
+        // Rebase onto B-916b: the main agent registers its own session_wrapup / session_handoff (mainAgentTools.ts),
+        // so on its surface only wrapup_report / handoff_send come from here (a second registration throws).
+        if (wrapup) registerWrapupTools(dispatchRegistrar, wrapup, mainAgent ? MAIN_AGENT_TOOL_NAMES : []);
+    }
 
     mcp.registerTool('change_title', {
         description: 'Change the title of the current chat session',
@@ -622,6 +627,7 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
 
     logger.debug(`[happyMCP] server:ready sessionId=${client.sessionId} url=${baseUrl.toString()}`);
 
+    const minimalOnly = options?.mcpProfile === 'minimal' && !isMainAgentSession(options) && !process.env.VH_TEAM_SCOPE_FILE;
     return {
         url: baseUrl.toString(),
         contextUsageUrl: options?.onContextUsage ? new URL(contextPath, baseUrl).toString() : undefined,
@@ -632,20 +638,22 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
             PREVIEW_TOOL_NAME,
             REPORT_PROGRESS_TOOL_NAME,
             REQUEST_HUMAN_TOOL_NAME,
-            ...TEAM_TOOL_NAMES,
-            ...AUTOMATION_TOOL_NAMES,
-            ...SESSION_PEER_TOOL_NAMES,
-            ...PROJECT_TOOL_NAMES,
-            ...ISSUE_TOOL_NAMES,
-            ...AGENT_ARTIFACT_TOOL_NAMES,
-            ...IDLE_RESTART_TOOL_NAMES,
-            ...WRAPUP_TOOL_NAMES,
-            // Auto-allow only; the tools themselves appear for a lead on a board server.
-            ...OWNER_BOARD_TOOL_NAMES,
-            // B-925 (QA-T R62 P2-1): followups_list is registered on every main agent (wakeUsage above);
-            // left out here it raised Claude Code's permission prompt and hung the woken turn.
-            ...(isMainAgentSession(options) ? [...ASSISTANT_TOOL_NAMES, ...MAIN_AGENT_TOOL_NAMES, DISPATCH_APPROVED_TOOL, FOLLOWUPS_LIST_TOOL] : []),
-            ...(isLegacyAssistantSession(options) ? ASSISTANT_TOOL_NAMES : []),
+            ...(minimalOnly ? [] : [
+                ...TEAM_TOOL_NAMES,
+                ...AUTOMATION_TOOL_NAMES,
+                ...SESSION_PEER_TOOL_NAMES,
+                ...PROJECT_TOOL_NAMES,
+                ...ISSUE_TOOL_NAMES,
+                ...AGENT_ARTIFACT_TOOL_NAMES,
+                ...IDLE_RESTART_TOOL_NAMES,
+                ...WRAPUP_TOOL_NAMES,
+                // Auto-allow only; the tools themselves appear for a lead on a board server.
+                ...OWNER_BOARD_TOOL_NAMES,
+                // B-925 (QA-T R62 P2-1): followups_list is registered on every main agent (wakeUsage above);
+                // left out here it raised Claude Code's permission prompt and hung the woken turn.
+                ...(isMainAgentSession(options) ? [...ASSISTANT_TOOL_NAMES, ...MAIN_AGENT_TOOL_NAMES, DISPATCH_APPROVED_TOOL, FOLLOWUPS_LIST_TOOL] : []),
+                ...(isLegacyAssistantSession(options) ? ASSISTANT_TOOL_NAMES : []),
+            ]),
         ],
         leadBoard,
         stop: () => {

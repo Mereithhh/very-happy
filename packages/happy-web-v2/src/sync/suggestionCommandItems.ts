@@ -24,6 +24,12 @@ const DEFAULT_COMMANDS: CommandItem[] = [
 ];
 
 export const GOAL_DESCRIPTION = 'Set a goal Codex keeps working on (pause · resume · clear · budget)';
+export const REVIEW_DESCRIPTION = 'Run Codex native code review';
+
+/** B-1018: Native commands unlocked when the wrapper advertises matching parity capabilities. */
+export const NATIVE_UNLOCKABLE_COMMANDS = [
+    'agents', 'add-dir', 'hooks', 'memory', 'cost', 'status', 'export', 'review',
+] as const;
 
 const COMMAND_DESCRIPTIONS: Record<string, string> = {
     compact: 'Compact the conversation history',
@@ -36,24 +42,38 @@ const COMMAND_DESCRIPTIONS: Record<string, string> = {
     stop: 'Stop current operation',
     abort: 'Abort current operation',
     cancel: 'Cancel current operation',
+    review: REVIEW_DESCRIPTION,
+    agents: 'Manage custom subagents',
+    'add-dir': 'Add an additional workspace directory',
+    hooks: 'Inspect configured hooks',
+    memory: 'Inspect or edit memory files',
+    cost: 'Show session token and cost usage',
 };
 
 export function buildCommandItems(
     slashCommands: readonly string[] = [],
     skills: readonly string[] = [],
-    opts: { compactUnavailable?: boolean; goal?: 'available' | 'unavailable' } = {},
+    opts: {
+        compactUnavailable?: boolean;
+        goal?: 'available' | 'unavailable';
+        review?: boolean;
+        allowNativeCommands?: readonly string[];
+    } = {},
 ): CommandItem[] {
     const commands: CommandItem[] = DEFAULT_COMMANDS.map((item) =>
         item.command === 'compact' && opts.compactUnavailable ? { ...item, unavailable: true } : item);
     // B-953: Codex sessions — the wrapper runs `/goal` (thread/goal/*); listed as
     // unavailable on wrappers without codex-goal-v1. Claude lists its own `/goal`.
     if (opts.goal) commands.push({ command: 'goal', description: GOAL_DESCRIPTION, ...(opts.goal === 'unavailable' ? { unavailable: true } : {}) });
+    // B-1016/B-1018: Codex sessions on codex-v2-parity-v1 expose native `/review`.
+    if (opts.review) commands.push({ command: 'review', description: REVIEW_DESCRIPTION });
     const seen = new Set(commands.map((item) => item.command));
+    const allowedNative = new Set(opts.allowNativeCommands ?? []);
     const skillNames = new Set(skills.map((raw) => raw.trim().replace(/^\/+/, '')).filter(Boolean));
 
     for (const raw of [...slashCommands, ...skills]) {
         const command = raw.trim().replace(/^\/+/, '');
-        if (!command || IGNORED_COMMANDS.includes(command) || seen.has(command)) continue;
+        if (!command || (IGNORED_COMMANDS.includes(command) && !allowedNative.has(command)) || seen.has(command)) continue;
         seen.add(command);
         commands.push({
             command,

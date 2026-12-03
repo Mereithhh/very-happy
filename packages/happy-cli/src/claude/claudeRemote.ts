@@ -5,7 +5,8 @@ import { EnhancedMode } from "./loop";
 import { query, type QueryOptions, type SDKMessage, type SDKResultMessage, type SDKSystemMessage, AbortError, SDKUserMessage } from '@/claude/sdk'
 import type { MessageParam } from '@anthropic-ai/sdk/resources'
 import { mapToClaudeMode } from "./utils/permissionMode";
-import { claudeCheckSession } from "./utils/claudeCheckSession";
+import { claudeCheckSession, resolveClaudeTranscriptFile } from "./utils/claudeCheckSession";
+import { parseClaudeRemoteArgs, resolveClaudeExecutable } from './remoteArgs';
 import { join } from 'node:path';
 import { parseSpecialCommand } from "@/parsers/specialCommands";
 import { logger } from "@/lib";
@@ -113,6 +114,12 @@ export async function claudeRemote(opts: {
     onSessionFound: (id: string) => void,
     onThinkingChange?: (thinking: boolean) => void,
     onMessage: (message: SDKMessage) => void,
+    /** B-1015: Whether sandbox isolation is enabled (passed to SDK `sandbox` in Remote mode). */
+    sandboxEnabled?: boolean,
+    /** B-1018: Hinted transcript paths for sessions that entered a native worktree. */
+    transcriptPathHints?: { get(id: string): string | undefined },
+    /** B-1015: Sub-agent token-level partials, kept separate from the main draft channel. */
+    onSubagentStreamFrame?: (frame: { type: 'stream_event'; parentToolUseId: string; event: unknown }) => void,
     /** B-309: token-level partials and progress frames, split off BEFORE
      *  onMessage. They are relayed live on a bypass channel and must never
      *  reach the persisted transcript — see streamRelay.ts. */
@@ -166,9 +173,13 @@ export async function claudeRemote(opts: {
 
     // Check if session is valid
     let startFrom = opts.sessionId;
-    if (opts.sessionId && !claudeCheckSession(opts.sessionId, opts.path)) {
+    if (opts.sessionId && !claudeCheckSession(opts.sessionId, opts.path, opts.transcriptPathHints)) {
         startFrom = null;
     }
+
+    // B-1015: Extract native CLI flags that Remote mode previously dropped.
+    const parsedRemoteArgs = parseClaudeRemoteArgs(opts.claudeArgs, { env: { ...process.env, ...opts.claudeEnvVars } });
+    const resolvedClaudeExecutable = resolveClaudeExecutable(parsedRemoteArgs.claudeExecutable);
     
     // Extract --resume from claudeArgs if present (for first spawn)
     if (!startFrom && opts.claudeArgs) {
@@ -242,25 +253,47 @@ export async function claudeRemote(opts: {
     // the warm Query both come through here — see claudePrewarm.ts.
     const happySystemPrompt = opts.extraSystemPrompt ? `${systemPrompt}\n\n${opts.extraSystemPrompt}` : systemPrompt;
     const buildSdkOptions = (creationMode: EnhancedMode, io: { settingsPath: string; abort?: AbortSignal }): QueryOptions => {
+        const effectiveMcpProfile = creationMode.mcpProfile ?? parsedRemoteArgs.mcpProfile ?? 'full';
+        const nativeClean = effectiveMcpProfile === 'none';
+        const mergedAdditionalDirs = [...new Set([
+            ...(opts.additionalDirectories ?? []),
+            ...parsedRemoteArgs.additionalDirectories,
+            ...(creationMode.additionalDirectories ?? []),
+        ])];
         const sdkOptions: QueryOptions = {
             cwd: opts.path,
             resume: startFrom ?? undefined,
-            mcpServers: opts.mcpServers,
+            mcpServers: nativeClean ? undefined : opts.mcpServers,
             permissionMode: mapToClaudeMode(creationMode.permissionMode),
             // This is only the SDK safety opt-in; permissionMode/canUseTool still
             // enforce the selected policy. It must be enabled at Query creation so
             // a later explicit live switch to bypassPermissions can succeed.
             allowDangerouslySkipPermissions: true,
             model: creationMode.model,
-            fallbackModel: creationMode.fallbackModel,
-            customSystemPrompt: creationMode.customSystemPrompt ? creationMode.customSystemPrompt + '\n\n' + happySystemPrompt : undefined,
-            appendSystemPrompt: creationMode.appendSystemPrompt ? creationMode.appendSystemPrompt + '\n\n' + happySystemPrompt : happySystemPrompt,
-            allowedTools: creationMode.allowedTools ? creationMode.allowedTools.concat(opts.allowedTools) : opts.allowedTools,
-            additionalDirectories: opts.additionalDirectories,
+            fallbackModel: creationMode.fallbackModel ?? parsedRemoteArgs.fallbackModel,
+            customSystemPrompt: creationMode.customSystemPrompt
+                ? (nativeClean ? creationMode.customSystemPrompt : creationMode.customSystemPrompt + '\n\n' + happySystemPrompt)
+                : undefined,
+            appendSystemPrompt: nativeClean
+                ? creationMode.appendSystemPrompt
+                : (creationMode.appendSystemPrompt ? creationMode.appendSystemPrompt + '\n\n' + happySystemPrompt : happySystemPrompt),
+            allowedTools: nativeClean
+                ? creationMode.allowedTools
+                : (creationMode.allowedTools ? creationMode.allowedTools.concat(opts.allowedTools) : opts.allowedTools),
+            additionalDirectories: mergedAdditionalDirs.length > 0 ? mergedAdditionalDirs : undefined,
             disallowedTools: creationMode.disallowedTools,
             // 'block': a failed gate callback blocks the call instead of letting it through.
             hooks: opts.preToolUseHook ? { PreToolUse: [{ hooks: [opts.preToolUseHook], onFailure: 'block' }] } : undefined,
-            effort: creationMode.effort,
+            effort: creationMode.effort ?? parsedRemoteArgs.effort,
+            pathToClaudeCodeExecutable: resolvedClaudeExecutable,
+            agent: parsedRemoteArgs.agent,
+            agents: parsedRemoteArgs.agents,
+            plugins: parsedRemoteArgs.plugins.length > 0 ? parsedRemoteArgs.plugins : undefined,
+            betas: parsedRemoteArgs.betas.length > 0 ? parsedRemoteArgs.betas : undefined,
+            maxBudgetUsd: parsedRemoteArgs.maxBudgetUsd,
+            sandbox: opts.sandboxEnabled ? { enabled: true } : undefined,
+            extraArgs: Object.keys(parsedRemoteArgs.extraArgs).length > 0 ? parsedRemoteArgs.extraArgs : undefined,
+            includeHookEvents: true,
             canCallTool: (toolName, input, options) => opts.canCallTool(toolName, input, mode, options),
             onElicitation: opts.onElicitation,
             onUserDialog: opts.onUserDialog,
@@ -850,12 +883,20 @@ export async function claudeRemote(opts: {
             if (message.type === 'stream_event') {
                 // A sub-agent's partials must never join the main draft — they
                 // would interleave another agent's sentences into the answer
-                // being written. Today the SDK does not forward them at all
-                // (`forwardSubagentText` defaults false; measured 2026-09-03:
-                // every frame of a Task-running turn came back parent-less),
-                // so this guards against that default changing under us.
-                if (opts.onStreamFrame && !(message as { parent_tool_use_id?: string | null }).parent_tool_use_id) {
-                    opts.onStreamFrame({ type: 'stream_event', event: (message as { event: unknown }).event });
+                // being written. Forward parent-less frames to the main stream
+                // relay, and tagged child frames to the dedicated sub-agent
+                // stream callback (B-1015).
+                const parentToolUseId = (message as { parent_tool_use_id?: string | null }).parent_tool_use_id;
+                if (!parentToolUseId) {
+                    if (opts.onStreamFrame) {
+                        opts.onStreamFrame({ type: 'stream_event', event: (message as { event: unknown }).event });
+                    }
+                } else if (opts.onSubagentStreamFrame) {
+                    opts.onSubagentStreamFrame({
+                        type: 'stream_event',
+                        parentToolUseId,
+                        event: (message as { event: unknown }).event,
+                    });
                 }
                 continue;
             }
@@ -1042,8 +1083,8 @@ export async function claudeRemote(opts: {
                 // Start a watcher for to detect the session id
                 if (systemInit.session_id) {
                     logger.debug(`[claudeRemote] Waiting for session file to be written to disk: ${systemInit.session_id}`);
-                    const projectDir = getProjectPath(opts.path);
-                    const found = await awaitFileExist(join(projectDir, `${systemInit.session_id}.jsonl`), 30000);
+                    const transcriptFile = resolveClaudeTranscriptFile(systemInit.session_id, opts.path, opts.transcriptPathHints);
+                    const found = await awaitFileExist(transcriptFile, 30000);
                     logger.debug(`[claudeRemote] Session file found: ${systemInit.session_id} ${found}`);
                     if (!found) {
                         // The transcript never landed on disk within the grace

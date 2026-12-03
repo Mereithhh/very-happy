@@ -18,6 +18,14 @@ vi.mock('@/codex/runCodex', () => ({
 
 vi.mock('@/codex/cliArgs', () => ({
   extractCodexResumeFlag: mocks.mockExtractCodexResumeFlag,
+  parseCodexNativeArgs: (args: string[]) => ({
+    processArgs: [],
+    additionalDirectories: [],
+    search: false,
+    approveForMe: false,
+    worktree: false,
+    remainingArgs: args,
+  }),
 }))
 
 vi.mock('@/utils/sandboxFlags', () => ({

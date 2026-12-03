@@ -1,4 +1,4 @@
-import { AGENT_PROFILE_SESSION_CAPABILITY, ATTACHMENT_REUSE_CAPABILITY, CODEX_BTW_CAPABILITY, CODEX_COMPACT_CAPABILITY, CODEX_CONTEXT_CAPABILITY, CODEX_CONTEXT_DEFAULT_MODE, CODEX_CONTEXT_MODE_CAPABILITY, readCodexContextMode, CODEX_GOAL_CAPABILITY, CODEX_REWIND_CAPABILITY, parseCodexGoalCommand, CODEX_LIVE_PERMISSION_CAPABILITY, CODEX_STEER_CAPABILITY, ISSUE_SESSION_CAPABILITY, readCodexContextUsage, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, RUN_INTENT_CAPABILITY, TURN_FAILURE_CAPABILITY, EFFORT_INTENT_AUTO, readEffortIntent, restoredEffort, type SessionEnvelope, type TurnFailure } from '@slopus/happy-wire';
+import { AGENT_PROFILE_SESSION_CAPABILITY, ATTACHMENT_REUSE_CAPABILITY, CODEX_BTW_CAPABILITY, CODEX_COMPACT_CAPABILITY, CODEX_CONTEXT_CAPABILITY, CODEX_CONTEXT_DEFAULT_MODE, CODEX_CONTEXT_MODE_CAPABILITY, readCodexContextMode, CODEX_GOAL_CAPABILITY, CODEX_REWIND_CAPABILITY, CODEX_V2_PARITY_CAPABILITY, normalizeCodexCollaborationMode, normalizeCodexServiceTier, parseCodexGoalCommand, CODEX_LIVE_PERMISSION_CAPABILITY, CODEX_STEER_CAPABILITY, ISSUE_SESSION_CAPABILITY, readCodexContextUsage, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, RUN_INTENT_CAPABILITY, TURN_FAILURE_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, EFFORT_INTENT_AUTO, readEffortIntent, restoredEffort, type SessionEnvelope, type TurnFailure } from '@slopus/happy-wire';
 import { isSessionPeerPrompt } from '@/claude/nonUserPrompt';
 import { codexTurnFailure } from './codexTurnFailure';
 import { issueSessionMetadata } from '@/issues/sessionMetadata';
@@ -7,7 +7,7 @@ import { createProjectInjector } from '@/projects/injector';
 import { sharedProjectsClient } from '@/projects/client';
 import { unlink } from 'node:fs/promises';
 import { announceForkBackfill, FORK_BACKFILL_CAPABILITY, publishForkBackfillWhenCommitted } from '@/utils/forkBackfill';
-import { readChildThread } from './readChildThread';
+import { isDescendantThread, readChildThread } from './readChildThread';
 import { registerAgentAttachmentDownloads } from '@/utils/agentAttachments';
 import { ensureRewindAttachments } from '@/utils/attachmentReuse';
 import { appendStagedAttachmentsToPrompt, stageClaudeAttachments, CLAUDE_ATTACHMENT_KINDS } from '@/claude/utils/attachmentContent';
@@ -70,7 +70,8 @@ import { importCodexThread, IMPORT_CODEX_THREAD_ENV } from './importCodexThread'
 import { emitReadyIfIdle } from './emitReadyIfIdle';
 import { CODEX_IDLE_RELEASE_ENV, CodexIdleReleaseTimer, resolveCodexIdleReleaseMs, shouldReleaseIdleCodex } from './codexIdleRelease';
 import { CodexContextTracker } from './codexContextTracker';
-import { codexCompactCommand, codexGoalText, enqueueCodexUserText, isCodexClearText, isCodexControlText } from './codexClearCommand';
+import { codexCompactCommand, codexGoalText, codexReviewCommand, enqueueCodexUserText, isCodexClearText, isCodexControlText } from './codexClearCommand';
+import type { ParsedCodexNativeArgs } from './cliArgs';
 import { runCodexCompact } from './codexCompact';
 import { describeGoalTransition, GOAL_PAUSED_ON_STOP, restoreCodexGoal, runCodexGoal, toAgentStateGoal, type CodexThreadGoal } from './codexGoal';
 import { createCodexConversationRewind, CodexTurnSourceMap, fileCodexTurnStore, persistCodexRewindRecord } from './codexConversationRewind';
@@ -120,6 +121,7 @@ export async function runCodex(opts: {
     noSandbox?: boolean;
     resumeThreadId?: string;
     permissionMode?: PermissionMode;
+    nativeArgs?: ParsedCodexNativeArgs;
 }): Promise<void> {
     // Early check: ensure Codex CLI is installed before proceeding
     try {
@@ -200,7 +202,7 @@ export async function runCodex(opts: {
     // B-913: this wrapper records model / API turn failures (agentState.turnFailure).
     metadata.capabilities = [...metadata.capabilities, TURN_FAILURE_CAPABILITY];
     // B-953: `/goal` runs through thread/goal/*; the goal is mirrored in agentState.codexGoal.
-    metadata.capabilities = [...metadata.capabilities, CODEX_GOAL_CAPABILITY];
+    metadata.capabilities = [...metadata.capabilities, CODEX_GOAL_CAPABILITY, CODEX_V2_PARITY_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY];
     // B-963: context occupancy is mirrored in agentState.codexContextUsage.
     metadata.capabilities = [...metadata.capabilities, CODEX_CONTEXT_CAPABILITY];
     // B-977: 「上下文」 standard / extended (meta.codexContext → metadata.codexContextMode).
@@ -435,6 +437,11 @@ export async function runCodex(opts: {
     // Use shared PermissionMode type from api/types for cross-agent compatibility
     let currentPermissionMode: PermissionMode | undefined = initialPermissionMode;
     let currentModel: string | undefined = DEFAULT_CODEX_MODEL;
+    if (opts.nativeArgs?.model) currentModel = opts.nativeArgs.model;
+    let currentServiceTier: string | undefined = undefined;
+    let currentCollaborationMode: string | undefined = undefined;
+    let currentAdditionalDirectories: string[] = [...(opts.nativeArgs?.additionalDirectories ?? [])];
+    let effortPickedByUser = resumedEffort !== undefined;
     // B-977: standard / extended context window; config goes out on every thread start / resume / fork.
     const contextModes = new CodexContextModeController(resumedContextMode ?? (reconnectSeeded && response ? 'standard' : CODEX_CONTEXT_DEFAULT_MODE), (fields) => {
         session.updateMetadata((metadata) => ({ ...metadata, ...fields }));
@@ -636,6 +643,19 @@ export async function runCodex(opts: {
                 logger.debug('[Codex] User message received without an append system prompt override');
             }
 
+            if (message.meta && Object.prototype.hasOwnProperty.call(message.meta, 'serviceTier')) {
+                currentServiceTier = normalizeCodexServiceTier((message.meta as Record<string, unknown>).serviceTier);
+            }
+            if (message.meta && Object.prototype.hasOwnProperty.call(message.meta, 'codexCollaborationMode')) {
+                currentCollaborationMode = normalizeCodexCollaborationMode((message.meta as Record<string, unknown>).codexCollaborationMode);
+            }
+            if (message.meta && Object.prototype.hasOwnProperty.call(message.meta, 'additionalDirectories')) {
+                const rawDirs = (message.meta as Record<string, unknown>).additionalDirectories;
+                currentAdditionalDirectories = Array.isArray(rawDirs)
+                    ? rawDirs.filter((d): d is string => typeof d === 'string' && d.trim().length > 0)
+                    : [];
+            }
+
             const enhancedMode: EnhancedMode = {
                 permissionMode: messagePermissionMode || 'default',
                 model: messageModel,
@@ -643,6 +663,9 @@ export async function runCodex(opts: {
                 appendSystemPrompt: messageAppendSystemPrompt,
                 effort: messageEffort,
                 ...(effortExplicit ? { effortExplicit: true } : {}),
+                ...(currentServiceTier ? { serviceTier: currentServiceTier } : {}),
+                ...(currentCollaborationMode ? { collaborationMode: currentCollaborationMode } : {}),
+                ...(currentAdditionalDirectories.length > 0 ? { additionalDirectories: currentAdditionalDirectories } : {}),
             };
             // B-940: another session's message never joins a running turn — Codex has no
             // non-user channel inside a turn (steered text is the user's input); it waits
@@ -944,8 +967,30 @@ export async function runCodex(opts: {
 
     // Register abort handler
     session.rpcHandlerManager.registerHandler('codex-child-read', async (args: {threadId?: unknown}) => {
-        try { return await readChildThread(client, args?.threadId); }
+        try { return await readChildThread(client, args?.threadId, { includeDescendants: true }); }
         catch (error) { return {error:error instanceof Error ? error.message : 'Child read failed'}; }
+    });
+    // B-1016: Control running multi-agent child threads (interrupt / follow-up message).
+    session.rpcHandlerManager.registerHandler('codex-child-interrupt', async (args: { threadId?: unknown; turnId?: unknown }) => {
+        try {
+            if (typeof args?.threadId !== 'string' || !args.threadId) return { error: 'Invalid child thread' };
+            if (!(await isDescendantThread(client, args.threadId))) return { error: 'Thread is not a child of this session' };
+            await client.interruptChildThread(args.threadId, typeof args.turnId === 'string' ? args.turnId : undefined);
+            return { ok: true };
+        } catch (error) {
+            return { error: error instanceof Error ? error.message : 'Child interrupt failed' };
+        }
+    });
+    session.rpcHandlerManager.registerHandler('codex-child-send', async (args: { threadId?: unknown; text?: unknown }) => {
+        try {
+            if (typeof args?.threadId !== 'string' || !args.threadId) return { error: 'Invalid child thread' };
+            if (typeof args?.text !== 'string' || !args.text.trim()) return { error: 'Message text is required' };
+            if (!(await isDescendantThread(client, args.threadId))) return { error: 'Thread is not a child of this session' };
+            await client.sendChildThreadMessage(args.threadId, args.text);
+            return { ok: true };
+        } catch (error) {
+            return { error: error instanceof Error ? error.message : 'Child send failed' };
+        }
     });
     session.rpcHandlerManager.registerHandler('abort', () => handleAbort('user'));
     // B-961: edit / delete / retry a prompt in place (thread/revert). Advertised as codex-rewind-v1.
@@ -1090,6 +1135,9 @@ export async function runCodex(opts: {
     closeCodexTagging = codexTagging?.close;
     client = new CodexAppServerClient(sandboxConfig);
     client.setAccountOverrides(codexTagging?.overrides ?? codexAccount.overrides);
+    if (opts.nativeArgs?.processArgs.length) {
+        client.setExtraProcessArgs(opts.nativeArgs.processArgs);
+    }
 
     // B-861: `/btw` side questions. Each runs on its own app-server (same
     // sandbox and account overrides — an account-bound session never falls back
@@ -1155,12 +1203,16 @@ export async function runCodex(opts: {
             ? 'CodexBash'
             : params.type === 'patch'
                 ? 'CodexPatch'
-                : (params.toolName ?? 'McpTool');
+                : params.type === 'permissions'
+                    ? 'CodexPermissions'
+                    : (params.toolName ?? 'McpTool');
         const input = params.type === 'exec'
-            ? { command: params.command, cwd: params.cwd }
+            ? { command: params.command, cwd: params.cwd, ...(params.threadId ? { threadId: params.threadId } : {}) }
             : params.type === 'patch'
-                ? { changes: params.fileChanges }
-                : (params.input ?? {});
+                ? { changes: params.fileChanges, ...(params.threadId ? { threadId: params.threadId } : {}) }
+                : params.type === 'permissions'
+                    ? { permissions: params.permissions, reason: params.reason, ...(params.threadId ? { threadId: params.threadId } : {}) }
+                    : (params.input ?? {});
 
         try {
             // B-556: the server name gates the bare-name auto-approve list.
@@ -1170,6 +1222,25 @@ export async function runCodex(opts: {
         } catch (error) {
             logger.debug('[Codex] Error handling permission', safeCodexErrorMetadata(error));
             return 'denied';
+        }
+    });
+
+    // B-1016: Route native `item/tool/requestUserInput` through the AskUserQuestion approval channel.
+    client.setUserInputHandler(async (params) => {
+        try {
+            const result = await permissionHandler.handleToolCall(
+                params.callId,
+                'AskUserQuestion',
+                { questions: params.questions, ...(params.threadId ? { threadId: params.threadId } : {}) },
+            );
+            const answers = (result as { answers?: Record<string, unknown> }).answers;
+            if (result.decision === 'approved' || result.decision === 'approved_for_session') {
+                return answers ?? {};
+            }
+            return {};
+        } catch (error) {
+            logger.debug('[Codex] Error handling requestUserInput', safeCodexErrorMetadata(error));
+            return {};
         }
     });
 
@@ -1402,6 +1473,15 @@ export async function runCodex(opts: {
             try {
                 configured = { model: await client.readConfiguredModel(process.cwd()) };
                 configReport = codexConfigReportFields(configured);
+                // B-1016: Respect `~/.codex/config.toml` model_reasoning_effort when user has not explicitly picked one.
+                if (!effortPickedByUser) {
+                    const defaults = await client.readConfiguredDefaults(process.cwd()).catch(() => null);
+                    if (defaults?.reasoningEffort) {
+                        currentEffort = defaults.reasoningEffort;
+                        lastStartedEffort = defaults.reasoningEffort;
+                        reportModeFacts();
+                    }
+                }
             } catch (error) {
                 logger.debug('[Codex] config/read unavailable', safeCodexErrorMetadata(error));
                 configReport = codexConfigReportFields({ error });
@@ -1679,12 +1759,34 @@ export async function runCodex(opts: {
 
             const compactCommand = codexCompactCommand(message.message);
             const goalCommand = codexGoalText(message.message) !== null ? parseCodexGoalCommand(message.message) : null;
+            const reviewCommand = codexReviewCommand(message.message);
             try {
                 if (crashLoopBlocked()) {
                     // B-901: respawning would load the same thread and die again.
                     // The message never ran: 「未执行」 with put-back, plus the way out.
                     heldInput.drop('failed');
                     sendCrashLoopNotice();
+                    continue;
+                }
+                if (reviewCommand !== null) {
+                    // B-1016: `/review [target]` runs native `review/start`.
+                    await client.ensureConnected();
+                    if (!client.hasActiveThread()) {
+                        const policy = resolveCodexExecutionPolicy(message.mode.permissionMode, client.sandboxEnabled);
+                        const turnModel = resolveCodexTurnModel(message.mode, machineDefaultModel);
+                        await applyContextConfig(turnModel ?? machineDefaultModel);
+                        const startedThread = await client.startThread({
+                            model: turnModel ?? (codexAccount.profile && !codexAccount.unavailable ? machineDefaultModel : undefined),
+                            cwd: process.cwd(),
+                            approvalPolicy: policy.approvalPolicy,
+                            sandbox: policy.sandbox,
+                            mcpServers,
+                        });
+                        session.updateMetadata((currentMetadata) => ({ ...currentMetadata, codexThreadId: startedThread.threadId }));
+                        reportModeFacts();
+                    }
+                    heldInput.delivered();
+                    await client.startReviewAndWait({ target: reviewCommand.target || undefined });
                     continue;
                 }
                 if (compactCommand !== null) {
@@ -1808,7 +1910,13 @@ export async function runCodex(opts: {
                     continue;
                 }
                 const requestedBefore = client.lastRequestedTurnId;
+                const extraTurnOpts = {
+                    writableRoots: message.mode.additionalDirectories,
+                    serviceTier: message.mode.serviceTier,
+                    collaborationMode: message.mode.collaborationMode,
+                };
                 const result = await client.sendTurnAndWait(appendStagedAttachmentsToPrompt(turnPrompt, staged), {
+                    ...extraTurnOpts,
                     images: staged.filter((file) => ['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.mimeType)).map((file) => file.path),
                     model: turnModel,
                     approvalPolicy: executionPolicy.approvalPolicy,

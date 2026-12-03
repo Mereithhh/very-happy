@@ -614,6 +614,7 @@ export const zhHant: PartialTranslationStructure = {
             acceptEdits: '接受編輯',
             plan: '計畫模式',
             dontAsk: '不再詢問',
+            auto: '智能自動',
             bypassPermissions: 'Yolo 模式',
             badgeAcceptAllEdits: '接受所有編輯',
             badgeBypassAllPermissions: '繞過所有權限',

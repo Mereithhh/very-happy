@@ -545,7 +545,18 @@ export function reduceTeam(input: TeamState, actor: TeamActor, action: TeamActio
             if (bound) msg(t, bot.id, `New task ${t.id}: ${t.goal}\nAcceptance:\n${t.acceptance.join('\n')}`);
             else {
                 // A launch never inherits the session being cleaned up.
-                operation(t, bot, 'spawn').sessionId = null;
+                const op = operation(t, bot, 'spawn');
+                op.sessionId = null;
+                // B-1018: Optional per-delegation effort, permissionMode, worktreeMode, baseBranch.
+                if (action.effort) op.effort = action.effort;
+                if (action.permissionMode) {
+                    const isBypass = action.permissionMode === 'bypassPermissions' || action.permissionMode === 'yolo';
+                    if (!isBypass || actor.kind === 'owner' || s.permissionMode === 'bypassPermissions') {
+                        op.permissionMode = action.permissionMode;
+                    }
+                }
+                if (action.worktreeMode) op.worktreeMode = action.worktreeMode;
+                if (action.baseBranch) op.baseBranch = action.baseBranch;
                 if (s.defaults?.maxParallel) {
                     const reserved = occupiedTeamWorkSlots(s, true);
                     if (reserved.size > s.defaults.maxParallel) {

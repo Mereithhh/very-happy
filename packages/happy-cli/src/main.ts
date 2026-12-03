@@ -33,6 +33,7 @@ import { isStandaloneVersionRequest } from './utils/versionArgs'
 import { configuration } from './configuration'
 import { daemonEndpointsMatch } from './ui/doctorReadiness'
 import { missingPiPrerequisites, parsePiRunnerArgs, piAdapterMissingHint, piSetupMessage } from '@/agent/acp/piRunnerArgs'
+import { missingPiRpcPrerequisites, resolvePiBackendMode } from '@/pi/piNativeArgs'
 import { commandOnPath, nodeVersionOnPath } from '@/utils/detectCLI'
 import { dshFailureHint, dshPrerequisiteProblem, dshSetupMessage } from '@/agent/acp/dshRunner'
 import { dshHintContext } from '@/agentProfiles/dshAccount'
@@ -446,13 +447,13 @@ Conversation history is preserved on the server, but in-flight tool calls are in
     };
     try {
       const parsed = parsePiRunnerArgs(args.slice(1));
-      // B-596: fail before a session exists when pi or pi-acp is not on PATH,
-      // with the exact install command — not a session that dies in 4 s under
-      // the ACP SDK's EPIPE stack trace. Daemon-started runs skip this: the
-      // daemon already refuses pi from its own availability probe, and their
-      // stdio goes nowhere.
+      const piBackendMode = resolvePiBackendMode(process.env, commandOnPath);
+      const useNativePiRpc = piBackendMode === 'rpc';
+      // B-596 / B-1017: native `pi --mode rpc` only requires `pi`; legacy ACP requires both `pi` and `pi-acp`.
       if (parsed.startedBy !== 'daemon') {
-        const missing = missingPiPrerequisites(commandOnPath, process.env);
+        const missing = useNativePiRpc
+          ? missingPiRpcPrerequisites(commandOnPath, process.env)
+          : missingPiPrerequisites(commandOnPath, process.env);
         if (missing.length > 0) {
           console.error(chalk.yellow(piSetupMessage(missing)));
           process.exit(1);
@@ -460,7 +461,9 @@ Conversation history is preserved on the server, but in-flight tool calls are in
       }
       const { runAcp, resolveAcpAgentConfig } = await import('@/agent/acp');
 
-      const resolved = resolveAcpAgentConfig(['pi', ...parsed.passthrough]);
+      const resolved = useNativePiRpc
+        ? { agentName: 'pi' as const, command: 'pi', args: parsed.passthrough }
+        : resolveAcpAgentConfig(['pi', ...parsed.passthrough]);
       const { credentials } = await authAndSetupMachineIfNeeded();
       await ensureDaemonRunning({ startedBy: parsed.startedBy })
 
@@ -473,6 +476,7 @@ Conversation history is preserved on the server, but in-flight tool calls are in
         agentName: resolved.agentName,
         command: resolved.command,
         args: resolved.args,
+        piNativeRpc: useNativePiRpc,
         onBackendError: printHint,
         resumeAgentSessionId: parsed.resume,
       });

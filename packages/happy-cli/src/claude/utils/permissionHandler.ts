@@ -372,9 +372,16 @@ export class PermissionHandler {
             return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
         }
 
-        // Plan mode: auto-approve read-only tools (Read, Glob, Grep, etc.)
-        // Dangerous tools (Bash, Edit, Write) still require approval
-        if (this.permissionMode === 'plan' && !descriptor.dangerous) {
+        if (this.permissionMode === 'dontAsk') {
+            return {
+                behavior: 'deny',
+                message: `Tool ${toolName} denied automatically in dontAsk mode`,
+            };
+        }
+
+        // Plan mode: only auto-approve explicitly read-only tools (Read, Glob, Grep, etc.)
+        // Mutating tools, Agent, EnterWorktree, TeamCreate, and MCP tools require approval.
+        if (this.permissionMode === 'plan' && descriptor.readOnly) {
             return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
         }
 

@@ -29,6 +29,10 @@ export interface EnhancedMode {
     disallowedTools?: string[];
     /** Effort level passed through to the Claude Agent SDK as the `effort` option. */
     effort?: ClaudeEffort;
+    /** B-1015: MCP profile ('full' | 'minimal' | 'none' = native clean mode). */
+    mcpProfile?: 'full' | 'minimal' | 'none';
+    /** B-1015: Extra directories passed to SDK `additionalDirectories` (--add-dir). */
+    additionalDirectories?: string[];
 }
 
 interface LoopOptions {

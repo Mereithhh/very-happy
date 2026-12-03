@@ -337,6 +337,12 @@ export function mapCodexCollaborationItem(item: Record<string, unknown>, opts: C
         operation: item.tool,
         ...(typeof item.prompt === 'string' ? { prompt: item.prompt } : {}),
         ...(typeof item.model === 'string' ? { model: item.model } : {}),
+        ...(typeof item.senderThreadId === 'string' ? { senderThreadId: item.senderThreadId } : {}),
+        ...(typeof item.reasoningEffort === 'string' ? { reasoningEffort: item.reasoningEffort } : {}),
+        ...(typeof item.agentType === 'string' ? { agentType: item.agentType } : {}),
+        ...(typeof item.agentRole === 'string' ? { agentRole: item.agentRole } : {}),
+        ...(typeof item.agentNickname === 'string' ? { agentNickname: item.agentNickname } : {}),
+        ...(typeof item.forkContext === 'boolean' ? { forkContext: item.forkContext } : {}),
         receiverThreadIds: Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds : [],
         agentsStates: item.agentsStates ?? {},
     };
@@ -453,6 +459,41 @@ export function mapCodexThreadToSessionEnvelopes(thread: Pick<Thread, 'turns'>):
                         output,
                         failed,
                     );
+                    break;
+                }
+                case 'webSearch': {
+                    const query = typeof item.query === 'string' ? item.query : '';
+                    emitHistoricalToolCall(
+                        envelopes,
+                        turn,
+                        item,
+                        'WebSearch',
+                        query ? `Search: ${query}` : 'Web search',
+                        { query, action: item.action },
+                        typeof item.result === 'string' ? item.result : (item.result ? JSON.stringify(item.result) : null),
+                        item.status === 'failed',
+                    );
+                    break;
+                }
+                case 'plan': {
+                    const text = typeof item.text === 'string' ? item.text.trim() : '';
+                    if (text.length > 0) {
+                        envelopes.push(createEnvelope('agent', { t: 'text', text }, {
+                            id: item.id,
+                            turn: turn.id,
+                            time: completedAt,
+                            codexItemId: item.id,
+                        }));
+                    }
+                    break;
+                }
+                case 'contextCompaction': {
+                    envelopes.push(createEnvelope('agent', { t: 'text', text: 'Conversation context compacted.' }, {
+                        id: item.id,
+                        turn: turn.id,
+                        time: completedAt,
+                        codexItemId: item.id,
+                    }));
                     break;
                 }
             }
@@ -756,6 +797,146 @@ export function mapCodexMcpMessageToSessionEnvelopes(message: Record<string, unk
         const envelopes: SessionEnvelope[] = [];
         maybeEmitSubagentStart(subagent, opts, startedSubagents, activeSubagents, envelopes, pickSubagentLabel(message), labeledSubagents);
         envelopes.push(createEnvelope('agent', { t: 'tool-call-end', call }, opts));
+        return {
+            currentTurnId: state.currentTurnId,
+            startedSubagents,
+            activeSubagents,
+            providerSubagentToSessionSubagent,
+            labeledSubagents,
+            envelopes,
+        };
+    }
+
+    // B-1016: Live v2 MCP tool call, web search, plan, context compaction, and child thread error/close.
+    if (type === 'mcp_tool_call_begin') {
+        const call = pickCallId(message);
+        const server = typeof message.server === 'string' ? message.server : 'mcp';
+        const tool = typeof message.tool === 'string' ? message.tool : 'tool';
+        const title = `${server}.${tool}`;
+        const envelopes: SessionEnvelope[] = [];
+        maybeEmitSubagentStart(subagent, opts, startedSubagents, activeSubagents, envelopes, pickSubagentLabel(message), labeledSubagents);
+        envelopes.push(createEnvelope('agent', {
+            t: 'tool-call-start',
+            call,
+            name: 'McpTool',
+            title,
+            description: title,
+            args: { server, tool, arguments: message.arguments },
+        }, opts));
+        return {
+            currentTurnId: state.currentTurnId,
+            startedSubagents,
+            activeSubagents,
+            providerSubagentToSessionSubagent,
+            labeledSubagents,
+            envelopes,
+        };
+    }
+
+    if (type === 'mcp_tool_call_end') {
+        const call = pickCallId(message);
+        const failed = message.error !== undefined && message.error !== null;
+        const output = failed ? errorText(message.error) : mcpResultText(message.result);
+        const envelopes: SessionEnvelope[] = [];
+        maybeEmitSubagentStart(subagent, opts, startedSubagents, activeSubagents, envelopes, pickSubagentLabel(message), labeledSubagents);
+        envelopes.push(createEnvelope('agent', {
+            t: 'tool-call-end',
+            call,
+            ...(output !== null ? { result: { text: output, isError: failed } } : {}),
+        }, opts));
+        return {
+            currentTurnId: state.currentTurnId,
+            startedSubagents,
+            activeSubagents,
+            providerSubagentToSessionSubagent,
+            labeledSubagents,
+            envelopes,
+        };
+    }
+
+    if (type === 'web_search_begin') {
+        const call = pickCallId(message);
+        const query = typeof message.query === 'string' ? message.query : '';
+        const title = query ? `Search: ${query}` : 'Web search';
+        const envelopes: SessionEnvelope[] = [];
+        maybeEmitSubagentStart(subagent, opts, startedSubagents, activeSubagents, envelopes, pickSubagentLabel(message), labeledSubagents);
+        envelopes.push(createEnvelope('agent', {
+            t: 'tool-call-start',
+            call,
+            name: 'WebSearch',
+            title,
+            description: title,
+            args: { query, action: message.action },
+        }, opts));
+        return {
+            currentTurnId: state.currentTurnId,
+            startedSubagents,
+            activeSubagents,
+            providerSubagentToSessionSubagent,
+            labeledSubagents,
+            envelopes,
+        };
+    }
+
+    if (type === 'web_search_end') {
+        const call = pickCallId(message);
+        const output = typeof message.result === 'string'
+            ? message.result
+            : (message.result ? JSON.stringify(message.result) : null);
+        const envelopes: SessionEnvelope[] = [];
+        maybeEmitSubagentStart(subagent, opts, startedSubagents, activeSubagents, envelopes, pickSubagentLabel(message), labeledSubagents);
+        envelopes.push(createEnvelope('agent', {
+            t: 'tool-call-end',
+            call,
+            ...(output !== null ? { result: { text: output, isError: message.status === 'failed' } } : {}),
+        }, opts));
+        return {
+            currentTurnId: state.currentTurnId,
+            startedSubagents,
+            activeSubagents,
+            providerSubagentToSessionSubagent,
+            labeledSubagents,
+            envelopes,
+        };
+    }
+
+    if (type === 'plan_update' && typeof message.text === 'string' && message.text.trim()) {
+        const envelopes: SessionEnvelope[] = [];
+        maybeEmitSubagentStart(subagent, opts, startedSubagents, activeSubagents, envelopes, pickSubagentLabel(message), labeledSubagents);
+        envelopes.push(createEnvelope('agent', { t: 'text', text: message.text }, opts));
+        return {
+            currentTurnId: state.currentTurnId,
+            startedSubagents,
+            activeSubagents,
+            providerSubagentToSessionSubagent,
+            labeledSubagents,
+            envelopes,
+        };
+    }
+
+    if (type === 'child_thread_error' && subagent) {
+        const envelopes: SessionEnvelope[] = [];
+        maybeEmitSubagentStart(subagent, opts, startedSubagents, activeSubagents, envelopes, pickSubagentLabel(message), labeledSubagents);
+        const text = typeof message.message === 'string' ? message.message : 'Child agent failed';
+        envelopes.push(createEnvelope('agent', { t: 'text', text: `Error: ${text}` }, opts));
+        if (message.will_retry !== true && activeSubagents.has(subagent)) {
+            activeSubagents.delete(subagent);
+            envelopes.push(createEnvelope('agent', { t: 'stop' }, opts));
+        }
+        return {
+            currentTurnId: state.currentTurnId,
+            startedSubagents,
+            activeSubagents,
+            providerSubagentToSessionSubagent,
+            labeledSubagents,
+            envelopes,
+        };
+    }
+
+    if (type === 'child_thread_closed' && subagent && activeSubagents.has(subagent)) {
+        const envelopes: SessionEnvelope[] = [];
+        activeSubagents.delete(subagent);
+        envelopes.push(createEnvelope('agent', { t: 'stop' }, opts));
         return {
             currentTurnId: state.currentTurnId,
             startedSubagents,

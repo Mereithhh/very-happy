@@ -43,6 +43,7 @@ import { pendingResumeId } from './rewindReconcile';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { wrapperRateLimitReporter } from '@/rateLimits/rateLimitReporter';
+import { extractNativeWorktreeTransition, resolveSessionWorktree } from '@/worktree/sessionWorktree';
 import { describeClaudeProcessExit } from './claudeProcessExit';
 import { createClaudeApiRetryGate, describeClaudeApiRetry, describeClaudeInformational } from './claudeSystemNotices';
 import { noteAccountAuthFailure } from '@/agentProfiles/wrapperAccount';
@@ -384,6 +385,7 @@ export async function claudeRemoteLauncher(
         settleOngoingToolCalls();
     };
     let notifiedQuestionToolCalls = new Set<string>();
+    const pendingWorktreeToolCalls = new Map<string, { name: string; input: unknown }>();
 
     function onMessage(message: SDKMessage) {
         // B-555: subscription windows ride the SDK stream; forward, never persist.
@@ -436,6 +438,9 @@ export async function claudeRemoteLauncher(
                     if (c.type === 'tool_use') {
                         logger.debug('[remote]: detected tool use ' + c.id! + ' parent: ' + umessage.parent_tool_use_id);
                         ongoingToolCalls.set(c.id!, { parentToolCallId: umessage.parent_tool_use_id ?? null });
+                        if ((umessage.parent_tool_use_id ?? null) === null && c.id && (c.name === 'EnterWorktree' || c.name === 'enter_worktree' || c.name === 'ExitWorktree' || c.name === 'exit_worktree')) {
+                            pendingWorktreeToolCalls.set(c.id, { name: c.name, input: c.input });
+                        }
                     }
                     // Record top-level assistant text so turn-end can fire a
                     // `reply_done` notification with a meaningful snippet.
@@ -472,6 +477,34 @@ export async function claudeRemoteLauncher(
                 for (let c of umessage.message.content) {
                     if (c.type === 'tool_result' && c.tool_use_id) {
                         ongoingToolCalls.delete(c.tool_use_id);
+
+                        // B-1018: Refresh session metadata.worktree/path when Claude enters or exits a native worktree.
+                        const wtCall = pendingWorktreeToolCalls.get(c.tool_use_id);
+                        if (wtCall) {
+                            pendingWorktreeToolCalls.delete(c.tool_use_id);
+                            if (c.is_error !== true) {
+                                const transition = extractNativeWorktreeTransition(wtCall.name, wtCall.input, c.content);
+                                if (transition?.action === 'enter' && transition.path) {
+                                    const wt = resolveSessionWorktree(transition.path);
+                                    if (wt) {
+                                        session.client.updateMetadata((currentMetadata) => ({
+                                            ...currentMetadata,
+                                            path: wt.root,
+                                            worktree: wt,
+                                        }));
+                                    }
+                                } else if (transition?.action === 'exit') {
+                                    const targetPath = transition.path ?? session.path;
+                                    const wt = resolveSessionWorktree(targetPath);
+                                    session.client.updateMetadata((currentMetadata) => {
+                                        const next = { ...currentMetadata, path: targetPath };
+                                        if (wt) next.worktree = wt;
+                                        else delete next.worktree;
+                                        return next;
+                                    });
+                                }
+                            }
+                        }
 
                         // When tool result received, release any delayed messages for this tool call
                         messageQueue.releaseToolCall(c.tool_use_id);
@@ -669,6 +702,8 @@ export async function claudeRemoteLauncher(
                     sessionId: session.sessionId,
                     path: session.path,
                     additionalDirectories: [attachmentDirectory, ...(session.mainAgentGuard?.extraDirectories ?? [])],
+                    sandboxEnabled: Boolean(session.sandboxConfig?.enabled),
+                    transcriptPathHints: session.transcriptPathHints ?? undefined,
                     preToolUseHook: session.mainAgentGuard?.preToolUse,
                     extraSystemPrompt: session.mainAgentGuard?.systemPrompt,
                     allowedTools: session.allowedTools ?? [],

@@ -1,5 +1,6 @@
 import { execFileSync, execSync } from 'child_process';
 import { dshPrerequisiteProblem } from '@/agent/acp/dshRunner';
+import { resolvePiBackendMode } from '@/pi/piNativeArgs';
 import os from 'os';
 import { existsSync } from 'fs';
 import { join } from 'path';
@@ -125,7 +126,9 @@ function detectPosix(): CLIAvailability {
   const openclawConfig = existsSync(join(os.homedir(), '.openclaw', 'openclaw.json'));
   const openclawEnv = !!process.env.OPENCLAW_GATEWAY_URL;
   const openclaw = openclawCommand || openclawConfig || openclawEnv;
-  const pi = commandExists('pi') && commandExists('pi-acp');
+  const pi = resolvePiBackendMode() === 'rpc'
+    ? commandExists('pi')
+    : (commandExists('pi') && commandExists('pi-acp'));
 
   return { claude, codex, gemini, openclaw, pi, ...detectDsh(commandExists), detectedAt: Date.now() };
 }
@@ -142,7 +145,9 @@ function detectWindows(): CLIAvailability {
   const openclawConfig = existsSync(join(process.env.USERPROFILE || os.homedir(), '.openclaw', 'openclaw.json'));
   const openclawEnv = !!process.env.OPENCLAW_GATEWAY_URL;
   const openclaw = openclawCommand || openclawConfig || openclawEnv;
-  const pi = checkCommand('pi') && checkCommand('pi-acp');
+  const pi = resolvePiBackendMode() === 'rpc'
+    ? checkCommand('pi')
+    : (checkCommand('pi') && checkCommand('pi-acp'));
 
   return { claude, codex, gemini, openclaw, pi, ...detectDsh(checkCommand), detectedAt: Date.now() };
 }

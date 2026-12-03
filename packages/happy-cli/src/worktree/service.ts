@@ -167,7 +167,7 @@ export class WorktreeService {
         };
     }
 
-    async create(params: { path: unknown; branch: unknown; baseRef: unknown; location: unknown }) {
+    async create(params: { path: unknown; branch: unknown; baseRef: unknown; location: unknown; waitForSetup?: unknown }) {
         const root = await this.toplevel(requireAbsolute(params.path));
         const branch = typeof params.branch === 'string' ? params.branch.trim() : '';
         if (!branch || branch.length > 200 || branch.startsWith('-')) throw new WorktreeError('invalid-branch');
@@ -201,8 +201,30 @@ export class WorktreeService {
             throw new WorktreeError('git-worktree-add-failed', added.stderr.trim().slice(0, 500));
         }
         const worktreePath = real(location);
-        const record = await this.initialize({ source: root, worktree: worktreePath, branch, baseRef, origin: 'web' });
+        let record = await this.initialize({ source: root, worktree: worktreePath, branch, baseRef, origin: 'web' });
+        if (params.waitForSetup === true && record.setup.state === 'running') {
+            record = await this.waitForSetup(worktreePath, GIT_CREATE_TIMEOUT_MS) ?? record;
+        }
         return { worktreePath, branch, baseRef, init: summarize(record) };
+    }
+
+    /** B-1018: Await an in-flight setup run up to `timeoutMs` so a caller can spawn after setup completes. */
+    async waitForSetup(worktreePath: string, timeoutMs = GIT_CREATE_TIMEOUT_MS): Promise<WorktreeRecord | undefined> {
+        const worktree = real(worktreePath);
+        const handle = this.runs.get(worktree);
+        if (!handle) return this.store.get(worktree);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+            await Promise.race([
+                handle.done.then(() => undefined),
+                new Promise<void>((resolveWait) => { timer = setTimeout(resolveWait, timeoutMs); timer.unref?.(); }),
+            ]);
+            // Yield a microtask so handle.done.then's store.updateSetup finishes first.
+            await Promise.resolve();
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+        return this.store.get(worktree);
     }
 
     /** Remove a half-made worktree + the branch this call created (it did not exist before). */
@@ -383,6 +405,85 @@ export class WorktreeService {
         if (removed.code !== 0) throw new WorktreeError('git-worktree-remove-failed', removed.stderr.trim().slice(0, 500));
         this.store.remove(worktree);
         return { removed: true, branch: inspection.branch };
+    }
+
+    /**
+     * B-1018: Merge a tracked worktree's branch back into a target branch checked out at repoRoot.
+     * Refuses dirty worktree, dirty target checkout, or mismatched target checkout; aborts cleanly on conflict.
+     */
+    async merge(path: unknown, targetBranch?: unknown, opts: { squash?: unknown; noFastForward?: unknown } = {}) {
+        const worktree = real(requireAbsolute(path));
+        const record = this.store.get(worktree);
+        if (!record) throw new WorktreeError('not-tracked');
+        const gitFile = join(worktree, '.git');
+        if (!existsSync(gitFile) || !lstatSync(gitFile).isFile()) throw new WorktreeError('not-a-linked-worktree');
+
+        const wtStatus = await runGit(worktree, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+        if (wtStatus.code !== 0) throw new WorktreeError('git-status-failed', wtStatus.stderr.trim().slice(0, 300));
+        const wtDirty = userDirtyPaths(parsePorcelainZ(wtStatus.stdout), record);
+        if (wtDirty.length > 0) throw new WorktreeError('dirty', String(wtDirty.length));
+
+        const wtHead = await runGit(worktree, ['symbolic-ref', '--short', '-q', 'HEAD']);
+        const sourceBranch = wtHead.code === 0 && wtHead.stdout.trim() ? wtHead.stdout.trim() : record.branch;
+        if (!sourceBranch) throw new WorktreeError('detached-head');
+
+        const repoHead = await runGit(record.repoRoot, ['symbolic-ref', '--short', '-q', 'HEAD']);
+        const currentTarget = repoHead.code === 0 ? repoHead.stdout.trim() : '';
+        const requestedTarget = typeof targetBranch === 'string' && targetBranch.trim() ? targetBranch.trim() : (record.baseRef && record.baseRef !== 'HEAD' ? record.baseRef : currentTarget);
+        if (!requestedTarget || requestedTarget.startsWith('-')) throw new WorktreeError('invalid-target-branch', requestedTarget);
+        const refCheck = await runGit(record.repoRoot, ['check-ref-format', '--branch', requestedTarget]);
+        if (refCheck.code !== 0 || refCheck.stdout.trim() !== requestedTarget) throw new WorktreeError('invalid-target-branch', requestedTarget);
+        if (currentTarget !== requestedTarget) {
+            throw new WorktreeError('target-branch-not-checked-out', `repo is on "${currentTarget || 'detached HEAD'}", expected "${requestedTarget}"`);
+        }
+
+        const repoStatus = await runGit(record.repoRoot, ['status', '--porcelain=v1', '-z', '--untracked-files=no']);
+        if (repoStatus.code !== 0) throw new WorktreeError('git-status-failed', repoStatus.stderr.trim().slice(0, 300));
+        if (parsePorcelainZ(repoStatus.stdout).length > 0) throw new WorktreeError('dirty-target');
+
+        const args = ['merge'];
+        if (opts.squash === true) args.push('--squash');
+        else if (opts.noFastForward === true) args.push('--no-ff');
+        args.push(sourceBranch);
+
+        const merged = await runGit(record.repoRoot, args, GIT_CREATE_TIMEOUT_MS);
+        if (merged.code !== 0) {
+            await runGit(record.repoRoot, ['merge', '--abort']);
+            throw new WorktreeError('merge-conflict', (merged.stderr || merged.stdout).trim().slice(0, 500));
+        }
+        const commit = (await runGit(record.repoRoot, ['rev-parse', 'HEAD'])).stdout.trim() || null;
+        return { merged: true, sourceBranch, targetBranch: requestedTarget, squash: opts.squash === true, commit };
+    }
+
+    /**
+     * B-1018: Rebase a tracked worktree onto `ontoRef` (defaulting to its baseRef or HEAD).
+     * Refuses dirty worktree and aborts cleanly on conflict.
+     */
+    async rebase(path: unknown, ontoRef?: unknown) {
+        const worktree = real(requireAbsolute(path));
+        const record = this.store.get(worktree);
+        if (!record) throw new WorktreeError('not-tracked');
+        const gitFile = join(worktree, '.git');
+        if (!existsSync(gitFile) || !lstatSync(gitFile).isFile()) throw new WorktreeError('not-a-linked-worktree');
+
+        const wtStatus = await runGit(worktree, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+        if (wtStatus.code !== 0) throw new WorktreeError('git-status-failed', wtStatus.stderr.trim().slice(0, 300));
+        const wtDirty = userDirtyPaths(parsePorcelainZ(wtStatus.stdout), record);
+        if (wtDirty.length > 0) throw new WorktreeError('dirty', String(wtDirty.length));
+
+        const target = typeof ontoRef === 'string' && ontoRef.trim() ? ontoRef.trim() : (record.baseRef || 'HEAD');
+        if (!target || target.startsWith('-')) throw new WorktreeError('invalid-base', target);
+        const verified = await runGit(worktree, ['rev-parse', '--verify', '--quiet', `${target}^{commit}`]);
+        if (verified.code !== 0) throw new WorktreeError('invalid-base', target);
+
+        const rebased = await runGit(worktree, ['rebase', target], GIT_CREATE_TIMEOUT_MS);
+        if (rebased.code !== 0) {
+            await runGit(worktree, ['rebase', '--abort']);
+            throw new WorktreeError('rebase-conflict', (rebased.stderr || rebased.stdout).trim().slice(0, 500));
+        }
+        const head = await runGit(worktree, ['symbolic-ref', '--short', '-q', 'HEAD']);
+        const commit = (await runGit(worktree, ['rev-parse', 'HEAD'])).stdout.trim() || null;
+        return { rebased: true, branch: head.stdout.trim() || record.branch, ontoRef: target, commit };
     }
 
     /** Daemon shutdown: kill every running setup tree (recorded as interrupted). */

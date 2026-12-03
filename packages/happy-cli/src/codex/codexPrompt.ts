@@ -20,6 +20,12 @@ export interface CodexEnhancedMode {
      * settled instead (effortSupport.ts settleTurnEffort). Not part of the hash.
      */
     effortExplicit?: boolean;
+    /** B-1016: Codex service tier ('default' | 'fast' | 'flex'). */
+    serviceTier?: string;
+    /** B-1016: Codex collaboration mode ('default' | 'plan'). */
+    collaborationMode?: string;
+    /** B-1016: Extra writable workspace roots (--add-dir). */
+    additionalDirectories?: string[];
 }
 
 export function hashCodexEnhancedMode(mode: CodexEnhancedMode): string {
@@ -29,6 +35,9 @@ export function hashCodexEnhancedMode(mode: CodexEnhancedMode): string {
         modelReset: mode.modelReset,
         appendSystemPrompt: mode.appendSystemPrompt,
         effort: mode.effort,
+        ...(mode.serviceTier ? { serviceTier: mode.serviceTier } : {}),
+        ...(mode.collaborationMode ? { collaborationMode: mode.collaborationMode } : {}),
+        ...(mode.additionalDirectories?.length ? { additionalDirectories: mode.additionalDirectories } : {}),
     });
 }
 

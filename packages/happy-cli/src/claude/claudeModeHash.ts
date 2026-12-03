@@ -36,5 +36,7 @@ export function claudeModeHash(mode: EnhancedMode): string {
         allowedTools: mode.allowedTools,
         disallowedTools: mode.disallowedTools,
         effort: mode.effort,
+        ...(mode.mcpProfile ? { mcpProfile: mode.mcpProfile } : {}),
+        ...(mode.additionalDirectories?.length ? { additionalDirectories: mode.additionalDirectories } : {}),
     });
 }

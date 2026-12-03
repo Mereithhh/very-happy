@@ -12,6 +12,8 @@ export interface TeamEffectReceipt {
     directory?: string;
     repository?: string;
     branch?: string;
+    /** B-1018: true when the worker ran directly in `directory` (`worktreeMode: 'none'`), so cleanup skips worktree removal. */
+    noWorktree?: true;
     scopeFile?: string;
     /** B-689: definitive startup failures of this launch so far. */
     spawnFailures?: number;
