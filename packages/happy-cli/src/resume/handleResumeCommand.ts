@@ -44,9 +44,15 @@ export function parseResumeCommandArgs(args: string[]): { showHelp: boolean; ses
     };
 }
 
-function resolveFlavor(metadata: Metadata): 'codex' | 'claude' | 'pi' | 'dsh' | null {
+function resolveFlavor(metadata: Metadata): 'codex' | 'claude' | 'pi' | 'dsh' | 'agy' | 'gemini' | null {
     if (metadata.flavor === 'dsh') {
         return 'dsh';
+    }
+    if (metadata.flavor === 'agy') {
+        return 'agy';
+    }
+    if (metadata.flavor === 'gemini') {
+        return 'gemini';
     }
     // B-633: pi runs on the generic ACP flavor; its recorded pi session id is what marks it.
     if (metadata.flavor === 'acp' && metadata.piSessionId) {
@@ -93,6 +99,34 @@ export function buildResumeLaunch(session: ResumableHappySession, options: Resum
         }
         if (!options.freshConversation && metadata.dshSessionId) {
             args.push('--resume', metadata.dshSessionId);
+        }
+        return {
+            cwd: metadata.path,
+            args,
+        };
+    }
+
+    if (flavor === 'agy') {
+        const args = ['agy'];
+        if (options.startedBy) {
+            args.push('--started-by', options.startedBy);
+        }
+        if (!options.freshConversation && metadata.agySessionId) {
+            args.push('--resume', metadata.agySessionId);
+        }
+        return {
+            cwd: metadata.path,
+            args,
+        };
+    }
+
+    if (flavor === 'gemini') {
+        const args = ['gemini'];
+        if (options.startedBy) {
+            args.push('--started-by', options.startedBy);
+        }
+        if (!options.freshConversation && metadata.geminiSessionId) {
+            args.push('--resume', metadata.geminiSessionId);
         }
         return {
             cwd: metadata.path,

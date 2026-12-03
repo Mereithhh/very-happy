@@ -25,7 +25,7 @@ const actions = { openSettings: vi.fn(), openMachine: vi.fn() };
 
 describe('sessionAccountFacts', () => {
     it('no section for agents without accounts', () => {
-        expect(mod.sessionAccountFacts(session({ flavor: 'gemini' }), machine())).toBeNull();
+        expect(mod.sessionAccountFacts(session({ flavor: 'openclaw' }), machine())).toBeNull();
         expect(mod.sessionAccountFacts(null, machine())).toBeNull();
     });
     it('reads the bound account and the machine list', () => {

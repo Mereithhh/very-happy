@@ -1,5 +1,6 @@
 import { PI_ADAPTER_INSTALL_HINT } from '@/agent/acp/piRunnerArgs';
 import { dshPrerequisiteProblem, dshSpawnRefusal } from '@/agent/acp/dshRunner';
+import { agySpawnRefusal } from '@/agent/acp/agyRunner';
 import type { CLIAvailability } from '@/utils/detectCLI';
 import type { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/registerCommonHandlers';
 
@@ -17,7 +18,7 @@ import type { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/r
  */
 export function spawnAgentUnavailableError(
     agent: SpawnSessionOptions['agent'],
-    availability: Pick<CLIAvailability, 'pi'> & Partial<Pick<CLIAvailability, 'dsh' | 'dshNode' | 'dshPath'>>,
+    availability: Pick<CLIAvailability, 'pi'> & Partial<Pick<CLIAvailability, 'dsh' | 'dshNode' | 'dshPath' | 'agy'>>,
 ): Extract<SpawnSessionResult, { type: 'error' }> | null {
     if (agent === 'pi' && !availability.pi) {
         return { type: 'error', errorMessage: PI_ADAPTER_INSTALL_HINT };
@@ -27,6 +28,9 @@ export function spawnAgentUnavailableError(
         // `dshNode` is reported only when `dsh` itself is on PATH.
         const problem = availability.dshNode === undefined ? null : dshPrerequisiteProblem(true, availability.dshNode);
         return { type: 'error', errorMessage: dshSpawnRefusal(problem ?? { kind: 'missing' }, availability.dshPath) };
+    }
+    if (agent === 'agy' && availability.agy !== true) {
+        return { type: 'error', errorMessage: agySpawnRefusal() };
     }
     return null;
 }

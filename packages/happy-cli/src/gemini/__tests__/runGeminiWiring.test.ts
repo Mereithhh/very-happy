@@ -28,7 +28,7 @@ describe('runGemini wiring (B-630)', () => {
     });
 
     it('reports a failed turn once, as a service line, and never as task_complete', () => {
-        expect(source).toContain("const failure = describeGeminiFailure(error, { model: displayedModel || 'gemini-2.5-pro' });");
+        expect(source).toContain("const failure = describeGeminiFailure(error, { model: displayedModel || DEFAULT_GEMINI_MODEL });");
         expect(source).toContain("session.sendSessionEvent({ type: 'message', message: failure.message });");
         expect(source).toContain("if (turnEnding === 'completed') {\n          session.sendAgentMessage('gemini', {\n            type: 'task_complete',");
         // The status handler no longer announces the same failure a second time.

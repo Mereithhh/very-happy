@@ -1361,14 +1361,7 @@ function AgentDefaults() {
                 defaultSuffix={reviewFirstApplies ? t('settingsAgents.reviewFirstSuffix') : undefined}
                 onPick={(v) => pick(agent, 'permissionMode', v)}
               />
-              {agent === 'gemini' && (
-                <Item
-                  title={t('settingsAgents.model')}
-                  subtitle={t('session.chat.modelPicker.geminiReadOnlyHint')}
-                  right={<span className="set-value">{t('session.chat.modelPicker.geminiReadOnly')}</span>}
-                />
-              )}
-              {agent !== 'gemini' && modelOptions.length > 0 && (
+              {modelOptions.length > 0 && (
                 <AgentField
                   label={t('settingsAgents.model')}
                   options={modelOptions}

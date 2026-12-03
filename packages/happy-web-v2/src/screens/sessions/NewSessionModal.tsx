@@ -469,6 +469,13 @@ export function NewSessionModal({
                   : <>{t('newSessionModal.dshKeyNeeded')}{' '}<Link to={accountSettingsHref(machineId)} onClick={() => onClose()} data-testid="ns-dsh-accounts-link">{t('newSessionModal.dshKeyLink')}</Link></>}
               </div>
             )}
+            {/* Antigravity CLI: works with the machine's Google account or a custom API account. */}
+            {agent === 'agy' && (
+              <div className="ns-agent-help" data-testid="ns-agy-help">
+                {t('newSessionModal.agyHelp')}{' '}
+                <Link to={accountSettingsHref(machineId)} onClick={() => onClose()} data-testid="ns-agy-accounts-link">{t('newSessionModal.dshManageLink')}</Link>
+              </div>
+            )}
             {agentsToSetUp.length > 0 && (shownSetupAgent ? (
               <div className="ns-agent-setup" id="ns-agent-setup">
                 {shownSetupInstruction?.kind === 'command' ? (
@@ -482,7 +489,9 @@ export function NewSessionModal({
                         ? t('newSessionModal.piInstallHelp')
                         : shownSetupAgent === 'dsh'
                           ? t('newSessionModal.dshInstallHelp')
-                          : t('newSessionModal.agentInstallHelp', { agent: shownSetupAgent })}
+                          : shownSetupAgent === 'agy'
+                            ? t('newSessionModal.agyInstallHelp')
+                            : t('newSessionModal.agentInstallHelp', { agent: shownSetupAgent })}
                     </div>
                     <Command value={shownSetupInstruction.command} />
                     {/* B-956: where the daemon looked, and what to do if it lives elsewhere. */}

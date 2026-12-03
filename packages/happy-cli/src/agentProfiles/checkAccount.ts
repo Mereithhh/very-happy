@@ -191,3 +191,93 @@ function errorWithCause(error: Error): string {
     if (error.name === 'AbortError') return 'timed out';
     return typeof code === 'string' ? `${error.message} (${code})` : error.message;
 }
+
+/** Default Gemini Developer API root when no custom Base URL is set. */
+export const GEMINI_DEFAULT_API_ROOT = 'https://generativelanguage.googleapis.com';
+
+/** Build the zero-token `/v1beta/models` check URL for Google AI Studio or a Gemini-compatible gateway (e.g. llm-hub). */
+export function geminiApiModelsUrl(baseUrl?: string): string {
+    const root = (baseUrl?.trim() || GEMINI_DEFAULT_API_ROOT).replace(/\/+$/, '');
+    if (/\/v1beta$/i.test(root)) return `${root}/models`;
+    return `${root}/v1beta/models`;
+}
+
+/**
+ * Pure: classify a Gemini `/v1beta/models` check response.
+ * 2xx with a JSON `{ models: [...] }` list → `ok`.
+ * 401/403 or `API_KEY_INVALID` → `invalid`.
+ * 404/405 or non-API 2xx on a custom baseUrl → `unverified` (`reason: 'unreachable'`).
+ */
+export function classifyGeminiGatewayCheck(
+    kind: 'gemini-api' | 'agy-api',
+    status: number,
+    isModelList: boolean,
+    bodySnippet: string,
+    hasCustomBaseUrl: boolean,
+    now: number,
+): AccountCheck {
+    if (status >= 200 && status < 300) {
+        if (isModelList) return { status: 'ok', at: now };
+        return {
+            status: 'unverified',
+            at: now,
+            ...(hasCustomBaseUrl ? { reason: 'unreachable' } : {}),
+            detail: `HTTP ${status}, not a Gemini models API response`,
+        };
+    }
+    if (status === 400 && /API_KEY_INVALID|API key not valid/i.test(bodySnippet)) {
+        return { status: 'invalid', at: now, detail: 'HTTP 400: API key not valid' };
+    }
+    if (status === 404 || status === 405) {
+        return {
+            status: 'unverified',
+            at: now,
+            ...(hasCustomBaseUrl ? { reason: 'unreachable' } : {}),
+            detail: `HTTP ${status}`,
+        };
+    }
+    return classifyHttpCheck(kind, status, bodySnippet, now);
+}
+
+/**
+ * Zero-token check for `gemini-api` and `agy-api` accounts:
+ * `GET <baseUrl>/v1beta/models` with `x-goog-api-key` header (works on both
+ * Google AI Studio and custom Gemini gateways like llm-hub).
+ */
+export async function checkGeminiApiAccount(
+    kind: 'gemini-api' | 'agy-api',
+    key: string,
+    now: () => number = Date.now,
+    fetchImpl: typeof fetch = fetch,
+    baseUrl?: string,
+): Promise<AccountCheck> {
+    const check = await checkGeminiApiAccountRaw(kind, key, now, fetchImpl, baseUrl);
+    return check.detail && key && check.detail.includes(key)
+        ? { ...check, detail: check.detail.split(key).join('…') }
+        : check;
+}
+
+async function checkGeminiApiAccountRaw(
+    kind: 'gemini-api' | 'agy-api',
+    key: string,
+    now: () => number,
+    fetchImpl: typeof fetch,
+    baseUrl?: string,
+): Promise<AccountCheck> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
+    try {
+        const res = await fetchJson(fetchImpl, geminiApiModelsUrl(baseUrl), {
+            method: 'GET',
+            signal: controller.signal,
+            headers: { 'x-goog-api-key': key },
+        });
+        const isModelList = !!res.json && typeof res.json === 'object' && Array.isArray((res.json as { models?: unknown }).models);
+        return classifyGeminiGatewayCheck(kind, res.status, isModelList, res.text, !!baseUrl, now());
+    } catch (error) {
+        const detail = sanitizeDetail(error instanceof Error ? errorWithCause(error) : String(error));
+        return { status: 'unverified', at: now(), detail, ...(baseUrl ? { reason: 'unreachable' } : {}) };
+    } finally {
+        clearTimeout(timer);
+    }
+}

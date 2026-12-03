@@ -8,7 +8,7 @@
  * Identity is never coloured — `--accent` means live and the tag palette means
  * metadata, so the name carries identity and the status slot carries state.
  */
-export type AgentKind = 'claude' | 'codex' | 'pi' | 'dsh' | 'terminal' | 'subagent' | 'team' | 'unknown';
+export type AgentKind = 'claude' | 'codex' | 'pi' | 'dsh' | 'gemini' | 'agy' | 'terminal' | 'subagent' | 'team' | 'unknown';
 
 /** Runner flavor / Teams `assistant` / peer `agent` field → kind. */
 export function agentKindOf(flavor: string | null | undefined): AgentKind {
@@ -17,6 +17,8 @@ export function agentKindOf(flavor: string | null | undefined): AgentKind {
         case 'codex': return 'codex';
         case 'pi': case 'pi-acp': case 'acp': return 'pi';
         case 'dsh': return 'dsh';
+        case 'gemini': return 'gemini';
+        case 'agy': return 'agy';
         case 'terminal-mirror': case 'terminal': return 'terminal';
         default: return 'unknown';
     }
@@ -29,6 +31,8 @@ export function agentKindLabel(kind: AgentKind): string | null {
         case 'codex': return 'Codex';
         case 'pi': return 'Pi';
         case 'dsh': return 'DeepSeek Harness';
+        case 'gemini': return 'Gemini CLI';
+        case 'agy': return 'Antigravity';
         case 'terminal': return 'Terminal';
         default: return null;
     }

@@ -29,6 +29,7 @@ export const RESOLVED_AGENT_COMMANDS = {
     dsh: ['dsh'],
     pi: ['pi', 'pi-acp'],
     gemini: ['gemini'],
+    agy: ['agy'],
 } as const;
 export type ResolvedAgent = keyof typeof RESOLVED_AGENT_COMMANDS;
 
@@ -65,6 +66,7 @@ export interface ResolvedAgentBins {
     /** Per agent: the dirs to prepend, or null when a command is missing everywhere. */
     pi: string[] | null;
     gemini: string[] | null;
+    agy?: string[] | null;
 }
 
 function splitPath(value: string | undefined | null): string[] {
@@ -112,9 +114,13 @@ async function searchDirs(ctx: AgentBinContext, probes: AgentBinProbes): Promise
     const daemon = splitPath(ctx.env.PATH);
     const loginShell = splitPath(await probes.loginShellPath());
     const managers = await versionManagerBinDirs(ctx, probes);
+    const userLocal = [
+        join(ctx.home, '.local', 'bin'),
+        join(ctx.home, '.antigravity', 'bin'),
+    ];
     const seen = new Set(daemon);
     const extra: string[] = [];
-    for (const dir of [...loginShell, ...managers]) {
+    for (const dir of [...loginShell, ...managers, ...userLocal]) {
         if (seen.has(dir)) continue;
         seen.add(dir);
         extra.push(dir);
@@ -173,6 +179,7 @@ export async function resolveAgentBins(ctx: AgentBinContext, probes: AgentBinPro
         dsh: await resolveDsh(dirs, probes),
         pi: await resolveCommands(RESOLVED_AGENT_COMMANDS.pi, dirs, probes),
         gemini: await resolveCommands(RESOLVED_AGENT_COMMANDS.gemini, dirs, probes),
+        agy: await resolveCommands(RESOLVED_AGENT_COMMANDS.agy, dirs, probes),
     };
 }
 
@@ -221,6 +228,7 @@ export function agentExtraPath(agent: string | undefined): string[] {
     if (agent === 'dsh') return lastResolved.dsh.extraPath;
     if (agent === 'pi') return lastResolved.pi ?? [];
     if (agent === 'gemini') return lastResolved.gemini ?? [];
+    if (agent === 'agy') return lastResolved.agy ?? [];
     return [];
 }
 
@@ -238,7 +246,7 @@ export function agentSpawnPathEnv(agent: string | undefined): Record<string, str
 }
 
 /** Agents whose CLI may live outside the daemon's PATH (see agentExtraPath). */
-const PATH_RESOLVED_AGENTS = new Set(['dsh', 'pi', 'gemini']);
+const PATH_RESOLVED_AGENTS = new Set(['dsh', 'pi', 'gemini', 'agy']);
 
 /**
  * B-958: agentSpawnPathEnv for a relaunch (resume / restart). Those run without

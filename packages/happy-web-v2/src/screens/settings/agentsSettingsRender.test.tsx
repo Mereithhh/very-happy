@@ -66,7 +66,7 @@ describe('Settings → Agents (B-370)', () => {
         const html = renderAgents();
         const groups = [...html.matchAll(/<div class="vh-itemgroup__title eyebrow">([^<]+)<\/div>/g)].map((m) => m[1]);
         // B-850c: one page — the account-level defaults, then the per-machine part (accounts + machine config).
-        expect(groups).toEqual(['New chat creation', 'claude', 'codex', 'gemini', 'openclaw', 'pi', 'dsh', 'Machine']);
+        expect(groups).toEqual(['New chat creation', 'claude', 'codex', 'gemini', 'openclaw', 'pi', 'dsh', 'agy', 'Machine']);
         // B-952: dsh's group offers its own two permission modes; the model comes from dsh's config.
         const dshGroup = html.slice(html.indexOf('eyebrow">dsh<'), html.indexOf('eyebrow">Machine<'));
         expect(dshGroup).toContain('<span class="vh-item__title">Permission</span></span><span class="vh-item__right"><span class="set-value">default permissions (default)</span>');
@@ -85,9 +85,9 @@ describe('Settings → Agents (B-370)', () => {
         // B-849a: review-first on → Codex starts read-only; the row must not claim auto-run.
         expect(codexGroup).toContain('<span class="set-value">Read only (review changes first)</span>');
         expect(codexGroup).not.toContain('Auto-run');
-        // Gemini's model is read-only: the machine config decides.
+        // Gemini's model defaults to Latest (matching Claude/Codex) and can now be overridden (ACP).
         const geminiGroup = html.slice(html.indexOf('eyebrow">gemini<'), html.indexOf('eyebrow">openclaw<'));
-        expect(geminiGroup).toContain('<span class="set-value">Set by the machine config</span>');
+        expect(geminiGroup).toContain('<span class="set-value">Latest</span>');
         expect(html).not.toContain('default model');
     });
 

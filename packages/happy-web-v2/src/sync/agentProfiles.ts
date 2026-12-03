@@ -40,14 +40,17 @@ export const AGENT_ACCOUNT_KINDS: Record<string, readonly string[]> = {
     codex: ['codex-chatgpt', 'codex-provider'],
     // B-952: a DeepSeek API key for DeepSeek Harness sessions.
     dsh: ['dsh-api'],
+    // Gemini CLI & Antigravity CLI custom API accounts (key + optional Base URL + optional models).
+    gemini: ['gemini-api'],
+    agy: ['agy-api'],
 };
 
 /**
- * B-952: agents whose sessions start on a machine account (machine page and
- * the spawn picker). DeepSeek Harness is listed only on daemons that can add
- * `dsh-api`; project / team / automation accounts stay Claude and Codex.
+ * Agents whose sessions start on a machine account (machine page and the spawn
+ * picker). dsh, gemini, and agy are listed only on daemons that advertise their
+ * account kinds; project / team / automation accounts stay Claude and Codex.
  */
-export const SESSION_ACCOUNT_AGENTS = [...ACCOUNT_AGENTS, 'dsh'] as const;
+export const SESSION_ACCOUNT_AGENTS = [...ACCOUNT_AGENTS, 'dsh', 'gemini', 'agy'] as const;
 
 /** B-850b `codexProviders`: the machine's ~/.codex/config.toml providers (no secrets). */
 export type CodexProviderOption = { id: string; name?: string; baseUrl?: string; envKey?: string };
@@ -419,6 +422,16 @@ export function dshAddFields(input: { label: string; baseUrl: string; withBaseUr
     const baseUrl = input.withBaseUrl ? input.baseUrl.trim().replace(/\/+$/, '') : '';
     if (baseUrl && !isValidDshBaseUrl(baseUrl)) return null;
     return { label, ...(baseUrl ? { baseUrl } : {}) };
+}
+
+/** Pure: the add request fields for `gemini-api` / `agy-api` (optional Base URL + optional models). */
+export function geminiApiAddFields(input: { label: string; baseUrl: string; models: string }): { label: string; baseUrl?: string; models?: string[] } | null {
+    const label = input.label.trim();
+    if (!label) return null;
+    const baseUrl = input.baseUrl.trim().replace(/\/+$/, '');
+    if (baseUrl && !isValidDshBaseUrl(baseUrl)) return null;
+    const models = parseModelList(input.models);
+    return { label, ...(baseUrl ? { baseUrl } : {}), ...(models.length ? { models } : {}) };
 }
 
 /** B-957: does this daemon keep a DeepSeek account's Base URL? (An older one silently drops it.) */

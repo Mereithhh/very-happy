@@ -159,7 +159,7 @@ describe('a wrapper never makes the daemon its own child (B-965)', () => {
     const main = await readFile(join(__dirname, '..', 'main.ts'), 'utf8')
     const codex = await readFile(join(__dirname, '..', 'commands', 'codexCommand.ts'), 'utf8')
     expect(main).not.toMatch(/ensureDaemonRunning\(\)/)
-    expect(main.match(/ensureDaemonRunning\(\{ startedBy(: (parsed|options)\.startedBy)? \}\)/g)).toHaveLength(6)
+    expect(main.match(/ensureDaemonRunning\(\{ startedBy(: (parsed|options)\.startedBy)? \}\)/g)).toHaveLength(7)
     expect(codex).toContain('await ensureDaemonRunning({ startedBy })')
   })
 })

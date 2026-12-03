@@ -24,11 +24,15 @@ export const ACCOUNT_HELP = `Usage:
   very-happy account add --agent dsh --label <name> [--base-url <url>] (--key-file <path> | --key-env <VAR> | --key-stdin)
                                                    DeepSeek Harness key; --base-url = an Anthropic Messages compatible
                                                    gateway (default: DeepSeek's own API)
-  very-happy account edit <id> (--base-url <url> | --no-base-url)   change a DeepSeek Harness account's Base URL, then test it
+  very-happy account add --agent gemini --label <name> [--base-url <url>] (--key-file <path> | --key-env <VAR> | --key-stdin) [--model <id>]...
+                                                   Gemini CLI API key; --base-url = custom Gemini gateway (default: Google AI Studio)
+  very-happy account add --agent agy --label <name> [--base-url <url>] (--key-file <path> | --key-env <VAR> | --key-stdin) [--model <id>]...
+                                                   Antigravity CLI custom API key (leaves machine Google login untouched)
+  very-happy account edit <id> (--base-url <url> | --no-base-url)   change a dsh/gemini/agy account's Base URL, then test it
   very-happy account test <id>
   very-happy account rename <id> <label>
   very-happy account rm <id> [--force]
-  very-happy account default <id|machine> [--agent codex]   account new Claude (or Codex) sessions on this machine start on
+  very-happy account default <id|machine> [--agent claude|codex|dsh|gemini|agy]   account new sessions on this machine start on
   very-happy account bind <sessionId> <id|machine> [--model <id>] [--no-restart]
 
 Accounts belong to THIS machine: tokens and keys stay in $HAPPY_HOME_DIR
@@ -39,12 +43,12 @@ export type AccountArgs =
     | { action: 'help' }
     | { action: 'list'; json: boolean }
     | { action: 'login'; agent: 'claude' | 'codex'; accountId?: string; label?: string; tokenStdin: boolean }
-    | { action: 'add'; agent: 'claude' | 'codex' | 'dsh'; label: string; baseUrl?: string; provider?: string; wireApi?: 'responses' | 'chat'; key: { source: 'file'; path: string } | { source: 'env'; name: string } | { source: 'stdin' }; models: Array<string | { id: string; contextWindow: number }> }
+    | { action: 'add'; agent: 'claude' | 'codex' | 'dsh' | 'gemini' | 'agy'; label: string; baseUrl?: string; provider?: string; wireApi?: 'responses' | 'chat'; key: { source: 'file'; path: string } | { source: 'env'; name: string } | { source: 'stdin' }; models: Array<string | { id: string; contextWindow: number }> }
     | { action: 'test'; accountId: string }
     | { action: 'edit'; accountId: string; baseUrl: string | null }
     | { action: 'rename'; accountId: string; label: string }
     | { action: 'rm'; accountId: string; force: boolean }
-    | { action: 'default'; accountId: string | null; agent?: 'claude' | 'codex' }
+    | { action: 'default'; accountId: string | null; agent?: 'claude' | 'codex' | 'dsh' | 'gemini' | 'agy' }
     | { action: 'bind'; sessionId: string; accountId: string | null; model?: string; restart: boolean };
 
 /** Pure: argv after `account` → action. Throws on malformed input. */
@@ -93,7 +97,8 @@ export function parseAccountArgs(args: string[]): AccountArgs {
         }
         case 'add': {
             allowed(['--label', '--base-url', '--key-file', '--key-env', '--key-stdin', '--model', '--agent', '--provider', '--wire-api']);
-            const agent = one('--agent') === 'dsh' ? 'dsh' : agentFlag();
+            const rawAgent = one('--agent');
+            const agent = rawAgent === 'dsh' || rawAgent === 'gemini' || rawAgent === 'agy' ? rawAgent : agentFlag();
             const label = one('--label');
             const baseUrl = one('--base-url');
             const provider = one('--provider');
@@ -101,8 +106,9 @@ export function parseAccountArgs(args: string[]): AccountArgs {
             if (agent !== 'codex' && (provider || wireApi)) throw new Error('--provider / --wire-api are for Codex accounts (--agent codex)');
             if (agent === 'dsh' && flags.has('--model')) throw new Error('--model is not used for DeepSeek Harness accounts (dsh picks the model)');
             if (wireApi && wireApi !== 'responses' && wireApi !== 'chat') throw new Error('--wire-api must be responses or chat');
-            if (agent === 'dsh' && !label) throw new Error('add --agent dsh needs --label');
-            if (agent !== 'dsh' && (!label || (!baseUrl && !provider))) throw new Error(agent === 'codex' ? 'add --agent codex needs --label and --provider or --base-url' : 'add needs --label and --base-url');
+            const optionalBaseUrl = agent === 'dsh' || agent === 'gemini' || agent === 'agy';
+            if (optionalBaseUrl && !label) throw new Error(`add --agent ${agent} needs --label`);
+            if (!optionalBaseUrl && (!label || (!baseUrl && !provider))) throw new Error(agent === 'codex' ? 'add --agent codex needs --label and --provider or --base-url' : 'add needs --label and --base-url');
             const sources = [one('--key-file') !== undefined, one('--key-env') !== undefined, bools.has('--key-stdin')].filter(Boolean).length;
             if (sources !== 1) throw new Error('add needs exactly one of --key-file, --key-env, --key-stdin');
             const key = one('--key-file') !== undefined
@@ -131,10 +137,17 @@ export function parseAccountArgs(args: string[]): AccountArgs {
             allowed([]);
             if (positional.length !== 2) throw new Error('rename needs <id> <label>');
             return { action: 'rename', accountId: positional[0], label: positional[1] };
-        case 'default':
+        case 'default': {
             allowed(['--agent']);
             if (positional.length !== 1) throw new Error('default needs <id|machine>');
-            return { action: 'default', accountId: machineOr(positional[0]), ...(one('--agent') ? { agent: agentFlag() } : {}) };
+            const rawDefaultAgent = one('--agent');
+            const defaultAgent = rawDefaultAgent === undefined
+                ? undefined
+                : (rawDefaultAgent === 'claude' || rawDefaultAgent === 'codex' || rawDefaultAgent === 'dsh' || rawDefaultAgent === 'gemini' || rawDefaultAgent === 'agy')
+                    ? rawDefaultAgent
+                    : (() => { throw new Error('--agent must be claude, codex, dsh, gemini, or agy'); })();
+            return { action: 'default', accountId: machineOr(positional[0]), ...(defaultAgent ? { agent: defaultAgent } : {}) };
+        }
         case 'bind':
             allowed(['--model', '--no-restart']);
             if (positional.length !== 2) throw new Error('bind needs <sessionId> <id|machine>');
@@ -145,7 +158,7 @@ export function parseAccountArgs(args: string[]): AccountArgs {
 }
 
 /** Pure: one line per account for `account list`. */
-const AGENT_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', dsh: 'DeepSeek Harness' };
+const AGENT_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', dsh: 'DeepSeek Harness', gemini: 'Gemini CLI', agy: 'Antigravity' };
 
 /**
  * B-960b: what new sessions start on, one line per agent that has accounts
@@ -171,7 +184,7 @@ export function newSessionDefaultLines(state: { accounts: readonly AgentProfileS
 }
 
 export function formatAccountLine(a: AgentProfileSummary, isDefault: boolean, now: number): string {
-    const kind = ({ 'claude-subscription': 'subscription', 'claude-api': 'api', 'codex-chatgpt': 'codex chatgpt', 'codex-provider': 'codex provider', 'dsh-api': 'deepseek' } as Record<string, string>)[a.kind] ?? a.kind;
+    const kind = ({ 'claude-subscription': 'subscription', 'claude-api': 'api', 'codex-chatgpt': 'codex chatgpt', 'codex-provider': 'codex provider', 'dsh-api': 'deepseek', 'gemini-api': 'gemini api', 'agy-api': 'antigravity api' } as Record<string, string>)[a.kind] ?? a.kind;
     const extra: string[] = [];
     if (a.email) extra.push(a.email + (a.planType ? ` (${a.planType})` : ''));
     if (a.provider) extra.push(`provider: ${a.provider}`);
@@ -302,6 +315,10 @@ export async function handleAccountCommand(args: string[]): Promise<void> {
                 const key = parsed.key.source === 'stdin' ? { source: 'paste' as const, value: await readStdin() } : parsed.key;
                 const account = parsed.agent === 'dsh'
                     ? await service.add({ agent: 'dsh', kind: 'dsh-api', label: parsed.label, ...(parsed.baseUrl ? { baseUrl: parsed.baseUrl } : {}), key })
+                    : parsed.agent === 'gemini'
+                    ? await service.add({ agent: 'gemini', kind: 'gemini-api', label: parsed.label, ...(parsed.baseUrl ? { baseUrl: parsed.baseUrl } : {}), key, ...(parsed.models.length ? { models: parsed.models } : {}) })
+                    : parsed.agent === 'agy'
+                    ? await service.add({ agent: 'agy', kind: 'agy-api', label: parsed.label, ...(parsed.baseUrl ? { baseUrl: parsed.baseUrl } : {}), key, ...(parsed.models.length ? { models: parsed.models } : {}) })
                     : parsed.agent === 'codex'
                     ? await service.add({ agent: 'codex', kind: 'codex-provider', label: parsed.label, ...(parsed.baseUrl ? { baseUrl: parsed.baseUrl } : {}), ...(parsed.provider ? { provider: parsed.provider } : {}), ...(parsed.wireApi ? { wireApi: parsed.wireApi } : {}), key, ...(parsed.models.length ? { models: parsed.models } : {}) })
                     : await service.add({ agent: 'claude', kind: 'claude-api', label: parsed.label, baseUrl: parsed.baseUrl, key, ...(parsed.models.length ? { models: parsed.models } : {}) });
@@ -332,7 +349,7 @@ export async function handleAccountCommand(args: string[]): Promise<void> {
             case 'default': {
                 const agent = parsed.agent ?? (parsed.accountId ? service.state().accounts.find((a) => a.id === parsed.accountId)?.agent : undefined) ?? 'claude';
                 service.setDefault(agent, parsed.accountId);
-                const name = agent === 'codex' ? 'Codex' : 'Claude';
+                const name = AGENT_NAMES[agent] ?? agent;
                 console.log(parsed.accountId ? `New ${name} sessions on this machine start on ${parsed.accountId}.` : `New ${name} sessions on this machine use the machine login.`);
                 return;
             }

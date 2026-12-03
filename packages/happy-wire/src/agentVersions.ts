@@ -20,6 +20,8 @@ export const AGENT_VERSION_SOURCES = [
     // so comparing against it reported every newer pi as current.
     { id:'pi', label:'Pi', command:'pi', package:'@earendil-works/pi-coding-agent', docs:'https://github.com/earendil-works/pi' },
     { id:'gemini', label:'Gemini CLI', command:'gemini', package:'@google/gemini-cli', docs:'https://github.com/google-gemini/gemini-cli#installation' },
+    // Antigravity CLI: distributed via official installer (not an npm package).
+    { id:'agy', label:'Antigravity CLI', command:'agy', package:null, docs:'https://antigravity.google/docs/cli/reference' },
     // B-952: DeepSeek Harness (needs Node.js >= 24.9).
     { id:'dsh', label:'DeepSeek Harness', command:'dsh', package:'@deepseek-ai/dsh', docs:'https://github.com/deepseek-ai/deepseek-harness' },
     { id:'opencode', label:'OpenCode', command:'opencode', package:'opencode-ai', docs:'https://opencode.ai/docs/' },

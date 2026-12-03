@@ -116,20 +116,32 @@ describe('buildResumeLaunch', () => {
         expect(() => buildResumeLaunch({ ...session, metadata: { ...session.metadata, piSessionId: undefined } })).toThrow('unsupported flavor "acp"');
     });
 
+    it('builds agy and gemini resume commands from their recorded ACP session ids (fresh or never-run: none)', () => {
+        const agySession = { id: 'session-agy', active: false, metadata: { path: '/tmp/repo', flavor: 'agy', agySessionId: 'agy-1', host: 'h', homeDir: '/h', happyHomeDir: '/h/.happy', happyLibDir: '/l', happyToolsDir: '/t' } } as any;
+        expect(buildResumeLaunch(agySession, { startedBy: 'daemon' })).toEqual({ cwd: '/tmp/repo', args: ['agy', '--started-by', 'daemon', '--resume', 'agy-1'] });
+        expect(buildResumeLaunch(agySession, { startedBy: 'daemon', freshConversation: true }).args).toEqual(['agy', '--started-by', 'daemon']);
+        expect(buildResumeLaunch({ ...agySession, metadata: { ...agySession.metadata, agySessionId: undefined } }, { startedBy: 'daemon' }).args).toEqual(['agy', '--started-by', 'daemon']);
+
+        const geminiSession = { id: 'session-gemini', active: false, metadata: { path: '/tmp/repo', flavor: 'gemini', geminiSessionId: 'gem-1', host: 'h', homeDir: '/h', happyHomeDir: '/h/.happy', happyLibDir: '/l', happyToolsDir: '/t' } } as any;
+        expect(buildResumeLaunch(geminiSession, { startedBy: 'daemon' })).toEqual({ cwd: '/tmp/repo', args: ['gemini', '--started-by', 'daemon', '--resume', 'gem-1'] });
+        expect(buildResumeLaunch(geminiSession, { startedBy: 'daemon', freshConversation: true }).args).toEqual(['gemini', '--started-by', 'daemon']);
+        expect(buildResumeLaunch({ ...geminiSession, metadata: { ...geminiSession.metadata, geminiSessionId: undefined } }, { startedBy: 'daemon' }).args).toEqual(['gemini', '--started-by', 'daemon']);
+    });
+
     it('rejects unsupported flavors', () => {
         expect(() => buildResumeLaunch({
             id: 'session-3',
             active: false,
             metadata: {
                 path: '/tmp/repo',
-                flavor: 'gemini',
+                flavor: 'openclaw',
                 host: 'localhost',
                 homeDir: '/tmp',
                 happyHomeDir: '/tmp/.happy',
                 happyLibDir: '/tmp/happy',
                 happyToolsDir: '/tmp/happy/tools',
             },
-        })).toThrow('Happy session session-3 uses unsupported flavor "gemini".');
+        })).toThrow('Happy session session-3 uses unsupported flavor "openclaw".');
     });
 });
 

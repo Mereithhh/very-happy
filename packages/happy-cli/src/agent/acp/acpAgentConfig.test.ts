@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { KNOWN_ACP_AGENTS, resolveAcpAgentConfig } from './acpAgentConfig';
 
 describe('KNOWN_ACP_AGENTS', () => {
-  it('defines built-in Gemini, OpenCode, pi and DeepSeek Harness command mappings', () => {
+  it('defines built-in Gemini, OpenCode, pi, DeepSeek Harness and Antigravity command mappings', () => {
     expect(KNOWN_ACP_AGENTS).toEqual({
-      gemini: { command: 'gemini', args: ['--experimental-acp'] },
+      gemini: { command: 'gemini', args: ['--acp'] },
       opencode: { command: 'opencode', args: ['acp'] },
       pi: { command: 'pi-acp', args: [] },
       dsh: { command: 'dsh', args: ['--profile', 'acp'] },
+      agy: { command: 'agy', args: ['acp', '--process-per-session'] },
     });
   });
 
@@ -25,7 +26,12 @@ describe('resolveAcpAgentConfig', () => {
     expect(resolveAcpAgentConfig(['gemini'])).toEqual({
       agentName: 'gemini',
       command: 'gemini',
-      args: ['--experimental-acp'],
+      args: ['--acp'],
+    });
+    expect(resolveAcpAgentConfig(['agy'])).toEqual({
+      agentName: 'agy',
+      command: 'agy',
+      args: ['acp', '--process-per-session'],
     });
   });
 

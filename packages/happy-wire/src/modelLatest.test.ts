@@ -208,15 +208,18 @@ describe('machine configuration wins over follow-latest (codex / gemini)', () =>
 });
 
 describe('resolveLatestModel — gemini', () => {
-    it('picks the newest pro from the session catalog, else machine default', () => {
-        const catalog = [{ code: 'gemini-2.5-pro' }, { code: 'gemini-3.1-pro-preview' }, { code: 'gemini-3-flash-preview' }];
-        expect(resolveLatestModel(null, 'gemini', { kind: 'session', catalog, configuredModel: null }).model).toBe('gemini-3.1-pro-preview');
+    it('picks the newest flagship (neon/pro) from the session catalog, else machine default', () => {
+        const legacyCatalog = [{ code: 'gemini-2.5-pro' }, { code: 'gemini-3.1-pro-preview' }, { code: 'gemini-3-flash-preview' }];
+        expect(resolveLatestModel(null, 'gemini', { kind: 'session', catalog: legacyCatalog, configuredModel: null }).model).toBe('gemini-3.1-pro-preview');
+        const g4Catalog = [{ code: 'gemini-3.1-pro-preview' }, { code: 'gemini-4-neon' }, { code: 'gemini-4-carbon' }];
+        expect(resolveLatestModel(null, 'gemini', { kind: 'session', catalog: g4Catalog, configuredModel: null }).model).toBe('gemini-4-neon');
         expect(resolveLatestModel(null, 'gemini', { kind: 'session', catalog: [], configuredModel: null }).model).toBeNull();
-        expect(resolveLatestModel(null, 'gemini', { kind: 'none' }).model).toBe('gemini-3.1-pro-preview');
+        expect(resolveLatestModel(null, 'gemini', { kind: 'none' }).model).toBe('gemini-4-neon');
     });
 
     it('agents without a tier never resolve', () => {
         expect(resolveLatestModel(null, 'pi', { kind: 'none' }).model).toBeNull();
+        expect(resolveLatestModel(null, 'agy', { kind: 'none' }).model).toBeNull();
     });
 });
 

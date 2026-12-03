@@ -61,7 +61,7 @@ export function describeGeminiFailure(error: unknown, ctx: { model: string }): G
     }
     const f = factsOf(error);
     if (f.code === 404 || /notFound|\b404\b/.test(f.details) || /not found|\b404\b/.test(f.message)) {
-        return { kind: 'not-found', message: `Gemini error: model "${ctx.model}" not found. Available models: gemini-2.5-pro, gemini-2.5-flash, gemini-2.5-flash-lite` };
+        return { kind: 'not-found', message: `Gemini error: model "${ctx.model}" not found. Try gemini-4-neon, gemini-4-carbon, gemini-4-hydrogen, or gemini-4-argon.` };
     }
     if (EMPTY_RESPONSE.test(f.whole)) {
         return { kind: 'empty', message: 'Gemini error: the API returned an empty response after retries. This is usually temporary — please try again.' };
@@ -70,7 +70,7 @@ export function describeGeminiFailure(error: unknown, ctx: { model: string }): G
         return { kind: 'rate-limit', message: 'Gemini error: API rate limit exceeded. Please wait a moment and try again.' };
     }
     if (/quota|exhausted|capacity/i.test(f.whole)) {
-        return { kind: 'quota', message: `Gemini error: quota exceeded.${quotaResetSuffix(f.whole)} Try another model (gemini-2.5-flash-lite) or wait for the quota to reset.` };
+        return { kind: 'quota', message: `Gemini error: quota exceeded.${quotaResetSuffix(f.whole)} Try another model (gemini-4-hydrogen) or wait for the quota to reset.` };
     }
     if (f.code === -32000 || /Authentication required/i.test(f.whole)) {
         return {

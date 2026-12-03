@@ -36,12 +36,12 @@ describe('session selectors write through the session flavor', () => {
     // B-848 (B-849a): a composer pick no longer writes the account default; only the
     // explicit 「设为新会话默认」 does, still through the session flavor (acp → pi slot).
     it('AgentInput writes the account default only from 设为新会话默认, through setAgentDefaultOverride(…, flavor, …)', () => {
-        expect(agentInput).toContain("if (!isGemini) next = setAgentDefaultOverride(next, flavor, 'modelMode', displayedModelKey ? modelPickToStore(displayedModelKey) : null);");
+        expect(agentInput).toContain("if (!geminiLegacyReadOnly) next = setAgentDefaultOverride(next, flavor, 'modelMode', displayedModelKey ? modelPickToStore(displayedModelKey) : null);");
         expect(agentInput).toContain("next = setAgentDefaultOverride(next, flavor, 'effortLevel',");
         expect(agentInput).not.toContain('modelOverrideAfterSessionPick');
         expect(agentInput).toContain('const agentDefaults = resolveAgentDefaultConfig(agentDefaultOverrides, flavor);');
         // honesty subtitles cover pi too (it publishes permissionMode + currentModelCode); steer/live-RPC stay Claude-only
-        expect(agentInput).toContain("const publishesModeFacts = isClaudeFlavor || isPiAgent(flavor) || flavor === 'dsh';");
+        expect(agentInput).toContain("const publishesModeFacts = isClaudeFlavor || isPiAgent(flavor) || flavor === 'dsh' || flavor === 'agy';");
         expect(agentInput).toContain('const permissionDisplayState = publishesModeFacts');
     });
 });

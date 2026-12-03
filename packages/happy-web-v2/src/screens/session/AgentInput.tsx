@@ -544,6 +544,9 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
             : { name: t('session.chat.modelPicker.unknownModel', { model: id }), description: t('session.chat.modelPicker.unknownModelHint') };
     });
     const isGemini = normalizeAgentKey(flavor) === 'gemini';
+    // Legacy pre-ACP Gemini sessions have no advertised ACP models and no API account, so keep them read-only;
+    // ACP Gemini sessions, new drafts, and API-account sessions expose the full picker.
+    const geminiLegacyReadOnly = isGemini && !!session && !metadata?.models?.length && !(sessionAccount.facts?.profile?.kind === 'gemini-api');
     const permModes = getAvailablePermissionModes(flavor, metadata, t as any);
     const isCodex = normalizeAgentKey(flavor) === 'codex';
     // B-975: a Codex draft judges levels by the machine's own catalog; one that
@@ -576,13 +579,14 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     // honesty subtitles below apply to both. Live permission RPC / the explicit
     // 「default」 effort option stay Claude-only; Steer is Claude's and (B-628) Codex's,
     // each behind its own capability (steerSupport.ts).
-    // B-969: a dsh wrapper publishes the mode it enforces as well (file-backed, like pi).
-    const publishesModeFacts = isClaudeFlavor || isPiAgent(flavor) || flavor === 'dsh';
+    // B-969: a dsh (and agy) wrapper publishes the mode it enforces as well (file-backed, like pi).
+    const publishesModeFacts = isClaudeFlavor || isPiAgent(flavor) || flavor === 'dsh' || flavor === 'agy';
     const supportsSteer = wrapperSupportsSteer(flavor, metadata?.capabilities)
         && session?.agentState?.controlledByUser === false;
     const supportsLivePermissionMode = shouldApplyPermissionModeLive({
         isClaude: isClaudeFlavor,
         isDsh: flavor === 'dsh',
+        isAgy: flavor === 'agy',
         isWorking: isWorking || hasPendingPermission,
         isRemote: session?.agentState?.controlledByUser === false,
         isOnline: session?.presence === 'online',
@@ -1704,7 +1708,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
         const ok = await Modal.confirm(t('session.chat.modelPicker.setDefaultTitle'), t('session.chat.modelPicker.setDefaultBody', { agent: sessionAgentLabel(normalizeAgentKey(flavor), normalizeAgentKey(flavor)), value }), { confirmText: t('session.chat.modelPicker.setDefaultConfirm') });
         if (!ok) return;
         let next = storage.getState().settings.agentDefaultOverrides;
-        if (!isGemini) next = setAgentDefaultOverride(next, flavor, 'modelMode', displayedModelKey ? modelPickToStore(displayedModelKey) : null);
+        if (!geminiLegacyReadOnly) next = setAgentDefaultOverride(next, flavor, 'modelMode', displayedModelKey ? modelPickToStore(displayedModelKey) : null);
         if (effortOptions.length > 0) next = setAgentDefaultOverride(next, flavor, 'effortLevel', selectedEffortKey && selectedEffortKey !== EFFORT_DEFAULT_KEY ? selectedEffortKey : null);
         sync.applySettings({ agentDefaultOverrides: next });
         toast.show(t('session.chat.modelPicker.setDefaultDone'), 'success');
@@ -2059,8 +2063,8 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                         subtitle={modelSubtitle}
                         rowExtra={upgradeMachineId ? (option) => codexGatedKeys.has(option.key) ? <UpgradeAgentLink machineId={upgradeMachineId} label={t('session.chat.modelPicker.updateCodex')} /> : null : undefined}
                         notice={configNotice?.kind === 'configReadFailed' ? machineConfigNotice : runFactsUnknown ? { text: t('session.chat.modelPicker.unknownNote'), extra: upgradeMachineId ? <UpgradeCliLink machineId={upgradeMachineId} label={t('session.chat.modelPicker.upgradeCli')} /> : undefined } : machineConfigNotice ?? (apiModelOptions ? undefined : configOverriddenNotice)}
-                        readOnly={isGemini ? { value: metadata?.currentModelCode ? t('session.chat.machineConfigModel', { model: metadata.currentModelCode }) : t('session.chat.modelPicker.geminiReadOnly'), hint: t('session.chat.modelPicker.geminiReadOnlyHint') } : undefined}
-                        triggerLabel={isGemini ? (metadata?.currentModelCode ? t('session.chat.machineConfigModel', { model: metadata.currentModelCode }) : t('session.chat.machineDefaultModel')) : runningTriggerLabel ?? (apiModelOptions ? undefined : newSessionDefaultLabel)}
+                        readOnly={geminiLegacyReadOnly && !apiModelOptions ? { value: metadata?.currentModelCode ? t('session.chat.machineConfigModel', { model: metadata.currentModelCode }) : t('session.chat.modelPicker.geminiReadOnly'), hint: t('session.chat.modelPicker.geminiReadOnlyHint') } : undefined}
+                        triggerLabel={geminiLegacyReadOnly && !apiModelOptions ? (metadata?.currentModelCode ? t('session.chat.machineConfigModel', { model: metadata.currentModelCode }) : t('session.chat.machineDefaultModel')) : runningTriggerLabel ?? (apiModelOptions ? undefined : newSessionDefaultLabel)}
                         pickRow={apiModelOptions ? undefined : pickModelRow}
                         onLongContextToggle={apiModelOptions ? undefined : rememberLongContext}
                         effort={{ label: t('session.chat.effortLabel'), options: effortOptions, value: selectedEffortKey, onChange: setEffort }}
@@ -2069,7 +2073,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                         longContextLockedHint={t('session.chat.modelPicker.longContextLockedHint')}
                         longContextHint={longContextRefused ? t('session.chat.modelPicker.longContextRefusedHint') : t('session.chat.modelPicker.longContextHint')}
                         moreLabel={t('session.chat.modelPicker.more')}
-                        footer={{ note: t('session.chat.modelPicker.sessionOnly'), action: isGemini && effortOptions.length === 0 ? undefined : { label: t('session.chat.modelPicker.setDefault'), onSelect: () => { void setAsNewSessionDefault(); } } }}
+                        footer={{ note: t('session.chat.modelPicker.sessionOnly'), action: geminiLegacyReadOnly && !apiModelOptions && effortOptions.length === 0 ? undefined : { label: t('session.chat.modelPicker.setDefault'), onSelect: () => { void setAsNewSessionDefault(); } } }}
                         customize={canConfigureModels && !apiModelOptions ? { label: t('modelConfig.customize'), onSelect: () => setModelEditorOpen(true) } : undefined}
                         onOpen={() => {
                             if (canConfigureModels && machineSupportsModelConfig(configMachine) && configMachine?.active) void modelConfigStore.getState().load(configMachineId);

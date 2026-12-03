@@ -18,7 +18,20 @@ describe('B-265 resumePrecheck', () => {
     it('codex: thread id only; other flavors are refused', () => {
         expect(resumePrecheck({ path: '/p', flavor: 'codex', codexThreadId: 't' }, fsOk)).toEqual({ ok: true });
         expect(resumePrecheck({ path: '/p', flavor: 'codex' }, fsOk)).toMatchObject({ ok: false, reason: 'no-backend-id' });
-        expect(resumePrecheck({ path: '/p', flavor: 'gemini', claudeSessionId: uuid }, fsOk)).toMatchObject({ ok: false, reason: 'unsupported-flavor' });
+        expect(resumePrecheck({ path: '/p', flavor: 'openclaw', claudeSessionId: uuid }, fsOk)).toMatchObject({ ok: false, reason: 'unsupported-flavor' });
+    });
+    it('agy & gemini: validate their recorded ACP session ids and cwd; without one start fresh', () => {
+        expect(resumePrecheck({ path: '/p', flavor: 'agy', agySessionId: 'agy-1' }, { ...fsOk, conversationExists: () => false })).toEqual({ ok: true });
+        expect(resumePrecheck({ path: '/p', flavor: 'agy', agySessionId: 'agy-1' }, { ...fsOk, cwdExists: () => false })).toMatchObject({ ok: false, reason: 'missing-cwd' });
+        const agyFresh = resumePrecheck({ path: '/p', flavor: 'agy' }, fsOk);
+        expect(agyFresh).toMatchObject({ ok: false, reason: 'no-backend-id' });
+        expect(!agyFresh.ok && resumeStartsFreshConversation(agyFresh.reason)).toBe(true);
+
+        expect(resumePrecheck({ path: '/p', flavor: 'gemini', geminiSessionId: 'gem-1' }, { ...fsOk, conversationExists: () => false })).toEqual({ ok: true });
+        expect(resumePrecheck({ path: '/p', flavor: 'gemini', geminiSessionId: 'gem-1' }, { ...fsOk, cwdExists: () => false })).toMatchObject({ ok: false, reason: 'missing-cwd' });
+        const gemFresh = resumePrecheck({ path: '/p', flavor: 'gemini' }, fsOk);
+        expect(gemFresh).toMatchObject({ ok: false, reason: 'no-backend-id' });
+        expect(!gemFresh.ok && resumeStartsFreshConversation(gemFresh.reason)).toBe(true);
     });
     it('B-633 / B-1020: pi (acp flavor) validates piSessionId (short id or absolute .jsonl path) before allowing auto-restart', () => {
         const piPath = '/home/ubuntu/.pi/agent/sessions/--work--/2026-12-03T05-21-24-929Z_01a23a59.jsonl';

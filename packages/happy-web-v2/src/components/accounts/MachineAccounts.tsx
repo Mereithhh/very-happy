@@ -42,7 +42,7 @@ import './accounts.css';
 
 type T = ReturnType<typeof useTranslation>['t'];
 
-const AGENT_TITLES: Record<string, string> = { claude: 'Claude', codex: 'Codex', dsh: 'DeepSeek Harness' };
+const AGENT_TITLES: Record<string, string> = { claude: 'Claude', codex: 'Codex', dsh: 'DeepSeek Harness', gemini: 'Gemini CLI', agy: 'Antigravity' };
 const MACHINE_LOGIN = '__machine__';
 
 /** The fresher of the daemon's published state and our last RPC answer. */
@@ -159,8 +159,8 @@ export function MachineAccounts({ machine }: { machine: Machine }) {
 
     return <>
         {SESSION_ACCOUNT_AGENTS.map((agent) => {
-            // B-952: DeepSeek Harness accounts appear only on a daemon that has them (no upgrade nag).
-            if (!machineHasAgentAccounts(state, agent)) return agent === 'dsh' ? null : upgradeGroup(agent);
+            // B-952: optional agent accounts (dsh, gemini, agy) appear only on daemons that advertise them (no upgrade nag).
+            if (!machineHasAgentAccounts(state, agent)) return (agent === 'dsh' || agent === 'gemini' || agent === 'agy') ? null : upgradeGroup(agent);
             const accounts = accountsForAgent(state, agent);
             const defaultId = state.defaults[agent] ?? null;
             // B-960: the daemon says the machine login has no key (dsh) — say what new sessions use.
@@ -208,7 +208,11 @@ export function machineLoginSubtitleText(state: AgentProfilesState, agent: strin
         if (fallback) return t('accounts.machineLoginNoKeyFallback', { label: fallback.label });
         return accounts.length > 0 ? t('accounts.machineLoginNoKeyPick') : t('accounts.machineLoginNoKeyAdd');
     }
-    return agent === 'codex' ? t('accounts.machineLoginSubtitleCodex') : agent === 'dsh' ? t('accounts.machineLoginSubtitleDsh') : t('accounts.machineLoginSubtitle');
+    if (agent === 'codex') return t('accounts.machineLoginSubtitleCodex');
+    if (agent === 'dsh') return t('accounts.machineLoginSubtitleDsh');
+    if (agent === 'gemini') return t('accounts.machineLoginSubtitleGemini');
+    if (agent === 'agy') return t('accounts.machineLoginSubtitleAgy');
+    return t('accounts.machineLoginSubtitle');
 }
 
 /** Pure: a legacy account shows its last test result (the daemon keeps it 'unverified'). */

@@ -36,7 +36,10 @@ import { missingPiPrerequisites, parsePiRunnerArgs, piAdapterMissingHint, piSetu
 import { missingPiRpcPrerequisites, resolvePiBackendMode } from '@/pi/piNativeArgs'
 import { commandOnPath, nodeVersionOnPath } from '@/utils/detectCLI'
 import { dshFailureHint, dshPrerequisiteProblem, dshSetupMessage } from '@/agent/acp/dshRunner'
+import { agyFailureHint, agySetupMessage } from '@/agent/acp/agyRunner'
 import { dshHintContext } from '@/agentProfiles/dshAccount'
+import { accountModelNameOk } from '@slopus/happy-wire'
+import { DEFAULT_GEMINI_MODEL } from '@/gemini/constants'
 import { CLAUDE_OPTIONS_HELP, DAEMON_STOP_HELP } from './commands/helpFacts'
 import { errorReason, installExitReasonFallback, recordExitReason } from './utils/exitReason'
 import { exitAfterFlush } from './utils/exitAfterFlush'
@@ -225,11 +228,9 @@ Conversation history is preserved on the server, but in-flight tool calls are in
     // Handle "very-happy gemini model set <model>" command
     if (geminiSubcommand === 'model' && args[2] === 'set' && args[3]) {
       const modelName = args[3];
-      const validModels = ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
-      
-      if (!validModels.includes(modelName)) {
+      if (!accountModelNameOk(modelName)) {
         console.error(`Invalid model: ${modelName}`);
-        console.error(`Available models: ${validModels.join(', ')}`);
+        console.error(`Examples: gemini-4-neon, gemini-4-carbon, gemini-4-hydrogen, gemini-4-argon, gemini-3.1-pro-preview`);
         process.exit(1);
       }
       
@@ -302,7 +303,7 @@ Conversation history is preserved on the server, but in-flight tool calls are in
         } else if (process.env.GEMINI_MODEL) {
           console.log(`Current model: ${process.env.GEMINI_MODEL} (from GEMINI_MODEL env var)`);
         } else {
-          console.log('Current model: gemini-2.5-pro (default)');
+          console.log(`Current model: ${DEFAULT_GEMINI_MODEL} (default)`);
         }
         process.exit(0);
       } catch (error) {
@@ -400,22 +401,35 @@ Conversation history is preserved on the server, but in-flight tool calls are in
     
     // Handle gemini command (ACP-based agent)
     try {
-      const { runGemini } = await import('@/gemini/runGemini');
-      
-      // Parse startedBy argument
-      let startedBy: 'daemon' | 'terminal' | undefined = undefined;
-      for (let i = 1; i < args.length; i++) {
-        if (args[i] === '--started-by') {
-          startedBy = args[++i] as 'daemon' | 'terminal';
-        }
-      }
-      
-      const {
-        credentials
-      } = await authAndSetupMachineIfNeeded();
-      await ensureDaemonRunning({ startedBy })
+      const parsed = parsePiRunnerArgs(args.slice(1), { command: 'gemini', adapter: 'gemini' });
+      const { credentials } = await authAndSetupMachineIfNeeded();
+      await ensureDaemonRunning({ startedBy: parsed.startedBy });
 
-      await runGemini({credentials, startedBy});
+      if (parsed.startedBy === 'daemon' || parsed.resume) {
+        // Web/daemon spawns and resumes run via the unified ACP runner so Gemini gets
+        // streaming, live ACP model/mode catalogs, session/load resume, and in-place account switching.
+        const { runAcp, resolveAcpAgentConfig } = await import('@/agent/acp');
+        const resolved = resolveAcpAgentConfig(['gemini', ...parsed.passthrough]);
+        await runAcp({
+          credentials,
+          startedBy: parsed.startedBy,
+          verbose: parsed.verbose,
+          permissionMode: parsed.permissionMode,
+          model: parsed.model,
+          agentName: resolved.agentName,
+          command: resolved.command,
+          args: resolved.args,
+          resumeAgentSessionId: parsed.resume,
+        });
+      } else {
+        const { runGemini } = await import('@/gemini/runGemini');
+        await runGemini({
+          credentials,
+          startedBy: parsed.startedBy,
+          model: parsed.model,
+          permissionMode: parsed.permissionMode,
+        });
+      }
     } catch (error) {
       failCommand(error)
     }
@@ -531,6 +545,51 @@ Conversation history is preserved on the server, but in-flight tool calls are in
         resumeAgentSessionId: parsed.resume,
       });
       if (hintPrinted) { recordExitReason(1, 'dsh prerequisites are missing'); process.exit(1) }
+    } catch (error) {
+      recordExitReason(1, errorReason(error))
+      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')
+      printHint(error instanceof Error ? error.message : undefined)
+      if (process.env.DEBUG) {
+        console.error(error)
+      }
+      process.exit(1)
+    }
+    return;
+  } else if (subcommand === 'agy') {
+    // Antigravity CLI over its own ACP server (`agy acp --process-per-session`),
+    // supporting both machine Google login and per-session custom API accounts (`agy-api`).
+    let hintPrinted = false;
+    const printHint = (detail: string | undefined) => {
+      const hint = agyFailureHint(detail, false);
+      if (hint && !hintPrinted) {
+        hintPrinted = true;
+        console.error(chalk.yellow(hint));
+      }
+    };
+    try {
+      const parsed = parsePiRunnerArgs(args.slice(1), { command: 'agy', adapter: 'agy' });
+      if (parsed.startedBy !== 'daemon' && !commandOnPath('agy')) {
+        console.error(chalk.yellow(agySetupMessage()));
+        process.exit(1);
+      }
+      const { runAcp, resolveAcpAgentConfig } = await import('@/agent/acp');
+      const resolved = resolveAcpAgentConfig(['agy', ...parsed.passthrough]);
+      const { credentials } = await authAndSetupMachineIfNeeded();
+      await ensureDaemonRunning({ startedBy: parsed.startedBy })
+
+      await runAcp({
+        credentials,
+        startedBy: parsed.startedBy,
+        verbose: parsed.verbose,
+        permissionMode: parsed.permissionMode,
+        model: parsed.model,
+        agentName: resolved.agentName,
+        command: resolved.command,
+        args: resolved.args,
+        onBackendError: printHint,
+        resumeAgentSessionId: parsed.resume,
+      });
+      if (hintPrinted) { recordExitReason(1, 'agy prerequisites are missing'); process.exit(1) }
     } catch (error) {
       recordExitReason(1, errorReason(error))
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')

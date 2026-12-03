@@ -13,7 +13,7 @@
 
 import { LATEST_MODEL_MODE } from './modelLatest';
 
-export const AGENT_KEYS = ['claude', 'codex', 'gemini', 'openclaw', 'pi', 'dsh'] as const;
+export const AGENT_KEYS = ['claude', 'codex', 'gemini', 'openclaw', 'pi', 'dsh', 'agy'] as const;
 export type AgentKey = typeof AGENT_KEYS[number];
 
 export type AgentDefaultConfig = {
@@ -102,17 +102,22 @@ export const AGENT_CODE_DEFAULTS: Readonly<Record<AgentKey, AgentDefaultConfig>>
     // auto-approved by the runner). Model / reasoning effort come from dsh's own ACP
     // config options; 'default' = whatever dsh is configured with.
     dsh: { permissionMode: 'default', modelMode: 'default', effortLevel: null },
+    // Antigravity CLI (`agy acp --process-per-session`): ACP session config options
+    // expose model + thinking level natively; 'default' leaves model selection to agy
+    // (Google account or custom API account). Permission mode asks by default unless
+    // yolo (`bypassPermissions`) is selected.
+    agy: { permissionMode: 'default', modelMode: 'default', effortLevel: null },
 };
 
 /**
  * Launcher agent key ↔ session flavor. The launcher spawns `agent: 'pi'`, but the
  * CLI records a pi session as `metadata.flavor === 'acp'` (runAcp's
- * resolveSessionFlavor: gemini → 'gemini', opencode → 'opencode', anything else
- * → 'acp'). pi is the only ACP agent the web offers, so both spellings resolve
- * to the same defaults slot.
+ * resolveSessionFlavor: gemini → 'gemini', opencode → 'opencode', dsh → 'dsh',
+ * agy → 'agy', anything else → 'acp'). pi is the only generic ACP agent the web
+ * offers, so both spellings resolve to the same defaults slot.
  */
 export function normalizeAgentKey(flavor: string | null | undefined): AgentKey {
-    if (flavor === 'codex' || flavor === 'gemini' || flavor === 'openclaw' || flavor === 'pi' || flavor === 'dsh') {
+    if (flavor === 'codex' || flavor === 'gemini' || flavor === 'openclaw' || flavor === 'pi' || flavor === 'dsh' || flavor === 'agy') {
         return flavor;
     }
     if (flavor === 'acp') {

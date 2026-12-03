@@ -147,8 +147,8 @@ export function turnFailureReason(turn: Pick<TurnState, 'status' | 'refusal'>): 
     return `turn_${turn.status}`;
 }
 
-/** The agents whose automation runs carry an account (B-850d; B-970b dsh). */
-export type AccountAgent = 'claude' | 'codex' | 'dsh';
+/** The agents whose automation runs carry an account (B-850d; B-970b dsh; gemini/agy). */
+export type AccountAgent = 'claude' | 'codex' | 'dsh' | 'gemini' | 'agy';
 
 /**
  * B-850d: before a sticky session gets this run, make it run on the run's
