@@ -3917,6 +3917,13 @@ export const zhHans: TranslationStructure = {
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
             },
+            dec03a: {
+                title: '一键升级旧版会话、手动改的标题不再被改、批量移到项目',
+                summary: '针对会话很多时的三处改进：一个对话框升级所有空闲的旧版会话；手动改的会话名不再被 agent 改掉；「移到项目…」可以整批选中。',
+                upgrade: '带「旧版」标记的会话，菜单里有「升级旧版会话…」：列出所有机器上仍在跑旧版 CLI 的在线会话，空闲的已勾选，点一下原地重启到新版（对话保留）。正在运行的和团队会话默认不动。',
+                title_lock: '手动改过的会话名，agent 不会再自动改掉；想让 agent 重新命名，把标题清空即可。需要 CLI 0.2.243；在旧版 CLI 上启动的会话要重启后才生效。',
+                move: '「移到项目…」加了「全选」和「选中 #标签」，同一标签派出的子 agent 会话可以一次全部移走。',
+            },
             dec03c: {
                 title: '修复 pi 会话自动更新重启与恢复报错',
                 summary: '升级到 CLI 0.2.242 后，`very-happy pi --resume` 支持原生 `pi --mode rpc` 的 `.jsonl` 会话路径，且 daemon 会在停旧进程前先校验恢复标识，避免自动重启中断在线会话。',
