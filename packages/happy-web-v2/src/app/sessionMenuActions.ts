@@ -9,11 +9,19 @@ import { sessionLink } from './sessionMenu';
  * so the sidebar row and the session header run the same flows.
  */
 export async function copySessionLink(href: string, zh: boolean): Promise<void> {
+  await copySessionText(sessionLink(window.location.origin, href), zh ? '链接已复制' : 'Link copied', zh ? '无法写入剪贴板' : 'Could not copy the link');
+}
+
+export async function copySessionTitle(title: string, zh: boolean): Promise<void> {
+  await copySessionText(title, zh ? '标题已复制' : 'Title copied', zh ? '无法写入剪贴板' : 'Could not copy the title');
+}
+
+async function copySessionText(text: string, success: string, failure: string): Promise<void> {
   try {
-    await navigator.clipboard.writeText(sessionLink(window.location.origin, href));
-    toast.success(zh ? '链接已复制' : 'Link copied');
+    await navigator.clipboard.writeText(text);
+    toast.success(success);
   } catch {
-    toast.error(zh ? '无法写入剪贴板' : 'Could not copy the link');
+    toast.error(failure);
   }
 }
 

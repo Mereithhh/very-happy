@@ -1,5 +1,6 @@
-import { Archive, ArrowDown, ArrowUp, ClipboardCheck, Flag, FolderKanban, FolderMinus, Forward, Link2, Pencil, RotateCcw, Square, Tags, Users, X } from 'lucide-react';
+import { Archive, ArrowDown, ArrowUp, ArrowUpToLine, ClipboardCheck, Copy, Flag, FolderKanban, FolderMinus, Forward, Link2, Pencil, RotateCcw, Square, Tags, Users, X } from 'lucide-react';
 import type { MenuItemDef } from '@/ui';
+import type { SidebarMove } from '@/screens/sessions/sidebarOrder';
 import { PRIORITY_LEVELS, priorityTag, type PriorityLevel } from '@/utils/tags';
 
 /**
@@ -10,8 +11,8 @@ import { PRIORITY_LEVELS, priorityTag, type PriorityLevel } from '@/utils/tags';
  * Surface-only extras (the row's 预览 / reorder / worktree delete, the
  * header's panels / runtime / keep-awake) are added by the caller around it.
  *
- * Order: 分享… · 重命名 · 标签 · 移到项目 / 从项目移出 · 优先级 · 复制链接 · 恢复 ·
- * 上移/下移 · 收尾 · 交接给… · 停止 · 归档 (or 关闭 for a terminal).
+ * Order: 分享… · 重命名 · 标签 · 移到项目 / 从项目移出 · 优先级 · 复制标题 / 复制链接 · 恢复 ·
+ * 上移 / 下移 / 移到最上面 · 收尾 · 交接给… · 停止 · 归档 (or 关闭 for a terminal).
  *
  * B-915: 收尾 / 交接给… sit right before the 停止 / 归档 tail — they are how a
  * session usually ends (wrap up, then archive from the result card).
@@ -21,7 +22,7 @@ import { PRIORITY_LEVELS, priorityTag, type PriorityLevel } from '@/utils/tags';
  */
 export type SessionMenuKey =
   | 'share' | 'rename' | 'tags' | 'move-project' | 'leave-project'
-  | 'priority' | 'copy-link' | 'restore' | 'move-up' | 'move-down' | 'wrapup' | 'handoff' | 'stop' | 'archive';
+  | 'priority' | 'copy-title' | 'copy-link' | 'restore' | 'move-up' | 'move-down' | 'move-top' | 'wrapup' | 'handoff' | 'stop' | 'archive';
 
 type T = (key: any, params?: any) => string;
 
@@ -39,9 +40,10 @@ export interface SessionMenuInput {
   onMoveToProject?: () => void;
   onLeaveProject?: () => void;
   priority?: { level: PriorityLevel | null; onSet: (level: PriorityLevel | null) => void };
+  onCopyTitle?: () => void;
   onCopyLink?: () => void;
   restore?: { onSelect: () => void; disabled?: boolean };
-  reorder?: { canUp: boolean; canDown: boolean; onMove: (dir: -1 | 1) => void };
+  reorder?: { canUp: boolean; canDown: boolean; onMove: (move: SidebarMove) => void };
   /** B-915 「收尾」: send the account's wrap-up template as a turn. */
   onWrapup?: () => void;
   /** B-915 「交接给…」: open the target-session dialog. */
@@ -53,8 +55,8 @@ export interface SessionMenuInput {
 
 export function sessionMenuCopy(zh: boolean) {
   return zh
-    ? { tags: '标签…', copyLink: '复制链接', stop: '停止', priority: '优先级' }
-    : { tags: 'Tags…', copyLink: 'Copy link', stop: 'Stop', priority: 'Priority' };
+    ? { tags: '标签…', copyTitle: '复制标题', copyLink: '复制链接', stop: '停止', priority: '优先级' }
+    : { tags: 'Tags…', copyTitle: 'Copy title', copyLink: 'Copy link', stop: 'Stop', priority: 'Priority' };
 }
 
 export function buildSessionMenu(input: SessionMenuInput): MenuItemDef[] {
@@ -83,13 +85,15 @@ export function buildSessionMenu(input: SessionMenuInput): MenuItemDef[] {
       onSelect: () => onSet(null),
     });
   }
-  if (input.onCopyLink) items.push({ key: 'copy-link', label: copy.copyLink, icon: Link2, separatorBefore: !input.priority, onSelect: input.onCopyLink });
+  if (input.onCopyTitle) items.push({ key: 'copy-title', label: copy.copyTitle, icon: Copy, separatorBefore: !input.priority, onSelect: input.onCopyTitle });
+  if (input.onCopyLink) items.push({ key: 'copy-link', label: copy.copyLink, icon: Link2, separatorBefore: !input.priority && !input.onCopyTitle, onSelect: input.onCopyLink });
   if (input.restore) items.push({ key: 'restore', label: t('restore.restore'), icon: RotateCcw, disabled: input.restore.disabled, onSelect: input.restore.onSelect });
   if (input.reorder) {
     const { canUp, canDown, onMove } = input.reorder;
     items.push(
       { key: 'move-up', label: t('sidebar.moveUp'), icon: ArrowUp, disabled: !canUp, onSelect: () => onMove(-1) },
       { key: 'move-down', label: t('sidebar.moveDown'), icon: ArrowDown, disabled: !canDown, onSelect: () => onMove(1) },
+      { key: 'move-top', label: t('sidebar.moveTop'), icon: ArrowUpToLine, disabled: !canUp, onSelect: () => onMove('top') },
     );
   }
   if (input.onWrapup) items.push({ key: 'wrapup', label: t('wrapup.menu'), icon: ClipboardCheck, separatorBefore: true, onSelect: input.onWrapup });

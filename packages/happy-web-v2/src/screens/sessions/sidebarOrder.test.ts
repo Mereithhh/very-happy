@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   sortRowsByManualOrder,
+  sidebarMoveTarget,
   mergeLegacyPinned,
   planSidebarOrder,
   moveEntryToTop,
@@ -141,6 +142,16 @@ describe('planSidebarOrder', () => {
     const seq = mergeLegacyPinned(['p', 'a', 'c', 'b'], ['p', 'g']);
     const out = planSidebarOrder([], seq, 'c');
     expect(renderOrder(R('a', 'b', 'c', 'p', 'g'), out)).toEqual(['p', 'g', 'a', 'c', 'b']);
+  });
+});
+
+describe('sidebarMoveTarget', () => {
+  it('keeps existing priority levels above lower-priority rows', () => {
+    const rows = [{ tags: ['P0'] }, { tags: ['P2'] }, {}, {}, {}];
+    expect(sidebarMoveTarget(rows, 2, -1)).toBeNull();
+    expect(sidebarMoveTarget(rows, 1, 1)).toBeNull();
+    expect(sidebarMoveTarget(rows, 2, 'top')).toBeNull();
+    expect(sidebarMoveTarget(rows, 4, 'top')).toBe(2);
   });
 });
 
