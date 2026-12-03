@@ -22,7 +22,7 @@ import { approvalClaims, cardFaceHash, clipBytes, DISPATCH_CARD_KEY_PREFIX, isRe
 import type { AssistantToolRegistrar } from '../assistantTools'
 import type { DispatchPolicy } from '@slopus/happy-wire'
 import { effectiveRisk, isRiskLevel, RISK_LEVELS, type OneShotRunner, type RiskLevel } from './risk'
-import { MAIN_AGENT_ASK_TOOLS, MAIN_AGENT_OWNER_ONLY_TOOLS, mainAgentAskAction } from '../mainAgentToolPolicy'
+import { canonicalMainAgentToolArgs, MAIN_AGENT_ASK_TOOLS, MAIN_AGENT_OWNER_ONLY_TOOLS, mainAgentAskAction } from '../mainAgentToolPolicy'
 import { runOwnerApproved } from '../turnOrigin'
 
 /** Dispatch tools and the argument text each hands over (spec §4.2 table). */
@@ -197,6 +197,8 @@ export function cardTarget(args: Record<string, unknown> | undefined, title?: st
     if (terminal) return `终端 ${terminal}`
     const team = pick('teamId')
     if (team) return `团队 ${named(team)}${pick('taskId', 'botId') ? ` · ${pick('taskId', 'botId')}` : ''}`
+    const bot = pick('recipientBotId')
+    if (bot) return `成员 ${bot}${pick('taskId') ? ` · ${pick('taskId')}` : ''}`
     const issue = pick('issue', 'issueId')
     if (issue) return `issue ${issue}`
     const automation = pick('id', 'name')
@@ -333,8 +335,11 @@ export function createDispatchGate(deps: DispatchGateDeps) {
 
     /** Intercept one dispatch-tool call. */
     async function intercept(toolName: string, rawArgs: Record<string, unknown>, extra: unknown): Promise<ToolResult> {
-        const { risk, ...args } = rawArgs ?? {}
+        const { risk, ...input } = rawArgs ?? {}
         if (!isRiskLevel(risk)) return fail({ error: 'risk_required', hint: `pass risk: ${RISK_LEVELS.join(' | ')}` })
+        let args: Record<string, unknown>
+        try { args = canonicalMainAgentToolArgs(toolName, input) }
+        catch (error) { return fail({ error: error instanceof Error ? error.message : String(error) }) }
         const payload = DISPATCH_TOOL_PAYLOADS[toolName]?.(args) ?? ''
         const { level, keyword, classifier } = await effectiveRisk({ toolName, declared: risk, payload, classify: deps.classify })
         deps.log?.(`[main-agent gate] ${toolName} declared=${risk} keyword=${keyword} classifier=${classifier ?? 'n/a'} → ${level}`)
@@ -352,7 +357,9 @@ export function createDispatchGate(deps: DispatchGateDeps) {
 
     /** B-924b: an ASK_ONLY_TOOLS call — runs unless `mustAsk`, then parks like a forced dispatch (risk none). */
     async function interceptAskOnly(toolName: string, rawArgs: Record<string, unknown>, extra: unknown): Promise<ToolResult> {
-        const args = rawArgs ?? {}
+        let args: Record<string, unknown>
+        try { args = canonicalMainAgentToolArgs(toolName, rawArgs ?? {}) }
+        catch (error) { return fail({ error: error instanceof Error ? error.message : String(error) }) }
         const verdict = await verdictOf(toolName, args)
         if (!(verdict === true || (typeof verdict === 'string' && verdict.length > 0))) return handlers.get(toolName)!(args, extra)
         deps.log?.(`[main-agent gate] ${toolName} must ask (${typeof verdict === 'string' ? 'reason' : 'forced'})`)

@@ -120,6 +120,22 @@ describe('B-924 (QA P1-3) sends in a turn the owner did not type always ask', ()
         expect(dispatchTarget('lead_message', { teamId: 't1' })).toBe('team:t1')
         expect(dispatchTarget('session_message', { to: 's9' })).toBe('session:s9')
     })
+    it('B-1026: session_message aliases have the same owner and ledger rules as to/body', () => {
+        installDispatchLedger(target => target === 'session:s-mine')
+        try {
+            for (const to of ['s-mine', 's-other']) {
+                for (const isOwner of [() => true, () => false]) {
+                    const canonical = mainAgentMustAsk('session_message', { to, body: 'hello' }, isOwner)
+                    expect(mainAgentMustAsk('session_message', { sessionId: to, text: 'hello' }, isOwner)).toBe(canonical)
+                    expect(mainAgentMustAsk('session_message', { session_id: to, message: 'hello' }, isOwner)).toBe(canonical)
+                }
+            }
+            expect(mainAgentMustAsk('session_message', { to: 's-mine', session_id: 's-other', body: 'hello' }, () => false)).toBe('not_owner_turn')
+        } finally {
+            installDispatchLedger(null)
+        }
+    })
+
 })
 
 describe('B-924 (QA P2-5) turn-end pushes only for the owner\'s own turns', () => {

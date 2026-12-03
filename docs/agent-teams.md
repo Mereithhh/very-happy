@@ -325,6 +325,8 @@ the board; a session adopted as lead mid-run gets them after its next restart.
 
 **Lead rules (EN)**
 
+Use `request_id` for `owner_board_post` and `owner_board_resolve`. Posting also accepts `requestId`. When resolving, get `id` from `owner_board_list`.
+
 1. Every decision you need from the owner goes on the board: `owner_board_post`
    kind `decision`, 2–4 options with one recommended, and a stable `key`. Do not
    repeat open decisions in replies to members or the system; refresh with
@@ -412,6 +414,7 @@ the board; a session adopted as lead mid-run gets them after its next restart.
   `includeClosed` / `messagesLimit` to widen it, or `full` for the whole team.
   Keeping answers small keeps long-running leads' context and prompt-cache
   writes down.
+- Use `body` and `recipientBotId` for `team_message` (`message` and `to` are aliases). For `team_accept`, take `attemptId` and `goalVersion` from `task.currentAttemptId` and `task.goalVersion` in `team_inspect {"taskId":"…"}`. For `team_schedule_cancel`, pass the matching schedule’s `id` as `scheduleId` and its current `version` from `team_inspect {"full":true}`.
 - A message marked delivered is not a processing acknowledgement from the model.
   Inspect the session and result instead of assuming a notification was handled.
 - Cleanup stops only team-created managed workers. User-linked sessions are not

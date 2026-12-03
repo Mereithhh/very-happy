@@ -46,7 +46,7 @@ An agent session is a Claude / Codex / pi / Gemini / OpenClaw process run by a m
 
 ## MCP tools in managed sessions
 - \`change_title\` names this session; \`report_progress\` updates the tracked task's board status; \`open_preview\` shows a file in the user's client; \`copy_to_clipboard\` hands text to the user's clipboard.
-- \`session_peers\` / \`session_message\`: see and message sessions on the same work — to coordinate, not to assign: only the user gives a session its task.
+- \`session_peers\` / \`session_message\`: see and message sessions on the same work — to coordinate, not to assign: only the user gives a session its task. Pass \`to\` from \`session_peers\` and \`body\` for the message. Also accepts \`sessionId\` / \`session_id\` for \`to\` and \`message\` / \`text\` for \`body\`. Use one spelling per field.
 - \`request_human\`: block on a human decision when you cannot proceed.
 
 Full flags: \`very-happy spawn --help\`, \`very-happy send --help\`, \`very-happy sessions --help\`.`,
@@ -78,7 +78,7 @@ A project groups sessions around one goal: instructions, decisions in effect, a 
 
 ## MCP tools in project sessions
 - \`project_context\`: the project id, instructions, decisions, recent log, other sessions and unread messages (changes since your last read; \`full\` for everything).
-- \`project_note\`: record a decision, finding or handoff others will need. Not progress.
+- \`project_note\`: record a decision, finding or handoff others will need. Give \`kind\` and a \`title\` or a \`body\` whose first line becomes the title (up to 200 characters). The main agent also passes \`projectId\` from \`project_list\`.
 
 ## Putting work into a project from the CLI
 - \`very-happy spawn … --project <id>\` (a session spawned from a project session joins it unless \`--no-project\`).
@@ -96,6 +96,8 @@ Project ids appear in \`project_context\` output and in the Web URL of the proje
 Team sessions already receive the full team skill in their first prompt. Elsewhere:
 
 - MCP tools (managed sessions): \`team_create\`, \`team_join\`, \`team_inspect\`, \`team_delegate\`, \`team_message\`, \`team_submit\`, \`team_accept\`, \`team_return\`, \`team_cancel\`, \`team_handoff\`, \`team_schedule_create\`, \`team_schedule_pause\`, \`team_schedule_resume\`, \`team_schedule_cancel\`.
+- \`team_message\` takes \`requestId\`, \`taskId\`, \`body\` and optionally \`recipientBotId\`; also accepts \`message\` and \`to\` for the last two fields.
+- For \`team_accept\`, get \`attemptId\` (\`task.currentAttemptId\`) and \`goalVersion\` (\`task.goalVersion\`) from \`team_inspect {"taskId":"…"}\`. For \`team_schedule_cancel\`, read \`scheduleId\` and \`version\` from the matching schedule in \`team_inspect {"full":true}\`.
 - \`very-happy teams inspect\`, \`teams create|join\`, \`teams action\`, \`teams permissions\`, \`teams doctor --host pi\`; \`very-happy teams install --host claude|codex|pi --apply\` materializes the team skill file.
 - \`very-happy teams install --host claude --apply\` writes the official team skill to \`~/.local/share/very-happy/skills/very-happy-teams/SKILL.md\`; team sessions get it in their first prompt.
 
@@ -219,6 +221,7 @@ ${block(ARTIFACT_HELP)}`,
 - \`very-happy attention "<reason>" [--panel <id>] [--session <id>]\`: ask a person to step in (shown in the Web, optionally pointing at a panel).
 - MCP \`request_human\`: block the current turn on a human answer.
 - Decision board ("needs my decision" cards) for the user: \`owner_board_post\`, \`owner_board_update\`, \`owner_board_resolve\`, \`owner_board_list\`. Post a card instead of acting when the decision belongs to the user.
+- \`owner_board_post\` takes \`kind\`, \`title\` and \`request_id\`; also accepts \`requestId\`. To close a card, give \`owner_board_resolve\` its \`id\` from \`owner_board_list\`, an \`outcome\` and a unique \`request_id\`.
 
 Notify only when the user needs to act or asked to be told; do not notify for routine progress.`,
     },

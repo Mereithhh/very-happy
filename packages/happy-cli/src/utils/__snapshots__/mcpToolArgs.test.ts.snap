@@ -1,0 +1,46 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`B-1026 MCP tool arguments > owner_board_post explains conflicting operation ids 1`] = `"Conflicting values for "request_id" and its aliases. Pass "request_id" once. Example: owner_board_post {"kind":"report","title":"Tests passed","request_id":"report-1"}"`;
+
+exports[`B-1026 MCP tool arguments > owner_board_post explains decision without options 1`] = `"Invalid input: options: decision needs 2-4 options. Example: owner_board_post {"kind":"report","title":"Tests passed","request_id":"report-1"}"`;
+
+exports[`B-1026 MCP tool arguments > owner_board_post explains invalid alias 1`] = `"MCP error -32602: Input validation error: Invalid arguments for tool owner_board_post: Pass "request_id" as a unique operation id, reused only for the same call on retry. Example: owner_board_post {"kind":"report","title":"Tests passed","request_id":"report-1"} at requestId"`;
+
+exports[`B-1026 MCP tool arguments > owner_board_post explains missing operation id 1`] = `"Missing "request_id": provide a unique operation id. Example: owner_board_post {"kind":"report","title":"Tests passed","request_id":"report-1"}"`;
+
+exports[`B-1026 MCP tool arguments > owner_board_resolve explains invalid outcome 1`] = `"MCP error -32602: Input validation error: Invalid arguments for tool owner_board_resolve: Pass "outcome" as done, answered, dropped, or superseded. Example: owner_board_resolve {"id":"<id from owner_board_list>","outcome":"done","request_id":"resolve-1"} at outcome"`;
+
+exports[`B-1026 MCP tool arguments > owner_board_resolve explains missing item id 1`] = `"MCP error -32602: Input validation error: Invalid arguments for tool owner_board_resolve: Pass "id" from owner_board_list. Example: owner_board_resolve {"id":"<id from owner_board_list>","outcome":"done","request_id":"resolve-1"} at id"`;
+
+exports[`B-1026 MCP tool arguments > project_note explains invalid kind 1`] = `"MCP error -32602: Input validation error: Invalid arguments for tool project_note: Pass "kind" as decision, finding, or handoff. Example: project_note {"kind":"finding","body":"Tests passed"} at kind"`;
+
+exports[`B-1026 MCP tool arguments > project_note explains missing title and body 1`] = `"Missing "title": pass a title or put it on the first line of "body". Example: project_note {"kind":"finding","body":"Tests passed"}"`;
+
+exports[`B-1026 MCP tool arguments > project_note explains revocation missing entry 1`] = `"Missing "supersedes": pass the entry id or number from project_context. Example: project_note {"kind":"finding","revoke":true,"supersedes":"#12"}"`;
+
+exports[`B-1026 MCP tool arguments > session_message explains bad body type 1`] = `"MCP error -32602: Input validation error: Invalid arguments for tool session_message: Pass "body" as non-empty message text (up to 16000 characters). Example: session_message {"to":"<session id>","body":"hello"} at text"`;
+
+exports[`B-1026 MCP tool arguments > session_message explains bad target 1`] = `"Pass "to" as the target session id from session_peers or a peer message header. Example: session_message {"to":"<session id>","body":"hello"}"`;
+
+exports[`B-1026 MCP tool arguments > session_message explains body alias conflict 1`] = `"Conflicting values for "body" and its aliases. Pass "body" once. Example: session_message {"to":"<session id>","body":"hello"}"`;
+
+exports[`B-1026 MCP tool arguments > session_message explains body conflict 1`] = `"Conflicting values for "body" and its aliases. Pass "body" once. Example: session_message {"to":"<session id>","body":"hello"}"`;
+
+exports[`B-1026 MCP tool arguments > session_message explains missing body 1`] = `"Missing "body": pass the message text. Example: session_message {"to":"<session id>","body":"hello"}"`;
+
+exports[`B-1026 MCP tool arguments > session_message explains missing target 1`] = `"Missing "to": pass the target session id (from session_peers). Example: session_message {"to":"<session id>","body":"hello"}"`;
+
+exports[`B-1026 MCP tool arguments > session_message explains target alias conflict 1`] = `"Conflicting values for "to" and its aliases. Pass "to" once. Example: session_message {"to":"<session id>","body":"hello"}"`;
+
+exports[`B-1026 MCP tool arguments > session_message explains target conflict 1`] = `"Conflicting values for "to" and its aliases. Pass "to" once. Example: session_message {"to":"<session id>","body":"hello"}"`;
+
+exports[`B-1026 MCP tool arguments > team_accept explains missing version and attempt id 1`] = `
+"MCP error -32602: Input validation error: Invalid arguments for tool team_accept: Missing attemptId: pass task.currentAttemptId from team_inspect {"taskId":"<task id>"}. Example: team_accept {"requestId":"accept-1","taskId":"<task id>","attemptId":"<currentAttemptId>","goalVersion":1} at attemptId
+Missing goalVersion: pass task.goalVersion from team_inspect {"taskId":"<task id>"}, as a number (e.g. 1). Example: team_accept {"requestId":"accept-1","taskId":"<task id>","attemptId":"<currentAttemptId>","goalVersion":1} at goalVersion"
+`;
+
+exports[`B-1026 MCP tool arguments > team_message explains missing body 1`] = `"Missing body: pass the message text as \`body\` (\`message\` is accepted as an alias). Fields received: requestId, taskId. Copy this call and fill in the values: team_message {"requestId":"B-123-msg-1","taskId":"<task id from team_inspect>","body":"<your message text>"}"`;
+
+exports[`B-1026 MCP tool arguments > team_message explains missing task id 1`] = `"MCP error -32602: Input validation error: Invalid arguments for tool team_message: Missing taskId: pass the task id from team_inspect (your own task is the "Task <id>" line of your assignment). Example: team_message {"requestId":"B-123-msg-1","taskId":"<task id from team_inspect>","body":"<your message text>"} at taskId"`;
+
+exports[`B-1026 MCP tool arguments > team_schedule_cancel explains missing schedule version 1`] = `"MCP error -32602: Input validation error: Invalid arguments for tool team_schedule_cancel: Pass "version" as the current number from team_inspect {"full":true} (team.schedules[].version for the matching schedule). Example: team_schedule_cancel {"requestId":"schedule-cancel-1","scheduleId":"<schedule id>","version":1} at version"`;

@@ -1676,18 +1676,24 @@
      ]
     },
     "request_id": {
+     "description": "Required operation id; requestId is also accepted",
      "type": "string",
      "minLength": 1,
      "maxLength": 128
     },
     "notify": {
      "type": "boolean"
+    },
+    "requestId": {
+     "description": "Alias of request_id",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
     }
    },
    "required": [
     "kind",
-    "title",
-    "request_id"
+    "title"
    ],
    "$schema": "http://json-schema.org/draft-07/schema#"
   },
@@ -1889,14 +1895,17 @@
       "decision",
       "finding",
       "handoff"
-     ]
+     ],
+     "description": "decision | finding | handoff"
     },
     "title": {
+     "description": "One line. Defaults to the first line of body, truncated to 200 characters",
      "type": "string",
      "minLength": 1,
      "maxLength": 200
     },
     "body": {
+     "description": "Details (≤4KB)",
      "type": "string",
      "maxLength": 4000
     },
@@ -1909,8 +1918,7 @@
    },
    "required": [
     "projectId",
-    "kind",
-    "title"
+    "kind"
    ],
    "$schema": "http://json-schema.org/draft-07/schema#"
   },
@@ -2030,16 +2038,40 @@
    "type": "object",
    "properties": {
     "to": {
+     "description": "Target session id (required; from session_peers or a peer message header)",
      "type": "string",
      "minLength": 1,
-     "maxLength": 128,
-     "description": "Target session id (from session_peers, or a peer's message header)"
+     "maxLength": 128
     },
     "body": {
+     "description": "The message text (required)",
      "type": "string",
      "minLength": 1,
-     "maxLength": 16000,
-     "description": "The message text"
+     "maxLength": 16000
+    },
+    "sessionId": {
+     "description": "Alias of to",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "session_id": {
+     "description": "Alias of to",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "message": {
+     "description": "Alias of body",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 16000
+    },
+    "text": {
+     "description": "Alias of body",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 16000
     },
     "replyTo": {
      "description": "Id of the peer message you are answering (from its header), if any",
@@ -2064,8 +2096,6 @@
     }
    },
    "required": [
-    "to",
-    "body",
     "risk"
    ],
    "$schema": "http://json-schema.org/draft-07/schema#"
@@ -4323,10 +4353,10 @@
      "description": "decision | finding | handoff"
     },
     "title": {
+     "description": "One line. Defaults to the first line of body, truncated to 200 characters",
      "type": "string",
      "minLength": 1,
-     "maxLength": 200,
-     "description": "One line"
+     "maxLength": 200
     },
     "body": {
      "description": "Details (≤4KB)",
@@ -4345,8 +4375,7 @@
     }
    },
    "required": [
-    "kind",
-    "title"
+    "kind"
    ],
    "$schema": "http://json-schema.org/draft-07/schema#"
   },
@@ -4458,16 +4487,40 @@
    "type": "object",
    "properties": {
     "to": {
+     "description": "Target session id (required; from session_peers or a peer message header)",
      "type": "string",
      "minLength": 1,
-     "maxLength": 128,
-     "description": "Target session id (from session_peers, or a peer's message header)"
+     "maxLength": 128
     },
     "body": {
+     "description": "The message text (required)",
      "type": "string",
      "minLength": 1,
-     "maxLength": 16000,
-     "description": "The message text"
+     "maxLength": 16000
+    },
+    "sessionId": {
+     "description": "Alias of to",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "session_id": {
+     "description": "Alias of to",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "message": {
+     "description": "Alias of body",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 16000
+    },
+    "text": {
+     "description": "Alias of body",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 16000
     },
     "replyTo": {
      "description": "Id of the peer message you are answering (from its header), if any",
@@ -4482,10 +4535,6 @@
      "maxLength": 128
     }
    },
-   "required": [
-    "to",
-    "body"
-   ],
    "$schema": "http://json-schema.org/draft-07/schema#"
   },
   "session_peers": {

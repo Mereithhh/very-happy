@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { AssistantToolRegistrar } from '@/assistant/assistantTools';
 import { createTeamsClient } from './client';
+import { canonicalTeamMessageArgs } from './messageArgs';
 import { teamActionReceipt, teamTaskToolView, teamToolView, type TeamToolViewOptions } from './toolView';
 
 export const TEAM_TOOL_NAMES = ['team_create', 'team_join', 'team_inspect', 'team_delegate', 'team_message', 'team_submit', 'team_accept', 'team_return', 'team_cancel', 'team_handoff', 'team_schedule_create', 'team_schedule_pause', 'team_schedule_resume', 'team_schedule_cancel'] as const;
@@ -14,8 +15,8 @@ const text = z.string().min(1).max(32000);
 export const TEAM_FIELD_FIXES = {
     requestId: 'Missing requestId: add a new unique string such as "B-123-submit-1"; reuse that same value only when retrying this exact call.',
     taskId: 'Missing taskId: pass the task id from team_inspect (your own task is the "Task <id>" line of your assignment).',
-    attemptId: 'Missing attemptId: pass the task\'s currentAttemptId from team_inspect with taskId.',
-    goalVersion: 'Missing goalVersion: pass the task\'s goalVersion from team_inspect with taskId, as a number (e.g. 1).',
+    attemptId: 'Missing attemptId: pass task.currentAttemptId from team_inspect {"taskId":"<task id>"}.',
+    goalVersion: 'Missing goalVersion: pass task.goalVersion from team_inspect {"taskId":"<task id>"}, as a number (e.g. 1).',
     goal: 'Missing goal: describe the work to delegate.',
     acceptance: 'Missing acceptance: pass an array of 1–32 checkable criteria, e.g. ["tests pass", "PR open with CI green"].',
     reason: 'Missing reason: say concretely why.',
@@ -41,9 +42,20 @@ export const TEAM_REPEAT_STOP_AFTER = 3;
 const TEAM_CALL_EXAMPLES = {
     message: '{"requestId":"B-123-msg-1","taskId":"<task id from team_inspect>","body":"<your message text>"}',
     submit: '{"requestId":"B-123-submit-1","taskId":"<task id>","attemptId":"<currentAttemptId>","goalVersion":1,"result":"<what you did, PR / head SHA, verification>"}',
+    accept: '{"requestId":"accept-1","taskId":"<task id>","attemptId":"<currentAttemptId>","goalVersion":1}',
 } as const;
+function coachedId(field: string, schema: z.ZodString, hint: string, tool: 'message' | 'accept') {
+    const usage = `Example: team_${tool} ${TEAM_CALL_EXAMPLES[tool]}`;
+    const invalid = `Pass "${field}" as a non-empty id string (up to 128 characters). ${usage}`;
+    const value = z.string({ error: issue => issue.input === undefined ? `${hint} ${usage}` : invalid }).min(1, invalid).max(128, invalid);
+    return schema.description ? value.describe(schema.description) : value;
+}
 /** B-972: a non-string body / result is refused by SDK validation before the tool runs; that text carries the example too. */
-const aliasText = (field: string, tool: 'message' | 'submit') => z.string({ error: () => `${field} must be a string (the text itself, in quotes). Copy this call and fill in the values: team_${tool} ${TEAM_CALL_EXAMPLES[tool]}` }).max(32000).optional();
+const aliasText = (field: string, tool: 'message' | 'submit') => {
+    const usage = `Copy this call and fill in the values: team_${tool} ${TEAM_CALL_EXAMPLES[tool]}`;
+    return z.string({ error: `${field} must be a string (the text itself, in quotes). ${usage}` })
+        .max(32000, `Pass "${tool === 'message' ? 'body' : 'result'}" with up to 32000 characters. ${usage}`).optional();
+};
 function missingFieldError(tool: 'message' | 'submit', raw: Record<string, unknown>): Error {
     const received = Object.keys(raw).join(', ') || 'none besides requestId';
     return new Error(`${tool === 'message' ? TEAM_MESSAGE_BODY_MISSING : TEAM_SUBMIT_RESULT_MISSING} Fields received: ${received}. Copy this call and fill in the values: team_${tool} ${TEAM_CALL_EXAMPLES[tool]}`);
@@ -56,11 +68,9 @@ export function normalizeTeamToolArgs(tool: string, args: Record<string, unknown
         return { ...rest, result };
     }
     if (tool === 'message') {
-        const { message, to, ...rest } = args;
-        const body = rest.body ?? message;
-        if (typeof body !== 'string' || !body) throw missingFieldError('message', args);
-        const recipientBotId = rest.recipientBotId ?? to;
-        return { ...rest, body, ...(recipientBotId !== undefined ? { recipientBotId } : {}) };
+        const canonical = canonicalTeamMessageArgs(args);
+        if (typeof canonical.body !== 'string' || !canonical.body) throw missingFieldError('message', args);
+        return canonical;
     }
     return args;
 }
@@ -135,19 +145,35 @@ export function registerTeamsTools(server: AssistantToolRegistrar, sessionId?: s
     const taskId = fixedId('taskId');
     // B-912/B-972: `body` / `result` are optional zod fields so their aliases reach normalizeTeamToolArgs (which requires one of them), but the exported JSON schema lists them as required.
     action('message', 'Send a persistent task-related message. Delivery does not mean the model has read or acted on it. Members reach other members through their lead: send to the task owner (your lead), who forwards it.', {
-        taskId, body: aliasText('body', 'message').describe('Required: the message text'), recipientBotId: id.optional().describe('Omit to message the task assignee; members send to their lead (the task owner)'),
-        message: aliasText('message', 'message').describe('Alias of body'), to: id.optional().describe('Alias of recipientBotId'),
+        requestId: coachedId('requestId', requestId, TEAM_FIELD_FIXES.requestId, 'message'),
+        taskId: coachedId('taskId', taskId, TEAM_FIELD_FIXES.taskId, 'message'),
+        body: aliasText('body', 'message').describe('Required: the message text'), recipientBotId: coachedId('recipientBotId', id, 'Pass recipientBotId as the bot id from team_inspect (members).', 'message').optional().describe('Omit to message the task assignee; members send to their lead (the task owner)'),
+        message: aliasText('message', 'message').describe('Alias of body'), to: coachedId('recipientBotId', id, 'Pass recipientBotId as the bot id from team_inspect (members).', 'message').optional().describe('Alias of recipientBotId'),
     }, ['requestId', 'taskId', 'body']);
     action('submit', 'Submit evidence for your current attempt and goal version. The owner still has to accept it.', {
         taskId, attemptId: fixedId('attemptId'), goalVersion, result: aliasText('result', 'submit').describe('Required: your evidence (what you did, PR / head SHA, verification)'), summary: aliasText('summary', 'submit').describe('Alias of result'),
     }, ['requestId', 'taskId', 'attemptId', 'goalVersion', 'result']);
     const current = { attemptId: fixedId('attemptId'), goalVersion };
-    action('accept', 'Accept a task you own after checking its evidence. Resource cleanup is tracked separately.', { taskId, ...current });
+    const acceptVersionFix = `${TEAM_FIELD_FIXES.goalVersion} Example: team_accept ${TEAM_CALL_EXAMPLES.accept}`;
+    action('accept', 'Accept a task you own after checking its evidence. Resource cleanup is tracked separately.', {
+        requestId: coachedId('requestId', requestId, TEAM_FIELD_FIXES.requestId, 'accept'),
+        taskId: coachedId('taskId', taskId, TEAM_FIELD_FIXES.taskId, 'accept'),
+        attemptId: coachedId('attemptId', current.attemptId, TEAM_FIELD_FIXES.attemptId, 'accept'),
+        goalVersion: z.number({ error: acceptVersionFix }).int(acceptVersionFix).positive(acceptVersionFix),
+    });
     action('return', 'Return your task for further work with a concrete reason.', { taskId, reason: fixedText('reason'), ...current });
     action('cancel', 'Cancel an owned task and its dependent work. Cleanup may remain pending.', { taskId, reason: fixedText('reason'), ...current });
     action('handoff', 'Move an owned task to another bot; prior execution authority is superseded.', { taskId, assigneeBotId: fixedId('assigneeBotId'), ...current });
     register('team_schedule_create', 'Create a persistent one-time or fixed-interval reminder for your own root bot. Delivery wakes the bound session; it does not prove task completion. Use epoch milliseconds, and inspect before retrying.', { requestId, name: id, botId: id, body: text, runAt: z.number().int().nonnegative(), intervalMs: z.number().int().min(60_000).optional() }, async ({ requestId: key, ...args }) => teamActionReceipt(await client.action({ type: 'schedule-create', ...args }, key)));
     for (const operation of ['pause', 'resume', 'cancel'] as const) {
-        register(`team_schedule_${operation}`, `${operation} your root bot’s schedule using its current version from team_inspect. An already in-flight message may still arrive.`, { requestId, scheduleId: id, version: z.number().int().positive() }, async ({ requestId: key, ...args }) => teamActionReceipt(await client.action({ type: `schedule-${operation}`, ...args }, key)));
+        const example = `Example: team_schedule_${operation} {"requestId":"schedule-${operation}-1","scheduleId":"<schedule id>","version":1}`;
+        const versionFix = `Pass "version" as the current number from team_inspect {"full":true} (team.schedules[].version for the matching schedule). ${example}`;
+        const scheduleFix = `Pass "scheduleId" from team_inspect {"full":true} (team.schedules[].id). ${example}`;
+        const requestFix = `${TEAM_FIELD_FIXES.requestId} ${example}`;
+        register(`team_schedule_${operation}`, `${operation} your root bot’s schedule using its current version from team_inspect. An already in-flight message may still arrive.`, {
+            requestId: z.string({ error: requestFix }).min(1, requestFix).max(128, requestFix).describe(requestId.description!),
+            scheduleId: z.string({ error: scheduleFix }).min(1, scheduleFix).max(128, scheduleFix),
+            version: z.number({ error: versionFix }).int(versionFix).positive(versionFix),
+        }, async ({ requestId: key, ...args }) => teamActionReceipt(await client.action({ type: `schedule-${operation}`, ...args }, key)));
     }
 }

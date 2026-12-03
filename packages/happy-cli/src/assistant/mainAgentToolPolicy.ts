@@ -1,3 +1,7 @@
+import { projectNoteTitle } from '@/projects/noteArgs'
+import { normalizeSessionMessageArgs } from '@/sessions/peerToolArgs'
+import { canonicalTeamMessageArgs } from '@/teams/messageArgs'
+
 /**
  * B-924b: every MCP tool on the main agent's surface, in one of three classes —
  * what it may do in a turn the owner did not type (an automation, `very-happy
@@ -155,6 +159,17 @@ export const MAIN_AGENT_ASK_ACTIONS: Readonly<Partial<Record<MainAgentToolName, 
     session_restart: '重启会话', handoff_send: '把工作交接给别的会话', request_idle_restart: '重启自己',
     team_cancel: '取消团队任务', team_handoff: '转交团队任务',
 }
+/** The gate and its policy hooks must inspect the same arguments as the receiving tool. */
+export function canonicalMainAgentToolArgs(name: string, args: Record<string, unknown>): Record<string, unknown> {
+    if (name === 'session_message') return normalizeSessionMessageArgs(args)
+    if (name === 'team_message') return canonicalTeamMessageArgs(args)
+    if (name === 'project_note') {
+        const { title, ...rest } = args
+        return { ...rest, title: projectNoteTitle({ title, body: rest.body }, true) }
+    }
+    return args
+}
+
 /** B-924d (QA-T P3-2): project_note names its kind — a finding or a hand-off is not a decision. */
 const PROJECT_NOTE_ACTIONS: Readonly<Record<string, string>> = { decision: '写项目决定', finding: '记一条项目发现', handoff: '写项目交接' }
 export function mainAgentAskAction(name: string, args?: Record<string, unknown>): string {

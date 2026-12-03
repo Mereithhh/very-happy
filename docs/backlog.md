@@ -24,6 +24,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1026 | **MCP 工具接受常见参数别名并给出可直接照用的报错**，主 agent 守卫按规范参数检查，项目记录可从正文首行取标题 | ux | 用户确认 12-03 | doing | CLI 0.2.244，更新说明 `dec03f` |
 | B-1022 | **手动改过的会话名不再被 agent 自动改名覆盖**：Web 手动改名写 `metadata.summary.source='user'`，CLI 唯一标题入口 `applyAgentTitle` 遇锁不写（冲突重放也保留），`change_title` 返回「用户手动设的标题，保留」；清空标题即解锁。spec `specs/2026-12-manual-title-lock.md` | feature | C-224 用户反馈 12-03 | doing | 需 CLI 0.2.243；旧 wrapper/旧 Web 标签页会丢锁（见 spec 兼容矩阵） |
 | B-1021 | **侧栏「升级旧版会话…」+「移到项目…」整批选中**：旧版行菜单打开跨机器批量对话框（复用 B-894 规则：空闲预选、忙/团队不选、daemon `ifIdle`），一个按钮重启；移到项目弹窗加「全选」「选中 #标签」 | feature | C-224 用户反馈 12-03 | doing | Web only；子会话项目继承本已存在（`very-happy spawn` lineage），父会话不在项目时无可继承 |
 | B-1020 | **修复原生 pi RPC 自动更新/恢复报 `Invalid --resume session id`**：`sanitizeAgentSessionId` 放行原生 `pi --mode rpc` 写入的安全绝对 `.jsonl` 会话路径；`daemon/resumePrecheck` 停旧进程前先复用同一校验函数，杜绝不可恢复 ID 误杀活会话；补端到端契约单测 | bug | 用户反馈 12-03 | done | CLI 0.2.242 + Web 更新说明 `dec03c` |

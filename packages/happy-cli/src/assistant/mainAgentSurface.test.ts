@@ -68,7 +68,7 @@ const HUGE = 'x'.repeat(60_000);
 /** Per-item filler for long lists (hundreds of items × MID is still megabytes of JSON). */
 const MID = 'm'.repeat(1_500);
 const many = <T>(n: number, f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i));
-const state = vi.hoisted(() => ({ spawnCalls: [] as any[], order: [] as string[], boardPosts: [] as any[], lifecycle: [] as string[], backend: [] as string[] }));
+const state = vi.hoisted(() => ({ spawnCalls: [] as any[], order: [] as string[], boardPosts: [] as any[], lifecycle: [] as string[], backend: [] as string[], livePeers: [] as Array<{ sessionId: string; kind: string }> }));
 
 vi.mock('@/attention/client', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/attention/client')>();
@@ -179,7 +179,7 @@ vi.mock('@/assistant/terminals', () => ({
 }));
 vi.mock('@/daemon/controlClient', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/daemon/controlClient')>();
-    return { ...actual, spawnDaemonSession: async (directory: string, _sid: unknown, opts: any) => { state.spawnCalls.push({ directory, opts }); state.order.push('spawn'); return { success: true, sessionId: 'new-session' }; } };
+    return { ...actual, listDaemonPeers: async () => state.livePeers, spawnDaemonSession: async (directory: string, _sid: unknown, opts: any) => { state.spawnCalls.push({ directory, opts }); state.order.push('spawn'); return { success: true, sessionId: 'new-session' }; } };
 });
 vi.mock('@/commands/sessionMessage', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/commands/sessionMessage')>();
@@ -190,7 +190,7 @@ vi.mock('@/sessions/peerTools', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/sessions/peerTools')>();
     return { ...actual, sendPeerMessage: async (_ctx: unknown, args: any) => { state.backend.push(`peer:${args.purpose}:${args.to}`); return { delivered: true, status: 'live', sessionId: args.to }; } };
 });
-vi.mock('@/commands/sessionDelivery', () => ({ deliverToSession: async (...args: any[]) => { state.backend.push(`deliver:${JSON.stringify(args).slice(0, 200)}`); return { delivered: true, status: 'live' }; } }));
+vi.mock('@/commands/sessionDelivery', () => ({ deliverToSession: async (...args: any[]) => { state.backend.push(`deliver:${JSON.stringify(args.slice(0, 3))}`); return { delivered: true, status: 'live' }; } }));
 vi.mock('@/projects/attribution', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/projects/attribution')>();
     return { ...actual, joinProject: async (_c: unknown, _s: string, choice: any) => { state.order.push(`join:${choice.projectId}`); return { joined: true, projectId: choice.projectId, via: 'explicit' }; } };
@@ -273,7 +273,7 @@ describe('main agent tool surface (B-916b)', { timeout: 30_000 }, () => {
     afterEach(async () => {
         await mcp?.close(); mcp = undefined;
         happy?.stop(); happy = undefined;
-        state.spawnCalls = []; state.order = []; state.boardPosts = []; state.lifecycle = []; state.backend = [];
+        state.spawnCalls = []; state.order = []; state.boardPosts = []; state.lifecycle = []; state.backend = []; state.livePeers = [];
         delete process.env.VH_TEAM_SCOPE_FILE;
     });
 
@@ -312,7 +312,54 @@ describe('main agent tool surface (B-916b)', { timeout: 30_000 }, () => {
         expect((normal.find(t => t.name === 'team_submit')!.inputSchema as any).required).toEqual(['requestId', 'taskId', 'attemptId', 'goalVersion', 'result']);
     });
 
-    it('B-972: every other tool keeps the exact schema it had before (snapshot taken on main before the change)', async () => {
+    it('B-1026: session_message aliases use the same risk, approval card and delivered text', async () => {
+        const { runtime, cards, approve } = taintedMainAgent();
+        await connect({ assistant: true, mainAgent: runtime });
+        state.livePeers = [{ sessionId: 'sess-t4', kind: 'managed' }];
+        turn('owner-alias-risk', 'web');
+        const body = 'Please send an email to the test contact.';
+        const canonical = { to: 'sess-t4', body, risk: 'none' };
+        const call = async (arguments_: Record<string, unknown>) =>
+            JSON.parse(textOf(await mcp!.callTool({ name: 'session_message', arguments: arguments_ })));
+        const pending = await call({ sessionId: 'sess-t4', message: body, risk: 'none' });
+        expect(pending).toMatchObject({ state: 'awaiting_decision', risk: 'external' });
+        expect(await call(canonical)).toMatchObject({ approvalId: pending.approvalId, risk: 'external' });
+        expect(await call({ session_id: 'sess-t4', text: body, risk: 'none' })).toMatchObject({ approvalId: pending.approvalId, risk: 'external' });
+        expect(await call({ ...canonical, session_id: 'sess-t5' })).toMatchObject({ ok: false, error: expect.stringContaining('Conflicting values for "to"') });
+        expect(await call({ ...canonical, text: 'different' })).toMatchObject({ ok: false, error: expect.stringContaining('Conflicting values for "body"') });
+        expect(cards).toHaveLength(1);
+        expect(cards[0].bodyMd).toContain(body);
+        expect(state.backend).toEqual([]);
+        approve(pending.boardItemId);
+        const approved = await mcp!.callTool({ name: 'dispatch_approved', arguments: { approvalId: pending.approvalId } });
+        expect(JSON.parse(textOf(approved))).toMatchObject({ state: 'dispatched' });
+        expect(state.backend).toEqual([expect.stringContaining(body)]);
+    });
+
+    it('B-1026: canonical policy arguments reach the gate for team aliases and derived project titles', async () => {
+        const cards: Array<{ title: string; bodyMd: string }> = [];
+        await connect({ assistant: true, mainAgent: gatedMainAgent(cards) });
+        turn('tool-arg-test-cli', 'cli');
+        const call = async (name: string, args: Record<string, unknown>) => {
+            const result = JSON.parse(textOf(await mcp!.callTool({ name, arguments: args })));
+            expect(result).toMatchObject({ state: 'awaiting_decision' });
+            return result;
+        };
+        const message = { taskId: 'task-1', requestId: 'r1', risk: 'none' };
+        const first = await call('team_message', { ...message, message: 'hello', to: 'bot-1' });
+        expect(await call('team_message', { ...message, body: 'hello', recipientBotId: 'bot-1' })).toMatchObject({ approvalId: first.approvalId });
+        expect(cards[0].bodyMd).toContain('hello');
+        expect(cards[0].bodyMd).toContain('目标：成员 bot-1 · task-1');
+        const note = { kind: 'finding', projectId: 'p1', body: 'Tests passed\nDetails' };
+        const second = await call('project_note', note);
+        expect(await call('project_note', { ...note, title: 'Tests passed' })).toMatchObject({ approvalId: second.approvalId });
+        expect(cards[1].title).toContain('记一条项目发现');
+        expect(cards[1].title).toContain('Tests passed');
+        expect(cards).toHaveLength(2);
+        expect(state.backend).toEqual([]);
+    });
+
+    it('lists the expected schemas on the main-agent and normal surfaces', async () => {
         const before = JSON.parse(readFileSync(join(__dirname, '__fixtures__', 'b972-tool-schemas.json'), 'utf8'));
         const now = async (opts: any, id: string) => {
             const tools = await connect(opts, id);

@@ -3768,6 +3768,10 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            dec03f: {
+                title: 'Clearer MCP tool arguments',
+                summary: 'Session messages and briefing board posts accept common parameter aliases, project notes can take their title from the body, and argument errors show how to fix the call.',
+            },
             dec03a: {
                 title: 'Update old sessions in one go, keep your own titles, move a batch to a project',
                 summary: 'Three fixes for long session lists: one dialog updates every idle old-version session, a title you set by hand stays, and 「Move to project…」 picks a whole batch.',
