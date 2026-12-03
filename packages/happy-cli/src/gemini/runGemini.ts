@@ -10,7 +10,9 @@ import { COMPACT_UNSUPPORTED_NOTICE, compactCommandText } from '@/parsers/specia
 import { render } from 'ink';
 import React from 'react';
 import { randomUUID } from 'node:crypto';
-import { PROJECT_SESSION_CAPABILITY } from '@slopus/happy-wire';
+import { AGENT_PROFILE_SESSION_CAPABILITY, PROJECT_SESSION_CAPABILITY } from '@slopus/happy-wire';
+import { loadGeminiWrapperAccount, MACHINE_GEMINI_ACCOUNT, type GeminiWrapperAccount } from '@/agentProfiles/geminiAccount';
+import { SPAWN_ACCOUNT_ENV } from '@/agentProfiles/store';
 import { createProjectInjector } from '@/projects/injector';
 import { sharedProjectsClient } from '@/projects/client';
 import os from 'node:os';
@@ -66,6 +68,8 @@ import { settleCodexSession } from '@/codex/codexTermination';
 export async function runGemini(opts: {
   credentials: Credentials;
   startedBy?: 'daemon' | 'terminal';
+  model?: string;
+  permissionMode?: string;
 }): Promise<void> {
   //
   // Define session
@@ -137,7 +141,7 @@ export async function runGemini(opts: {
     machineId,
     startedBy: opts.startedBy,
     sandbox: sandboxConfig,
-    capabilities: [PROJECT_SESSION_CAPABILITY],
+    capabilities: [PROJECT_SESSION_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY],
   });
   const response = await api.getOrCreateSession({ tag: sessionTag, metadata, state });
 
@@ -226,13 +230,43 @@ export async function runGemini(opts: {
   const conversationHistory = new ConversationHistory({ maxMessages: 20, maxCharacters: 50000 });
 
   // Track current overrides to apply per message
-  let currentPermissionMode: PermissionMode | undefined = undefined;
-  let currentModel: string | undefined = undefined;
+  const validInitialModes: PermissionMode[] = ['default', 'read-only', 'safe-yolo', 'yolo'];
+  let currentPermissionMode: PermissionMode | undefined = opts.permissionMode && validInitialModes.includes(opts.permissionMode as PermissionMode)
+    ? opts.permissionMode as PermissionMode
+    : undefined;
+  let currentModel: string | undefined = opts.model;
+
+  // Per-session `gemini-api` account binding (key + optional custom Base URL).
+  // Unbound = machine login; unusable bound account refuses turns (Owner Q3).
+  const spawnAccountId = process.env[SPAWN_ACCOUNT_ENV] || undefined;
+  delete process.env[SPAWN_ACCOUNT_ENV];
+  let geminiAccount: GeminiWrapperAccount = MACHINE_GEMINI_ACCOUNT;
+  try {
+    geminiAccount = loadGeminiWrapperAccount(configuration.happyHomeDir, session.sessionId, spawnAccountId, 'gemini');
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    geminiAccount = spawnAccountId
+      ? { profile: { id: spawnAccountId, label: spawnAccountId, kind: 'gemini-api', status: 'unavailable', reason: 'error' }, childEnv: {}, unavailable: true, notices: [`Account "${spawnAccountId}" could not be loaded: ${reason}`] }
+      : MACHINE_GEMINI_ACCOUNT;
+  }
+  const accountProfile = geminiAccount.profile;
+  session.updateMetadata((current) => ({ ...current, agentProfile: accountProfile }));
+  for (const notice of geminiAccount.notices) {
+    session.sendSessionEvent({ type: 'message', message: notice, kind: geminiAccount.unavailable ? 'agent-profile-unavailable' : 'agent-profile-warning' });
+  }
+  if (!currentModel && geminiAccount.defaultModel) {
+    currentModel = geminiAccount.defaultModel;
+  }
 
   session.onUserMessage((message) => {
     // Owner 10-30: Gemini has no /compact; Very Happy says so instead of the model.
     if (compactCommandText(message.content.text ?? '') !== null) {
       session.sendSessionEvent({ type: 'message', message: COMPACT_UNSUPPORTED_NOTICE });
+      return;
+    }
+    if (geminiAccount.unavailable && geminiAccount.profile) {
+      if (message.localKey) session.sendQueueCancelReason([message.localKey], 'failed');
+      session.sendSessionEvent({ type: 'message', message: geminiAccount.notices[0] ?? `Account "${geminiAccount.profile.label}" is unavailable.`, kind: 'agent-profile-unavailable' });
       return;
     }
     // Resolve permission mode (validate) - same as Codex
@@ -495,7 +529,7 @@ export async function runGemini(opts: {
     // We use a function component that reads displayedModel on each render
     const DisplayComponent = () => {
       // Read displayedModel from closure - it will have latest value on each render
-      const currentModelValue = displayedModel || 'gemini-2.5-pro';
+      const currentModelValue = displayedModel || DEFAULT_GEMINI_MODEL;
       // Don't log on every render to avoid spam - only log when model changes
       return React.createElement(GeminiDisplay, {
         messageBuffer,
@@ -515,7 +549,7 @@ export async function runGemini(opts: {
     });
     
     // Send initial model to UI so it displays correctly from start
-    const initialModelName = displayedModel || 'gemini-2.5-pro';
+    const initialModelName = displayedModel || DEFAULT_GEMINI_MODEL;
     logger.debug(`[gemini] Sending initial model to UI: ${initialModelName}`);
     messageBuffer.addMessage(`[MODEL:${initialModelName}]`, 'system');
   }
@@ -986,13 +1020,15 @@ export async function runGemini(opts: {
           acpSessionId = null;
 
           // Create new backend with new model
-          const modelToUse = message.mode?.model === undefined ? undefined : (message.mode.model || null);
+          const modelToUse = message.mode?.model === undefined ? (geminiAccount.defaultModel ?? undefined) : (message.mode.model || null);
           const backendResult = createGeminiBackend({
             cwd: process.cwd(),
             mcpServers,
             permissionHandler,
-            cloudToken,
+            cloudToken: geminiAccount.profile ? undefined : cloudToken,
             currentUserEmail,
+            accountEnv: geminiAccount.childEnv,
+            authMethodId: geminiAccount.authMethodId,
             // Pass model from message - if undefined, will use local config/env/default
             // If explicitly null, will skip local config and use env/default
             model: modelToUse,
@@ -1030,13 +1066,15 @@ export async function runGemini(opts: {
         if (first || !wasSessionCreated) {
           // First message or session not created yet - create backend and start session
           if (!geminiBackend) {
-            const modelToUse = message.mode?.model === undefined ? undefined : (message.mode.model || null);
+            const modelToUse = message.mode?.model === undefined ? (geminiAccount.defaultModel ?? undefined) : (message.mode.model || null);
             const backendResult = createGeminiBackend({
               cwd: process.cwd(),
               mcpServers,
               permissionHandler,
-              cloudToken,
+              cloudToken: geminiAccount.profile ? undefined : cloudToken,
               currentUserEmail,
+              accountEnv: geminiAccount.childEnv,
+              authMethodId: geminiAccount.authMethodId,
               // Pass model from message - if undefined, will use local config/env/default
               // If explicitly null, will skip local config and use env/default
               model: modelToUse,
@@ -1068,7 +1106,7 @@ export async function runGemini(opts: {
             currentModeHash = message.hash;
             
             // Model info is already shown in status bar via updateDisplayedModel
-            logger.debug(`[gemini] Displaying model in UI: ${displayedModel || 'gemini-2.5-pro'}, displayedModel: ${displayedModel}`);
+            logger.debug(`[gemini] Displaying model in UI: ${displayedModel || DEFAULT_GEMINI_MODEL}, displayedModel: ${displayedModel}`);
           }
         }
         
@@ -1170,7 +1208,7 @@ export async function runGemini(opts: {
         } else {
           // B-630: one line per failed turn, as a service event (not the assistant
           // speaking), classified in utils/turnFailure.ts; one `turn_aborted`.
-          const failure = describeGeminiFailure(error, { model: displayedModel || 'gemini-2.5-pro' });
+          const failure = describeGeminiFailure(error, { model: displayedModel || DEFAULT_GEMINI_MODEL });
           if (failure.kind === 'exited' && error instanceof Error) {
             backendGone = error;
           } else if (restartAfterExit && !acpSessionId && error instanceof Error) {

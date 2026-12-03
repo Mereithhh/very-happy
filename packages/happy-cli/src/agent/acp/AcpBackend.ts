@@ -250,6 +250,9 @@ export interface AcpBackendOptions {
   /** Optional callback to check if prompt has change_title instruction */
   hasChangeTitleInstruction?: (prompt: string) => boolean;
 
+  /** Optional ACP authenticate methodId (e.g. 'gemini-api-key' for agy custom API accounts) */
+  authMethodId?: string;
+
   /** Log raw session updates to console */
   verbose?: boolean;
 }
@@ -783,12 +786,12 @@ export class AcpBackend implements AgentBackend {
               
               if (result.decision === 'approved' || result.decision === 'approved_for_session') {
                 // Find the appropriate optionId from the request options
-                // Look for 'proceed_once' or 'proceed_always' in options
-                const proceedOnceOption = options.find((opt: any) => 
-                  opt.optionId === 'proceed_once' || opt.name?.toLowerCase().includes('once')
+                // Support both Gemini legacy optionIds (`proceed_once`/`proceed_always`) and standard ACP kinds (`allow_once`/`allow_always`).
+                const proceedOnceOption = options.find((opt: any) =>
+                  opt.optionId === 'proceed_once' || opt.kind === 'allow_once' || opt.name?.toLowerCase().includes('once')
                 );
-                const proceedAlwaysOption = options.find((opt: any) => 
-                  opt.optionId === 'proceed_always' || opt.name?.toLowerCase().includes('always')
+                const proceedAlwaysOption = options.find((opt: any) =>
+                  opt.optionId === 'proceed_always' || opt.kind === 'allow_always' || opt.name?.toLowerCase().includes('always')
                 );
                 
                 if (result.decision === 'approved_for_session' && proceedAlwaysOption) {
@@ -809,9 +812,9 @@ export class AcpBackend implements AgentBackend {
                   callId: permissionId,
                 });
               } else {
-                // Denied or aborted - find cancel option
-                const cancelOption = options.find((opt: any) => 
-                  opt.optionId === 'cancel' || opt.name?.toLowerCase().includes('cancel')
+                // Denied or aborted - find cancel/reject option
+                const cancelOption = options.find((opt: any) =>
+                  opt.optionId === 'cancel' || opt.kind === 'reject_once' || opt.kind === 'reject_always' || opt.name?.toLowerCase().includes('cancel') || opt.name?.toLowerCase().includes('reject')
                 );
                 if (cancelOption) {
                   optionId = cancelOption.optionId || 'cancel';
@@ -916,6 +919,23 @@ export class AcpBackend implements AgentBackend {
         logAcpBackendMuted(
           `Incoming initialize response from ${this.options.agentName}: ${summarizeSessionMetadataPayload(initializeResponse)}`,
         );
+      }
+
+      // Per-session ACP authentication (e.g. `agy acp` with `gemini-api-key` for custom API accounts).
+      if (this.options.authMethodId) {
+        const advertised = Array.isArray(initializeResponse.authMethods)
+          ? initializeResponse.authMethods.map((m) => m.id)
+          : null;
+        if (!advertised || advertised.length === 0 || advertised.includes(this.options.authMethodId)) {
+          logger.debug(`[AcpBackend] Authenticating with methodId=${this.options.authMethodId}...`);
+          await Promise.race([
+            startupFailurePromise,
+            this.connection!.authenticate({ methodId: this.options.authMethodId }),
+          ]);
+          logger.debug(`[AcpBackend] Authenticate completed`);
+        } else {
+          logger.debug(`[AcpBackend] Skipping authenticate(${this.options.authMethodId}); advertised authMethods=[${advertised.join(', ')}]`);
+        }
       }
 
       // Create a new session with retry

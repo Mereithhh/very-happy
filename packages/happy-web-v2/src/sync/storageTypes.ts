@@ -80,6 +80,8 @@ export const MetadataSchema = z.object({
     codexResumeCrash: z.object({ threadId: z.string(), count: z.number(), at: z.number() }).passthrough().optional().catch(undefined),
     piSessionId: z.string().optional(), // B-633: pi session id (resume reopens it via pi-acp session/load)
     dshSessionId: z.string().optional(), // B-952: DeepSeek Harness session id (resume reopens it via ACP session/resume)
+    agySessionId: z.string().optional(), // Antigravity CLI session id (resume reopens it via ACP session/load or session/resume)
+    geminiSessionId: z.string().optional(), // Gemini CLI session id (resume reopens it via ACP session/load)
     tools: z.array(z.string()).optional(),
     slashCommands: z.array(z.string()).optional(),
     mcpServers: z.array(z.object({ name: z.string(), status: z.string() })).optional(),
@@ -411,6 +413,7 @@ export const MachineMetadataSchema = z.object({
         openclaw: z.boolean(),
         pi: z.boolean().optional(), // absent on daemons that predate the pi runner
         dsh: z.boolean().optional(), // B-952: absent on daemons that predate the dsh runner
+        agy: z.boolean().optional(), // absent on daemons that predate the agy runner
         dshNode: z.string().nullable().optional(), // B-952: `node --version` on the daemon's PATH, only when dsh is installed
         dshPath: z.string().optional(), // B-956: the dir dsh was found in, when it is outside the daemon's PATH
         binSearch: z.literal(1).optional(), // B-956: the daemon also searched the login shell PATH and nvm/fnm/volta/mise/asdf dirs

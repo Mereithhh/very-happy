@@ -24,6 +24,11 @@ export interface CLIAvailability {
    * spawn dsh at all; the Web treats absence as unavailable, like pi.
    */
   dsh: boolean;
+  /**
+   * Antigravity CLI (`agy`) is available on PATH (or resolved via agentBinResolver).
+   * Absent on older daemons; the Web treats absence as unavailable, like pi and dsh.
+   */
+  agy?: boolean;
   /** B-952: `node --version` on PATH, reported only when `dsh` is installed (null: no node answered), so the Web can say why dsh is off. */
   dshNode?: string | null;
   /** B-956: the dir `dsh` was found in, reported with `dshNode` when it is outside the daemon's PATH. */
@@ -60,6 +65,7 @@ export function withResolvedAgentBins(base: CLIAvailability, resolved: ResolvedA
     ...base,
     pi: base.pi || resolved.pi !== null,
     gemini: base.gemini || resolved.gemini !== null,
+    agy: base.agy === true || (resolved.agy !== undefined && resolved.agy !== null),
     binSearch: 1,
   };
   delete next.dshNode;
@@ -129,8 +135,9 @@ function detectPosix(): CLIAvailability {
   const pi = resolvePiBackendMode() === 'rpc'
     ? commandExists('pi')
     : (commandExists('pi') && commandExists('pi-acp'));
+  const agy = commandExists('agy');
 
-  return { claude, codex, gemini, openclaw, pi, ...detectDsh(commandExists), detectedAt: Date.now() };
+  return { claude, codex, gemini, openclaw, pi, agy, ...detectDsh(commandExists), detectedAt: Date.now() };
 }
 
 function detectWindows(): CLIAvailability {
@@ -148,6 +155,7 @@ function detectWindows(): CLIAvailability {
   const pi = resolvePiBackendMode() === 'rpc'
     ? checkCommand('pi')
     : (checkCommand('pi') && checkCommand('pi-acp'));
+  const agy = checkCommand('agy');
 
-  return { claude, codex, gemini, openclaw, pi, ...detectDsh(checkCommand), detectedAt: Date.now() };
+  return { claude, codex, gemini, openclaw, pi, agy, ...detectDsh(checkCommand), detectedAt: Date.now() };
 }

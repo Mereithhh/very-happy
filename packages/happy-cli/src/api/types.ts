@@ -180,6 +180,7 @@ export const MachineMetadataSchema = z.object({
     openclaw: z.boolean(),
     pi: z.boolean().optional(), // absent on daemons that predate the pi runner
     dsh: z.boolean().optional(), // B-952: absent on daemons that predate the dsh runner
+    agy: z.boolean().optional(), // absent on daemons that predate the agy runner
     dshNode: z.string().nullable().optional(), // B-952: `node --version` on the daemon's PATH when dsh is installed
     detectedAt: z.number(),
   }).optional(),
@@ -813,6 +814,8 @@ export type Metadata = {
   codexResumeCrash?: { threadId: string, count: number, at: number, signal?: string | null, code?: number | null },
   piSessionId?: string, // B-633: pi session id (pi-acp `session/load` reopens it)
   dshSessionId?: string, // B-952: DeepSeek Harness session id (`session/resume` reopens it, no replay)
+  agySessionId?: string, // Antigravity CLI session id (ACP `session/load` or `session/resume`)
+  geminiSessionId?: string, // Gemini CLI session id (ACP `session/load`)
   tools?: string[],
   slashCommands?: string[],
   mcpServers?: Array<{ name: string; status: string }>,

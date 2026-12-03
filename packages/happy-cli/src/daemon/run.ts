@@ -607,7 +607,7 @@ export async function startDaemon(): Promise<void> {
       // all three spawn paths (assistant re-attach, tmux, plain) agree; an
       // invalid value is ignored (spawn proceeds without the flag) — old webs
       // never send the field, so behavior is unchanged for them.
-      const spawnModel = options.agent === 'pi' ? sanitizeSpawnModel(options.model) : null;
+      const spawnModel = (options.agent === 'pi' || options.agent === 'gemini' || options.agent === 'agy') ? sanitizeSpawnModel(options.model) : null;
       const spawnPermissionMode = sanitizeSpawnPermissionMode(options.permissionMode);
       if (options.permissionMode !== undefined && spawnPermissionMode === null) {
         logger.warn('[DAEMON RUN] Ignoring invalid permissionMode in spawn request');
@@ -880,7 +880,11 @@ export async function startDaemon(): Promise<void> {
         delete extraEnv[SPAWN_ACCOUNT_ENV];
         // B-850b: Codex sessions too (ChatGPT overlay / API provider).
         // B-952: DeepSeek Harness sessions too (dsh-api: the key reaches the dsh child only).
-        const accountAgent = (options.agent ?? 'claude') === 'claude' ? 'claude' : options.agent === 'codex' ? 'codex' : options.agent === 'dsh' ? 'dsh' : null;
+        // Gemini CLI & Antigravity CLI custom API accounts too (`gemini-api` / `agy-api`).
+        const resolvedAgent = options.agent ?? 'claude';
+        const accountAgent = (resolvedAgent === 'claude' || resolvedAgent === 'codex' || resolvedAgent === 'dsh' || resolvedAgent === 'gemini' || resolvedAgent === 'agy')
+          ? resolvedAgent
+          : null;
         if (accountAgent && accountServiceRef) {
           try {
             // B-850d: a fork continues on its parent's account (transcript and
@@ -1107,6 +1111,10 @@ export async function startDaemon(): Promise<void> {
             case 'dsh':
               // B-952: `very-happy dsh` = the generic ACP runner on `dsh --profile acp`
               agentCommand = 'dsh';
+              break;
+            case 'agy':
+              // Antigravity CLI over ACP (`agy acp --process-per-session`)
+              agentCommand = 'agy';
               break;
             default:
               return {
@@ -2922,7 +2930,7 @@ export async function startDaemon(): Promise<void> {
       ...(accountServiceRef ? {
         accounts: {
           sessionAccount: (id: string) => accountServiceRef!.sessionAccount(id),
-          resolve: (agent: 'claude' | 'codex' | 'dsh', requested: string | null | undefined) => accountServiceRef!.resolveSpawnAccount(agent, requested),
+          resolve: (agent: 'claude' | 'codex' | 'dsh' | 'gemini' | 'agy', requested: string | null | undefined) => accountServiceRef!.resolveSpawnAccount(agent, requested),
           rebind: async (sessionId: string, accountId: string | null) => {
             const result = await accountServiceRef!.bind({ sessionId, accountId });
             if (result.restart === 'failed') throw new Error(result.error ?? 'restart failed');

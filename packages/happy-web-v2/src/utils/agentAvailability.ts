@@ -1,6 +1,6 @@
 import type { MachineMetadata } from '@/sync/storageTypes';
 
-export const SESSION_AGENTS = ['claude', 'codex', 'gemini', 'openclaw', 'pi', 'dsh'] as const;
+export const SESSION_AGENTS = ['claude', 'codex', 'gemini', 'agy', 'openclaw', 'pi', 'dsh'] as const;
 export type SessionAgent = (typeof SESSION_AGENTS)[number];
 
 export type AgentAvailability = {
@@ -32,8 +32,8 @@ export function resolveAgentAvailability(
     if (agent === 'claude') {
         return { available: true, bundled: true, externallyDetected };
     }
-    // B-952: dsh shipped with its field too — absence means a daemon that cannot spawn it.
-    if (agent === 'pi' || agent === 'dsh') {
+    // B-952: dsh and agy shipped with their fields too — absence means a daemon that cannot spawn them.
+    if (agent === 'pi' || agent === 'dsh' || agent === 'agy') {
         return { available: externallyDetected === true, bundled: false, externallyDetected };
     }
     return {
@@ -53,7 +53,7 @@ export function isAgentOffered(
     metadata: MachineMetadata | null | undefined,
     agent: SessionAgent,
 ): boolean {
-    if (agent !== 'pi' && agent !== 'dsh') return true;
+    if (agent !== 'pi' && agent !== 'dsh' && agent !== 'agy') return true;
     return metadata?.cliAvailability?.[agent] !== undefined;
 }
 
@@ -93,6 +93,7 @@ export function agentSetupInstruction(agent: Exclude<SessionAgent, 'claude'>, me
         }
         case 'codex': return { kind: 'command', command: 'npm install -g @openai/codex' };
         case 'gemini': return { kind: 'command', command: 'npm install -g @google/gemini-cli' };
+        case 'agy': return { kind: 'command', command: 'curl -fsSL https://antigravity.google/install.sh | sh' };
         case 'openclaw': return { kind: 'gateway' };
         // pi itself plus the ACP adapter very-happy drives it through.
         case 'pi': return { kind: 'command', command: 'npm install -g @earendil-works/pi-coding-agent pi-acp@0.0.33' };
@@ -108,7 +109,7 @@ export function agentSearchedBeyondPath(
     agent: Exclude<SessionAgent, 'claude'>,
     metadata: MachineMetadata | null | undefined,
 ): boolean {
-    return (agent === 'dsh' || agent === 'pi' || agent === 'gemini') && metadata?.cliAvailability?.binSearch === 1;
+    return (agent === 'dsh' || agent === 'pi' || agent === 'gemini' || agent === 'agy') && metadata?.cliAvailability?.binSearch === 1;
 }
 
 /**

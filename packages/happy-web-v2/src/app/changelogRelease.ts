@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-04-agy-and-gemini-first-class',
+    date: '2026-12-04',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.245',
+    titleKey: 'changelog.releases.dec04.title',
+    summaryKey: 'changelog.releases.dec04.summary',
+    itemKeys: ['changelog.releases.dec04.agy', 'changelog.releases.dec04.gemini', 'changelog.releases.dec04.accounts'],
+  },
+  {
     id: '2026-12-03-multi-select-move',
     date: '2026-12-03',
     buildVersion: __APP_VERSION__,

@@ -37,19 +37,21 @@ export type AccountKey =
 /** `reason` (B-957): 'unreachable' = the account's own Base URL is wrong or cannot be reached (not the key). */
 export type AccountCheck = { status: string; at: number; detail?: string; reason?: string };
 
-export type AccountAgent = 'claude' | 'codex' | 'dsh';
-export type AccountKind = 'claude-subscription' | 'claude-api' | 'codex-chatgpt' | 'codex-provider' | 'dsh-api';
+export type AccountAgent = 'claude' | 'codex' | 'dsh' | 'gemini' | 'agy';
+export type AccountKind = 'claude-subscription' | 'claude-api' | 'codex-chatgpt' | 'codex-provider' | 'dsh-api' | 'gemini-api' | 'agy-api';
 const KIND_AGENT: Record<AccountKind, AccountAgent> = {
     'claude-subscription': 'claude',
     'claude-api': 'claude',
     'codex-chatgpt': 'codex',
     'codex-provider': 'codex',
     'dsh-api': 'dsh',
+    'gemini-api': 'gemini',
+    'agy-api': 'agy',
 };
 
 /** Kinds whose secret is a key (file / env / stored) sent to an HTTP endpoint. */
-export function isApiKind(kind: AccountKind): kind is 'claude-api' | 'codex-provider' | 'dsh-api' {
-    return kind === 'claude-api' || kind === 'codex-provider' || kind === 'dsh-api';
+export function isApiKind(kind: AccountKind): kind is 'claude-api' | 'codex-provider' | 'dsh-api' | 'gemini-api' | 'agy-api' {
+    return kind === 'claude-api' || kind === 'codex-provider' || kind === 'dsh-api' || kind === 'gemini-api' || kind === 'agy-api';
 }
 
 export type ClaudeModelSlots = {
@@ -339,6 +341,8 @@ const KIND_ID_BASE: Record<AccountKind, string> = {
     'codex-chatgpt': 'chatgpt',
     'codex-provider': 'codex-api',
     'dsh-api': 'deepseek',
+    'gemini-api': 'gemini-api',
+    'agy-api': 'agy-api',
 };
 
 export function newAccountId(label: string, kind: AccountKind, taken: Iterable<string>): string {

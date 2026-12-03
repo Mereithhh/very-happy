@@ -20,7 +20,7 @@ export interface ResumePrecheckFs {
 }
 
 export function resumePrecheck(
-    metadata: Pick<Metadata, 'flavor' | 'path' | 'claudeSessionId' | 'codexThreadId' | 'piSessionId' | 'dshSessionId'>,
+    metadata: Pick<Metadata, 'flavor' | 'path' | 'claudeSessionId' | 'codexThreadId' | 'piSessionId' | 'dshSessionId' | 'agySessionId' | 'geminiSessionId'>,
     fs: ResumePrecheckFs,
 ): { ok: true } | { ok: false; reason: ResumePrecheckReason; detail: string } {
     const flavor = metadata.flavor ?? 'claude';
@@ -45,6 +45,20 @@ export function resumePrecheck(
             return { ok: false, reason: 'missing-cwd', detail: `working directory ${metadata.path ?? '(none)'} does not exist` };
         }
         if (!sanitizeAgentSessionId(metadata.dshSessionId)) return { ok: false, reason: 'no-backend-id', detail: 'session has no DeepSeek Harness session id' };
+        return { ok: true };
+    }
+    if (flavor === 'agy') {
+        if (!metadata.path || !fs.cwdExists(metadata.path)) {
+            return { ok: false, reason: 'missing-cwd', detail: `working directory ${metadata.path ?? '(none)'} does not exist` };
+        }
+        if (!sanitizeAgentSessionId(metadata.agySessionId)) return { ok: false, reason: 'no-backend-id', detail: 'session has no Antigravity session id' };
+        return { ok: true };
+    }
+    if (flavor === 'gemini') {
+        if (!metadata.path || !fs.cwdExists(metadata.path)) {
+            return { ok: false, reason: 'missing-cwd', detail: `working directory ${metadata.path ?? '(none)'} does not exist` };
+        }
+        if (!sanitizeAgentSessionId(metadata.geminiSessionId)) return { ok: false, reason: 'no-backend-id', detail: 'session has no Gemini session id' };
         return { ok: true };
     }
     if (flavor !== 'claude' && flavor !== 'codex') {

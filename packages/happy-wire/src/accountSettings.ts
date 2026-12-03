@@ -35,6 +35,8 @@ export const AgentDefaultOverridesSchema = z.object({
     pi: AgentDefaultOverrideSchema.optional(),
     // B-952: same rule — `.optional()` only.
     dsh: AgentDefaultOverrideSchema.optional(),
+    // Antigravity CLI: same rule — `.optional()` only (rule 1).
+    agy: AgentDefaultOverrideSchema.optional(),
 }).passthrough().default({});
 
 export type AgentDefaultOverride = z.infer<typeof AgentDefaultOverrideSchema>;

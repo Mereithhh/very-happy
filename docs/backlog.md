@@ -24,6 +24,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1029 | **Antigravity CLI（`agy`）与 Gemini CLI 一等公民支持**：新增 `agy` ACP runner（支持本机 Google 账号登录 + 自定义 `agy-api` 账号、活切权限模式、会话恢复 `agySessionId`、版本探测与 UI 入口）；Gemini CLI 升级到 `--acp` + Gemini 4 模型，支持 `gemini-api` 自定义 API 账号、流式输出、实时模型目录、`geminiSessionId` 恢复与默认模型设置 | feat | Owner 12-04 | done | wire + CLI 0.2.245 + Web；更新说明 `dec04` |
 | B-1028 | **项目内子分组（按用途归置子 agent 会话）**：评估与方案，见 `specs/2026-12-project-subgroups.md`；推荐先做「项目内按标签分组」（纯 Web、无数据模型改动），服务端子文件夹待 Owner 决定 | feature | C-224 用户反馈 12-03 | todo | 待 Owner 选方案 |
 | B-1027 | **多选像桌面文件列表 + 多选移到项目 + 批量升级并发**：侧栏多选 ⌘/Ctrl+点击开始、Shift 连选、⌘/Ctrl+A/「全选」；多选栏加「移到项目…」（上限 200，主 agent 两个动作仍 ≤20）；「移到项目…」列表 Shift 连选；「升级旧版会话…」并发 4 + 进度 | ux | C-224 用户反馈 12-03 | doing | Web only，更新说明 `dec03g` |
 | B-1023 | **Web 触屏下拉重连**：会话列表到顶后或从会话页头向下拉，过阈值松手后重连并补同步；在会话消息区滚到顶部仍加载更早历史 | feature | 用户拍板 12-03 | doing | L1，Web 产品改动，更新说明 `dec03d` |

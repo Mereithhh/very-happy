@@ -5,7 +5,7 @@
  * that communicates using the Agent Client Protocol (ACP).
  * 
  * Gemini CLI is a reference ACP implementation from Google that supports
- * the --experimental-acp flag for ACP mode.
+ * the --acp flag for ACP mode.
  */
 
 import { AcpBackend, type AcpBackendOptions, type AcpPermissionHandler } from '../acp/AcpBackend';
@@ -40,9 +40,15 @@ export interface GeminiBackendOptions extends AgentFactoryOptions {
   
   /** Model to use. If undefined, will use local config, env var, or default.
    *  If explicitly set to null, will use default (skip local config).
-   *  (defaults to GEMINI_MODEL env var or 'gemini-2.5-pro') */
+   *  (defaults to GEMINI_MODEL env var or DEFAULT_GEMINI_MODEL) */
   model?: string | null;
-  
+
+  /** Per-session `gemini-api` account env overrides (GEMINI_API_KEY, optional GOOGLE_GEMINI_BASE_URL). */
+  accountEnv?: Record<string, string>;
+
+  /** Optional ACP authenticate methodId (e.g. 'gemini-api-key' for `gemini-api` accounts). */
+  authMethodId?: string;
+
   /** MCP servers to make available to the agent */
   mcpServers?: Record<string, McpServerConfig>;
   
@@ -81,12 +87,15 @@ export function createGeminiBackend(options: GeminiBackendOptions): GeminiBacken
   
   // Try reading from local Gemini CLI config (token and model)
   const localConfig = readGeminiLocalConfig();
-  
-  let apiKey = options.cloudToken       // 1. Happy cloud token (passed from runGemini)
-    || localConfig.token                // 2. Local config (~/.gemini/)
-    || process.env[GEMINI_API_KEY_ENV]  // 3. GEMINI_API_KEY env var
-    || process.env[GOOGLE_API_KEY_ENV]  // 4. GOOGLE_API_KEY env var
-    || options.apiKey;                  // 5. Explicit apiKey option (fallback)
+
+  const hasAccountKey = Boolean(options.accountEnv?.[GEMINI_API_KEY_ENV]);
+  let apiKey = hasAccountKey
+    ? options.accountEnv![GEMINI_API_KEY_ENV]
+    : (options.cloudToken               // 1. Happy cloud token (passed from runGemini)
+      || localConfig.token              // 2. Local config (~/.gemini/)
+      || process.env[GEMINI_API_KEY_ENV]// 3. GEMINI_API_KEY env var
+      || process.env[GOOGLE_API_KEY_ENV]// 4. GOOGLE_API_KEY env var
+      || options.apiKey);               // 5. Explicit apiKey option (fallback)
 
   if (!apiKey) {
     logger.warn(`[Gemini] No API key found. Run 'very-happy connect gemini' to authenticate via Google OAuth, or set ${GEMINI_API_KEY_ENV} environment variable.`);
@@ -101,10 +110,10 @@ export function createGeminiBackend(options: GeminiBackendOptions): GeminiBacken
   // If options.model is explicitly null, skip local config and use env/default
   const model = determineGeminiModel(options.model, localConfig);
 
-  // Build args - use only --experimental-acp flag
+  // Build args - use stable --acp flag (replaced deprecated --experimental-acp)
   // Model is passed via GEMINI_MODEL env var (gemini CLI reads it automatically)
   // We don't use --model flag to avoid potential stdout conflicts with ACP protocol
-  const geminiArgs = ['--experimental-acp'];
+  const geminiArgs = ['--acp'];
 
   // Get Google Cloud Project from local config (for Workspace accounts)
   // Only use if: no email stored (global), or email matches current user
@@ -129,6 +138,7 @@ export function createGeminiBackend(options: GeminiBackendOptions): GeminiBacken
     args: geminiArgs,
     env: {
       ...options.env,
+      ...options.accountEnv,
       ...(apiKey ? { [GEMINI_API_KEY_ENV]: apiKey, [GOOGLE_API_KEY_ENV]: apiKey } : {}),
       // Pass model via env var - gemini CLI reads GEMINI_MODEL automatically
       [GEMINI_MODEL_ENV]: model,
@@ -144,6 +154,7 @@ export function createGeminiBackend(options: GeminiBackendOptions): GeminiBacken
     mcpServers: options.mcpServers,
     permissionHandler: options.permissionHandler,
     transportHandler: geminiTransport,
+    ...(options.authMethodId ? { authMethodId: options.authMethodId } : {}),
     // Check if prompt instructs the agent to change title (for auto-approval of change_title tool)
     hasChangeTitleInstruction: (prompt: string) => {
       const lower = prompt.toLowerCase();

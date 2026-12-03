@@ -68,6 +68,10 @@ function resumableBackend(session: EligibilitySession): string | null | 'unsuppo
   if (flavor === 'acp') return session.metadata?.piSessionId ?? 'unsupported-flavor';
   // B-952: a dsh session reopens its recorded DeepSeek Harness session; without one the daemon refuses (no-backend-id).
   if (flavor === 'dsh') return session.metadata?.dshSessionId ?? 'unsupported-flavor';
+  // Antigravity CLI session reopens its recorded ACP session id.
+  if (flavor === 'agy') return session.metadata?.agySessionId ?? 'unsupported-flavor';
+  // Gemini CLI ACP session reopens its recorded session id via session/load.
+  if (flavor === 'gemini') return session.metadata?.geminiSessionId ?? 'unsupported-flavor';
   if (flavor !== 'claude' && flavor !== 'codex') return 'unsupported-flavor';
   // B-680: a session that never ran a turn has no backend id yet; restoring it
   // starts its first conversation (daemon `resumeStartsFreshConversation`), so

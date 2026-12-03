@@ -1,8 +1,10 @@
 import { VERY_HAPPY_DISCOVERY } from '@/skill/discovery';
 import { dshHintContext, loadDshWrapperAccount, MACHINE_DSH_ACCOUNT, type DshWrapperAccount } from '@/agentProfiles/dshAccount';
+import { loadGeminiWrapperAccount, MACHINE_GEMINI_ACCOUNT, type GeminiWrapperAccount } from '@/agentProfiles/geminiAccount';
 import { SPAWN_ACCOUNT_ENV } from '@/agentProfiles/store';
 import { startAcpRequestTagging } from '@/modelTagging/acpTagging';
 import { DSH_AUTO_APPROVED_REASON, DSH_COMPACT_NOTICE, DSH_LIVE_PERMISSION_CAPABILITY, DSH_SESSION_NOTICE, dshAutoApprovedNotice, acpPendingRequestExtras, dshAutoApproves, dshContextUsageOf, dshFailureHint } from './dshRunner';
+import { AGY_AUTO_APPROVED_REASON, AGY_LIVE_PERMISSION_CAPABILITY, agyAutoApproves, agyFailureHint } from './agyRunner';
 import { isSessionPeerPrompt } from '@/claude/nonUserPrompt';
 import { readPiModelsJson, resolvePiContextUsage, type PiContextReport } from './piContextUsage';
 import { buildAcpPrompt, routeAcpUserText } from './acpSlashCommand';
@@ -21,7 +23,7 @@ import { acpNoticeMessage, type AcpNotice } from './acpNotices';
 import { describeAcpTurnFailure } from './acpTurnFailure';
 import { DefaultTransport } from '@/agent/transport';
 import { AcpSessionManager } from './AcpSessionManager';
-import { DSH_CONTEXT_CAPABILITY, ISSUE_SESSION_CAPABILITY, PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, type SessionEnvelope } from '@slopus/happy-wire';
+import { AGENT_PROFILE_SESSION_CAPABILITY, DSH_CONTEXT_CAPABILITY, ISSUE_SESSION_CAPABILITY, PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, accountModelNameOk, type SessionEnvelope } from '@slopus/happy-wire';
 import { PiRpcBackend } from '@/pi/PiRpcBackend';
 import { issueSessionMetadata } from '@/issues/sessionMetadata';
 import { createProjectInjector } from '@/projects/injector';
@@ -502,13 +504,17 @@ class GenericAcpPermissionHandler extends BasePermissionHandler implements AcpPe
 /** B-632: how long a steer waits for the pi extension's long poll to take it. */
 const PI_STEER_OFFER_TIMEOUT_MS = 5_000;
 
-function resolveSessionFlavor(agentName: string): 'gemini' | 'opencode' | 'dsh' | 'acp' {
+function resolveSessionFlavor(agentName: string): 'gemini' | 'opencode' | 'dsh' | 'agy' | 'acp' {
   if (agentName === 'gemini') {
     return 'gemini';
   }
   // B-952: DeepSeek Harness has its own flavor (picker entry, defaults, resume id).
   if (agentName === 'dsh') {
     return 'dsh';
+  }
+  // Antigravity CLI has its own flavor (picker entry, defaults, resume id, Google + custom API accounts).
+  if (agentName === 'agy') {
+    return 'agy';
   }
   if (agentName === 'opencode') {
     return 'opencode';
@@ -579,6 +585,9 @@ export async function runAcp(opts: {
   metadata.capabilities = [...(metadata.capabilities ?? []), ISSUE_SESSION_CAPABILITY];
   // B-970: dsh's usage_update is mirrored into agentState.dshContextUsage (composer meter).
   if (opts.agentName === 'dsh') metadata.capabilities = [...metadata.capabilities, DSH_CONTEXT_CAPABILITY];
+  // Antigravity CLI: live permission mode toggle + per-session custom API account binding.
+  if (opts.agentName === 'agy') metadata.capabilities = [...metadata.capabilities, AGY_LIVE_PERMISSION_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY];
+  if (opts.agentName === 'gemini') metadata.capabilities = [...metadata.capabilities, AGENT_PROFILE_SESSION_CAPABILITY];
   metadata.attachmentKinds = [];
   // B-844: report the model the machine's Gemini config pins (null = none),
   // so the web's "follow latest" leaves it alone.
@@ -676,9 +685,10 @@ export async function runAcp(opts: {
     }
   }
 
-  // B-952: dsh's permission asks are answered here in bypass mode (see GenericAcpPermissionHandler).
+  // B-952: dsh/agy permission asks are answered here in bypass mode (see GenericAcpPermissionHandler).
   permissionHandler = new GenericAcpPermissionHandler(session, opts.agentName, () =>
-    opts.agentName === 'dsh' && dshAutoApproves(fileBackedPermissionMode ?? initialPermissionMode));
+    (opts.agentName === 'dsh' && dshAutoApproves(fileBackedPermissionMode ?? initialPermissionMode))
+    || (opts.agentName === 'agy' && agyAutoApproves(fileBackedPermissionMode ?? initialPermissionMode)));
   // Drop any permission requests left in agent state from a previous CLI
   // process that died while a tool prompt was open — see the matching
   // call in claudeRemoteLauncher for the full rationale.
@@ -761,6 +771,9 @@ export async function runAcp(opts: {
     if (opts.agentName === 'dsh' && dshAutoApproves(mode)) {
       const notice = dshAutoApprovedNotice(permissionHandler?.approveAllPending(DSH_AUTO_APPROVED_REASON) ?? []);
       if (notice) session.sendSessionEvent({ type: 'message', message: notice });
+    } else if (opts.agentName === 'agy' && agyAutoApproves(mode)) {
+      const notice = dshAutoApprovedNotice(permissionHandler?.approveAllPending(AGY_AUTO_APPROVED_REASON) ?? []);
+      if (notice) session.sendSessionEvent({ type: 'message', message: notice });
     }
     return true;
   };
@@ -820,6 +833,26 @@ export async function runAcp(opts: {
       session.sendSessionEvent({ type: 'message', message: notice, kind: dshAccount.unavailable ? 'agent-profile-unavailable' : 'agent-profile-warning' });
     }
   }
+  // Per-session custom API account for `agy` (and ACP `gemini`). Unbound = machine login (Google account for agy).
+  let geminiAccount: GeminiWrapperAccount = MACHINE_GEMINI_ACCOUNT;
+  if (opts.agentName === 'agy' || opts.agentName === 'gemini') {
+    const familyAgent = opts.agentName;
+    try {
+      geminiAccount = loadGeminiWrapperAccount(configuration.happyHomeDir, session.sessionId, spawnAccountId, familyAgent);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      const kind = familyAgent === 'agy' ? 'agy-api' : 'gemini-api';
+      geminiAccount = spawnAccountId
+        ? { profile: { id: spawnAccountId, label: spawnAccountId, kind, status: 'unavailable', reason: 'error' }, childEnv: {}, unavailable: true, notices: [`Account "${spawnAccountId}" could not be loaded: ${reason}`] }
+        : MACHINE_GEMINI_ACCOUNT;
+    }
+    logger.debug(`[${familyAgent}] account: ${geminiAccount.profile ? `${geminiAccount.profile.id} ${geminiAccount.profile.status}` : 'machine login'}`);
+    const profile = geminiAccount.profile;
+    session.updateMetadata((current) => ({ ...current, agentProfile: profile }));
+    for (const notice of geminiAccount.notices) {
+      session.sendSessionEvent({ type: 'message', message: notice, kind: geminiAccount.unavailable ? 'agent-profile-unavailable' : 'agent-profile-warning' });
+    }
+  }
   // B-985: tag this session's model requests (dsh now); any problem = untagged, never a failed start.
   const agentTagging = await startAcpRequestTagging({
     agentName: opts.agentName,
@@ -858,6 +891,8 @@ export async function runAcp(opts: {
     env: {
       ...teamsPiEnv,
       ...dshAccount.childEnv,
+      ...geminiAccount.childEnv,
+      ...((opts.agentName === 'gemini' || opts.agentName === 'agy') && opts.model && opts.model !== 'default' && opts.model !== 'latest' && !geminiAccount.childEnv.GEMINI_MODEL ? { GEMINI_MODEL: opts.model } : {}),
       ...agentTagging.env,
       HAPPY_MCP_URL: happyServer.url,
       ...(happyServer.contextUsageUrl ? { HAPPY_CONTEXT_USAGE_URL: happyServer.contextUsageUrl } : {}),
@@ -870,6 +905,7 @@ export async function runAcp(opts: {
     mcpServers,
     permissionHandler,
     transportHandler: new DefaultTransport(opts.agentName),
+    ...(geminiAccount.authMethodId ? { authMethodId: geminiAccount.authMethodId } : {}),
     verbose,
   });
   // B-629: `let` — the agent process can die mid-session, and the next message starts a new one.
@@ -1083,8 +1119,13 @@ export async function runAcp(opts: {
       return false;
     }
 
+    const allowCustomGatewayModel = (opts.agentName === 'gemini' || opts.agentName === 'agy')
+      && requestedModel !== 'default'
+      && requestedModel !== 'latest'
+      && accountModelNameOk(requestedModel);
+
     if (modelSelector) {
-      const resolved = resolveRequestedCode(modelSelector.options, requestedModel);
+      const resolved = resolveRequestedCode(modelSelector.options, requestedModel) ?? (allowCustomGatewayModel ? requestedModel : null);
       if (!resolved) {
         logger.debug(`[${opts.agentName}] Ignoring unknown ACP model request: ${requestedModel}`);
         return false;
@@ -1103,7 +1144,7 @@ export async function runAcp(opts: {
       return false;
     }
 
-    const resolvedLegacyModel = resolveRequestedLegacyModelCode(legacyModels, requestedModel);
+    const resolvedLegacyModel = resolveRequestedLegacyModelCode(legacyModels, requestedModel) ?? (allowCustomGatewayModel ? requestedModel : null);
     if (!resolvedLegacyModel) {
       logger.debug(`[${opts.agentName}] Ignoring unknown ACP legacy model request: ${requestedModel}`);
       return false;
@@ -1118,14 +1159,23 @@ export async function runAcp(opts: {
         ...legacyModels,
         currentModelId: resolvedLegacyModel,
       };
+      session.updateMetadata((currentMetadata) => ({
+        ...currentMetadata,
+        currentModelCode: resolvedLegacyModel,
+      }));
       return true;
     }
     return false;
   };
 
   const isCurrentRequestedModel = (requested: string): boolean => {
-    if (modelSelector) return resolveRequestedCode(modelSelector.options, requested) === modelSelector.currentCode;
-    return !!legacyModels && resolveRequestedLegacyModelCode(legacyModels, requested) === legacyModels.currentModelId;
+    if (modelSelector) {
+      if (modelSelector.currentCode === requested) return true;
+      return resolveRequestedCode(modelSelector.options, requested) === modelSelector.currentCode;
+    }
+    if (!legacyModels) return false;
+    if (legacyModels.currentModelId === requested) return true;
+    return resolveRequestedLegacyModelCode(legacyModels, requested) === legacyModels.currentModelId;
   };
 
   const editThrottle = new EditReportThrottle();
@@ -1333,6 +1383,12 @@ export async function runAcp(opts: {
       session.sendSessionEvent({ type: 'message', message: dshAccount.notices[0] ?? `Account "${dshAccount.profile.label}" is unavailable.`, kind: 'agent-profile-unavailable' });
       return;
     }
+    // Bound to a Gemini / Antigravity API account that cannot run — refuse turns, never fall back (Q3).
+    if (geminiAccount.unavailable && geminiAccount.profile) {
+      if (message.localKey) session.sendQueueCancelReason([message.localKey], 'failed');
+      session.sendSessionEvent({ type: 'message', message: geminiAccount.notices[0] ?? `Account "${geminiAccount.profile.label}" is unavailable.`, kind: 'agent-profile-unavailable' });
+      return;
+    }
     // Claim synchronously, then preserve message order while downloads finish.
     const downloads = session.drainAttachmentsForUserMessage();
     userMessageDelivery = userMessageDelivery.then(async () => {
@@ -1500,6 +1556,14 @@ export async function runAcp(opts: {
       // B-952: dsh reopens it with `session/resume` (no history replay; the transcript here is kept).
       agentSessionId = id;
       session.updateMetadata((current) => current.dshSessionId === id ? current : { ...current, dshSessionId: id });
+    } else if (opts.agentName === 'agy') {
+      // Antigravity CLI reopens sessions via ACP `session/load` or `session/resume`.
+      agentSessionId = id;
+      session.updateMetadata((current) => current.agySessionId === id ? current : { ...current, agySessionId: id });
+    } else if (opts.agentName === 'gemini') {
+      // Gemini CLI (`gemini --acp`) reopens sessions via ACP `session/load`.
+      agentSessionId = id;
+      session.updateMetadata((current) => current.geminiSessionId === id ? current : { ...current, geminiSessionId: id });
     }
   };
 
@@ -1532,7 +1596,7 @@ export async function runAcp(opts: {
     acpSessionId = started.sessionId;
     rememberAgentSession(started.agentSessionId);
     backendStarted = true;
-    await afterSessionStarted(opts.model);
+    await afterSessionStarted(opts.model ?? geminiAccount.defaultModel);
     // B-952: say once, in the session, what dsh does differently (never on a reconnect or resume).
     if (opts.agentName === 'dsh' && !reconnect && !resumeId) {
       session.sendSessionEvent({ type: 'message', message: DSH_SESSION_NOTICE });
@@ -1686,7 +1750,11 @@ export async function runAcp(opts: {
         // B-952: a missing / rejected DeepSeek key gets the fix, not only dsh's words.
         // B-960: and only the fix — one line (the failed turn-end's reason), not
         // dsh's words + the fix + dsh's words again; the raw error goes to the log.
-        const hint = opts.agentName === 'dsh' ? dshFailureHint(failure.message, dshHintContext(configuration.happyHomeDir, dshAccount)) : null;
+        const hint = opts.agentName === 'dsh'
+          ? dshFailureHint(failure.message, dshHintContext(configuration.happyHomeDir, dshAccount))
+          : opts.agentName === 'agy'
+            ? agyFailureHint(failure.message, !!geminiAccount.profile)
+            : null;
         if (!hint) session.sendSessionEvent({ type: 'message', message: failure.message });
         // B-854: failed before the prompt reached the agent (restart, mode / model
         // switch, prompt building): 「未执行」 with put-back under the error line.

@@ -42,7 +42,7 @@ export async function detectAgentVersions(deps = {probe:probeAgentVersion, regis
             ? await deps.probe(source.command).catch(() => ({version:null,missing:false}))
             : {version:stableVersion(packageJson.dependencies['@anthropic-ai/claude-agent-sdk']),missing:false};
         if(local.missing) return {id:source.id,installed:null,latest:null,status:'not-installed'};
-        const latest=await deps.registryVersion(source.package).catch(() => null);
+        const latest = source.package ? await deps.registryVersion(source.package).catch(() => null) : null;
         const installed=local.version;
         const status=!installed || !latest ? 'unknown' : newerVersion(installed,latest) ? 'update-available' : 'current';
         return {id:source.id,installed,latest,status};

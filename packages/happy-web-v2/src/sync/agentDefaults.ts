@@ -65,6 +65,8 @@ const reviewFirstPermissionModes: Record<AgentKey, string> = {
     pi: 'default',
     // B-952: dsh in default mode shows every permission ask to the user.
     dsh: 'default',
+    // Antigravity CLI in default mode asks before running tools.
+    agy: 'default',
 };
 
 export function getReviewFirstPermissionMode(flavor: string | null | undefined): string {

@@ -84,7 +84,7 @@ describe('B-850c accounts wiring', () => {
         expect(account).toContain('...accountsForAgent(facts.state, facts.agent).map(');
         expect(account).toContain('if (!facts.state || !machineHasAgentAccounts(facts.state, facts.agent)) {');
         expect(account).toContain('const plan = planAccountSwitch(facts.profile, target, input.model, facts.agent);');
-        expect(src('components/accounts/MachineAccounts.tsx')).toContain("if (!machineHasAgentAccounts(state, agent)) return agent === 'dsh' ? null : upgradeGroup(agent);");
+        expect(src('components/accounts/MachineAccounts.tsx')).toContain("if (!machineHasAgentAccounts(state, agent)) return (agent === 'dsh' || agent === 'gemini' || agent === 'agy') ? null : upgradeGroup(agent);");
         expect(src('components/accounts/SpawnAccountPicker.tsx')).toContain('if (!state || !machineHasAgentAccounts(state, agent)) {');
     });
 

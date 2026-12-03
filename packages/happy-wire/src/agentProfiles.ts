@@ -42,13 +42,15 @@ export const AGENT_PROFILE_RPC = {
 } as const;
 
 /**
- * Kinds this CLI can create. Reserved for later PRs: pi-provider, gemini-api.
+ * Kinds this CLI can create. Reserved for later PRs: pi-provider.
  *   codex-chatgpt  — B-850b: a ChatGPT sign-in (device code) in its own CODEX_HOME overlay
  *   codex-provider — B-850b: an API provider (a `[model_providers.X]` of the machine's
  *                    ~/.codex/config.toml, or an own URL) with a per-session key
  *   dsh-api        — B-952: a DeepSeek API key for DeepSeek Harness sessions (DEEPSEEK_API_KEY)
+ *   gemini-api     — Gemini API key + optional custom endpoint (GEMINI_API_KEY / GOOGLE_GEMINI_BASE_URL)
+ *   agy-api        — Antigravity CLI custom API key + optional custom endpoint (GEMINI_API_KEY / GOOGLE_GEMINI_BASE_URL)
  */
-export const AGENT_PROFILE_KINDS = ['claude-subscription', 'claude-api', 'codex-chatgpt', 'codex-provider', 'dsh-api'] as const;
+export const AGENT_PROFILE_KINDS = ['claude-subscription', 'claude-api', 'codex-chatgpt', 'codex-provider', 'dsh-api', 'gemini-api', 'agy-api'] as const;
 export type AgentProfileKind = (typeof AGENT_PROFILE_KINDS)[number];
 
 /**
@@ -245,7 +247,40 @@ export const DshApiAddRequestSchema = z.object({
     key: AgentProfileKeyInputSchema,
 });
 
-export const AgentProfileAddRequestSchema = z.union([ClaudeApiAddRequestSchema, CodexProviderAddRequestSchema, DshApiAddRequestSchema]);
+/**
+ * Gemini CLI API account: hands GEMINI_API_KEY (and optional GOOGLE_GEMINI_BASE_URL)
+ * to the gemini child process only. Absent baseUrl = Google's default Gemini API.
+ */
+export const GeminiApiAddRequestSchema = z.object({
+    agent: z.literal('gemini'),
+    kind: z.literal('gemini-api'),
+    label: z.string().trim().min(1).max(60),
+    baseUrl: BaseUrlSchema.optional(),
+    models: z.array(AgentProfileModelInputSchema).max(50).optional(),
+    key: AgentProfileKeyInputSchema,
+});
+
+/**
+ * Antigravity CLI custom API account: hands GEMINI_API_KEY (and optional
+ * GOOGLE_GEMINI_BASE_URL) to the `agy acp` child process only and authenticates
+ * with ACP `gemini-api-key` — leaving the machine's Google account login untouched.
+ */
+export const AgyApiAddRequestSchema = z.object({
+    agent: z.literal('agy'),
+    kind: z.literal('agy-api'),
+    label: z.string().trim().min(1).max(60),
+    baseUrl: BaseUrlSchema.optional(),
+    models: z.array(AgentProfileModelInputSchema).max(50).optional(),
+    key: AgentProfileKeyInputSchema,
+});
+
+export const AgentProfileAddRequestSchema = z.union([
+    ClaudeApiAddRequestSchema,
+    CodexProviderAddRequestSchema,
+    DshApiAddRequestSchema,
+    GeminiApiAddRequestSchema,
+    AgyApiAddRequestSchema,
+]);
 export type AgentProfileAddRequest = z.infer<typeof AgentProfileAddRequestSchema>;
 
 /**

@@ -22,8 +22,9 @@ import {
     type AgentProfilesState,
     pickMachineLoginFallback,
 } from '@slopus/happy-wire';
-import { checkApiAccount, checkDshAccount, checkSubscriptionAccount } from './checkAccount';
+import { checkApiAccount, checkDshAccount, checkGeminiApiAccount, checkSubscriptionAccount } from './checkAccount';
 import { dshBaseUrlProblem, dshMachineLoginHasKey } from './dshAccount';
+import { geminiBaseUrlProblem } from './geminiAccount';
 import { SetupTokenLoginManager, type SpawnPty } from './setupTokenLogin';
 import { baseCodexHome, readCodexProviders } from './codexConfig';
 import { syncCodexOverlay } from './codexHome';
@@ -50,7 +51,7 @@ import {
     type AccountRecord,
 } from './store';
 
-const ACCOUNT_AGENTS = ['claude', 'codex', 'dsh'] as const;
+const ACCOUNT_AGENTS = ['claude', 'codex', 'dsh', 'gemini', 'agy'] as const;
 
 export class AccountError extends Error {
     constructor(readonly code: string, message: string, readonly sessions?: string[]) {
@@ -170,6 +171,10 @@ export class AccountService {
             const problem = dshBaseUrlProblem(req.baseUrl);
             if (problem) throw new AccountError('invalid-params', problem);
         }
+        if ((req.agent === 'gemini' || req.agent === 'agy') && req.baseUrl) {
+            const problem = geminiBaseUrlProblem(req.baseUrl);
+            if (problem) throw new AccountError('invalid-params', problem);
+        }
         if (req.agent === 'codex' && req.provider && !readCodexProviders(this.env).some((p) => p.id === req.provider)) {
             throw new AccountError('not-found', `no [model_providers.${req.provider}] in the machine's Codex config.toml`);
         }
@@ -229,7 +234,9 @@ export class AccountService {
         }
         if (list.length === 0 || list.length > ACCOUNT_MODELS_MAX) throw new AccountError('invalid-params', `1–${ACCOUNT_MODELS_MAX} models are required`);
         const { file, record } = this.editable(accountId);
-        if (record.kind !== 'claude-api' && record.kind !== 'codex-provider') throw new AccountError('invalid-params', 'only API accounts have a model list');
+        if (record.kind !== 'claude-api' && record.kind !== 'codex-provider' && record.kind !== 'gemini-api' && record.kind !== 'agy-api') {
+            throw new AccountError('invalid-params', 'only API accounts have a model list');
+        }
         record.models = list;
         if (record.contextWindows) {
             for (const id of Object.keys(record.contextWindows)) if (!list.includes(id)) delete record.contextWindows[id];
@@ -259,11 +266,13 @@ export class AccountService {
         if (typeof accountId !== 'string') throw new AccountError('invalid-params', 'accountId is required');
         if (baseUrl !== null && typeof baseUrl !== 'string') throw new AccountError('invalid-params', 'baseUrl must be a string or null');
         const { file, record } = this.editable(accountId);
-        if (record.kind !== 'dsh-api') throw new AccountError('invalid-params', 'only DeepSeek Harness (dsh-api) accounts take a Base URL here');
+        if (record.kind !== 'dsh-api' && record.kind !== 'gemini-api' && record.kind !== 'agy-api') {
+            throw new AccountError('invalid-params', 'only dsh-api, gemini-api, or agy-api accounts take an optional Base URL here');
+        }
         if (baseUrl === null) delete record.baseUrl;
         else {
             const trimmed = baseUrl.trim().replace(/\/+$/, '');
-            const problem = dshBaseUrlProblem(trimmed);
+            const problem = record.kind === 'dsh-api' ? dshBaseUrlProblem(trimmed) : geminiBaseUrlProblem(trimmed);
             if (problem) throw new AccountError('invalid-params', problem);
             record.baseUrl = trimmed;
         }
@@ -310,7 +319,7 @@ export class AccountService {
     }
 
     setDefault(agent: unknown, accountId: unknown): AgentProfilesState {
-        if (!ACCOUNT_AGENTS.includes(agent as never)) throw new AccountError('invalid-params', 'agent must be "claude", "codex" or "dsh"');
+        if (!ACCOUNT_AGENTS.includes(agent as never)) throw new AccountError('invalid-params', 'agent must be "claude", "codex", "dsh", "gemini" or "agy"');
         if (accountId !== null && typeof accountId !== 'string') throw new AccountError('invalid-params', 'accountId must be a string or null');
         if (typeof accountId === 'string') {
             const record = readAccounts(this.home).accounts[accountId];
@@ -389,7 +398,9 @@ export class AccountService {
                         ? await this.checkCodexProvider(record, secret)
                         : record.kind === 'dsh-api'
                             ? await checkDshAccount(secret, this.now, fetch, record.baseUrl)
-                            : await checkApiAccount(record, secret, this.now);
+                            : record.kind === 'gemini-api' || record.kind === 'agy-api'
+                                ? await checkGeminiApiAccount(record.kind, secret, this.now, fetch, record.baseUrl)
+                                : await checkApiAccount(record, secret, this.now);
         }
         // Legacy (providers.json) and global (B-981) accounts are read-only: report, do not persist.
         if (!record.legacy && !record.global) {

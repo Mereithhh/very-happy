@@ -61,7 +61,7 @@ describe('project-v1 capability and injection points', () => {
         expect(acp).toContain('decorate: (m) => projectInjector.decorate(m),');
         expect(acp).toContain('projectInjector.reset();');
         const gemini = read('../gemini/runGemini.ts');
-        expect(gemini).toContain('capabilities: [PROJECT_SESSION_CAPABILITY],');
+        expect(gemini).toContain('capabilities: [PROJECT_SESSION_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY],');
         expect(gemini).toContain('let promptToSend = await projectInjector.decorate(message.message);');
     });
     it('OpenClaw does not claim project-v1 (no happy MCP, no injection → 未注入)', () => {

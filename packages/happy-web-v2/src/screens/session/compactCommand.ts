@@ -37,7 +37,7 @@ export function compactSupport(session: Pick<Session, 'metadata'> | null | undef
     if (!flavor || flavor === 'claude') return 'supported';
     if (flavor === 'codex') return metadata?.capabilities?.includes(CODEX_COMPACT_CAPABILITY) ? 'supported' : 'unsupported';
     if (flavor === 'openclaw') return 'unsupported';
-    if (flavor === 'acp' || flavor === 'gemini' || flavor === 'opencode') {
+    if (flavor === 'acp' || flavor === 'gemini' || flavor === 'opencode' || flavor === 'agy') {
         if (flavor === 'acp' && metadata?.capabilities?.includes(PI_RPC_CAPABILITY)) return 'supported';
         const commands = (metadata?.slashCommands ?? []).map((command) => command.trim().replace(/^\/+/, ''));
         if (commands.includes('compact')) return 'supported';

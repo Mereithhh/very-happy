@@ -236,7 +236,8 @@ ${chalk.bold('Options:')}
                             \`sessions approve\`).
   --agent <name>         Backend to run: claude (default), codex, gemini,
                             openclaw, pi (needs pi-acp on the daemon's PATH),
-                            dsh (DeepSeek Harness; needs Node.js 24.9+).
+                            dsh (DeepSeek Harness; needs Node.js 24.9+),
+                            agy (Antigravity CLI; Google account or custom API).
   --model, -m <id>       Model for the session, sent with the first message
                             (needs --prompt). Default = the web launcher's
                             'latest': the newest model of the agent's tier this

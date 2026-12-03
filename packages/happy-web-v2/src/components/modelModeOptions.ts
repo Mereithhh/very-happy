@@ -30,12 +30,12 @@ type MetadataOption = {
 };
 
 const GEMINI_MODEL_FALLBACKS: ModelMode[] = [
-    { key: 'gemini-3.1-pro-preview', name: 'gemini 3.1 pro', description: 'latest & most capable' },
-    { key: 'gemini-3-flash-preview', name: 'gemini 3 flash', description: 'latest & fast' },
-    { key: 'gemini-3.1-flash-lite-preview', name: 'gemini 3.1 flash lite', description: 'latest & fastest' },
-    { key: 'gemini-2.5-pro', name: 'gemini 2.5 pro', description: 'most capable' },
-    { key: 'gemini-2.5-flash', name: 'gemini 2.5 flash', description: 'fast & efficient' },
-    { key: 'gemini-2.5-flash-lite', name: 'gemini 2.5 flash lite', description: 'fastest' },
+    { key: 'gemini-4-neon', name: 'gemini 4 neon', description: 'latest & most capable' },
+    { key: 'gemini-4-carbon', name: 'gemini 4 carbon', description: 'balanced & fast' },
+    { key: 'gemini-4-hydrogen', name: 'gemini 4 hydrogen', description: 'fast & lightweight' },
+    { key: 'gemini-4-argon', name: 'gemini 4 argon', description: 'compact & efficient' },
+    { key: 'gemini-3.1-pro-preview', name: 'gemini 3.1 pro', description: 'previous flagship' },
+    { key: 'gemini-3-flash-preview', name: 'gemini 3 flash', description: 'fast' },
 ];
 
 export function mapMetadataOptions(options?: MetadataOption[] | null): ModeOption[] {
@@ -441,7 +441,7 @@ export function getHardcodedPermissionModes(
     if (isPiAgent(flavor)) {
         return getPiPermissionModes(translate, capabilities);
     }
-    if (flavor === 'dsh') {
+    if (flavor === 'dsh' || flavor === 'agy') {
         return getPiPermissionModes(translate);
     }
     return getClaudePermissionModes(translate, capabilities);
@@ -524,9 +524,9 @@ export function getHardcodedModelModes(flavor: AgentFlavor, _translate: Translat
     if (flavor === 'openclaw') {
         return getOpenClawModelModes();
     }
-    // B-978: dsh's models come only from its own catalog (B-952); without one it
-    // fell through to the Claude list below and offered Claude ids to dsh.
-    if (isPiAgent(flavor) || flavor === 'dsh') {
+    // B-978: dsh and agy models come from their own ACP catalogs; without one
+    // they leave the model to the CLI's default rather than offering Claude ids.
+    if (isPiAgent(flavor) || flavor === 'dsh' || flavor === 'agy') {
         return getPiModelModes();
     }
     return withLatestTableModels('claude', getClaudeModelModes(), table);

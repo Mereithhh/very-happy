@@ -32,6 +32,7 @@ import {
     isValidBaseUrl,
     isValidDshBaseUrl,
     dshAddFields,
+    geminiApiAddFields,
     isValidEnvName,
     baseUrlHost,
     parseModelList,
@@ -51,7 +52,7 @@ import '@/screens/session/sessionOptionsDialog.css';
 import '@/components/modelConfig/modelConfigEditor.css';
 import './accounts.css';
 
-type Kind = 'claude-subscription' | 'claude-api' | 'codex-chatgpt' | 'codex-provider' | 'dsh-api';
+type Kind = 'claude-subscription' | 'claude-api' | 'codex-chatgpt' | 'codex-provider' | 'dsh-api' | 'gemini-api' | 'agy-api';
 type KeySource = AgentProfileKeyInput['source'];
 const CUSTOM_PROVIDER = '__custom__';
 
@@ -178,11 +179,14 @@ export function AddAccountDialog({ open, onOpenChange, machineId, machineName, a
         ? codexProviderAddFields({ label, provider: provider === CUSTOM_PROVIDER ? null : provider, baseUrl, wireApi, models })
         : null;
     const dshFields = kind === 'dsh-api' ? dshAddFields({ label, baseUrl, withBaseUrl: dshBaseUrl }) : null;
+    const geminiFields = kind === 'gemini-api' || kind === 'agy-api' ? geminiApiAddFields({ label, baseUrl, models }) : null;
     const apiReady = kind === 'codex-provider'
         ? !!providerFields && !!keyInput()
         : kind === 'dsh-api'
             ? !!dshFields && !!keyInput()
-            : !!label.trim() && isValidBaseUrl(baseUrl) && !!keyInput();
+            : (kind === 'gemini-api' || kind === 'agy-api')
+                ? !!geminiFields && !!keyInput()
+                : !!label.trim() && isValidBaseUrl(baseUrl) && !!keyInput();
 
     async function addApi() {
         const key = keyInput();
@@ -193,7 +197,11 @@ export function AddAccountDialog({ open, onOpenChange, machineId, machineName, a
             : kind === 'dsh-api' && dshFields
                 // B-952: a DeepSeek key (dsh picks the model); B-957: plus an optional gateway Base URL.
                 ? { agent: 'dsh', kind: 'dsh-api', ...dshFields, key }
-                : { agent: 'claude', kind: 'claude-api', label: label.trim(), baseUrl: baseUrl.trim(), models: parseModelList(models), key });
+                : kind === 'gemini-api' && geminiFields
+                    ? { agent: 'gemini', kind: 'gemini-api', ...geminiFields, key }
+                    : kind === 'agy-api' && geminiFields
+                        ? { agent: 'agy', kind: 'agy-api', ...geminiFields, key }
+                        : { agent: 'claude', kind: 'claude-api', label: label.trim(), baseUrl: baseUrl.trim(), models: parseModelList(models), key });
         setBusy(false);
         if (!result.ok) { setError(accountErrorText(result, t)); return; }
         setKeyValue('');
@@ -209,14 +217,17 @@ export function AddAccountDialog({ open, onOpenChange, machineId, machineName, a
         'codex-chatgpt': [t('accounts.typeCodexChatgpt'), t('accounts.typeCodexChatgptHint')],
         'codex-provider': [t('accounts.typeCodexProvider'), t('accounts.typeCodexProviderHint')],
         'dsh-api': [t('accounts.typeDshApi'), t('accounts.typeDshApiHint')],
+        'gemini-api': [t('accounts.typeGeminiApi'), t('accounts.typeGeminiApiHint')],
+        'agy-api': [t('accounts.typeAgyApi'), t('accounts.typeAgyApiHint')],
     };
     const kindOptions = offered.map((k) => ({ value: k, label: kindText[k][0] }));
     const kindHint = kindText[kind][1];
     const loginEnded = login && isLoginTerminal(login.state);
     const signIn = kind === 'claude-subscription' || kind === 'codex-chatgpt';
-    const api = kind === 'claude-api' || kind === 'codex-provider' || kind === 'dsh-api';
-    // B-952: a DeepSeek account is just its key.
+    const api = kind === 'claude-api' || kind === 'codex-provider' || kind === 'dsh-api' || kind === 'gemini-api' || kind === 'agy-api';
+    // B-952: a DeepSeek account is just its key (+ optional gateway URL).
     const keyOnly = kind === 'dsh-api';
+    const isGeminiFamily = kind === 'gemini-api' || kind === 'agy-api';
     // Codex names a new ChatGPT account after its email: the name is optional there.
     const labelRequired = kind !== 'codex-chatgpt';
     const deviceCode = login?.flow === 'device-code';
@@ -229,7 +240,7 @@ export function AddAccountDialog({ open, onOpenChange, machineId, machineName, a
                 <div className="vh-dialog-head so-head">
                     <div>
                         <Dialog.Title ref={titleRef} tabIndex={-1} className="vh-dialog-title so-title">{relogin ? t('accounts.relogin') : t('accounts.addTitle')}</Dialog.Title>
-                        <p id="acc-add-desc" className="so-description">{agent === 'codex' || agent === 'dsh' ? t('accounts.addDescriptionCodex', { machine: machineName }) : t('accounts.addDescription', { machine: machineName })}</p>
+                        <p id="acc-add-desc" className="so-description">{agent === 'codex' || agent === 'dsh' || agent === 'gemini' || agent === 'agy' ? t('accounts.addDescriptionCodex', { machine: machineName }) : t('accounts.addDescription', { machine: machineName })}</p>
                     </div>
                     <Dialog.Close className="vh-dialog-close so-close" aria-label={t('common.close')}><X size={18} /></Dialog.Close>
                 </div>
@@ -322,14 +333,17 @@ export function AddAccountDialog({ open, onOpenChange, machineId, machineName, a
                                 {baseUrl.trim() && !isValidDshBaseUrl(baseUrl) ? t('accounts.dshBaseUrlInvalid') : t('accounts.dshBaseUrlHint')}
                             </span>
                         </label>}
+                        {isGeminiFamily && <span className="mce-hint" data-testid="account-gemini-hint">{kindHint}</span>}
                         {!keyOnly && <label className="so-field">
-                            <span className="so-field-label">{t('accounts.baseUrlLabel')}</span>
+                            <span className="so-field-label">{isGeminiFamily ? t('accounts.dshBaseUrlLabel') : t('accounts.baseUrlLabel')}</span>
                             <input className="mce-input mono" value={baseUrl} spellCheck={false} autoCapitalize="off" autoCorrect="off" inputMode="url"
-                                placeholder={kind === 'codex-provider' ? chosenProvider?.baseUrl ?? 'https://api.openai.com/v1' : 'https://api.anthropic.com'}
+                                placeholder={isGeminiFamily ? 'https://your-gateway.example.com' : kind === 'codex-provider' ? chosenProvider?.baseUrl ?? 'https://api.openai.com/v1' : 'https://api.anthropic.com'}
                                 onChange={(e) => setBaseUrl(e.target.value)} data-testid="account-base-url" />
-                            {baseUrl.trim() && !isValidBaseUrl(baseUrl)
-                                ? <span className="mce-hint mce-hint--warn">{t('accounts.baseUrlInvalid')}</span>
-                                : chosenProvider && kind === 'codex-provider' && <span className="mce-hint">{t('accounts.baseUrlOverrideHint')}</span>}
+                            {baseUrl.trim() && !(isGeminiFamily ? isValidDshBaseUrl(baseUrl) : isValidBaseUrl(baseUrl))
+                                ? <span className="mce-hint mce-hint--warn">{isGeminiFamily ? t('accounts.dshBaseUrlInvalid') : t('accounts.baseUrlInvalid')}</span>
+                                : isGeminiFamily
+                                    ? <span className="mce-hint">{t('accounts.geminiBaseUrlHint')}</span>
+                                    : chosenProvider && kind === 'codex-provider' && <span className="mce-hint">{t('accounts.baseUrlOverrideHint')}</span>}
                         </label>}
                         {kind === 'codex-provider' && !chosenProvider && <div className="so-field">
                             <span className="so-field-label" id="acc-wire-api">{t('accounts.wireApiLabel')}</span>
@@ -339,7 +353,7 @@ export function AddAccountDialog({ open, onOpenChange, machineId, machineName, a
                         </div>}
                         {!keyOnly && <label className="so-field">
                             <span className="so-field-label">{t('accounts.modelsLabel')}</span>
-                            <textarea className="mce-input mce-textarea mono" rows={3} value={models} spellCheck={false} placeholder={kind === 'codex-provider' ? 'gpt-5.6-sol\ngpt-5.4-mini' : 'claude-sonnet-5-5\nkimi-k3'}
+                            <textarea className="mce-input mce-textarea mono" rows={3} value={models} spellCheck={false} placeholder={isGeminiFamily ? 'gemini-4-neon\ngemini-4-carbon' : kind === 'codex-provider' ? 'gpt-5.6-sol\ngpt-5.4-mini' : 'claude-sonnet-5-5\nkimi-k3'}
                                 onChange={(e) => setModels(e.target.value)} data-testid="account-models" />
                             <span className="mce-hint">{t('accounts.modelsHint')}</span>
                         </label>}
@@ -353,7 +367,7 @@ export function AddAccountDialog({ open, onOpenChange, machineId, machineName, a
                                 <span className="mce-hint">{t('accounts.keyFileHint', { machine: machineName })}</span>
                             </>}
                             {keySource === 'env' && <>
-                                <input className="mce-input mono" value={keyEnv} placeholder={kind === 'codex-provider' ? t('accounts.codexKeyEnvPlaceholder') : kind === 'dsh-api' ? 'DEEPSEEK_API_KEY' : t('accounts.keyEnvPlaceholder')} spellCheck={false} autoCapitalize="off" autoCorrect="off"
+                                <input className="mce-input mono" value={keyEnv} placeholder={isGeminiFamily ? 'GEMINI_API_KEY' : kind === 'codex-provider' ? t('accounts.codexKeyEnvPlaceholder') : kind === 'dsh-api' ? 'DEEPSEEK_API_KEY' : t('accounts.keyEnvPlaceholder')} spellCheck={false} autoCapitalize="off" autoCorrect="off"
                                     aria-label={t('accounts.keyEnv')} onChange={(e) => setKeyEnv(e.target.value)} data-testid="account-key-env" />
                                 <span className="mce-hint">{keyEnv.trim() && !isValidEnvName(keyEnv) ? t('accounts.keyEnvInvalid') : t('accounts.keyEnvHint', { machine: machineName })}</span>
                             </>}

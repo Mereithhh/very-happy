@@ -24,7 +24,7 @@ import {
 import type { ProjectCopy } from './projectCopy';
 
 // B-970b: dsh sessions take DeepSeek accounts, so a project sets them per machine too.
-const AGENT_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', dsh: 'DeepSeek Harness' };
+const AGENT_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', dsh: 'DeepSeek Harness', gemini: 'Gemini CLI', agy: 'Antigravity' };
 
 /**
  * B-902 project settings 「账号」: per agent, one row per machine the project
