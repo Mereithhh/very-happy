@@ -24,6 +24,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1020 | **修复原生 pi RPC 自动更新/恢复报 `Invalid --resume session id`**：`sanitizeAgentSessionId` 放行原生 `pi --mode rpc` 写入的安全绝对 `.jsonl` 会话路径；`daemon/resumePrecheck` 停旧进程前先复用同一校验函数，杜绝不可恢复 ID 误杀活会话；补端到端契约单测 | bug | 用户反馈 12-03 | done | CLI 0.2.242 + Web 更新说明 `dec03c` |
 | B-1019 | **升级内置 `@anthropic-ai/claude-agent-sdk`（`0.3.330` → `0.3.335`，内置 Claude Code `2.1.335`）**：跟进上游 SDK 最新版本并适配 `setPermissionMode` 返回值类型 | debt | Owner 12-03 | done | CLI 0.2.241 + Web 更新说明 `dec03b` |
 | B-1018 | **Worktree 动态感知 / merge·rebase、Teams 弹性派活与 Web 能力门控**：Claude 原生 `EnterWorktree`/`ExitWorktree` 实时更新会话 `metadata.worktree/path`，`worktree-create` 支持 `waitForSetup`，新增 `worktree-merge`/`worktree-rebase` RPC；`team_delegate` 支持 `effort`/`permissionMode`/`worktreeMode`/`baseBranch`；Web 按能力标记开放 Claude `auto`/`dontAsk`、pi 4 模式与 `max` 思考、Codex `/review` 与原生斜杠命令；加 `scripts/dev/check-runner-parity.mjs` | feat | Owner 12-03 | done | wire + server + CLI 0.2.240 + Web；spec `specs/2026-12-native-runner-parity.md`；更新说明 dec03 |
 | B-1017 | **pi 原生 `--mode rpc` 后端（直连替代 `pi-acp`）**：新增 `PiRpcBackend` 直连 `pi --mode rpc --no-themes`，支持原生活跃模型/思考档位（含 `max`）、扩展命令与 UI 交互、真实 token/cost、`fork`/`tree` RPC、4 档权限门控与原生图片 steer；保留 `HAPPY_PI_BACKEND=acp` 回退 | feat | Owner 12-03 | done | CLI 0.2.240 + wire + Web；capability `pi-rpc-v1`；spec `specs/2026-12-native-runner-parity.md` |

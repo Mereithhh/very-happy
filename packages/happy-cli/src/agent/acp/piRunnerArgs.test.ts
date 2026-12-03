@@ -11,9 +11,12 @@ import {
 } from './piRunnerArgs';
 
 describe('parsePiRunnerArgs', () => {
-  it('B-633: --resume carries a pi session id (daemon resume); a flag-shaped value is refused', () => {
+  it('B-633 / B-1020: --resume carries a pi session id or absolute .jsonl path; flag-shaped or traversal values are refused', () => {
     expect(parsePiRunnerArgs(['--started-by', 'daemon', '--resume', 'pi-sess-1']).resume).toBe('pi-sess-1');
+    const piFile = '/home/ubuntu/.pi/agent/sessions/--repo--/2026-12-03T05-21-24-929Z_01a23a59-abc1-7002-93bc-201c0b63525b.jsonl';
+    expect(parsePiRunnerArgs(['--started-by', 'daemon', '--resume', piFile]).resume).toBe(piFile);
     expect(() => parsePiRunnerArgs(['--resume', '--model'])).toThrow('Invalid --resume session id');
+    expect(() => parsePiRunnerArgs(['--resume', '/tmp/../etc/passwd.jsonl'])).toThrow('Invalid --resume session id');
   });
   it('accepts the exact argv the daemon uses for every backend', () => {
     expect(parsePiRunnerArgs(['--happy-starting-mode', 'remote', '--started-by', 'daemon'])).toEqual({

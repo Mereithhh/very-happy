@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-03-pi-rpc-resume-hotfix',
+    date: '2026-12-03',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.242',
+    titleKey: 'changelog.releases.dec03c.title',
+    summaryKey: 'changelog.releases.dec03c.summary',
+    itemKeys: [],
+  },
+  {
     id: '2026-12-03-claude-agent-sdk-0-3-335',
     date: '2026-12-03',
     buildVersion: __APP_VERSION__,
