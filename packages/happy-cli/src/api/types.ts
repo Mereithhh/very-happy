@@ -796,7 +796,9 @@ export type Metadata = {
   os?: string,
   summary?: {
     text: string,
-    updatedAt: number
+    updatedAt: number,
+    /** B-1022: 'user' = renamed by hand on Web; agent / auto titles must not overwrite it (api/titleLock.ts). */
+    source?: string
   },
   machineId?: string,
   claudeSessionId?: string, // Claude Code session ID

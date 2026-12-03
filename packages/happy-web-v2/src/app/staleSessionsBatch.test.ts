@@ -6,6 +6,9 @@ import {
     batchRestartBlock,
     staleSessionSkip,
     staleSessionsForMachine,
+    staleSessionsAcrossMachines,
+    crossMachineRestartIds,
+    staleSessionCount,
     type StaleBatchSessionLike,
 } from './staleSessionsBatch';
 import type { MachineAutoRestart } from './autoRestartPolicy';
@@ -91,5 +94,27 @@ describe('B-894c batch restart needs the daemon idle guard', () => {
         expect(batchRestartBlock({ online: false, daemonState: guarded, count: 2, running: false })).toBe('offline');
         expect(batchRestartBlock({ online: true, daemonState: guarded, count: 0, running: false })).toBe('none-selected');
         expect(batchRestartBlock({ online: true, daemonState: guarded, count: 2, running: true })).toBe('running');
+    });
+});
+
+describe('B-1021 staleSessionsAcrossMachines', () => {
+    const guarded = (id: string, over: Record<string, unknown> = {}) => ({ id, active: true, daemonState: { startedWithCliVersion: '0.2.205', autoRestart: { idleGuard: true } }, ...over });
+    const on = (id: string, machineId: string, over: Partial<StaleBatchSessionLike> = {}) => session(id, { metadata: { machineId, version: '0.2.181', flavor: 'codex', tags: [] }, ...over });
+    const input = { backgroundTasks: () => 0, autoRestart: () => null, restarting: () => false };
+
+    it('one list over every machine; machines without stale sessions are left out', () => {
+        const groups = staleSessionsAcrossMachines([guarded('a'), guarded('b'), guarded('c')], [on('a1', 'a'), on('b1', 'b'), on('b2', 'b')], input);
+        expect(groups.map((g) => [g.machine.id, g.entries.map((e) => e.id), g.block])).toEqual([['b', ['b1', 'b2'], null], ['a', ['a1'], null]]);
+        expect(staleSessionCount(groups)).toBe(3);
+    });
+    it('a daemon without the idle guard keeps its rows but they are never restarted by the batch', () => {
+        const old = { id: 'old', active: true, daemonState: { startedWithCliVersion: '0.2.205' } };
+        const groups = staleSessionsAcrossMachines([old, guarded('new')], [on('o1', 'old'), on('n1', 'new')], input);
+        expect(groups.map((g) => [g.machine.id, g.block])).toEqual([['new', null], ['old', 'needs-cli-upgrade']]);
+        expect(crossMachineRestartIds(groups, new Set(['o1', 'n1']))).toEqual(['n1']);
+    });
+    it('busy and unchecked sessions are not restarted', () => {
+        const groups = staleSessionsAcrossMachines([guarded('a')], [on('idle', 'a'), on('busy', 'a', { thinking: true }), on('unchecked', 'a')], input);
+        expect(crossMachineRestartIds(groups, new Set(['idle', 'busy']))).toEqual(['idle']);
     });
 });

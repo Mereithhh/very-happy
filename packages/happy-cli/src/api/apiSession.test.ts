@@ -283,6 +283,41 @@ describe('ApiSessionClient v3 messages API migration', () => {
         expect(late).not.toHaveBeenCalled();
     });
 
+    it('B-1022: an agent title never overwrites a hand-set title, also when the rename lands during the write', async () => {
+        const locked = { ...session.metadata, summary: { text: '主线', updatedAt: 1, source: 'user' } };
+        const client = new ApiSessionClient('fake-token', { ...session, metadata: locked });
+        expect(client.applyAgentTitle('临时任务')).toEqual({ applied: false, lockedTitle: '主线' });
+        client.sendClaudeSessionMessage({ type: 'summary', summary: '临时任务', leafUuid: 'l1' } as any);
+        await Promise.resolve();
+        expect(mockSocket.emitWithAck.mock.calls.filter(([event]: [string]) => event === 'update-metadata')).toHaveLength(0);
+
+        // Unlocked when written, but the server already holds a hand-set title (version-mismatch rebase).
+        const racing = new ApiSessionClient('fake-token', session);
+        const writes: any[] = [];
+        mockSocket.emitWithAck.mockImplementation(async (event: string, payload: any) => {
+            if (event !== 'update-metadata') return { result: 'error' };
+            const sent = decrypt(session.encryptionKey, session.encryptionVariant, decodeBase64(payload.metadata));
+            writes.push(sent);
+            if (writes.length === 1) return { result: 'version-mismatch', version: 5, metadata: encryptContent(session, locked) };
+            return { result: 'success', version: 6, metadata: payload.metadata };
+        });
+        expect(racing.applyAgentTitle('临时任务')).toEqual({ applied: true });
+        await waitForCheck(() => expect(writes).toHaveLength(2));
+        expect(writes[1].summary).toEqual({ text: '主线', updatedAt: 1, source: 'user' });
+    });
+
+    it('B-1022: an unlocked title is replaced by the agent title', async () => {
+        const client = new ApiSessionClient('fake-token', { ...session, metadata: { ...session.metadata, summary: { text: 'old', updatedAt: 1 } } });
+        const writes: any[] = [];
+        mockSocket.emitWithAck.mockImplementation(async (event: string, payload: any) => {
+            if (event === 'update-metadata') writes.push(decrypt(session.encryptionKey, session.encryptionVariant, decodeBase64(payload.metadata)));
+            return event === 'update-metadata' ? { result: 'success', version: 1, metadata: payload.metadata } : { result: 'error' };
+        });
+        client.sendClaudeSessionMessage({ type: 'summary', summary: 'new', leafUuid: 'l1' } as any);
+        await waitForCheck(() => expect(writes).toHaveLength(1));
+        expect(writes[0].summary.text).toBe('new');
+    });
+
     it('retries a hard agent-state error instead of dropping the update', async () => {
         const client = new ApiSessionClient('fake-token', session);
         mockSocket.emitWithAck

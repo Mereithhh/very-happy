@@ -24,6 +24,8 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1022 | **手动改过的会话名不再被 agent 自动改名覆盖**：Web 手动改名写 `metadata.summary.source='user'`，CLI 唯一标题入口 `applyAgentTitle` 遇锁不写（冲突重放也保留），`change_title` 返回「用户手动设的标题，保留」；清空标题即解锁。spec `specs/2026-12-manual-title-lock.md` | feature | C-224 用户反馈 12-03 | doing | 需 CLI 0.2.243；旧 wrapper/旧 Web 标签页会丢锁（见 spec 兼容矩阵） |
+| B-1021 | **侧栏「升级旧版会话…」+「移到项目…」整批选中**：旧版行菜单打开跨机器批量对话框（复用 B-894 规则：空闲预选、忙/团队不选、daemon `ifIdle`），一个按钮重启；移到项目弹窗加「全选」「选中 #标签」 | feature | C-224 用户反馈 12-03 | doing | Web only；子会话项目继承本已存在（`very-happy spawn` lineage），父会话不在项目时无可继承 |
 | B-1020 | **修复原生 pi RPC 自动更新/恢复报 `Invalid --resume session id`**：`sanitizeAgentSessionId` 放行原生 `pi --mode rpc` 写入的安全绝对 `.jsonl` 会话路径；`daemon/resumePrecheck` 停旧进程前先复用同一校验函数，杜绝不可恢复 ID 误杀活会话；补端到端契约单测 | bug | 用户反馈 12-03 | done | CLI 0.2.242 + Web 更新说明 `dec03c` |
 | B-1019 | **升级内置 `@anthropic-ai/claude-agent-sdk`（`0.3.330` → `0.3.335`，内置 Claude Code `2.1.335`）**：跟进上游 SDK 最新版本并适配 `setPermissionMode` 返回值类型 | debt | Owner 12-03 | done | CLI 0.2.241 + Web 更新说明 `dec03b` |
 | B-1018 | **Worktree 动态感知 / merge·rebase、Teams 弹性派活与 Web 能力门控**：Claude 原生 `EnterWorktree`/`ExitWorktree` 实时更新会话 `metadata.worktree/path`，`worktree-create` 支持 `waitForSetup`，新增 `worktree-merge`/`worktree-rebase` RPC；`team_delegate` 支持 `effort`/`permissionMode`/`worktreeMode`/`baseBranch`；Web 按能力标记开放 Claude `auto`/`dontAsk`、pi 4 模式与 `max` 思考、Codex `/review` 与原生斜杠命令；加 `scripts/dev/check-runner-parity.mjs` | feat | Owner 12-03 | done | wire + server + CLI 0.2.240 + Web；spec `specs/2026-12-native-runner-parity.md`；更新说明 dec03 |

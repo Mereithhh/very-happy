@@ -3768,6 +3768,13 @@ export const en = {
                 models: 'Both need an Anthropic-compatible gateway, such as an API account with a custom Base URL. They are not shown for a Claude subscription or an API account on Anthropic’s own endpoint; where the account is not known they are listed with that note. Defaults are unchanged.',
                 tools: 'deepseek-v4.1-flash works in sessions with the full tool set.',
             },
+            dec03a: {
+                title: 'Update old sessions in one go, keep your own titles, move a batch to a project',
+                summary: 'Three fixes for long session lists: one dialog updates every idle old-version session, a title you set by hand stays, and 「Move to project…」 picks a whole batch.',
+                upgrade: 'A row marked 「Old version」 has 「Update old sessions…」 in its menu: every live session on every machine still on an older CLI, idle ones pre-checked, restarted in place with one button (conversation kept). Busy and team sessions are not touched by default.',
+                title_lock: 'A title you rename by hand is no longer replaced by the agent\'s automatic renaming. Clear the title to let the agent name it again. Needs CLI 0.2.243; a session started on an older CLI keeps the old behaviour until it restarts.',
+                move: '「Move to project…」 adds 「Select all」 and 「Select #tag」, so sub-agents a session dispatched with the same tag move together.',
+            },
             dec03c: {
                 title: 'Fix pi session resume and auto-restart after CLI updates',
                 summary: 'With CLI 0.2.242, `very-happy pi --resume` accepts native `pi --mode rpc` `.jsonl` session file paths, and daemon precheck validates resume IDs before stopping a live session during auto-restart.',
@@ -7828,6 +7835,11 @@ export const en = {
         confirmTitle: ({ count }: { count: number }) => count === 1 ? 'Restart 1 old session?' : `Restart ${count} old sessions?`,
         confirmBody: 'Each one stops and comes back on the current version with its conversation kept. A session that starts working before its turn is skipped.',
         confirmAction: 'Restart',
+        // B-1021: the sidebar's cross-machine batch.
+        menu: 'Update old sessions…',
+        allTitle: 'Update old sessions',
+        allDescription: 'Live sessions, on every machine, still running an older CLI than their machine.',
+        allEmpty: 'Every live session is on its machine\'s current version.',
         done: ({ restarted, skipped, failed }: { restarted: number; skipped: number; failed: number }) =>
             [`Restarted ${restarted}`, skipped ? `skipped ${skipped}` : '', failed ? `failed ${failed}` : ''].filter(Boolean).join(' · '),
     },

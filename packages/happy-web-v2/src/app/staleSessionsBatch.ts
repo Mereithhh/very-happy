@@ -128,3 +128,52 @@ export function busyRefusal(message: string | undefined): StaleSessionSkip | nul
     const m = /^busy:([a-z-]+)/.exec((message ?? '').trim());
     return m && (STALE_SESSION_SKIPS as readonly string[]).includes(m[1]) ? m[1] as StaleSessionSkip : null;
 }
+
+/**
+ * B-1021 — the same batch across every machine (the sidebar's 「升级旧版会话…」):
+ * one list, one button. A machine that cannot run the batch (offline, or a
+ * daemon without the idle guard) keeps its rows visible but unselectable, with
+ * the reason, so the owner sees what was left out and why.
+ */
+export type MachineBatchBlock = 'offline' | 'needs-cli-upgrade';
+
+export interface StaleMachineGroup<M> {
+    machine: M;
+    entries: StaleSessionEntry[];
+    block: MachineBatchBlock | null;
+}
+
+export function staleSessionsAcrossMachines<M extends StaleWrapperMachineLike & { id: string; active?: boolean; daemonState?: unknown }>(
+    machines: readonly M[],
+    sessions: readonly StaleBatchSessionLike[],
+    input: {
+        backgroundTasks: (sessionId: string) => number;
+        autoRestart: (machine: M) => MachineAutoRestart | null;
+        restarting: (sessionId: string) => boolean;
+    },
+): StaleMachineGroup<M>[] {
+    const groups: StaleMachineGroup<M>[] = [];
+    for (const machine of machines) {
+        const entries = staleSessionsForMachine(machine.id, machine, sessions, {
+            backgroundTasks: input.backgroundTasks,
+            autoRestart: input.autoRestart(machine),
+            restarting: input.restarting,
+        });
+        if (entries.length === 0) continue;
+        const block: MachineBatchBlock | null = machine.active !== true ? 'offline'
+            : !daemonHasIdleGuard(machine.daemonState) ? 'needs-cli-upgrade' : null;
+        groups.push({ machine, entries, block });
+    }
+    // Machines that can run the batch first; then by how many sessions they hold.
+    return groups.sort((a, b) => Number(a.block !== null) - Number(b.block !== null) || b.entries.length - a.entries.length);
+}
+
+/** The ids the cross-machine batch restarts: checked, restartable, on a machine that can run it. */
+export function crossMachineRestartIds<M>(groups: readonly StaleMachineGroup<M>[], selected: ReadonlySet<string>): string[] {
+    return groups.flatMap((g) => g.block ? [] : batchRestartIds(g.entries, selected));
+}
+
+/** Total stale sessions across machines (the menu item's count). */
+export function staleSessionCount<M>(groups: readonly StaleMachineGroup<M>[]): number {
+    return groups.reduce((n, g) => n + g.entries.length, 0);
+}

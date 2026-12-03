@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-03-session-housekeeping',
+    date: '2026-12-03',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.243',
+    titleKey: 'changelog.releases.dec03a.title',
+    summaryKey: 'changelog.releases.dec03a.summary',
+    itemKeys: ['changelog.releases.dec03a.upgrade', 'changelog.releases.dec03a.title_lock', 'changelog.releases.dec03a.move'],
+  },
+  {
     id: '2026-12-03-pi-rpc-resume-hotfix',
     date: '2026-12-03',
     buildVersion: __APP_VERSION__,

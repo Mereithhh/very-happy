@@ -64,9 +64,10 @@ import { createWakeUsageTracker, proactiveUsagePath, wakeTurnLevel } from "@/ass
 import { followupsPath } from "@/assistant/proactive/ledger";
 import { readProactiveConfigCache } from "@/assistant/proactive/configCache";
 import { assistantHome } from "@/assistant/bootstrap";
+import { titleLockedToolText, userLockedTitle } from "@/api/titleLock";
 
 interface HappyMcpHandlers {
-    changeTitle: (title: string) => Promise<{ success: boolean; error?: string }>;
+    changeTitle: (title: string) => Promise<{ success: boolean; error?: string; lockedTitle?: string }>;
     copyToClipboard: (text: string) => Promise<{ delivered: boolean; truncated: boolean; totalBytes: number; error?: string }>;
     /** B-131: ask the user's web clients to open a file preview. */
     openPreview: (path: string, mode: 'file' | 'diff', download?: boolean) => Promise<{ delivered: boolean; resolved?: string; error?: string; note?: string }>;
@@ -198,6 +199,10 @@ function createMcpServer(handlers: HappyMcpHandlers, options?: StartHappyServerO
         const response = await handlers.changeTitle(args.title);
         logger.debug('[happyMCP] Response:', response);
 
+        if (response.lockedTitle !== undefined) {
+            // B-1022: not an error — the model should keep the title, not retry.
+            return { content: [{ type: 'text', text: titleLockedToolText(response.lockedTitle) }], isError: false };
+        }
         if (response.success) {
             return {
                 content: [
@@ -495,6 +500,9 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
         changeTitle: async (title: string) => {
             logger.debug(`[happyMCP] Changing title (${title.length} chars)`); // B-874c: titles carry issue text
             try {
+                // B-1022: a hand-set title is kept — tell the model instead of silently "succeeding".
+                const lockedTitle = userLockedTitle(client.getMetadata());
+                if (lockedTitle !== null) return { success: false, lockedTitle };
                 client.sendClaudeSessionMessage({
                     type: 'summary',
                     summary: title,
