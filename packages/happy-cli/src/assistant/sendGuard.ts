@@ -14,6 +14,7 @@
  * In the owner's own turn the gate behaves as before (risk + preset).
  */
 
+import { sessionMessageTarget } from '@/sessions/peerToolArgs'
 import { isOwnerTurn } from './turnOrigin'
 import { MAIN_AGENT_ASK_TOOLS, MAIN_AGENT_MARKED_TOOLS } from './mainAgentToolPolicy'
 import type { AssistantToolRegistrar } from './assistantTools'
@@ -44,7 +45,10 @@ export function dispatchTarget(toolName: string, args: Record<string, unknown>):
     switch (toolName) {
         case 'lead_message': case 'lead_delegate': { const t = str(args.teamId); return t ? `team:${t}` : null }
         case 'session_send': { const s = str(args.sessionId); return s ? `session:${s}` : null }
-        case 'session_message': { const s = str(args.to) ?? str(args.sessionId); return s ? `session:${s}` : null }
+        case 'session_message': {
+            try { return `session:${sessionMessageTarget(args)}` }
+            catch { return null }
+        }
         case 'terminal_send': { const t = str(args.terminalId); return t ? `terminal:${t}` : null }
         default: return null
     }

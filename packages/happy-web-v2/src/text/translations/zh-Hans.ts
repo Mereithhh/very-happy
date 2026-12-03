@@ -3917,6 +3917,10 @@ export const zhHans: TranslationStructure = {
                 models: '这两个模型都需要 Anthropic 兼容网关，比如填了自定义 Base URL 的 API 账号。Claude 订阅账号和走 Anthropic 官方地址的 API 账号不显示；不知道用的是哪个账号时照常列出，并附上这条说明。默认模型不变。',
                 tools: 'deepseek-v4.1-flash 可以带完整工具集使用。',
             },
+            dec03f: {
+                title: 'MCP 工具参数更易填写',
+                summary: '会话消息和汇报板发帖接受常见参数别名，项目记录可用正文首行作标题，参数有误时会给出正确写法。',
+            },
             dec03a: {
                 title: '一键升级旧版会话、手动改的标题不再被改、批量移到项目',
                 summary: '针对会话很多时的三处改进：一个对话框升级所有空闲的旧版会话；手动改的会话名不再被 agent 改掉；「移到项目…」可以整批选中。',

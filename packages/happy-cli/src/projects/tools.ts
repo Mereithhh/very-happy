@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { AssistantToolRegistrar } from '@/assistant/assistantTools';
 import { ProjectRequestError, ProjectsUnsupportedError, sharedProjectsClient, type ProjectsClient } from './client';
 import { formatContextForTool } from './prompt';
+import { projectNoteFields, projectNoteTitle } from './noteArgs';
 
 /**
  * B-645 `project_context` / `project_note` MCP tools. Registered
@@ -32,9 +33,7 @@ export const PROJECT_TOOL_SCHEMAS: Record<ProjectToolName, { title: string; desc
         readOnly: false,
         description: 'Append to the project log what other sessions will need: kind "decision" (changes how they work), "finding" (they would otherwise redo it) or "handoff" (when you stop). Not progress. Takes effect immediately; the user can revoke it. To change an entry, write a new one with supersedes; revoke=true with supersedes withdraws your own entry.',
         inputSchema: {
-            kind: z.enum(['decision', 'finding', 'handoff']).describe('decision | finding | handoff'),
-            title: z.string().min(1).max(200).describe('One line'),
-            body: z.string().max(4000).optional().describe('Details (≤4KB)'),
+            ...projectNoteFields(false),
             supersedes: z.string().min(1).max(128).optional().describe('Entry it replaces: "#12" or its id'),
             revoke: z.boolean().optional().describe('With supersedes: withdraw that entry (only your own) instead of writing a new one'),
         },
@@ -65,12 +64,12 @@ export function createProjectToolExecutor(sessionId: () => string, client: Proje
         const membership = await client.membership(sid);
         if (!membership.projectId) return { text: 'not in a project' };
         if (args?.revoke) {
-            if (!args?.supersedes) throw new Error('revoke needs supersedes (the entry to withdraw)');
+            if (!args?.supersedes) throw new Error('Missing "supersedes": pass the entry id or number from project_context. Example: project_note {"kind":"finding","revoke":true,"supersedes":"#12"}');
             const { entry } = await client.revoke(membership.projectId, String(args.supersedes), sid);
             return { text: `revoked #${entry.seq}` };
         }
         const { entry } = await client.note(membership.projectId, {
-            kind: String(args?.kind), title: String(args?.title ?? ''), authorSessionId: sid,
+            kind: String(args?.kind), title: projectNoteTitle(args ?? {}), authorSessionId: sid,
             ...(typeof args?.body === 'string' && args.body ? { body: args.body } : {}),
             ...(typeof args?.supersedes === 'string' ? { supersedes: args.supersedes } : {}),
         });

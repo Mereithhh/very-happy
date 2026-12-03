@@ -196,6 +196,8 @@ reports the `project-v1` capability) receive:
 - the MCP tools `project_context` (read the project) and `project_note` (append
   a decision, finding or handoff; no per-hour count limit), and `session_peers` with `scope: "project"`.
 
+For `project_note`, pass `kind` and a `title` or a non-empty first line in `body`. If omitted, the title is taken from that line and capped at 200 characters. The main agent also takes `projectId` from `project_list`.
+
 **Between sessions** (project settings): *Isolated* is the default, and
 existing projects are isolated too. An isolated session's first message
 carries only your instructions and your decisions; its next-turn note reports
@@ -220,6 +222,8 @@ sessions", marked with the author) instead of under "Decisions in effect" —
 except, for an agent team's sessions, decisions by that team's lead, who
 assigns the team's work. The project page marks each entry as yours or a
 session's.
+
+Pass the target session id from `session_peers` as `to` and the message as `body` in `session_message`. It also accepts `sessionId` / `session_id` for `to` and `message` / `text` for `body`; conflicting values are rejected.
 
 A `session_message` (or `very-happy sessions message`) to a project session
 that is not running is stored instead of failing. When that session's next turn

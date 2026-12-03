@@ -48,7 +48,8 @@ describe('team tool arguments through the real MCP SDK validation', () => {
         const { call, action } = await connect();
         const noRequest = await call('team_message', { taskId: 'task', body: 'b', recipientBotId: 'lead' });
         expect(noRequest.isError).toBe(true);
-        expect(noRequest.text).toContain(`${TEAM_FIELD_FIXES.requestId} at requestId`);
+        expect(noRequest.text).toContain(TEAM_FIELD_FIXES.requestId);
+        expect(noRequest.text).toContain('Example: team_message {"requestId"');
         expect((await call('team_message', { requestId: 'r', body: 'b' })).text).toContain(TEAM_FIELD_FIXES.taskId);
         expect((await call('team_accept', { taskId: 'task', attemptId: 'a', goalVersion: 1 })).text).toContain(TEAM_FIELD_FIXES.requestId);
         expect((await call('team_submit', { requestId: 'r', taskId: 'task', goalVersion: 1, result: 'x' })).text).toContain(TEAM_FIELD_FIXES.attemptId);

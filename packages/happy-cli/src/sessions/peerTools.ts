@@ -25,6 +25,8 @@ import { isPeerInScope, PEER_SCOPES, resolveRepoIdentity, type PeerScope, type R
 import { ProjectsUnsupportedError, sharedProjectsClient } from '@/projects/client'
 import { listRemotePeers, RemoteSessionOpsError, sendRemotePeerMessage, type RemotePeerListing, type RemotePeerMessageResult } from './remoteSessionClient'
 
+import { normalizeSessionMessageArgs, SESSION_MESSAGE_FIELDS } from './peerToolArgs'
+
 export const SESSION_PEER_TOOL_NAMES = ['session_message', 'session_peers'] as const
 export type SessionPeerToolName = typeof SESSION_PEER_TOOL_NAMES[number]
 
@@ -34,8 +36,7 @@ export const SESSION_PEER_TOOL_SCHEMAS: Record<SessionPeerToolName, { descriptio
         readOnly: false,
         description: 'Send a message to another agent session (find ids with session_peers). It lands in that session\'s chat with your title, session id and cwd, and tells the peer how to reply to you. Use it only to coordinate: you both edit the same files (say what you are changing and ask what they are changing), you changed something it depends on, or to ask whether you are both doing the same work. It is not for assigning work: only the user gives each session its task, so do not ask a session to take over or add work, and do not tell it the user decided it should — if work needs another owner, tell the user here. Returns as soon as the message is queued; the reply arrives later as a message from that session. Sessions on this machine are reached directly; a session spawned by another machine of this account is routed to that machine\'s daemon (it must be online). If the target is not running but is in your Very Happy project, the message is stored and reaches it as a session message when its next turn starts (stored: true; sending does not wake it). Terminal-mirror sessions cannot receive messages.',
         inputSchema: {
-            to: z.string().min(1).max(128).describe('Target session id (from session_peers, or a peer\'s message header)'),
-            body: z.string().min(1).max(16_000).describe('The message text'),
+            ...SESSION_MESSAGE_FIELDS,
             replyTo: z.string().min(1).max(64).optional().describe('Id of the peer message you are answering (from its header), if any'),
             machineId: z.string().min(1).max(128).optional().describe('Machine id the target session runs on, when known (skips the lookup across the account\'s machines)'),
         },
@@ -273,11 +274,14 @@ function replyLoopRefusal(count: number, to: string): string {
 
 export async function executeSessionPeerTool(name: SessionPeerToolName, args: any, context: PeerToolContext): Promise<unknown> {
     switch (name) {
-        case 'session_message': return sendPeerMessage(context, {
-            to: String(args?.to ?? ''), body: String(args?.body ?? ''),
-            ...(args?.replyTo ? { replyTo: String(args.replyTo) } : {}),
-            ...(args?.machineId ? { machineId: String(args.machineId) } : {}),
-        })
+        case 'session_message': {
+            const { to, body, replyTo, machineId } = normalizeSessionMessageArgs(args ?? {})
+            return sendPeerMessage(context, {
+                to, body,
+                ...(replyTo ? { replyTo: String(replyTo) } : {}),
+                ...(machineId ? { machineId: String(machineId) } : {}),
+            })
+        }
         case 'session_peers': {
             const scope = args?.scope
             if (scope === 'project') {

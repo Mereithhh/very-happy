@@ -1,3 +1,4 @@
+import { projectNoteFields, projectNoteTitle } from '@/projects/noteArgs'
 /**
  * B-916b: tools only the main agent gets (assistant variant, outside any team
  * scope — see startHappyServer). It has no shell (B-063 dispatcher denylist),
@@ -341,10 +342,8 @@ export function registerMainAgentTools(mcp: AssistantToolRegistrar, deps: MainAg
     })
 
     register('project_note', 'Append to a project\'s log in your own name (the main agent): kind decision (changes how its sessions work) | finding (they would otherwise redo it) | handoff. Not progress.', {
-        projectId: id.describe('From project_list'),
-        kind: z.enum(['decision', 'finding', 'handoff']),
-        title: z.string().min(1).max(200),
-        body: z.string().max(4000).optional(),
+        projectId: z.string({ error: 'Pass "projectId" from project_list. Example: project_note {"projectId":"<project id>","kind":"finding","body":"Tests passed"}' }).min(1).max(128).describe('From project_list'),
+        ...projectNoteFields(true),
         supersedes: z.string().min(1).max(128).optional().describe('Entry it replaces: "#12" or its id'),
     }, false, async (args) => {
         // The main agent is a member of none of the projects it notes into; a
@@ -352,7 +351,7 @@ export function registerMainAgentTools(mcp: AssistantToolRegistrar, deps: MainAg
         // pointer names it. An older server refuses — never written as the owner.
         try {
             const { entry } = await deps.projects.note(args.projectId, {
-                kind: args.kind, title: args.title, authorSessionId: deps.sessionId(),
+                kind: args.kind, title: projectNoteTitle(args, true), authorSessionId: deps.sessionId(),
                 ...(args.body ? { body: args.body } : {}), ...(args.supersedes ? { supersedes: args.supersedes } : {}),
             })
             return ok(`recorded #${entry.seq}${entry.supersedes ? ' (supersedes an earlier entry)' : ''}`)
