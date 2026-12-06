@@ -3802,6 +3802,10 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec07: {
+                title: 'Shared-session messages no longer inject a sender prefix into agent prompts',
+                summary: 'Messages from authorized collaborators in shared sessions now reach the agent as plain text, preventing project cross-session rules from rejecting them while keeping sender labels and audit logs intact.',
+            },
             dec04: {
                 title: 'Antigravity CLI (agy) and upgraded Gemini CLI support',
                 summary: 'Antigravity CLI joins as a first-class agent with both machine Google sign-in and custom API accounts, and Gemini CLI moves to modern ACP with streaming, resume, and custom API accounts.',

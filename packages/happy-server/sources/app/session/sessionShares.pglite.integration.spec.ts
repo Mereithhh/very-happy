@@ -124,7 +124,7 @@ describe('B-619 session shares (pglite)', () => {
         expect(emitUpdate.mock.calls.some((c) => c[0].userId === ownerId && c[0].payload.body.t === 'session-share-updated' && c[0].payload.body.status === 'active')).toBe(true);
     });
 
-    it('viewers cannot post; drivers post a server-encrypted message with a sender header and no mode meta', async () => {
+    it('viewers cannot post; drivers post a server-encrypted plain message with sender meta and no mode meta', async () => {
         await expect(shares.postSharedMessage({ granteeAccountId: granteeId, sessionId, text: 'hi', localId: 'l1' })).rejects.toMatchObject({ code: 'driver_only' });
         await shares.updateSessionGrantRole(ownerId, sessionId, granteeId, 'driver');
         expect(await shares.resolveSessionAccess(granteeId, sessionId)).toMatchObject({ kind: 'grant', role: 'driver' });
@@ -132,11 +132,12 @@ describe('B-619 session shares (pglite)', () => {
         const posted = await shares.postSharedMessage({ granteeAccountId: granteeId, sessionId, text: 'please run the tests', localId: 'shared-1' });
         expect(posted.seq).toBeGreaterThan(0);
         const row = await db.sessionMessage.findFirstOrThrow({ where: { sessionId, localId: 'shared-1' } });
+        expect(row.senderAuth).toBe('shared');
         const content = row.content as { t: string; c: string };
         expect(content.t).toBe('encrypted');
         const record = crypto.decryptWithDataKey(new Uint8Array(Buffer.from(content.c, 'base64')), dek) as any;
         expect(record.role).toBe('user');
-        expect(record.content.text).toBe(`[Very Happy shared session message from "grantee" ${granteeId}]\nplease run the tests`);
+        expect(record.content.text).toBe('please run the tests');
         expect(record.meta).toEqual({ sentFrom: 'shared', displayText: 'please run the tests', sharedBy: { accountId: granteeId, displayName: 'grantee' } });
         expect(record.meta).not.toHaveProperty('permissionMode');
         expect(record.meta).not.toHaveProperty('delivery');

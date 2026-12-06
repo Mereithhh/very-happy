@@ -98,7 +98,8 @@ agent 本身一轮只处理一条消息，队列就是并发控制，不需要�
 安全审计（spec 定稿前对 grantee 攻击面的只读审计）推翻了设计里两处"最小改动"，实现按审计结论落地：
 
 - **grantee 不拿任何 RPC**。session RPC 的参数用会话 DEK 加密，服务器看不到内容，`permission` 请求体还能带 `mode`/`allowTools`/`updatedInput`；所以 rpc-call 继续按 userId 房间路由，跨账号一律不通。权限卡、中断、改模式/模型、文件面板、`/btw`、消息编辑/删除在 grantee 侧不渲染。
-- **driver 的消息由服务器加密**（`POST /v1/sessions/:id/shared-messages` 收明文）。服务器用 owner 的主密钥解出 DEK（`app/session/sessionCrypto.ts`，与 CLI/web 的密钥树、box、AES-GCM 逐字节同格式），写入 `{role:'user', content.text: "[Very Happy shared session message from \"<name>\" <id>]\n<text>", meta:{sentFrom:'shared', displayText, sharedBy}}`，**不含** permissionMode/model/delivery，以 owner 名义入库并推送。daemon 零改动，老 wrapper 也能收。
+- **driver 的消息由服务器加密**（`POST /v1/sessions/:id/shared-messages` 收明文）。服务器用 owner 的主密钥解出 DEK（`app/session/sessionCrypto.ts`，与 CLI/web 的密钥树、box、AES-GCM 逐字节同格式），写入 `{role:'user', content.text: <text>, meta:{sentFrom:'shared', displayText, sharedBy}}`，**不含** permissionMode/model/delivery，以 owner 名义入库并推送。daemon 零改动，老 wrapper 也能收。
+  - **2026-12-07 修订**：不再往 `content.text` 拼 `[Very Happy shared session message from "<name>" <id>]` 前缀——该前缀与项目跨会话 `SCOPE_RULE` 撞车导致模型把授权协作者当成“另一会话”拒执行；发件人标识继续由 `meta.sharedBy`、`meta.sentFrom='shared'`、DB `senderAuth='shared'` 与审计日志承载，Web 保留旧前缀剥离以兼容历史消息。
 - **grant 先 pending、对方接受才 active**，不需要好友表；分享对象按 email 或用户名（含密码账号的登录名）查找。
 - **DEK 由服务器重包**给 grantee 的 content 公钥（web 登录时上报 `contentPublicKey`，没有就从服务器持有的 secret 派生）；grantee 拿到的 metadata 是重加密的脱敏副本（去掉 homeDir/happy*Dir/hostPid/terminalId/mcpServers），`update-session` 扇出同样脱敏。
 - **扇出**挂在 eventRouter：`all-interested-in-session` 的 update 与 session 的 activity/usage ephemeral 镜像到各 grantee 的 user-scoped 房间；归档状态单独补发；删除会话通知 grantee。push/webhook 不扇出。

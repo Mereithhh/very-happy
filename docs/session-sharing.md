@@ -75,10 +75,10 @@ reaches server logs or link-preview bots, and link pages are never indexed.
 
 A driver's message is encrypted by the server with the session key and stored
 as the owner's session traffic, so the owner's machine daemon needs no update.
-The message carries a header naming the sender; the agent reads it on its next
-turn. Approvals stay with the owner — share **Can send** only with people you
-would hand your keyboard to, because the agent acts on your machine under your
-current permission mode.
+The UI and audit log record the sender in message metadata while the agent reads
+the plain message text on its next turn. Approvals stay with the owner — share
+**Can send** only with people you would hand your keyboard to, because the agent
+acts on your machine under your current permission mode.
 
 ## Can operate
 

@@ -158,6 +158,14 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-07-shared-session-plain-messages',
+    date: '2026-12-07',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec07.title',
+    summaryKey: 'changelog.releases.dec07.summary',
+    itemKeys: [],
+  },
+  {
     id: '2026-12-04-agy-and-gemini-first-class',
     date: '2026-12-04',
     buildVersion: __APP_VERSION__,
