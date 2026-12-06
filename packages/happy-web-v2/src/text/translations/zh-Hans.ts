@@ -3951,6 +3951,10 @@ export const zhHans: TranslationStructure = {
                 title: '下拉重连',
                 summary: '从会话列表顶部或会话页头下拉即可重连并补同步，无需刷新页面。',
             },
+            dec07: {
+                title: '分享会话的消息不再往正文拼接发件人前缀',
+                summary: '被分享会话里授权协作者发出的消息现在以原文直接送给 agent，避免触发项目防跨会话规则导致误拒，界面署名与审计记录保持不变。',
+            },
             dec04: {
                 title: '新增 Antigravity CLI（agy），Gemini CLI 升级到新版 ACP',
                 summary: 'Antigravity CLI 作为一等公民接入（支持本机 Google 登录与自定义 API 账号），Gemini CLI 同步升级到新版 --acp 协议，补齐流式输出、会话恢复与自定义 API 账号。',

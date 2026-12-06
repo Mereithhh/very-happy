@@ -1,14 +1,16 @@
 /**
- * B-619 shared-session messages — reader side of the header the SERVER
- * writes for a driver's message (happy-server sessionShares.buildSharedMessageText):
+ * B-619 shared-session messages — reader side for a driver's message.
+ *
+ * The server stamps `meta.sentFrom = 'shared'`, `meta.displayText` and
+ * `meta.sharedBy`, and writes plain text in `content.text` so the agent treats
+ * an authorized collaborator as a direct user turn. Older messages written
+ * before 2026-12-07 also carried a legacy text header:
  *
  *   [Very Happy shared session message from "<name>" <accountId>]
  *   <text>
  *
- * The server also stamps `meta.sentFrom = 'shared'`, `meta.displayText` (the
- * bare text) and `meta.sharedBy`. The header is for the agent; people see the
- * name as a label on an ordinary user bubble. Metadata is display only, never
- * a privilege.
+ * `HEADER` is kept to keep those historical messages clean in the UI. Metadata
+ * is display only, never a privilege.
  */
 import type { UserTextMessage } from '@/sync/typesMessage';
 

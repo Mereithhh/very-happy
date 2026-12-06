@@ -540,14 +540,6 @@ export async function sharedSessionRowFor<T extends SessionKeyRow & { metadata: 
 
 // ---------------------------------------------------------------- driver messages
 
-function sanitizeHeaderValue(value: string): string {
-    return value.replace(/[%";\]\n\r]/g, (ch) => `%${ch.charCodeAt(0).toString(16).padStart(2, '0')}`);
-}
-
-export function buildSharedMessageText(sender: { accountId: string; displayName: string }, text: string): string {
-    return `[Very Happy shared session message from "${sanitizeHeaderValue(sender.displayName)}" ${sender.accountId}]\n${text}`;
-}
-
 export async function postSharedMessage(input: { granteeAccountId: string; sessionId: string; text: string; localId: string }) {
     const access = await requireSessionAccess(input.granteeAccountId, input.sessionId, 'driver');
     if (access.kind === 'owner') throw new SessionShareError('owner_uses_normal_send', 400);
@@ -564,7 +556,12 @@ export async function postSharedMessage(input: { granteeAccountId: string; sessi
     await enforceAccountWriteRate({ accountId: input.granteeAccountId, resource: 'message', units: 1, envName: 'MAX_MESSAGES_PER_ACCOUNT_PER_MINUTE', fallback: 600 });
     const record = {
         role: 'user',
-        content: { type: 'text', text: buildSharedMessageText({ accountId: sender.id, displayName }, text) },
+        // Plain text for the agent: sender attribution lives in `meta.sharedBy`,
+        // `meta.sentFrom = 'shared'`, DB `senderAuth = 'shared'`, and the audit log.
+        // Do not prepend a `[Very Happy shared session message …]` header — it
+        // collided with project `SCOPE_RULE` ("another session") and caused models
+        // to reject authorized collaborators' instructions.
+        content: { type: 'text', text },
         // No permissionMode / model / delivery here, by construction: a driver
         // cannot steer, re-mode or re-model the owner's session (audit §4).
         meta: { sentFrom: SHARED_SENT_FROM, displayText: text, sharedBy: { accountId: sender.id, displayName } },
