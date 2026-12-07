@@ -125,6 +125,7 @@ function agentName(agent: string | null): string | null {
     if (agent === 'claude') return 'Claude';
     if (agent === 'codex') return 'Codex';
     if (agent === 'pi-acp' || agent === 'pi') return 'pi';
+    if (agent === 'agy') return 'Antigravity';
     if (agent === 'terminal-mirror') return 'Terminal';
     return agent;
 }

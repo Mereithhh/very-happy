@@ -441,7 +441,7 @@ describe('daemon team effect recovery', () => {
 });
 
 describe('frozen team execution policy', () => {
-    it.each(['claude', 'codex', 'pi-acp'] as const)('passes owner-approved bypass to %s', async assistant => {
+    it.each(['claude', 'codex', 'pi-acp', 'agy'] as const)('passes owner-approved bypass to %s', async assistant => {
         setup({ ...op(), assistant, permissionMode: 'bypassPermissions' });
         const worker = start(); await settled(worker);
         expect(spawn).toHaveBeenCalledWith(expect.objectContaining({ agent: assistant === 'pi-acp' ? 'pi' : assistant, permissionMode: 'bypassPermissions' }));

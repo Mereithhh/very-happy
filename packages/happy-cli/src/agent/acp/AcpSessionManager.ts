@@ -2,6 +2,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { createEnvelope, streamKeyOf, type CreateEnvelopeOptions, type SessionEnvelope } from '@slopus/happy-wire';
 import type { AgentMessage } from '@/agent/core';
 import { textResultPayload, toolResultPayload } from '@/sessionProtocol/toolResultPayload';
+import { agySubagentLabel, agyToolPresentation } from './agyRunner';
 
 /**
  * Where the mapper reports the text it is still holding back (B-309 for ACP).
@@ -291,20 +292,23 @@ export class AcpSessionManager {
     if (msg.type === 'tool-call') {
       const flushed = this.flush();
       const call = this.ensureSessionCallId(msg.callId);
-      const label = piSubagentLabel(msg.args ?? {});
+      const rawArgs = msg.args ?? {};
+      const label = piSubagentLabel(rawArgs) ?? agySubagentLabel(rawArgs);
+      const agyPres = agyToolPresentation(rawArgs);
       const subagent = label ? (this.subagentByCall.get(msg.callId) ?? createId()) : undefined;
       const started = subagent !== undefined && !this.subagentByCall.has(msg.callId);
       if (subagent) this.subagentByCall.set(msg.callId, subagent);
+      const baseArgs = agyPres ? agyPres.args : rawArgs;
       return [
         ...flushed,
         createEnvelope('agent', {
           t: 'tool-call-start',
           call,
-          name: msg.toolName,
-          title: buildToolTitle(msg.toolName),
-          description: buildToolDescription(msg.toolName),
+          name: agyPres ? agyPres.name : msg.toolName,
+          title: agyPres ? agyPres.title : buildToolTitle(msg.toolName),
+          description: agyPres ? agyPres.description : buildToolDescription(msg.toolName),
           // The web links the call row to the sub-agent card by this id (as for Claude's Agent).
-          args: subagent ? { ...msg.args, sessionSubagent: subagent } : msg.args,
+          args: subagent ? { ...baseArgs, sessionSubagent: subagent } : baseArgs,
         }, turnOptions(this.currentTurnId, this.nextTime())),
         ...(started && label ? [createEnvelope('agent', { t: 'start', ...label }, { ...turnOptions(this.currentTurnId, this.nextTime()), subagent })] : []),
       ];

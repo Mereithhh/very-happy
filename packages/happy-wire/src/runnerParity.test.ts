@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+    AGY_NATIVE_PARITY_CAPABILITY,
+    AGY_PERMISSION_MODES,
     CLAUDE_MCP_PROFILES,
     CLAUDE_NATIVE_MODES_CAPABILITY,
     CODEX_COLLABORATION_MODES,
@@ -15,14 +17,17 @@ import {
     normalizeCodexServiceTier,
 } from './runnerParity';
 import { MessageMetaSchema } from './messageMeta';
-import { TeamActionSchema } from './teams';
+import { TeamActionSchema, TeamAssistantSchema } from './teams';
 
-describe('runnerParity wire contracts (B-1015..B-1018)', () => {
+describe('runnerParity wire contracts (B-1015..B-1018, B-1030)', () => {
     it('exports stable capability identifiers and enums', () => {
         expect(CLAUDE_NATIVE_MODES_CAPABILITY).toBe('claude-native-modes-v1');
         expect(CODEX_V2_PARITY_CAPABILITY).toBe('codex-v2-parity-v1');
         expect(PI_RPC_CAPABILITY).toBe('pi-rpc-v1');
         expect(WORKTREE_DYNAMIC_CAPABILITY).toBe('worktree-dynamic-v1');
+        expect(AGY_NATIVE_PARITY_CAPABILITY).toBe('agy-native-parity-v1');
+        expect(AGY_PERMISSION_MODES).toEqual(['default', 'plan', 'acceptEdits', 'auto', 'bypassPermissions']);
+        expect(TeamAssistantSchema.parse('agy')).toBe('agy');
         expect(CLAUDE_MCP_PROFILES).toEqual(['full', 'minimal', 'none']);
         expect(CODEX_SERVICE_TIERS).toEqual(['default', 'fast', 'flex']);
         expect(CODEX_COLLABORATION_MODES).toEqual(['default', 'plan']);

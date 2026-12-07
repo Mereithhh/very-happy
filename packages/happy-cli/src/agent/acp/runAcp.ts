@@ -4,7 +4,7 @@ import { loadGeminiWrapperAccount, MACHINE_GEMINI_ACCOUNT, type GeminiWrapperAcc
 import { SPAWN_ACCOUNT_ENV } from '@/agentProfiles/store';
 import { startAcpRequestTagging } from '@/modelTagging/acpTagging';
 import { DSH_AUTO_APPROVED_REASON, DSH_COMPACT_NOTICE, DSH_LIVE_PERMISSION_CAPABILITY, DSH_SESSION_NOTICE, dshAutoApprovedNotice, acpPendingRequestExtras, dshAutoApproves, dshContextUsageOf, dshFailureHint } from './dshRunner';
-import { AGY_AUTO_APPROVED_REASON, AGY_LIVE_PERMISSION_CAPABILITY, agyAutoApproves, agyFailureHint } from './agyRunner';
+import { AGY_AUTO_APPROVED_REASON, AGY_LIVE_PERMISSION_CAPABILITY, agyAcpModeFor, agyAutoApproves, agyFailureHint, normalizeAgyPermissionMode } from './agyRunner';
 import { isSessionPeerPrompt } from '@/claude/nonUserPrompt';
 import { readPiModelsJson, resolvePiContextUsage, type PiContextReport } from './piContextUsage';
 import { buildAcpPrompt, routeAcpUserText } from './acpSlashCommand';
@@ -23,7 +23,7 @@ import { acpNoticeMessage, type AcpNotice } from './acpNotices';
 import { describeAcpTurnFailure } from './acpTurnFailure';
 import { DefaultTransport } from '@/agent/transport';
 import { AcpSessionManager } from './AcpSessionManager';
-import { AGENT_PROFILE_SESSION_CAPABILITY, DSH_CONTEXT_CAPABILITY, ISSUE_SESSION_CAPABILITY, PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, accountModelNameOk, type SessionEnvelope } from '@slopus/happy-wire';
+import { AGENT_PROFILE_SESSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, DSH_CONTEXT_CAPABILITY, ISSUE_SESSION_CAPABILITY, PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, accountModelNameOk, type AgyPermissionMode, type SessionEnvelope } from '@slopus/happy-wire';
 import { PiRpcBackend } from '@/pi/PiRpcBackend';
 import { issueSessionMetadata } from '@/issues/sessionMetadata';
 import { createProjectInjector } from '@/projects/injector';
@@ -535,7 +535,7 @@ export async function runAcp(opts: {
    * to the agent child as HAPPY_PERMISSION_MODE and, for agents without a mode
    * selector, published through the session mode file + metadata.
    */
-  permissionMode?: AcpPermissionMode;
+  permissionMode?: AcpPermissionMode | AgyPermissionMode;
   /**
    * Called when the backend reports `status: 'error'` (e.g. the adapter
    * executable is missing). That path stops the runner without throwing, so a
@@ -585,8 +585,8 @@ export async function runAcp(opts: {
   metadata.capabilities = [...(metadata.capabilities ?? []), ISSUE_SESSION_CAPABILITY];
   // B-970: dsh's usage_update is mirrored into agentState.dshContextUsage (composer meter).
   if (opts.agentName === 'dsh') metadata.capabilities = [...metadata.capabilities, DSH_CONTEXT_CAPABILITY];
-  // Antigravity CLI: live permission mode toggle + per-session custom API account binding.
-  if (opts.agentName === 'agy') metadata.capabilities = [...metadata.capabilities, AGY_LIVE_PERMISSION_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY];
+  // Antigravity CLI: live 5-mode permission toggle, 1M usage meter, image/file attachments, auto title sync, native cards, and per-session custom API accounts.
+  if (opts.agentName === 'agy') metadata.capabilities = [...metadata.capabilities, AGY_LIVE_PERMISSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY];
   if (opts.agentName === 'gemini') metadata.capabilities = [...metadata.capabilities, AGENT_PROFILE_SESSION_CAPABILITY];
   metadata.attachmentKinds = [];
   // B-844: report the model the machine's Gemini config pins (null = none),
@@ -624,7 +624,7 @@ export async function runAcp(opts: {
   // B-633: a resumed session keeps the permission mode it published (a resume
   // without --permission-mode used to fall back to `default`, stopping the first
   // turn at an approval the session had never asked for).
-  let resumedPermissionMode: AcpPermissionMode | null = null;
+  let resumedPermissionMode: AcpPermissionMode | AgyPermissionMode | null = null;
   // B-970b: B-679 for ACP (pi, gemini, dsh) — what was typed while the session was offline.
   let reconnectReplay: ReconnectReplay | null = null;
   if (reconnect && response) {
@@ -632,7 +632,9 @@ export async function runAcp(opts: {
     if (snapshot.ok) {
       response = applyServerSnapshot(response, snapshot.session);
       reconnectSeeded = true;
-      resumedPermissionMode = normalizeAcpPermissionMode(snapshot.session.metadata?.permissionMode) ?? null;
+      resumedPermissionMode = opts.agentName === 'agy'
+        ? (normalizeAgyPermissionMode(snapshot.session.metadata?.permissionMode) ?? null)
+        : (normalizeAcpPermissionMode(snapshot.session.metadata?.permissionMode) ?? null);
       // B-970b / B-679: start the cursor at the previous wrapper's offline-exit
       // stamp so messages sent while the session was offline are routed now.
       const wake = applyReconnectReplay(response);
@@ -685,10 +687,14 @@ export async function runAcp(opts: {
     }
   }
 
-  // B-952: dsh/agy permission asks are answered here in bypass mode (see GenericAcpPermissionHandler).
+  // B-1030: agy exposes 4 native ACP modes (default/plan/accept-edits/auto) plus
+  // VH's bypassPermissions (unrestricted auto-approve in GenericAcpPermissionHandler).
+  let agyPermissionMode: AgyPermissionMode = normalizeAgyPermissionMode(opts.permissionMode) ?? normalizeAgyPermissionMode(resumedPermissionMode) ?? 'default';
+
+  // B-952 / B-1030: dsh/agy permission asks are answered here in bypass mode (see GenericAcpPermissionHandler).
   permissionHandler = new GenericAcpPermissionHandler(session, opts.agentName, () =>
     (opts.agentName === 'dsh' && dshAutoApproves(fileBackedPermissionMode ?? initialPermissionMode))
-    || (opts.agentName === 'agy' && agyAutoApproves(fileBackedPermissionMode ?? initialPermissionMode)));
+    || (opts.agentName === 'agy' && agyAutoApproves(agyPermissionMode)));
   // Drop any permission requests left in agent state from a previous CLI
   // process that died while a tool prompt was open — see the matching
   // call in claudeRemoteLauncher for the full rationale.
@@ -740,7 +746,7 @@ export async function runAcp(opts: {
   // Mode for agents without an ACP mode selector (pi). The gate on the agent
   // side reads it from the session mode file; the web reads it from metadata
   // (rule 14: publish what is in effect, not the intent).
-  const initialPermissionMode: AcpPermissionMode = opts.permissionMode ?? resumedPermissionMode ?? 'default';
+  const initialPermissionMode: AcpPermissionMode = normalizeAcpPermissionMode(opts.permissionMode) ?? normalizeAcpPermissionMode(resumedPermissionMode) ?? 'default';
   // Set once startSession has shown there is no ACP mode selector.
   let fileBackedModeActive = false;
   // pi never has an ACP permission-mode selector: pi-acp advertises the *thinking
@@ -1022,8 +1028,44 @@ export async function runAcp(opts: {
     }
   };
 
+  const applyAgyPermissionMode = async (mode: AgyPermissionMode): Promise<void> => {
+    agyPermissionMode = mode;
+    const targetAcpMode = agyAcpModeFor(mode);
+    if (acpSessionId) {
+      if (modeSelector) {
+        const resolved = resolveRequestedCode(modeSelector.options, targetAcpMode);
+        if (resolved && resolved !== modeSelector.currentCode) {
+          const switched = await backend.setSessionConfigOption(modeSelector.configId, resolved);
+          if (switched) modeSelector.currentCode = resolved;
+        }
+      } else if (legacyModes) {
+        const resolved = resolveRequestedLegacyModeCode(legacyModes, targetAcpMode);
+        if (resolved && resolved !== legacyModes.currentModeId) {
+          const switched = await backend.setSessionMode(resolved);
+          if (switched) legacyModes = { ...legacyModes, currentModeId: resolved };
+        }
+      }
+    }
+    session.updateMetadata((currentMetadata) => ({ ...currentMetadata, permissionMode: mode }));
+    logger.debug(`[agy] Applied permission mode: ${mode} (acp=${targetAcpMode})`);
+    if (agyAutoApproves(mode)) {
+      const notice = dshAutoApprovedNotice(permissionHandler?.approveAllPending(AGY_AUTO_APPROVED_REASON) ?? []);
+      if (notice) session.sendSessionEvent({ type: 'message', message: notice });
+    }
+  };
+
   const switchPermissionModeIfRequested = async (requestedMode: string): Promise<void> => {
     if (!requestedMode) {
+      return;
+    }
+
+    if (opts.agentName === 'agy') {
+      const mode = normalizeAgyPermissionMode(requestedMode);
+      if (!mode) {
+        logger.debug(`[agy] Ignoring unknown permission mode request: ${requestedMode}`);
+        return;
+      }
+      await applyAgyPermissionMode(mode);
       return;
     }
 
@@ -1204,6 +1246,18 @@ export async function runAcp(opts: {
     if (msg.type === 'event' && msg.name === 'usage_update' && opts.agentName === 'dsh') {
       const usage = dshContextUsageOf(msg.payload, agentSessionId, Date.now());
       if (usage) session.updateAgentState(state => ({ ...state, dshContextUsage: usage }));
+    }
+
+    if (msg.type === 'event' && msg.name === 'usage_update' && opts.agentName === 'agy') {
+      const usage = dshContextUsageOf(msg.payload, agentSessionId, Date.now());
+      if (usage) session.updateAgentState(state => ({ ...state, dshContextUsage: usage }));
+    }
+
+    if (msg.type === 'event' && msg.name === 'session_info_update') {
+      const title = typeof (msg.payload as { title?: unknown } | null)?.title === 'string'
+        ? (msg.payload as { title: string }).title.trim()
+        : '';
+      if (title) session.applyAgentTitle(title);
     }
 
     if (msg.type === 'event' && msg.name === 'config_options_update') {
@@ -1491,9 +1545,17 @@ export async function runAcp(opts: {
   // file-backed path can honour it; agents with an ACP selector switch via
   // message meta and never receive this RPC. Rejecting surfaces as an `{error}`
   // ack the web shows (rule 17) rather than a silently unapplied mode.
-  session.rpcHandlerManager.registerHandler<{ mode?: unknown }, { mode: AcpPermissionMode }>(
+  session.rpcHandlerManager.registerHandler<{ mode?: unknown }, { mode: AcpPermissionMode | AgyPermissionMode }>(
     'set-permission-mode',
     async (request) => {
+      if (opts.agentName === 'agy') {
+        const mode = typeof request?.mode === 'string' ? normalizeAgyPermissionMode(request.mode) : null;
+        if (!mode) {
+          throw new Error('Invalid permission mode');
+        }
+        await applyAgyPermissionMode(mode);
+        return { mode };
+      }
       if (!fileBackedModeActive) {
         throw new Error(`${opts.agentName} does not support live permission mode changes`);
       }
@@ -1538,7 +1600,9 @@ export async function runAcp(opts: {
       ...current,
       attachmentKinds: acpAttachmentKinds(opts.agentName, backend.supportsImageAttachments),
     }));
-    if (permissionModeIsFileBacked()) {
+    if (opts.agentName === 'agy') {
+      await applyAgyPermissionMode(agyPermissionMode);
+    } else if (permissionModeIsFileBacked()) {
       fileBackedModeActive = true;
       publishFileBackedPermissionMode(fileBackedPermissionMode ?? initialPermissionMode);
     }

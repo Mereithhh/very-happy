@@ -1,4 +1,5 @@
 import { dshToolKind } from './dshRunner';
+import { agyToolKind, agyToolNameFromUpdate } from './agyRunner';
 /**
  * ACP tool-call fidelity (B-353 lane I).
  *
@@ -29,6 +30,7 @@ export interface AcpToolArgs {
   rawInput?: Record<string, unknown>;
   rawInputTruncated?: true;
   piTool?: string;
+  agyTool?: string;
   command?: string;
 }
 
@@ -44,6 +46,7 @@ export interface AcpToolArgs {
  */
 export function deriveAcpToolArgs(
   update: {
+    name?: unknown;
     title?: unknown;
     kind?: unknown;
     rawInput?: unknown;
@@ -60,6 +63,18 @@ export function deriveAcpToolArgs(
   if (options.agentName === 'dsh' && (kind === undefined || kind === 'other')) {
     const mapped = dshToolKind(title);
     if (mapped) args.acpKind = mapped;
+  }
+  // B-1030: agy sends `name` (e.g. `update_steps`, `invoke_subagent`, `read_file`)
+  // alongside `kind: 'other'`; preserve `agyTool` and derive semantic `acpKind`.
+  if (options.agentName === 'agy') {
+    const agyTool = agyToolNameFromUpdate(update);
+    if (agyTool) {
+      args.agyTool = agyTool;
+      if (kind === undefined || kind === 'other') {
+        const mapped = agyToolKind(agyTool);
+        if (mapped) args.acpKind = mapped;
+      }
+    }
   }
 
   if (update.rawInput && typeof update.rawInput === 'object' && !Array.isArray(update.rawInput)) {

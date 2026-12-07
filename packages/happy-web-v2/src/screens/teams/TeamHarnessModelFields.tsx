@@ -4,7 +4,7 @@
  * harness clears the model (a Claude alias is meaningless to Codex).
  */
 import { useEffect, useId, useMemo } from 'react';
-import { getHardcodedModelModes } from '@/components/modelModeOptions';
+import { getHardcodedModelModes, getLauncherModelModes } from '@/components/modelModeOptions';
 import { withPiDefaults } from '@/sync/piModelOptions';
 import { collectRecentCatalogs } from '@/sync/launcherModels';
 import { useAllSessions, useMachine } from '@/sync/storage';
@@ -38,9 +38,13 @@ export function TeamHarnessModelFields({ machineId, assistant, model, onAssistan
     const catalog = useMemo(() => {
         const agent = teamAssistantAgent(assistant);
         // B-978: the team machine's pi catalog (its daemon's `pi --list-models` table first).
-        return agent === 'pi'
-            ? withPiDefaults(collectRecentCatalogs(sessions, 'pi', machineId, machine ? [machine] : []))
-            : getHardcodedModelModes(agent, (key) => key);
+        if (agent === 'pi') {
+            return withPiDefaults(collectRecentCatalogs(sessions, 'pi', machineId, machine ? [machine] : []));
+        }
+        if (agent === 'agy') {
+            return getLauncherModelModes('agy', collectRecentCatalogs(sessions, 'agy', machineId), (key) => key);
+        }
+        return getHardcodedModelModes(agent, (key) => key);
     }, [assistant, sessions, machineId, machine]);
     const { choices, savedMissing } = teamModelChoices({ catalog, custom, saved: model, labels: { followDefault: c.modelDefault, custom: c.modelCustom, missing: c.modelNotListed } });
     const current = harnesses.find((h) => h.value === assistant);

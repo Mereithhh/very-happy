@@ -3951,6 +3951,13 @@ export const zhHans: TranslationStructure = {
                 title: '下拉重连',
                 summary: '从会话列表顶部或会话页头下拉即可重连并补同步，无需刷新页面。',
             },
+            dec08: {
+                title: 'Antigravity CLI（agy）原生体验全面对齐并接入 Agent Teams',
+                summary: 'Antigravity CLI 会话现已支持完整 5 档权限活切、1M 上下文用量条、图片与文件附件、自动标题、原生步骤清单与子 Agent 卡片，并全面接入 Agent Teams。',
+                permissions: '支持在默认、规划（Plan）、自动编辑（Accept Edits）、自动（Auto，含原生沙箱）与全自动放行（Bypass）5 档间实时切换，切换全自动时即时放行等待中的审批。',
+                cards: '步骤清单自动渲染为原生 Todo 卡片，子 Agent / Workflow / Swarm 进入侧栏 Subagent 面板，读写/命令/搜索工具对齐原生视图，并打通 1M 上下文进度条与图片/文件附件。',
+                teams: 'Agent Teams 的 Lead 与 Worker 现可直接选择 Antigravity（agy），支持本机 Google 登录与自定义 API 账号。需要 CLI 0.2.246。',
+            },
             dec07: {
                 title: '分享会话的消息不再往正文拼接发件人前缀',
                 summary: '被分享会话里授权协作者发出的消息现在以原文直接送给 agent，避免触发项目防跨会话规则导致误拒，界面署名与审计记录保持不变。',

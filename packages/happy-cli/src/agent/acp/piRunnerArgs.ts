@@ -16,7 +16,9 @@ import { sanitizeSpawnModel } from '@/daemon/spawnModel';
  *
  * Everything after `--` is passed through to the adapter untouched.
  */
+import type { AgyPermissionMode } from '@slopus/happy-wire';
 import { normalizeAcpPermissionMode, type AcpPermissionMode } from './sessionModeFile';
+import { normalizeAgyPermissionMode } from './agyRunner';
 import { sanitizeAgentSessionId } from './acpSessionResume';
 import { AGENT_SEARCH_LOCATIONS } from '@/utils/agentSearchLocations';
 import { PI_NATIVE_BOOL_FLAGS, PI_NATIVE_VALUE_FLAGS } from '@/pi/piNativeArgs';
@@ -26,7 +28,7 @@ export type PiRunnerArgs = {
   startedBy?: 'daemon' | 'terminal';
   verbose: boolean;
   /** Sanitized `--permission-mode`; absent when not given or not in the allowlist. */
-  permissionMode?: AcpPermissionMode;
+  permissionMode?: AcpPermissionMode | AgyPermissionMode;
   /** B-633: pi session to reopen (`--resume <piSessionId>`, daemon resume). */
   resume?: string;
   /** Extra args for the pi-acp process (after `--`). */
@@ -134,7 +136,8 @@ export function parsePiRunnerArgs(args: readonly string[], runner: { command: st
       continue;
     }
     if (arg === '--permission-mode') {
-      const mode = normalizeAcpPermissionMode(args[++i]);
+      const raw = args[++i];
+      const mode = runner.command === 'agy' ? normalizeAgyPermissionMode(raw) : normalizeAcpPermissionMode(raw);
       if (mode) parsed.permissionMode = mode;
       continue;
     }

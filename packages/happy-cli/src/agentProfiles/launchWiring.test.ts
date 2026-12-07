@@ -19,7 +19,7 @@ describe('B-850d daemon wiring', () => {
     });
 
     it('the team worker refuses members on an unusable account with the same check', () => {
-        expect(daemon).toContain("...(accountServiceRef ? { resolveAccount: (agent: 'claude' | 'codex', requested: string | null | undefined) => accountServiceRef!.resolveSpawnAccount(agent, requested) } : {}),");
+        expect(daemon).toContain("...(accountServiceRef ? { resolveAccount: (agent: 'claude' | 'codex' | 'agy', requested: string | null | undefined) => accountServiceRef!.resolveSpawnAccount(agent, requested) } : {}),");
     });
 
     it('the automation runner aligns sticky sessions through the daemon (check + in-place rebind)', () => {

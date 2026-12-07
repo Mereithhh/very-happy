@@ -1171,7 +1171,7 @@ export class AcpBackend implements AgentBackend {
       return;
     }
 
-    if (this.options.agentName === 'dsh' && (sessionUpdateType === 'tool_call' || sessionUpdateType === 'tool_call_update')) {
+    if ((this.options.agentName === 'dsh' || this.options.agentName === 'agy') && (sessionUpdateType === 'tool_call' || sessionUpdateType === 'tool_call_update')) {
       recordAcpToolCallFact(this.dshToolCallFacts, update as { toolCallId?: unknown; title?: unknown; kind?: unknown; rawInput?: unknown });
     }
 
@@ -1228,6 +1228,15 @@ export class AcpBackend implements AgentBackend {
     // B-970: dsh reports context occupancy (`used` / `size`) after each committed answer.
     if (updateType === 'usage_update') {
       this.emit({ type: 'event', name: 'usage_update', payload: update });
+      return;
+    }
+
+    // B-1030: agy emits `session_info_update` with `{ title }` when auto-naming a conversation.
+    if (updateType === 'session_info_update') {
+      const title = (update as { title?: unknown }).title;
+      if (typeof title === 'string' && title.trim().length > 0) {
+        this.emit({ type: 'event', name: 'session_info_update', payload: { title: title.trim() } });
+      }
       return;
     }
 

@@ -4,6 +4,7 @@
  * method id, failure hints, and tool-kind mapping.
  */
 
+import type { AgyPermissionMode } from '@slopus/happy-wire';
 import { AGENT_SEARCH_LOCATIONS } from '@/utils/agentSearchLocations';
 
 export const AGY_INSTALL_DOCS = 'https://antigravity.google/docs/install';
@@ -24,6 +25,272 @@ export const AGY_LIVE_PERMISSION_CAPABILITY = 'agy-live-permission-v1';
 
 /** Kept as the reason of an ask approved by switching an `agy` session to Auto-run. */
 export const AGY_AUTO_APPROVED_REASON = 'Auto-approved: the session switched to Auto-run';
+
+export type AgyNativeAcpMode = 'default' | 'plan' | 'accept-edits' | 'auto';
+
+const AGY_TOOL_NAME_RE = /^[a-z][a-z0-9_.:-]{0,127}$/i;
+
+/**
+ * Normalize a permission mode string for Antigravity CLI (`agy`):
+ * accepts VH canonical modes (`default`, `plan`, `acceptEdits`, `auto`,
+ * `bypassPermissions`) plus CLI/ACP aliases (`accept-edits`, `yolo`).
+ */
+export function normalizeAgyPermissionMode(value: unknown): AgyPermissionMode | null {
+    if (typeof value !== 'string') return null;
+    switch (value) {
+        case 'default':
+        case 'plan':
+        case 'auto':
+        case 'bypassPermissions':
+            return value;
+        case 'acceptEdits':
+        case 'accept-edits':
+            return 'acceptEdits';
+        case 'yolo':
+            return 'bypassPermissions';
+        default:
+            return null;
+    }
+}
+
+/**
+ * Map a canonical VH permission mode to the native `agy acp` modeId.
+ * `bypassPermissions` runs ACP in `default` (no forced sandbox) while the
+ * wrapper's `GenericAcpPermissionHandler` auto-approves every tool ask.
+ */
+export function agyAcpModeFor(mode: AgyPermissionMode): AgyNativeAcpMode {
+    switch (mode) {
+        case 'plan': return 'plan';
+        case 'acceptEdits': return 'accept-edits';
+        case 'auto': return 'auto';
+        case 'bypassPermissions':
+        case 'default':
+            return 'default';
+    }
+}
+
+/** Extract the Antigravity tool identifier from an ACP `tool_call` update. */
+export function agyToolNameFromUpdate(update: { name?: unknown; title?: unknown }): string | undefined {
+    if (typeof update.name === 'string' && AGY_TOOL_NAME_RE.test(update.name.trim())) {
+        return update.name.trim();
+    }
+    if (typeof update.title === 'string') {
+        const trimmed = update.title.trim();
+        const runMatch = /^Run\s+([a-z][a-z0-9_.:-]{0,127})$/i.exec(trimmed);
+        if (runMatch) return runMatch[1];
+        if (AGY_TOOL_NAME_RE.test(trimmed)) return trimmed;
+    }
+    return undefined;
+}
+
+/** Map an Antigravity tool name to a semantic ACP kind when `agy` emits `other`. */
+export function agyToolKind(toolName: string | undefined): string | undefined {
+    switch (toolName) {
+        case 'read_file':
+        case 'view_file':
+        case 'view_file_outline':
+        case 'view_code_item':
+            return 'read';
+        case 'edit_file':
+        case 'write_file':
+        case 'replace_file_content':
+        case 'multi_replace_file_content':
+            return 'edit';
+        case 'run_command':
+        case 'send_command_input':
+            return 'execute';
+        case 'grep_search':
+        case 'find_by_name':
+        case 'list_dir':
+        case 'search_web':
+            return 'search';
+        default:
+            return undefined;
+    }
+}
+
+function clipOneLine(text: string, max = 120): string {
+    const flat = text.replace(/\s+/g, ' ').trim();
+    return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+/**
+ * B-1030: map Antigravity orchestration tool calls (`invoke_subagent`,
+ * `run_workflow`, `swarm` add) to native Very Happy sub-agent card metadata so
+ * `SubagentDock` and `SessionWorkspacePanel` track them like Claude/pi subagents.
+ */
+export function agySubagentLabel(args: Record<string, unknown>): { description: string; subagentType?: string } | null {
+    const tool = typeof args.agyTool === 'string' ? args.agyTool : undefined;
+    if (!tool) return null;
+    const raw = (args.rawInput && typeof args.rawInput === 'object' ? args.rawInput : {}) as Record<string, unknown>;
+
+    if (tool === 'invoke_subagent') {
+        const role = typeof raw.Role === 'string' && raw.Role.trim() ? raw.Role.trim() : undefined;
+        const prompt = typeof raw.Prompt === 'string' && raw.Prompt.trim() ? raw.Prompt.trim() : undefined;
+        const typeName = typeof raw.TypeName === 'string' && raw.TypeName.trim() ? raw.TypeName.trim() : undefined;
+        const model = typeof raw.Model === 'string' && raw.Model.trim() && raw.Model.trim() !== 'inherit' ? raw.Model.trim() : undefined;
+        const subagentType = typeName && model ? `${typeName} · ${model}` : (typeName ?? model);
+        return {
+            description: clipOneLine(role ?? prompt ?? 'sub-agent'),
+            ...(subagentType ? { subagentType } : {}),
+        };
+    }
+
+    if (tool === 'run_workflow') {
+        const desc = typeof raw.Description === 'string' && raw.Description.trim() ? raw.Description.trim() : undefined;
+        const scriptPath = typeof raw.ScriptPath === 'string' && raw.ScriptPath.trim() ? raw.ScriptPath.trim() : undefined;
+        return {
+            description: clipOneLine(desc ?? scriptPath ?? 'workflow'),
+            subagentType: 'workflow',
+        };
+    }
+
+    if (tool === 'swarm' && raw.action === 'add') {
+        const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : undefined;
+        const brief = typeof raw.brief === 'string' && raw.brief.trim() ? raw.brief.trim() : undefined;
+        const title = typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : undefined;
+        return {
+            description: clipOneLine(brief ?? title ?? name ?? 'swarm worker'),
+            subagentType: name ? `swarm:${name}` : 'swarm',
+        };
+    }
+
+    return null;
+}
+
+export interface AgyToolPresentation {
+    name: string;
+    title: string;
+    description: string;
+    args: Record<string, unknown>;
+}
+
+function mapAgyStepStatus(status: unknown): 'completed' | 'in_progress' | 'pending' {
+    if (status === 'done' || status === 'completed') return 'completed';
+    if (status === 'in_progress') return 'in_progress';
+    return 'pending';
+}
+
+/**
+ * B-1030: project Antigravity ACP tool calls onto Very Happy's native tool
+ * views (`TodoWrite` checklist for `update_steps`, Read/Edit/Write/Bash/Grep/
+ * WebSearch for core tools, concise focus labels for `update_focus`). Pure.
+ */
+export function agyToolPresentation(args: Record<string, unknown>): AgyToolPresentation | null {
+    const tool = typeof args.agyTool === 'string' ? args.agyTool : undefined;
+    if (!tool) return null;
+    const raw = (args.rawInput && typeof args.rawInput === 'object' ? args.rawInput : {}) as Record<string, unknown>;
+
+    if (tool === 'update_steps' && Array.isArray(raw.steps)) {
+        const todos = raw.steps
+            .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object' && typeof (item as Record<string, unknown>).title === 'string')
+            .map((item) => {
+                const title = String(item.title).trim();
+                const status = mapAgyStepStatus(item.status);
+                const suffix = item.status === 'skipped' ? ' (skipped)' : item.status === 'failed' ? ' (failed)' : '';
+                return { content: `${title}${suffix}`, status, activeForm: title };
+            });
+        if (todos.length > 0) {
+            return {
+                name: 'TodoWrite',
+                title: 'TodoWrite',
+                description: 'Updating steps',
+                args: { ...args, todos },
+            };
+        }
+    }
+
+    if (tool === 'update_focus' && typeof raw.focus === 'string' && raw.focus.trim()) {
+        const focus = clipOneLine(raw.focus, 140);
+        return { name: 'update_focus', title: focus, description: focus, args };
+    }
+
+    if (tool === 'read_file' && typeof raw.Path === 'string') {
+        const startLine = typeof raw.StartLine === 'number' ? raw.StartLine : undefined;
+        const endLine = typeof raw.EndLine === 'number' ? raw.EndLine : undefined;
+        return {
+            name: 'Read',
+            title: 'Read',
+            description: `Reading ${raw.Path}`,
+            args: {
+                ...args,
+                file_path: raw.Path,
+                ...(startLine !== undefined ? { offset: startLine } : {}),
+                ...(startLine !== undefined && endLine !== undefined && endLine >= startLine ? { limit: endLine - startLine + 1 } : {}),
+            },
+        };
+    }
+
+    if (tool === 'write_file' && typeof raw.Path === 'string') {
+        return {
+            name: 'Write',
+            title: 'Write',
+            description: `Writing ${raw.Path}`,
+            args: {
+                ...args,
+                file_path: raw.Path,
+                ...(typeof raw.Content === 'string' ? { content: raw.Content } : {}),
+            },
+        };
+    }
+
+    if (tool === 'edit_file' && typeof raw.Path === 'string') {
+        return {
+            name: 'Edit',
+            title: 'Edit',
+            description: `Editing ${raw.Path}`,
+            args: {
+                ...args,
+                file_path: raw.Path,
+                ...(typeof raw.Target === 'string' ? { old_string: raw.Target } : {}),
+                ...(typeof raw.Replacement === 'string' ? { new_string: raw.Replacement } : {}),
+            },
+        };
+    }
+
+    if (tool === 'run_command' && typeof raw.CommandLine === 'string') {
+        const summary = typeof raw.toolSummary === 'string' && raw.toolSummary.trim() ? raw.toolSummary.trim() : undefined;
+        return {
+            name: 'Bash',
+            title: summary ?? 'Bash',
+            description: summary ?? clipOneLine(raw.CommandLine, 120),
+            args: {
+                ...args,
+                command: raw.CommandLine,
+                ...(summary ? { description: summary } : {}),
+            },
+        };
+    }
+
+    if (tool === 'grep_search' && typeof raw.Query === 'string') {
+        return {
+            name: 'Grep',
+            title: 'Grep',
+            description: `Searching ${raw.Query}`,
+            args: {
+                ...args,
+                pattern: raw.Query,
+                ...(typeof raw.SearchPath === 'string' ? { path: raw.SearchPath } : {}),
+            },
+        };
+    }
+
+    if (tool === 'search_web' && typeof raw.query === 'string') {
+        return {
+            name: 'WebSearch',
+            title: 'WebSearch',
+            description: `Searching web: ${clipOneLine(raw.query, 80)}`,
+            args: { ...args, query: raw.query },
+        };
+    }
+
+    return {
+        name: tool,
+        title: tool,
+        description: `Running ${tool}`,
+        args,
+    };
+}
 
 export function agySetupMessage(): string {
     return [

@@ -13,7 +13,7 @@ const ACP_IMAGE_KINDS = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] a
  */
 export function acpAttachmentKinds(agentName: string, supportsImages: boolean): string[] {
   if (!supportsImages) return [];
-  if (agentName === 'pi') return [...CLAUDE_ATTACHMENT_KINDS];
+  if (agentName === 'pi' || agentName === 'agy') return [...CLAUDE_ATTACHMENT_KINDS];
   if (agentName === 'dsh') return [...ACP_IMAGE_KINDS];
   return [];
 }

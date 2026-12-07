@@ -2532,7 +2532,8 @@
      "enum": [
       "claude",
       "codex",
-      "pi-acp"
+      "pi-acp",
+      "agy"
      ]
     },
     "baseBranch": {
@@ -4757,7 +4758,8 @@
      "enum": [
       "claude",
       "codex",
-      "pi-acp"
+      "pi-acp",
+      "agy"
      ]
     },
     "baseBranch": {

@@ -40,6 +40,7 @@ describe('project rules', () => {
         expect(snapshotTeamDefaults({ assistant: 'claude', model: 'own' }, { agent: 'codex', model: 'm1' })).toBeNull();
         expect(snapshotTeamDefaults(undefined, { agent: 'gemini' })).toBeNull();
         expect(snapshotTeamDefaults(undefined, { agent: 'pi-acp' })).toEqual({ assistant: 'pi-acp' });
+        expect(snapshotTeamDefaults(undefined, { agent: 'agy' })).toEqual({ assistant: 'agy' });
     });
 });
 

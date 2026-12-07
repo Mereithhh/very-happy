@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-08-agy-native-parity',
+    date: '2026-12-08',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.246',
+    titleKey: 'changelog.releases.dec08.title',
+    summaryKey: 'changelog.releases.dec08.summary',
+    itemKeys: ['changelog.releases.dec08.permissions', 'changelog.releases.dec08.cards', 'changelog.releases.dec08.teams'],
+  },
+  {
     id: '2026-12-07-shared-session-plain-messages',
     date: '2026-12-07',
     buildVersion: __APP_VERSION__,
