@@ -2,7 +2,7 @@ import type { Metadata } from '@/sync/storageTypes';
 import type { SimpleTranslationKey } from '@/text';
 import { hackModes } from '@/sync/modeHacks';
 import { CLAUDE_FABLE_52_MODEL, CLAUDE_HAIKU_55_MODEL, CLAUDE_SONNET_55_MODEL, getCodeAgentDefaults, isPiAgent, supportsClaudeFable52, supportsClaudeHaiku55, supportsClaudeOpus55, supportsClaudeSonnet55 } from '@/sync/agentDefaults';
-import { CLAUDE_NATIVE_MODES_CAPABILITY, PI_RPC_CAPABILITY, getLatestModelTier, type LatestModelTable } from '@slopus/happy-wire';
+import { AGY_NATIVE_PARITY_CAPABILITY, CLAUDE_NATIVE_MODES_CAPABILITY, PI_RPC_CAPABILITY, getLatestModelTier, type LatestModelTable } from '@slopus/happy-wire';
 
 export type ModeOption = {
     key: string;
@@ -423,6 +423,22 @@ export function getPiPermissionModes(
     ];
 }
 
+export function getAgyPermissionModes(
+    translate: Translate,
+    capabilities?: readonly string[] | null,
+): PermissionMode[] {
+    if (capabilities?.includes(AGY_NATIVE_PARITY_CAPABILITY) === true) {
+        return [
+            { key: 'default', name: translate('agentInput.permissionMode.default'), description: null },
+            { key: 'plan', name: translate('agentInput.permissionMode.plan'), description: null },
+            { key: 'acceptEdits', name: translate('agentInput.permissionMode.acceptEdits'), description: null },
+            { key: 'auto', name: translate('agentInput.permissionMode.auto'), description: null },
+            { key: 'bypassPermissions', name: translate('agentInput.permissionMode.bypassPermissions'), description: translate('agentInput.permissionMode.autoRunDescription') },
+        ];
+    }
+    return getPiPermissionModes(translate);
+}
+
 export function getHardcodedPermissionModes(
     flavor: AgentFlavor,
     translate: Translate,
@@ -441,7 +457,10 @@ export function getHardcodedPermissionModes(
     if (isPiAgent(flavor)) {
         return getPiPermissionModes(translate, capabilities);
     }
-    if (flavor === 'dsh' || flavor === 'agy') {
+    if (flavor === 'agy') {
+        return getAgyPermissionModes(translate, capabilities);
+    }
+    if (flavor === 'dsh') {
         return getPiPermissionModes(translate);
     }
     return getClaudePermissionModes(translate, capabilities);
@@ -579,6 +598,10 @@ export function getAvailablePermissionModes(
     // sessions 2026-09-07), not a permission mode. Its permission layer is the
     // pi-side gate (B-350 / B-1017 native RPC 4-mode support).
     if (isPiAgent(flavor)) {
+        return hackModes(getHardcodedPermissionModes(flavor, translate, metadata?.capabilities));
+    }
+    // B-1030: agy native parity wraps ACP's 4 modes plus VH's bypassPermissions.
+    if (flavor === 'agy' && metadata?.capabilities?.includes(AGY_NATIVE_PARITY_CAPABILITY) === true) {
         return hackModes(getHardcodedPermissionModes(flavor, translate, metadata?.capabilities));
     }
 

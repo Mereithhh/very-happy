@@ -18,8 +18,8 @@ describe('team coordination invariants', () => {
         f.act({ type: 'delegate', goal: 'legacy', acceptance: ['done'] });
         expect(f.state.operations[0].permissionMode).toBe('default');
         f.act({ type: 'set-permission-mode', permissionMode: 'bypassPermissions' });
-        for (const assistant of ['claude', 'codex', 'pi-acp'] as const) f.act({ type: 'delegate', assistant, goal: assistant, acceptance: ['done'] });
-        expect(f.state.operations.slice(1).map(o => o.permissionMode)).toEqual(['bypassPermissions', 'bypassPermissions', 'bypassPermissions']);
+        for (const assistant of ['claude', 'codex', 'pi-acp', 'agy'] as const) f.act({ type: 'delegate', assistant, goal: assistant, acceptance: ['done'] });
+        expect(f.state.operations.slice(1).map(o => o.permissionMode)).toEqual(['bypassPermissions', 'bypassPermissions', 'bypassPermissions', 'bypassPermissions']);
         f.act({ type: 'set-permission-mode', permissionMode: 'default' });
         expect(f.state.operations.slice(1).every(o => o.permissionMode === 'bypassPermissions')).toBe(true);
         f.act({ type: 'delegate', goal: 'new-default', acceptance: ['done'] });

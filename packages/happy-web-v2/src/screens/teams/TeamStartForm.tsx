@@ -34,11 +34,11 @@ import { AccountChoiceField } from '@/components/accounts/AccountChoiceField';
 import { teamAgent, type AccountChoice } from '@/sync/accountChoice';
 
 /** B-850e `agentProfile`: the lead's and the team default account (absent = project default, else machine default). */
-export type TeamLaunchInput = { goal: string; directory: string; assistant: 'claude' | 'codex' | 'pi-acp'; model?: string; agentProfile?: AgentProfileRef | null };
+export type TeamLaunchInput = { goal: string; directory: string; assistant: 'claude' | 'codex' | 'pi-acp' | 'agy'; model?: string; agentProfile?: AgentProfileRef | null };
 export function supportsTeamLaunch(machine: { metadata?: unknown; active?: boolean; activeAt?: number }) {
   return (machine.metadata as { teamLaunchVersion?: number } | null)?.teamLaunchVersion === 1;
 }
-const intentSchema = z.object({ requestId: z.string().min(1), name: z.string().min(1), machineId: z.string().min(1), launch: z.object({ goal: z.string().min(1), directory: z.string().min(1), assistant: z.enum(['claude','codex','pi-acp']), model: z.string().optional(), agentProfile: AgentProfileChoiceSchema.optional() }), project: z.object({ projectId: z.string().optional(), create: z.boolean().optional() }).optional() });
+const intentSchema = z.object({ requestId: z.string().min(1), name: z.string().min(1), machineId: z.string().min(1), launch: z.object({ goal: z.string().min(1), directory: z.string().min(1), assistant: z.enum(['claude','codex','pi-acp','agy']), model: z.string().optional(), agentProfile: AgentProfileChoiceSchema.optional() }), project: z.object({ projectId: z.string().optional(), create: z.boolean().optional() }).optional() });
 type LaunchIntent = z.infer<typeof intentSchema>;
 /**
  * `chooseProject` (B-726) shows「所属项目」— only when creating a new team; it
@@ -96,7 +96,7 @@ export function TeamStartForm({ machineId: fixedMachine, intentScope = 'create',
         // UI-P0-01: fold the configuration only when the computer AND the folder are both known (B-438: unknown → open).
         if (decision.kind === 'spawn' && decision.machineId && decision.directory) { setMachine(decision.machineId); setDirectory(decision.directory); setConfigOpen(false); }
         else setConfigOpen(true);
-        setAssistant(defaultAgent === 'codex' ? 'codex' : defaultAgent === 'pi' || defaultAgent === 'pi-acp' ? 'pi-acp' : 'claude');
+        setAssistant(defaultAgent === 'codex' ? 'codex' : defaultAgent === 'pi' || defaultAgent === 'pi-acp' ? 'pi-acp' : defaultAgent === 'agy' ? 'agy' : 'claude');
       }
       setRestored(true);
     } catch { setError(c.error); }

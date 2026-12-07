@@ -58,5 +58,5 @@ export function agentStatusSignal(execution: AgentExecution, unread: boolean): A
 }
 export function codingAgentLabel(kind: string | null | undefined): string {
     return kind === 'claude' ? 'Claude Code' : kind === 'codex' ? 'Codex'
-        : kind === 'pi' || kind === 'pi-acp' ? 'Pi' : 'Agent';
+        : kind === 'pi' || kind === 'pi-acp' ? 'Pi' : kind === 'agy' ? 'Antigravity' : 'Agent';
 }

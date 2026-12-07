@@ -17,7 +17,7 @@ export function previewLegacyTeamsMigration(input: unknown) {
         precondition: 'Stop and verify the old dispatcher before creating any replacement assignment. Preserve the original ledger as an audit archive.',
         tasks: parsed.tasks.map(task => {
             const assistant = task.agent === 'pi' ? 'pi-acp' : task.agent ?? 'claude';
-            const supported = ['claude', 'codex', 'pi-acp'].includes(assistant);
+            const supported = ['claude', 'codex', 'pi-acp', 'agy'].includes(assistant);
             const closed = ['done', 'stopped'].includes(task.status);
             return {
                 legacyId: task.id, goal: task.goal, legacyStatus: task.status, sessionId: task.sessionId ?? null,

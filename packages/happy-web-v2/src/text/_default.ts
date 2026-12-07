@@ -3802,6 +3802,13 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec08: {
+                title: 'Antigravity CLI (agy) native parity & Agent Teams',
+                summary: 'Antigravity CLI sessions now support all 5 permission modes with live switching, 1M context meter, image/file attachments, auto titles, native checklist and subagent cards, and Agent Teams.',
+                permissions: 'Switch live between Default, Plan, Accept Edits, Auto (with Antigravity sandbox), and Auto-run (bypass) on Antigravity sessions, including mid-turn approval flushing.',
+                cards: 'Antigravity step checklists render as native Todo cards, subagents/workflows/swarms appear in the Subagent dock, core file/shell/search tools use native renderers, and 1M context usage plus image/file attachments are wired through.',
+                teams: 'Pick Antigravity (agy) as a Lead or Worker in Agent Teams with your machine Google sign-in or custom API accounts. Needs CLI 0.2.246.',
+            },
             dec07: {
                 title: 'Shared-session messages no longer inject a sender prefix into agent prompts',
                 summary: 'Messages from authorized collaborators in shared sessions now reach the agent as plain text, preventing project cross-session rules from rejecting them while keeping sender labels and audit logs intact.',

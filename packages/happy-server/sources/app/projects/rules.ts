@@ -82,11 +82,11 @@ export function snapshotTeamDefaults(
     team: { assistant?: string; model?: string; maxParallel?: number; agentProfile?: AgentProfileRef | null } | undefined,
     project: ProjectDefaults,
     teamMachineId?: string,
-): { assistant?: 'claude' | 'codex' | 'pi-acp'; model?: string; maxParallel?: number; agentProfile?: AgentProfileRef | null } | null {
-    const current = { ...(team ?? {}) } as { assistant?: 'claude' | 'codex' | 'pi-acp'; model?: string; maxParallel?: number; agentProfile?: AgentProfileRef | null };
+): { assistant?: 'claude' | 'codex' | 'pi-acp' | 'agy'; model?: string; maxParallel?: number; agentProfile?: AgentProfileRef | null } | null {
+    const current = { ...(team ?? {}) } as { assistant?: 'claude' | 'codex' | 'pi-acp' | 'agy'; model?: string; maxParallel?: number; agentProfile?: AgentProfileRef | null };
     let changed = false;
     const agent = project.agent;
-    if (!current.assistant && (agent === 'claude' || agent === 'codex' || agent === 'pi-acp')) { current.assistant = agent; changed = true; }
+    if (!current.assistant && (agent === 'claude' || agent === 'codex' || agent === 'pi-acp' || agent === 'agy')) { current.assistant = agent; changed = true; }
     if (!current.model && typeof project.model === 'string' && project.model.trim()) { current.model = project.model.trim(); changed = true; }
     // B-850d: the project's account for the team's agent on the team's machine (accounts are per machine).
     const entry: ProjectAgentProfile | undefined = teamMachineId ? project.agentProfiles?.find(e => e.agent === (current.assistant ?? 'claude') && e.machineId === teamMachineId) : undefined;

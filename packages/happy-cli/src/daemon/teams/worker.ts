@@ -36,7 +36,7 @@ export interface TeamWorkerDeps {
     live: (sessionId: string) => boolean;
     log: (message: string) => void;
     /** B-850d: the daemon's spawn-time account check (throws `agent-profile-unavailable:<reason>`). Absent = no account support. */
-    resolveAccount?: (agent: 'claude' | 'codex', requested: string | null | undefined) => string | null;
+    resolveAccount?: (agent: 'claude' | 'codex' | 'agy', requested: string | null | undefined) => string | null;
     home?: string;
     serverUrl?: string;
     /** B-962: continue an existing session in place (restart a live one, resume a stopped one) with the env its relaunch derives. Absent = restores start fresh. */
@@ -56,7 +56,7 @@ export function teamOperationAccount(op: Pick<TeamOperation, 'agentProfile'>): s
  * prefix (the server turns it into a 「需要我决策」 item) plus the way out.
  */
 export function teamAccountRefusal(resolve: TeamWorkerDeps['resolveAccount'], op: Pick<TeamOperation, 'agentProfile' | 'assistant'>): string | null {
-    const agent = op.assistant === 'claude' || op.assistant === 'codex' ? op.assistant : null;
+    const agent = op.assistant === 'claude' || op.assistant === 'codex' || op.assistant === 'agy' ? op.assistant : null;
     const requested = teamOperationAccount(op);
     if (!resolve) return null;
     if (!agent) return typeof requested === 'string' ? `agent-profile-unavailable:agent-mismatch: accounts are not supported for ${op.assistant} yet` : null;

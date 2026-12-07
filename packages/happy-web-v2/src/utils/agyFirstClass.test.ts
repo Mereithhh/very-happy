@@ -16,7 +16,10 @@ import {
 } from '@/sync/agentProfiles';
 import { canOfferRestore, restoreEligibility } from '@/app/sessionRestoreRules';
 import { AGY_LIVE_PERMISSION_CAPABILITY, shouldApplyPermissionModeLive } from '@/screens/session/livePermissionMode';
-import { getAvailableModels, getHardcodedPermissionModes } from '@/components/modelModeOptions';
+import { AGY_NATIVE_PARITY_CAPABILITY } from '@slopus/happy-wire';
+import { getAvailableModels, getAvailablePermissionModes, getHardcodedPermissionModes } from '@/components/modelModeOptions';
+import { sessionDshContext } from '@/sync/dshContext';
+import { teamAssistantAgent, teamAssistantHarness, teamHarnessChoices } from '@/screens/teams/teamHarnessModel';
 import { agentKindLabel, agentKindOf } from '@/screens/session/agentIdentity';
 import { sessionAgentLabel } from '@/screens/session/sessionAgentLabel';
 import { compactSupport } from '@/screens/session/compactCommand';
@@ -111,5 +114,33 @@ describe('Antigravity CLI (agy) & Gemini CLI first-class Web v2 support', () => 
 
         expect(getAvailableModels('agy', { models: [] } as any, t).map((m) => m.key)).toEqual(['default']);
         expect(getHardcodedPermissionModes('agy', t).map((m) => m.key)).toEqual(['default', 'bypassPermissions']);
+        expect(getHardcodedPermissionModes('agy', t, [AGY_NATIVE_PARITY_CAPABILITY]).map((m) => m.key)).toEqual([
+            'default', 'plan', 'acceptEdits', 'auto', 'bypassPermissions',
+        ]);
+        expect(getAvailablePermissionModes('agy', {
+            capabilities: [AGY_NATIVE_PARITY_CAPABILITY],
+            operatingModes: [
+                { code: 'default', value: 'Default' },
+                { code: 'accept-edits', value: 'Accept edits' },
+                { code: 'auto', value: 'Auto' },
+                { code: 'plan', value: 'Plan' },
+            ],
+        } as any, t).map((m) => m.key)).toEqual(['default', 'plan', 'acceptEdits', 'auto', 'bypassPermissions']);
+    });
+
+    it('B-1030: reads 1M agy context usage behind AGY_NATIVE_PARITY_CAPABILITY and exposes agy in Agent Teams', () => {
+        expect(sessionDshContext({
+            metadata: { flavor: 'agy', capabilities: [AGY_NATIVE_PARITY_CAPABILITY], agySessionId: 'agy-1' },
+            agentState: { dshContextUsage: { sessionId: 'agy-1', tokens: 14_679, contextWindow: 1_048_576, updatedAt: 1 } },
+        })).toEqual({ tokens: 14_679, contextWindow: 1_048_576 });
+        expect(sessionDshContext({
+            metadata: { flavor: 'agy', capabilities: [], agySessionId: 'agy-1' },
+            agentState: { dshContextUsage: { sessionId: 'agy-1', tokens: 14_679, contextWindow: 1_048_576, updatedAt: 1 } },
+        })).toBeUndefined();
+
+        expect(teamAssistantAgent('agy')).toBe('agy');
+        expect(teamAssistantHarness('agy')).toBeNull();
+        expect(teamHarnessChoices({ cliAvailability: { ...baseAvail, agy: true } } as any, 'claude').map((c) => c.value)).toContain('agy');
+        expect(teamHarnessChoices({ cliAvailability: { ...baseAvail, agy: false } } as any, 'claude').map((c) => c.value)).not.toContain('agy');
     });
 });

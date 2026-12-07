@@ -18,6 +18,12 @@ export const PI_RPC_CAPABILITY = 'pi-rpc-v1';
 /** B-1018: dynamic worktree tracking (`EnterWorktree`/`ExitWorktree`) + worktree merge/rebase RPCs. */
 export const WORKTREE_DYNAMIC_CAPABILITY = 'worktree-dynamic-v1';
 
+/** B-1030: Antigravity CLI (`agy`) native parity (5 permission modes, 1M usage meter, image/file attachments, auto title sync, native checklist/subagent cards). */
+export const AGY_NATIVE_PARITY_CAPABILITY = 'agy-native-parity-v1';
+
+export const AGY_PERMISSION_MODES = ['default', 'plan', 'acceptEdits', 'auto', 'bypassPermissions'] as const;
+export type AgyPermissionMode = (typeof AGY_PERMISSION_MODES)[number];
+
 export const CLAUDE_MCP_PROFILES = ['full', 'minimal', 'none'] as const;
 export type ClaudeMcpProfile = (typeof CLAUDE_MCP_PROFILES)[number];
 

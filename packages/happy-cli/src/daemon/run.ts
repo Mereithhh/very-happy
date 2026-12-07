@@ -2902,7 +2902,7 @@ export async function startDaemon(): Promise<void> {
       relaunch: async id => [...pidToTrackedSession.values()].some(s => s.happySessionId === id && isPidAlive(s.pid))
         ? restartSession(id, { keepPublishedPermissionMode: true, teamMode: true })
         : resumeSession(id, { keepPublishedPermissionMode: true }),
-      ...(accountServiceRef ? { resolveAccount: (agent: 'claude' | 'codex', requested: string | null | undefined) => accountServiceRef!.resolveSpawnAccount(agent, requested) } : {}),
+      ...(accountServiceRef ? { resolveAccount: (agent: 'claude' | 'codex' | 'agy', requested: string | null | undefined) => accountServiceRef!.resolveSpawnAccount(agent, requested) } : {}),
       log: message => logger.debug(`[DAEMON RUN] ${message}`),
     });
 
@@ -2994,7 +2994,7 @@ export async function startDaemon(): Promise<void> {
     issueWorker = createIssueWorker({
       machineId, client: createIssuesClient({ token: async () => credentials.token }), spawn: spawnSession,
       live: id => [...pidToTrackedSession.values()].some(s => s.happySessionId === id && isPidAlive(s.pid)),
-      ...(accountServiceRef ? { resolveAccount: (agent: 'claude' | 'codex', requested: string | null | undefined) => accountServiceRef!.resolveSpawnAccount(agent, requested) } : {}),
+      ...(accountServiceRef ? { resolveAccount: (agent: 'claude' | 'codex' | 'agy', requested: string | null | undefined) => accountServiceRef!.resolveSpawnAccount(agent, requested) } : {}),
       joinProject: (sessionId, projectId) => joinProject(projectsClient, sessionId, { kind: 'explicit', projectId }, { via: 'issue' }),
       log: message => logger.debug(`[DAEMON RUN] ${message}`),
     });

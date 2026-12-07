@@ -374,7 +374,8 @@ function TeamsContent() {
                     assistant: String(f.get("assistant")) as
                       | "claude"
                       | "codex"
-                      | "pi-acp",
+                      | "pi-acp"
+                      | "agy",
                     parentTaskId: String(f.get("parent")) || undefined,
                     // B-850e: the new member's account (absent = team default for the same agent).
                     ...(() => { const choice = decodeAccountChoice(String(f.get("agentProfile") ?? "")); return choice !== undefined ? { agentProfile: choice } : {}; })(),

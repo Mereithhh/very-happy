@@ -12,17 +12,18 @@ import type { MachineMetadata } from '@/sync/storageTypes';
 import type { HarnessId } from '@/sync/modelConfigTypes';
 import { resolveAgentAvailability } from '@/utils/agentAvailability';
 
-export type TeamAssistant = 'claude' | 'codex' | 'pi-acp';
-/** The harnesses the Teams protocol can launch (TeamAssistantSchema). Gemini is not one of them. */
-export const TEAM_ASSISTANTS: readonly TeamAssistant[] = ['claude', 'codex', 'pi-acp'];
-export const TEAM_ASSISTANT_LABELS: Record<TeamAssistant, string> = { claude: 'Claude Code', codex: 'Codex', 'pi-acp': 'pi' };
+export type TeamAssistant = 'claude' | 'codex' | 'pi-acp' | 'agy';
+/** The harnesses the Teams protocol can launch (TeamAssistantSchema). */
+export const TEAM_ASSISTANTS: readonly TeamAssistant[] = ['claude', 'codex', 'pi-acp', 'agy'];
+export const TEAM_ASSISTANT_LABELS: Record<TeamAssistant, string> = { claude: 'Claude Code', codex: 'Codex', 'pi-acp': 'pi', agy: 'Antigravity' };
 
-export function teamAssistantAgent(assistant: TeamAssistant): 'claude' | 'codex' | 'pi' {
+export function teamAssistantAgent(assistant: TeamAssistant): 'claude' | 'codex' | 'pi' | 'agy' {
     return assistant === 'pi-acp' ? 'pi' : assistant;
 }
 
-export function teamAssistantHarness(assistant: TeamAssistant): HarnessId {
-    return teamAssistantAgent(assistant);
+export function teamAssistantHarness(assistant: TeamAssistant): HarnessId | null {
+    const agent = teamAssistantAgent(assistant);
+    return agent === 'agy' ? null : agent;
 }
 
 export interface HarnessChoice { value: TeamAssistant; label: string; available: boolean }
