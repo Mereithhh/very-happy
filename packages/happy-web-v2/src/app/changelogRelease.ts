@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-08-agy-fork-linux-auth',
+    date: '2026-12-08',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.249',
+    titleKey: 'changelog.releases.dec08d.title',
+    summaryKey: 'changelog.releases.dec08d.summary',
+    itemKeys: [],
+  },
+  {
     id: '2026-12-08-acp-spawn-title-fix',
     date: '2026-12-08',
     buildVersion: __APP_VERSION__,

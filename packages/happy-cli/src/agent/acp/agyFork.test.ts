@@ -54,6 +54,26 @@ describe('forkAgySession (B-1031)', () => {
         });
     });
 
+    it('authenticates before session/fork when initialize advertises authMethods (Linux agy)', async () => {
+        const seen: any[] = [];
+        const result = await forkAgySession('d0eed099-8016-474d-8d17-fa56a2df10ba', '/tmp', {
+            env: { PATH: process.env.PATH ?? '' },
+            spawnFn: () => createFakeAcpChild((msg, reply) => {
+                seen.push(msg);
+                if (msg.method === 'initialize') {
+                    reply({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, authMethods: [{ id: 'oauth-personal' }, { id: 'gemini-api-key' }] } });
+                } else if (msg.method === 'authenticate') {
+                    reply({ jsonrpc: '2.0', id: msg.id, result: {} });
+                } else if (msg.method === 'session/fork') {
+                    reply({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'fc14fd2d-d43e-4d3a-b04b-8c8cd11d7799' } });
+                }
+            }),
+        });
+        expect(result).toEqual({ newAgySessionId: 'fc14fd2d-d43e-4d3a-b04b-8c8cd11d7799' });
+        expect(seen.map((m) => m.method)).toEqual(['initialize', 'authenticate', 'session/fork']);
+        expect(seen[1].params).toEqual({ methodId: 'oauth-personal' });
+    });
+
     it('rejects malformed source session ids without spawning', async () => {
         let spawned = false;
         await expect(forkAgySession('../../etc/passwd', '/repo', {

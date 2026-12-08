@@ -3802,6 +3802,10 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec08d: {
+                title: 'Fix Antigravity (agy) spawn --fork authentication on Linux',
+                summary: 'CLI 0.2.249 runs ACP `authenticate` before `session/fork` when `agy acp` advertises auth methods, fixing `very-happy spawn --fork` on Linux hosts.',
+            },
             dec08c: {
                 title: 'Fix initial title persistence on ACP spawns (spawn --title)',
                 summary: 'CLI 0.2.248 preserves `summary` inside `createSessionMetadata()` so `very-happy spawn --title` titles persist from birth on Antigravity (agy) and other ACP sessions instead of being dropped and replaced by auto-titles.',
