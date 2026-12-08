@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-08-agy-fork-and-title',
+    date: '2026-12-08',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.247',
+    titleKey: 'changelog.releases.dec08b.title',
+    summaryKey: 'changelog.releases.dec08b.summary',
+    itemKeys: ['changelog.releases.dec08b.fork', 'changelog.releases.dec08b.titleGuard'],
+  },
+  {
     id: '2026-12-08-agy-native-parity',
     date: '2026-12-08',
     buildVersion: __APP_VERSION__,

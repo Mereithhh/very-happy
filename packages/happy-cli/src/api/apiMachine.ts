@@ -744,7 +744,7 @@ export class ApiMachineClient {
         // Register spawn session handler
         this.rpcHandlerManager.registerHandler('spawn-happy-session', async (params: any) => {
             const { agentProfileId } = params || {};
-            const { directory, sessionId, machineId, approvedNewDirectoryCreation, agent, environmentVariables, token, resumeClaudeSessionId, resumeCodexThreadId, parentSessionId, forkedFromMessageId, importedFromClaudeSessionId, variant, forceNew, permissionMode, model } = params || {};
+            const { directory, sessionId, machineId, approvedNewDirectoryCreation, agent, environmentVariables, token, resumeClaudeSessionId, resumeCodexThreadId, resumeAgySessionId, parentSessionId, forkedFromMessageId, importedFromClaudeSessionId, variant, forceNew, permissionMode, model } = params || {};
             logger.debug('[API MACHINE] Spawning session:', summarizeSpawnSessionForLog(params));
 
             // The assistant variant supplies its own directory (assistant home)
@@ -753,7 +753,7 @@ export class ApiMachineClient {
                 throw new Error('Directory is required');
             }
 
-            const result = await spawnSession({ directory: directory || '', sessionId, machineId, approvedNewDirectoryCreation, agent, environmentVariables, token, resumeClaudeSessionId, resumeCodexThreadId, parentSessionId, forkedFromMessageId, importedFromClaudeSessionId: typeof importedFromClaudeSessionId === 'string' ? importedFromClaudeSessionId : undefined, variant: variant === 'assistant' ? 'assistant' : undefined, forceNew: forceNew === true, model: typeof model === 'string' ? model : undefined, permissionMode: typeof permissionMode === 'string' ? permissionMode : undefined, ...(agentProfileId === null || typeof agentProfileId === 'string' ? { agentProfileId } : {}) });
+            const result = await spawnSession({ directory: directory || '', sessionId, machineId, approvedNewDirectoryCreation, agent, environmentVariables, token, resumeClaudeSessionId, resumeCodexThreadId, resumeAgySessionId, parentSessionId, forkedFromMessageId, importedFromClaudeSessionId: typeof importedFromClaudeSessionId === 'string' ? importedFromClaudeSessionId : undefined, variant: variant === 'assistant' ? 'assistant' : undefined, forceNew: forceNew === true, model: typeof model === 'string' ? model : undefined, permissionMode: typeof permissionMode === 'string' ? permissionMode : undefined, ...(agentProfileId === null || typeof agentProfileId === 'string' ? { agentProfileId } : {}) });
 
             switch (result.type) {
                 case 'success':

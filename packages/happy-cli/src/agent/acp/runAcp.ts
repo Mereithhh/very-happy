@@ -55,6 +55,8 @@ import { projectPath } from '@/projectPath';
 import { BasePermissionHandler, type PermissionResult } from '@/utils/BasePermissionHandler';
 import { connectionState } from '@/utils/serverConnectionErrors';
 import { TitleGenerator } from '@/claude/utils/titleGenerator';
+import { sanitizeImportTitle } from '@/daemon/importTitle';
+import { FORK_BACKFILL_CAPABILITY, publishForkBackfillWhenCommitted } from '@/utils/forkBackfill';
 import {
   normalizeAcpPermissionMode,
   removeSessionModeFile,
@@ -567,10 +569,19 @@ export async function runAcp(opts: {
     metadata: getInitialMachineMetadata(),
   });
 
+  const importTitle = sanitizeImportTitle(process.env.HAPPY_IMPORT_TITLE);
+  delete process.env.HAPPY_IMPORT_TITLE;
+  const forkedFromSessionId = process.env.HAPPY_FORKED_FROM_SESSION_ID?.trim() || undefined;
+  delete process.env.HAPPY_FORKED_FROM_SESSION_ID;
+  const forkAgySessionId = process.env.HAPPY_FORK_AGY_SESSION_ID?.trim() || undefined;
+  delete process.env.HAPPY_FORK_AGY_SESSION_ID;
+
   const { state, metadata } = createSessionMetadata({
     flavor: resolveSessionFlavor(opts.agentName),
     ...(process.env.VH_TEAM_OPERATION_ID ? { teamOperationId: process.env.VH_TEAM_OPERATION_ID } : {}),
     ...issueSessionMetadata(),
+    ...(importTitle ? { summary: { text: importTitle, updatedAt: Date.now() } } : {}),
+    ...(forkedFromSessionId ? { parentSessionId: forkedFromSessionId } : {}),
     machineId: settings.machineId,
     startedBy: opts.startedBy,
     sandbox: settings.sandboxConfig,
@@ -585,8 +596,8 @@ export async function runAcp(opts: {
   metadata.capabilities = [...(metadata.capabilities ?? []), ISSUE_SESSION_CAPABILITY];
   // B-970: dsh's usage_update is mirrored into agentState.dshContextUsage (composer meter).
   if (opts.agentName === 'dsh') metadata.capabilities = [...metadata.capabilities, DSH_CONTEXT_CAPABILITY];
-  // Antigravity CLI: live 5-mode permission toggle, 1M usage meter, image/file attachments, auto title sync, native cards, and per-session custom API accounts.
-  if (opts.agentName === 'agy') metadata.capabilities = [...metadata.capabilities, AGY_LIVE_PERMISSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY];
+  // Antigravity CLI: live 5-mode permission toggle, 1M usage meter, image/file attachments, auto title sync, native cards, fork backfill, and per-session custom API accounts.
+  if (opts.agentName === 'agy') metadata.capabilities = [...metadata.capabilities, AGY_LIVE_PERMISSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, FORK_BACKFILL_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY];
   if (opts.agentName === 'gemini') metadata.capabilities = [...metadata.capabilities, AGENT_PROFILE_SESSION_CAPABILITY];
   metadata.attachmentKinds = [];
   // B-844: report the model the machine's Gemini config pins (null = none),
@@ -1257,7 +1268,10 @@ export async function runAcp(opts: {
       const title = typeof (msg.payload as { title?: unknown } | null)?.title === 'string'
         ? (msg.payload as { title: string }).title.trim()
         : '';
-      if (title) session.applyAgentTitle(title);
+      // B-1031: session_info_update is an automatic title — never overwrite a title
+      // already set by `spawn --title` (HAPPY_IMPORT_TITLE), `change_title`, or Web rename.
+      const existingTitle = session.getMetadata()?.summary?.text?.trim();
+      if (title && !existingTitle) session.applyAgentTitle(title);
     }
 
     if (msg.type === 'event' && msg.name === 'config_options_update') {
@@ -1661,6 +1675,9 @@ export async function runAcp(opts: {
     rememberAgentSession(started.agentSessionId);
     backendStarted = true;
     await afterSessionStarted(opts.model ?? geminiAccount.defaultModel);
+    if (forkAgySessionId && !reconnect) {
+      await publishForkBackfillWhenCommitted(session, { count: 0 });
+    }
     // B-952: say once, in the session, what dsh does differently (never on a reconnect or resume).
     if (opts.agentName === 'dsh' && !reconnect && !resumeId) {
       session.sendSessionEvent({ type: 'message', message: DSH_SESSION_NOTICE });

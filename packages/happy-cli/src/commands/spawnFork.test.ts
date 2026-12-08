@@ -23,11 +23,17 @@ describe('resolveForkSource (B-492 spawn --fork)', () => {
             .toEqual({ agent: 'codex', directory: '/w', codexThreadId: 't-1', permissionMode: undefined, parentSessionId: 's2' })
     })
 
+    it('forks an agy session from its agySessionId (B-1031)', () => {
+        expect(resolveForkSource('s2b', persisted({ path: '/w', flavor: 'agy', agySessionId: 'agy-1', permissionMode: 'auto' })))
+            .toEqual({ agent: 'agy', directory: '/w', agySessionId: 'agy-1', permissionMode: 'auto', parentSessionId: 's2b' })
+    })
+
     it('refuses what cannot be forked, with a reason', () => {
         expect(() => resolveForkSource('s3', undefined)).toThrow(/no local record/)
         expect(() => resolveForkSource('s4', persisted({ path: '/w' }))).toThrow(/never ran a turn/)
         expect(() => resolveForkSource('s5', persisted({ path: '/w', flavor: 'codex' }))).toThrow(/never ran a turn/)
-        expect(() => resolveForkSource('s6', persisted({ path: '/w', flavor: 'gemini', claudeSessionId: 'x' }))).toThrow(/only claude and codex/)
+        expect(() => resolveForkSource('s5b', persisted({ path: '/w', flavor: 'agy' }))).toThrow(/never ran a turn/)
+        expect(() => resolveForkSource('s6', persisted({ path: '/w', flavor: 'gemini', claudeSessionId: 'x' }))).toThrow(/only claude, codex, and agy/)
         expect(() => resolveForkSource('s7', persisted({ claudeSessionId: 'x' }))).toThrow(/working directory/)
     })
 })

@@ -850,6 +850,9 @@ export async function startDaemon(): Promise<void> {
         if (options.resumeCodexThreadId) {
           extraEnv.HAPPY_FORK_CODEX_THREAD_ID = options.resumeCodexThreadId;
         }
+        if (options.resumeAgySessionId) {
+          extraEnv.HAPPY_FORK_AGY_SESSION_ID = options.resumeAgySessionId;
+        }
         // B-464: the wrapper forks the source thread itself (see
         // codex/importCodexThread.ts); the id came off the wire, so it only
         // travels when it is a UUID.
@@ -991,7 +994,9 @@ export async function startDaemon(): Promise<void> {
           }
           const resumeId = agent === 'claude'
             ? options.resumeClaudeSessionId
-            : (agent === 'codex' ? options.resumeCodexThreadId : undefined);
+            : (agent === 'codex'
+              ? options.resumeCodexThreadId
+              : (agent === 'agy' ? options.resumeAgySessionId : undefined));
           const resumeFragment = resumeId
             ? ` --resume ${shellescape(resumeId)}`
             : '';
@@ -1136,6 +1141,9 @@ export async function startDaemon(): Promise<void> {
           }
           if (options.resumeCodexThreadId && agentCommand === 'codex') {
             args.push('--resume', options.resumeCodexThreadId);
+          }
+          if (options.resumeAgySessionId && agentCommand === 'agy') {
+            args.push('--resume', options.resumeAgySessionId);
           }
 
           if (spawnModel) args.push('--model', spawnModel);

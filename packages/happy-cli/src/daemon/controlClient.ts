@@ -150,6 +150,7 @@ export async function spawnDaemonSession(
      *  caller must check that flag. */
     resumeClaudeSessionId?: string;
     resumeCodexThreadId?: string;
+    resumeAgySessionId?: string;
     /** Lineage: the Happy session this fork branched from. */
     parentSessionId?: string;
     /** B-850a: account (null = machine login; absent = the machine default). An older daemon strips it. */
@@ -172,6 +173,7 @@ export async function spawnDaemonSession(
     environmentVariables,
     resumeClaudeSessionId: opts?.resumeClaudeSessionId,
     resumeCodexThreadId: opts?.resumeCodexThreadId,
+    resumeAgySessionId: opts?.resumeAgySessionId,
     parentSessionId: opts?.parentSessionId,
     ...(opts?.agentProfileId !== undefined ? { agentProfileId: opts.agentProfileId } : {}),
     ...(title ? { importTitle: title } : {}),
