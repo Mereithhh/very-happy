@@ -29,6 +29,13 @@ describe('control server /spawn-session fork fields', () => {
         expect(spawnSession).toHaveBeenLastCalledWith(expect.objectContaining({ directory: '/w', resumeClaudeSessionId: claudeId, parentSessionId: 'parent-1', permissionMode: 'bypassPermissions' }));
     });
 
+    it('forwards resumeAgySessionId for agy forks and answers resumed: true (B-1031)', async () => {
+        const agyId = '4a964403-9cef-48af-ab81-8a0a7a5fd668';
+        const response = await post({ directory: '/w', agent: 'agy', permissionMode: 'bypassPermissions', resumeAgySessionId: agyId, parentSessionId: 'parent-agy' });
+        expect(await response.json()).toMatchObject({ success: true, sessionId: 'new-session', resumed: true });
+        expect(spawnSession).toHaveBeenLastCalledWith(expect.objectContaining({ directory: '/w', agent: 'agy', resumeAgySessionId: agyId, parentSessionId: 'parent-agy', permissionMode: 'bypassPermissions' }));
+    });
+
     it('does not claim resumed for a plain spawn', async () => {
         const response = await post({ directory: '/w' });
         const body = await response.json();

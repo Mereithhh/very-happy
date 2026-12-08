@@ -22,10 +22,12 @@ import { getProjectPath } from '@/claude/utils/path'
 import { ForkSourceMissingError, forkCompletedTurns as claudeForkCompletedTurns, forkSession as claudeForkSession } from '@/claude/utils/claudeSessionFork'
 import { CodexAppServerClient } from '@/codex/codexAppServerClient'
 import { forkCodexCompletedTurns, forkCodexThread } from '@/codex/codexThreadFork'
+import { forkAgySession } from '@/agent/acp/agyFork'
 
 export type ForkSource =
     | { agent: 'claude'; directory: string; claudeSessionId: string; permissionMode?: string; parentSessionId: string }
     | { agent: 'codex'; directory: string; codexThreadId: string; permissionMode?: string; parentSessionId: string }
+    | { agent: 'agy'; directory: string; agySessionId: string; permissionMode?: string; parentSessionId: string }
 
 function nonEmpty(value: unknown): value is string {
     return typeof value === 'string' && value.trim().length > 0
@@ -36,7 +38,7 @@ export function resolveForkSource(sessionId: string, persisted: PersistedSession
     if (!persisted) {
         throw new Error(`Session ${sessionId} has no local record — only sessions spawned by this machine's daemon (in the last 14 days) can be forked from here.`)
     }
-    const metadata = persisted.metadata as PersistedSession['metadata'] & { codexThreadId?: string; permissionMode?: string }
+    const metadata = persisted.metadata as PersistedSession['metadata'] & { codexThreadId?: string; agySessionId?: string; permissionMode?: string }
     const directory = metadata?.path
     if (!nonEmpty(directory)) throw new Error(`Session ${sessionId} has no working directory in its metadata.`)
     const permissionMode = nonEmpty(metadata.permissionMode) ? metadata.permissionMode : undefined
@@ -45,8 +47,12 @@ export function resolveForkSource(sessionId: string, persisted: PersistedSession
         if (!nonEmpty(metadata.codexThreadId)) throw new Error(`Codex session ${sessionId} has no thread id yet (it never ran a turn) — nothing to fork.`)
         return { agent: 'codex', directory, codexThreadId: metadata.codexThreadId, permissionMode, parentSessionId: sessionId }
     }
+    if (metadata.flavor === 'agy') {
+        if (!nonEmpty(metadata.agySessionId)) throw new Error(`Antigravity session ${sessionId} has no session id yet (it never ran a turn) — nothing to fork.`)
+        return { agent: 'agy', directory, agySessionId: metadata.agySessionId, permissionMode, parentSessionId: sessionId }
+    }
     if (metadata.flavor && metadata.flavor !== 'claude') {
-        throw new Error(`Session ${sessionId} runs ${metadata.flavor}; only claude and codex sessions can be forked.`)
+        throw new Error(`Session ${sessionId} runs ${metadata.flavor}; only claude, codex, and agy sessions can be forked.`)
     }
     if (!nonEmpty(metadata.claudeSessionId)) throw new Error(`Session ${sessionId} has no Claude conversation id yet (it never ran a turn) — nothing to fork.`)
     return { agent: 'claude', directory, claudeSessionId: metadata.claudeSessionId, permissionMode, parentSessionId: sessionId }
@@ -55,6 +61,7 @@ export function resolveForkSource(sessionId: string, persisted: PersistedSession
 export type ForkedConversation = {
     resumeClaudeSessionId?: string
     resumeCodexThreadId?: string
+    resumeAgySessionId?: string
     /** B-860: prompts of the source's turn in progress, left out of the copy. */
     excludedPrompts?: string[]
 }
@@ -76,6 +83,10 @@ export async function forkProviderConversation(source: ForkSource, opts: { runni
             if (error instanceof ForkSourceMissingError) throw new Error('Claude session file not found on this machine')
             throw error
         }
+    }
+    if (source.agent === 'agy') {
+        const result = await forkAgySession(source.agySessionId, source.directory)
+        return { resumeAgySessionId: result.newAgySessionId }
     }
     const client = new CodexAppServerClient()
     await client.connect()

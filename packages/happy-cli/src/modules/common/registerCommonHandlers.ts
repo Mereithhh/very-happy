@@ -152,6 +152,11 @@ export interface SpawnSessionOptions {
      * session attaches to a forked Codex app-server thread.
      */
     resumeCodexThreadId?: string;
+    /**
+     * B-1031: If set, the daemon spawns Antigravity CLI (`agy`) with
+     * `--resume <id>` so a fresh Happy session attaches to a forked ACP session.
+     */
+    resumeAgySessionId?: string;
     /** Happy session id this fork was branched from (lineage). */
     parentSessionId?: string;
     /** Happy message id used as the rewind point (only set for "duplicate"). */

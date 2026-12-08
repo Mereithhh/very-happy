@@ -3802,6 +3802,12 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec08b: {
+                title: 'Antigravity CLI (agy) session forking and spawn --title protection',
+                summary: 'CLI 0.2.247 adds native ACP session/fork support for Antigravity CLI sessions and protects explicit session titles from being overwritten by automatic title updates.',
+                fork: '`very-happy spawn --fork <sessionId>` now supports Antigravity CLI (agy) sessions via native ACP `session/fork` with ordered fork backfill.',
+                titleGuard: 'ACP runners now honour `spawn --title` (`HAPPY_IMPORT_TITLE`) at startup, and `session_info_update` auto-titles only apply when a session has no title yet.',
+            },
             dec08: {
                 title: 'Antigravity CLI (agy) native parity & Agent Teams',
                 summary: 'Antigravity CLI sessions now support all 5 permission modes with live switching, 1M context meter, image/file attachments, auto titles, native checklist and subagent cards, and Agent Teams.',

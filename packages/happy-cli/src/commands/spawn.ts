@@ -528,7 +528,7 @@ export async function handleSpawnCommand(args: string[]): Promise<never> {
     // Fork step 1 (web: claude-fork-session / codex-fork-thread RPC): copy the
     // conversation locally. Only after the daemon check, so a stopped daemon
     // does not leave an orphan copy behind.
-    let resumeIds: { resumeClaudeSessionId?: string; resumeCodexThreadId?: string } = {}
+    let resumeIds: { resumeClaudeSessionId?: string; resumeCodexThreadId?: string; resumeAgySessionId?: string } = {}
     let excludedPrompts: string[] = []
     if (forkSource) {
         try {

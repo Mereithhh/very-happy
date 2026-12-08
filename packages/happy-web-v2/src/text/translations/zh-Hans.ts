@@ -3951,6 +3951,12 @@ export const zhHans: TranslationStructure = {
                 title: '下拉重连',
                 summary: '从会话列表顶部或会话页头下拉即可重连并补同步，无需刷新页面。',
             },
+            dec08b: {
+                title: 'Antigravity CLI（agy）支持原生 --fork 分叉与标题防覆盖',
+                summary: 'CLI 0.2.247 为 Antigravity CLI 会话补齐原生 ACP session/fork 分叉兜底，并保护通过 spawn --title 或手动设置的标题不被自动标题覆盖。',
+                fork: '`very-happy spawn --fork <sessionId>` 现已支持 Antigravity CLI（agy）会话，通过原生 ACP `session/fork` 克隆上下文并确认回填顺序。',
+                titleGuard: 'ACP runner 现会在启动时落盘 `spawn --title`（`HAPPY_IMPORT_TITLE`），且 `session_info_update` 仅在会话尚无标题时生效，不再覆盖已有标题。',
+            },
             dec08: {
                 title: 'Antigravity CLI（agy）原生体验全面对齐并接入 Agent Teams',
                 summary: 'Antigravity CLI 会话现已支持完整 5 档权限活切、1M 上下文用量条、图片与文件附件、自动标题、原生步骤清单与子 Agent 卡片，并全面接入 Agent Teams。',

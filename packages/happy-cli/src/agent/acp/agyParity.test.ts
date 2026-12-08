@@ -176,7 +176,9 @@ describe('B-1030 Antigravity CLI (agy) native parity', () => {
         expect(runAcpSrc).toContain('AGY_NATIVE_PARITY_CAPABILITY');
         expect(runAcpSrc).toContain("if (msg.type === 'event' && msg.name === 'usage_update' && opts.agentName === 'agy')");
         expect(runAcpSrc).toContain("if (msg.type === 'event' && msg.name === 'session_info_update')");
-        expect(runAcpSrc).toContain('session.applyAgentTitle(title)');
+        expect(runAcpSrc).toContain('if (title && !existingTitle) session.applyAgentTitle(title)');
+        expect(runAcpSrc).toContain('sanitizeImportTitle(process.env.HAPPY_IMPORT_TITLE)');
+        expect(runAcpSrc).toContain('FORK_BACKFILL_CAPABILITY');
         expect(runAcpSrc).toContain("if (opts.agentName === 'agy') {\n        const mode = typeof request?.mode === 'string' ? normalizeAgyPermissionMode(request.mode) : null;");
         const backendSrc = read('./AcpBackend.ts');
         expect(backendSrc).toContain("if (updateType === 'session_info_update')");
