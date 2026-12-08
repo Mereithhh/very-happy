@@ -3951,6 +3951,10 @@ export const zhHans: TranslationStructure = {
                 title: '下拉重连',
                 summary: '从会话列表顶部或会话页头下拉即可重连并补同步，无需刷新页面。',
             },
+            dec08d: {
+                title: '修复 Linux 上 Antigravity（agy）spawn --fork 鉴权问题',
+                summary: 'CLI 0.2.249 在 `agy acp` 宣告鉴权方式时先执行 ACP `authenticate` 再调 `session/fork`，修复 Linux 主机上 `very-happy spawn --fork` 报 Authentication required。',
+            },
             dec08c: {
                 title: '修复 ACP 会话通过 spawn --title 设置初始标题时未落盘的问题',
                 summary: 'CLI 0.2.248 在 `createSessionMetadata()` 中透传 `summary` 字段，确保 Antigravity（agy）等 ACP 会话启动时保留 `spawn --title` 标题而不被自动标题覆盖。',

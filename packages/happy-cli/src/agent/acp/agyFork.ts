@@ -116,8 +116,27 @@ export async function forkAgySession(
                         finish({ ok: false, error: new Error(`Antigravity ACP initialize failed: ${msg.error.message || JSON.stringify(msg.error)}`) });
                         return;
                     }
-                    sendRpc(2, 'session/fork', { sessionId: safeSourceId, cwd, mcpServers: [] });
+                    const methods = Array.isArray(msg.result?.authMethods)
+                        ? (msg.result.authMethods as Array<{ id?: unknown }>)
+                            .map((m) => (typeof m?.id === 'string' ? m.id : ''))
+                            .filter(Boolean)
+                        : [];
+                    if (methods.length > 0) {
+                        const preferApiKey = Boolean(env.GEMINI_API_KEY?.trim()) && methods.includes('gemini-api-key');
+                        const methodId = preferApiKey
+                            ? 'gemini-api-key'
+                            : (methods.includes('oauth-personal') ? 'oauth-personal' : methods[0]);
+                        sendRpc(2, 'authenticate', { methodId });
+                    } else {
+                        sendRpc(3, 'session/fork', { sessionId: safeSourceId, cwd, mcpServers: [] });
+                    }
                 } else if (msg.id === 2) {
+                    if (msg.error) {
+                        finish({ ok: false, error: new Error(`Antigravity ACP authenticate failed: ${msg.error.message || JSON.stringify(msg.error)}`) });
+                        return;
+                    }
+                    sendRpc(3, 'session/fork', { sessionId: safeSourceId, cwd, mcpServers: [] });
+                } else if (msg.id === 3) {
                     if (msg.error) {
                         finish({ ok: false, error: new Error(`Antigravity session/fork failed: ${msg.error.message || JSON.stringify(msg.error)}`) });
                         return;
