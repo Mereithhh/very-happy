@@ -10,6 +10,7 @@ import {
     agyToolPresentation,
     normalizeAgyPermissionMode,
 } from './agyRunner';
+import { createSessionMetadata } from '@/utils/createSessionMetadata';
 import { deriveAcpToolArgs } from './acpToolArgs';
 import { AcpSessionManager } from './AcpSessionManager';
 import { acpAttachmentKinds } from './promptAttachments';
@@ -182,5 +183,14 @@ describe('B-1030 Antigravity CLI (agy) native parity', () => {
         expect(runAcpSrc).toContain("if (opts.agentName === 'agy') {\n        const mode = typeof request?.mode === 'string' ? normalizeAgyPermissionMode(request.mode) : null;");
         const backendSrc = read('./AcpBackend.ts');
         expect(backendSrc).toContain("if (updateType === 'session_info_update')");
+    });
+
+    it('preserves initial summary from spawn --title in createSessionMetadata (B-1031)', () => {
+        const { metadata } = createSessionMetadata({
+            flavor: 'agy',
+            machineId: 'm-1',
+            summary: { text: '【自测】固定标题', updatedAt: 12345 },
+        });
+        expect(metadata.summary).toEqual({ text: '【自测】固定标题', updatedAt: 12345 });
     });
 });

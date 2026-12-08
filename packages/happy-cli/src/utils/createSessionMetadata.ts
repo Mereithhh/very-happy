@@ -46,6 +46,8 @@ export interface CreateSessionMetadataOptions {
     capabilities?: string[];
     /** Happy message id used as the fork rewind point. */
     forkedFromMessageId?: string;
+    /** B-1031: Initial title from `spawn --title` / `HAPPY_IMPORT_TITLE`. */
+    summary?: Metadata['summary'];
 }
 
 /**
@@ -158,6 +160,7 @@ export function createSessionMetadata(opts: CreateSessionMetadataOptions): Sessi
         dangerouslySkipPermissions: opts.dangerouslySkipPermissions ?? null,
         ...(opts.parentSessionId ? { parentSessionId: opts.parentSessionId } : {}),
         ...(opts.forkedFromMessageId ? { forkedFromMessageId: opts.forkedFromMessageId } : {}),
+        ...(opts.summary ? { summary: opts.summary } : {}),
         ...(opts.capabilities ? { capabilities: [...opts.capabilities] } : {}),
         // B-091/B-303: dispatched sessions carry their spawn origin as a tag
         // from birth (see spawnOriginTags) — applies to every flavor the daemon
