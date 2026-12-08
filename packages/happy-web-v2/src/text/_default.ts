@@ -3802,6 +3802,10 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec08c: {
+                title: 'Fix initial title persistence on ACP spawns (spawn --title)',
+                summary: 'CLI 0.2.248 preserves `summary` inside `createSessionMetadata()` so `very-happy spawn --title` titles persist from birth on Antigravity (agy) and other ACP sessions instead of being dropped and replaced by auto-titles.',
+            },
             dec08b: {
                 title: 'Antigravity CLI (agy) session forking and spawn --title protection',
                 summary: 'CLI 0.2.247 adds native ACP session/fork support for Antigravity CLI sessions and protects explicit session titles from being overwritten by automatic title updates.',
