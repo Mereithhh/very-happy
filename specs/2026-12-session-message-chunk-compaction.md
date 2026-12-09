@@ -1,6 +1,6 @@
 # SessionMessage 分块压缩存储（Phase 1）
 
-> 状态：Final
+> 状态：Shipped (`38e4588c`, PR #1088/#1089/#1091)
 > 日期：2026-12-09 ｜ 关联 backlog：B-1032 ｜ 出处/前身：2026-12-09 生产账号撞 4 GiB `MAX_MESSAGE_BYTES_PER_ACCOUNT` 413 事故
 
 ## 背景
