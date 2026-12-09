@@ -30,6 +30,7 @@ beforeEach(() => {
             create: vi.fn(async ({ data }: any) => ({ ...data, id: 'message', createdAt: new Date(), updatedAt: new Date() })),
             deleteMany: vi.fn(async () => ({ count: 2 })),
         },
+        sessionMessageChunk: { deleteMany: vi.fn(async () => ({ count: 0 })) },
         session: { findFirst: vi.fn(async () => null), count: vi.fn(async () => 0), create: vi.fn(async () => snapshot), delete: vi.fn(async () => snapshot) },
         sessionGrant: { findMany: vi.fn(async () => []) },
         usageReport: { deleteMany: async () => ({ count: 0 }) }, accessKey: { deleteMany: async () => ({ count: 0 }) }, uploadedFile: { deleteMany: async () => ({ count: 0 }) },

@@ -274,6 +274,9 @@ model Session {
     // being over the per-message limit (an old wrapper's outbox would otherwise
     // retry them forever). The Web says how many records are missing.
     oversizeSkipped   Int              @default(0)
+    // B-1032 - highest message seq compacted into SessionMessageChunk (0 = none).
+    // Invariant: seq <= compactedUpToSeq live in SessionMessageChunk; seq > compactedUpToSeq live in SessionMessage.
+    compactedUpToSeq  Int              @default(0)
     seq               Int              @default(0)
     active            Boolean          @default(true)
     archivedAt        DateTime?
@@ -281,6 +284,7 @@ model Session {
     createdAt         DateTime         @default(now())
     updatedAt         DateTime         @updatedAt
     messages          SessionMessage[]
+    messageChunks     SessionMessageChunk[]
     usageReports      UsageReport[]
     accessKeys        AccessKey[]
     promptQueue       SessionPromptQueueItem[]
@@ -315,6 +319,28 @@ model SessionMessage {
 
     @@unique([sessionId, localId])
     @@index([sessionId, seq])
+}
+
+/// B-1032: compacted cold chunks of immutable SessionMessage rows.
+/// Messages with seq <= Session.compactedUpToSeq live here (deflate-raw + AES-256-GCM
+/// raw bytea sealed with the session DEK); messages with seq > compactedUpToSeq live
+/// in SessionMessage. Trigger `account_message_chunk_counters` keeps Account.messageCount
+/// unchanged and updates Account.messageBytes to the compressed payload byte length.
+model SessionMessageChunk {
+    id           String   @id @default(cuid())
+    sessionId    String
+    session      Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+    accountId    String
+    seqFrom      Int
+    seqTo        Int
+    messageCount Int
+    format       Int      @default(1)
+    payload      Bytes
+    createdAt    DateTime @default(now())
+
+    @@unique([sessionId, seqFrom])
+    @@index([sessionId, seqTo])
+    @@index([accountId])
 }
 
 /// B-619 session sharing: the owner lets another account on this server read

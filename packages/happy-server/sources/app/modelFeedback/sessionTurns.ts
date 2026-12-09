@@ -1,4 +1,5 @@
 import { decryptWithDataKey } from '@/app/session/sessionCrypto';
+import { hasSessionMessagesAfter, readSessionMessagesDecodedBatch } from '@/app/session/sessionMessageRead';
 import { openSessionDataKey } from '@/app/session/sessionShares';
 import { db } from '@/storage/db';
 import { isModelFeedbackAdmin, ModelFeedbackError, modelFeedbackEnabled } from './modelFeedbackStore';
@@ -46,35 +47,36 @@ export async function exportSessionTurns(adminAccountId: string, sessionId: stri
         take: 10_000,
     });
     if (ratings.length === 0) throw new ModelFeedbackError('not_found', 404);
-    const session = await db.session.findUnique({ where: { id: sessionId }, select: { id: true, accountId: true, dataEncryptionKey: true, metadata: true } });
+    const session = await db.session.findUnique({ where: { id: sessionId }, select: { id: true, accountId: true, dataEncryptionKey: true, metadata: true, compactedUpToSeq: true } });
     if (!session) throw new ModelFeedbackError('not_found', 404);
     const dek = await openSessionDataKey(session);
     if (!dek) throw new ModelFeedbackError('session_key_unavailable', 409);
 
     const metadata = decryptWithDataKey(new Uint8Array(Buffer.from(session.metadata, 'base64')), dek) as Record<string, unknown> | null;
     const flavor = typeof metadata?.flavor === 'string' ? metadata.flavor : undefined;
+    const compactedUpToSeq = Number(session.compactedUpToSeq ?? 0);
 
     const index = new SessionTurnIndex(MAX_SESSION_TURNS);
     let cursor = -1;
     let truncated = false;
     for (;;) {
-        const batch = await db.sessionMessage.findMany({
-            where: { sessionId, seq: { gt: cursor } },
-            orderBy: { seq: 'asc' },
-            take: BATCH,
-            select: { seq: true, content: true, createdAt: true },
+        const batch = await readSessionMessagesDecodedBatch({
+            sessionId,
+            compactedUpToSeq,
+            dek,
+            afterSeq: cursor,
+            limit: BATCH,
+            maxCipherChars: MAX_MARKER_CIPHER_CHARS,
         });
         for (const row of batch) {
-            const content = row.content as { t?: string; c?: string } | null;
-            const cipher = content?.t === 'encrypted' && typeof content.c === 'string' ? content.c : null;
-            if (cipher && cipher.length <= MAX_MARKER_CIPHER_CHARS) {
-                index.add({ seq: row.seq, createdAt: row.createdAt.getTime(), body: decryptWithDataKey(new Uint8Array(Buffer.from(cipher, 'base64')), dek) });
+            if (row.body !== null) {
+                index.add({ seq: row.seq, createdAt: row.createdAt.getTime(), body: row.body });
             }
             cursor = row.seq;
             if (index.full) break;
         }
         if (index.full) {
-            truncated = (await db.sessionMessage.count({ where: { sessionId, seq: { gt: cursor } } })) > 0;
+            truncated = await hasSessionMessagesAfter(sessionId, cursor, compactedUpToSeq);
             break;
         }
         if (batch.length < BATCH) break;

@@ -19,6 +19,7 @@ import { displayNameOf, identityOf } from '@/app/social/accountDirectory';
 import { enforceAccountWriteRate } from '@/app/api/resourceLimits';
 import { SessionShareError, openSessionDataKey } from './sessionShares';
 import { decryptWithDataKey } from './sessionCrypto';
+import { readSessionMessagesDecodedBatch, type DecodedSessionMessage } from './sessionMessageRead';
 import { LinkPage, makePathScrubber, oversizePlaceholder, scrubLinkText } from './linkProjection';
 
 /** Public page rows are fetched this many at a time (rows can be ~1 MB each). */
@@ -327,23 +328,15 @@ export type PublicLinkMessage = { id: string; seq: number; createdAt: number; co
 
 /** Projected, masked messages after `afterSeq` (forward); a snapshot never passes its snapshotSeq. */
 export async function publicLinkMessages(link: LinkRow, afterSeq: number, limit: number): Promise<{ messages: PublicLinkMessage[]; hasMore: boolean; lastSeq: number }> {
-    const session = await db.session.findUniqueOrThrow({ where: { id: link.sessionId }, select: { id: true, accountId: true, dataEncryptionKey: true, metadata: true } });
+    const session = await db.session.findUniqueOrThrow({ where: { id: link.sessionId }, select: { id: true, accountId: true, dataEncryptionKey: true, metadata: true, compactedUpToSeq: true } });
     const dek = await openSessionDataKey(session);
     if (!dek) throw new SessionShareError('session_key_unavailable', 409);
     const meta = decryptWithDataKey(new Uint8Array(Buffer.from(session.metadata, 'base64')), dek) as Record<string, any> | null;
     const scrub = makePathScrubber({ cwd: meta?.path, homeDir: meta?.homeDir });
     const ceiling = link.scope === 'snapshot' ? (link.snapshotSeq ?? 0) : undefined;
-    type Row = { id: string; seq: number; content: unknown; createdAt: Date };
-    const cipherOf = (row: Row) => {
-        const content = row.content as { t?: string; c?: string } | null;
-        return content?.t === 'encrypted' && typeof content.c === 'string' ? content.c : null;
-    };
-    const page = new LinkPage<Row>({
-        cipherLength: (row) => cipherOf(row)?.length ?? 0,
-        decode: (row) => {
-            const c = cipherOf(row);
-            return c ? decryptWithDataKey(new Uint8Array(Buffer.from(c, 'base64')), dek) : null;
-        },
+    const page = new LinkPage<DecodedSessionMessage>({
+        cipherLength: (row) => row.cipherLength,
+        decode: (row) => row.body,
         oversize: (row) => oversizePlaceholder(row.id, row.createdAt.getTime()),
         scrub,
     });
@@ -353,13 +346,15 @@ export async function publicLinkMessages(link: LinkRow, afterSeq: number, limit:
     let lastSeq = afterSeq;
     let hasMore = false;
     while (page.consumed < limit) {
-        const batch: Row[] = await db.sessionMessage.findMany({
-            where: { sessionId: session.id, seq: ceiling === undefined ? { gt: cursor } : { gt: cursor, lte: ceiling } },
-            orderBy: { seq: 'asc' },
-            take: Math.min(PUBLIC_FETCH_BATCH, limit - page.consumed) + 1,
-            select: { id: true, seq: true, content: true, createdAt: true },
-        });
         const room = Math.min(PUBLIC_FETCH_BATCH, limit - page.consumed);
+        const batch = await readSessionMessagesDecodedBatch({
+            sessionId: session.id,
+            compactedUpToSeq: Number(session.compactedUpToSeq ?? 0),
+            dek,
+            afterSeq: cursor,
+            maxSeq: ceiling,
+            limit: room + 1,
+        });
         let stopped = false;
         for (const row of batch.slice(0, room)) {
             if (!page.offer(row)) { stopped = true; break; }

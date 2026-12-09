@@ -4,6 +4,7 @@ import { awaitShutdown, onShutdown } from "@/utils/shutdown";
 import { closeDatabase, db } from './storage/db';
 import { startTimeout } from "./app/presence/timeout";
 import { startShareLinkAccessRetention } from "@/app/session/shareLinks";
+import { startSessionMessageCompactor } from "@/app/session/sessionMessageCompactor";
 import { startAgentArtifactShareLinkAccessRetention } from "@/app/agentArtifacts/agentArtifactShareLinks";
 import { startModelFeedbackForwarder } from "@/app/modelFeedback/modelFeedbackStore";
 import { startMetricsServer } from "@/app/monitoring/metrics";
@@ -46,6 +47,8 @@ async function main() {
         startAgentArtifactShareLinkAccessRetention();
         const stopModelFeedbackForwarder = startModelFeedbackForwarder();
         onShutdown('model-feedback-forwarder', async () => stopModelFeedbackForwarder());
+        const stopMessageCompactor = startSessionMessageCompactor();
+        onShutdown('message-compactor', async () => stopMessageCompactor());
     } catch (startupError) {
         try {
             await closeDatabase();
