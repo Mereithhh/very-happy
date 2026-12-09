@@ -31,6 +31,13 @@ export const DEFAULT_CHUNK_SIZE = 100;
 export const DEFAULT_ACTIVE_HOT_TAIL = 500;
 export const DEFAULT_ARCHIVED_MIN_AGE_MS = 24 * 60 * 60_000;
 export const DEFAULT_THROTTLE_MS = 50;
+/**
+ * Minimum gap between compaction commits on the SAME Account row.
+ * `inTx` retries SERIALIZABLE conflicts 3 times across 100+200+300 = 600 ms,
+ * so keeping per-account compaction commits >= 800 ms apart prevents starving
+ * concurrent user requests (e.g. prompt-queue/dispatch) on active accounts.
+ */
+export const DEFAULT_PER_ACCOUNT_THROTTLE_MS = 800;
 
 export type CompactionPolicy = {
     chunkSize: number;
@@ -113,9 +120,11 @@ export type CompactionPassOptions = {
     limitSessions?: number;
     limitChunks?: number;
     throttleMs?: number;
+    perAccountThrottleMs?: number;
     policy?: Partial<CompactionPolicy>;
     nowMs?: number;
     onProgress?: (summary: SessionCompactionSummary) => void;
+    onChunk?: (chunk: Extract<ChunkCompactionResult, { compacted: true }>) => void;
 };
 
 export type CompactionPassSummary = {
@@ -402,6 +411,10 @@ export async function uncompactSession(sessionId: string): Promise<{ restoredMes
 
 /**
  * Run one compaction pass over eligible sessions (or a single `--session` / `--account`).
+ *
+ * Schedules round-robin 1 chunk per account per turn with `perAccountThrottleMs`
+ * spacing so active accounts never experience back-to-back `Account` row lock
+ * contention while global throughput stays steady across idle accounts.
  */
 export async function runCompactionPass(options: CompactionPassOptions = {}): Promise<CompactionPassSummary> {
     const dryRun = options.dryRun !== false;
@@ -409,37 +422,66 @@ export async function runCompactionPass(options: CompactionPassOptions = {}): Pr
     const limitSessions = options.limitSessions ?? 100;
     const limitChunks = options.limitChunks ?? 500;
     const throttleMs = options.throttleMs ?? DEFAULT_THROTTLE_MS;
+    const perAccountThrottleMs = options.perAccountThrottleMs ?? DEFAULT_PER_ACCOUNT_THROTTLE_MS;
 
-    const candidates = await db.session.findMany({
-        where: {
-            ...(options.sessionId ? { id: options.sessionId } : {}),
-            ...(options.accountId ? { accountId: options.accountId } : {}),
-            dataEncryptionKey: { not: null },
-            seq: { gt: 0 },
-        },
-        orderBy: [{ seq: 'desc' }],
-        take: Math.max(limitSessions * 3, 200),
-        select: {
-            id: true,
-            seq: true,
-            compactedUpToSeq: true,
-            archivedAt: true,
-            updatedAt: true,
-        },
-    });
+    const chunkSize = options.policy?.chunkSize ?? DEFAULT_CHUNK_SIZE;
+    const activeHotTail = options.policy?.activeHotTail ?? DEFAULT_ACTIVE_HOT_TAIL;
+    const archivedMinAgeMs = options.policy?.archivedMinAgeMs ?? DEFAULT_ARCHIVED_MIN_AGE_MS;
+    const minActiveDelta = activeHotTail + chunkSize;
+    const archivedCutoff = new Date(nowMs - archivedMinAgeMs);
 
-    const eligible: Array<{ id: string; eligibleMessages: number }> = [];
+    // Filter `seq > compactedUpToSeq` in SQL so already-compacted high-seq
+    // sessions never starve smaller uncompacted sessions behind `LIMIT`.
+    const whereParts: string[] = [
+        `"dataEncryptionKey" IS NOT NULL`,
+        `"seq" > "compactedUpToSeq"`,
+        `(("archivedAt" IS NOT NULL AND "updatedAt" <= $1) OR ("seq" - "compactedUpToSeq") >= $2)`,
+    ];
+    const params: unknown[] = [archivedCutoff, minActiveDelta];
+    if (options.sessionId) {
+        params.push(options.sessionId);
+        whereParts.push(`"id" = $${params.length}`);
+    }
+    if (options.accountId) {
+        params.push(options.accountId);
+        whereParts.push(`"accountId" = $${params.length}`);
+    }
+    params.push(Math.max(limitSessions * 2, 200));
+
+    const candidates = await db.$queryRawUnsafe<Array<{
+        id: string;
+        accountId: string;
+        seq: number;
+        compactedUpToSeq: number;
+        archivedAt: Date | null;
+        updatedAt: Date;
+    }>>(
+        `SELECT "id", "accountId", "seq", "compactedUpToSeq", "archivedAt", "updatedAt"
+         FROM "Session"
+         WHERE ${whereParts.join(' AND ')}
+         ORDER BY ("seq" - "compactedUpToSeq") DESC
+         LIMIT $${params.length}`,
+        ...params,
+    );
+
+    const eligible: Array<{ id: string; accountId: string; eligibleMessages: number }> = [];
     for (const s of candidates) {
+        const seq = Number(s.seq);
+        const compactedUpToSeq = Number(s.compactedUpToSeq);
+        const updatedAt = s.updatedAt instanceof Date ? s.updatedAt : new Date(s.updatedAt);
+        const archivedAt = s.archivedAt === null
+            ? null
+            : (s.archivedAt instanceof Date ? s.archivedAt : new Date(s.archivedAt));
         const ceiling = computeCompactionCeiling({
-            seq: s.seq,
-            compactedUpToSeq: s.compactedUpToSeq,
-            archivedAt: s.archivedAt,
-            updatedAt: s.updatedAt,
+            seq,
+            compactedUpToSeq,
+            archivedAt,
+            updatedAt,
             nowMs,
             policy: options.policy,
         });
         if (ceiling !== null) {
-            eligible.push({ id: s.id, eligibleMessages: ceiling - s.compactedUpToSeq });
+            eligible.push({ id: s.id, accountId: s.accountId, eligibleMessages: ceiling - compactedUpToSeq });
         }
     }
     eligible.sort((a, b) => b.eligibleMessages - a.eligibleMessages);
@@ -469,25 +511,123 @@ export async function runCompactionPass(options: CompactionPassOptions = {}): Pr
         compressedPayloadBytes: 0,
     };
 
-    let remainingChunks = limitChunks;
+    const queuesByAccount = new Map<string, string[]>();
     for (const target of selected) {
-        if (remainingChunks <= 0) break;
-        const sessionRes = await compactSession(target.id, {
-            maxChunks: remainingChunks,
-            throttleMs,
-            policy: options.policy,
-            nowMs,
-        });
-        if (sessionRes.chunksCreated > 0) {
-            summary.sessionsCompacted += 1;
-            summary.chunksCreated += sessionRes.chunksCreated;
-            summary.messagesCompacted += sessionRes.messagesCompacted;
-            summary.rawCipherBytes += sessionRes.rawCipherBytes;
-            summary.compressedPayloadBytes += sessionRes.compressedPayloadBytes;
-            remainingChunks -= sessionRes.chunksCreated;
-            options.onProgress?.(sessionRes);
+        const list = queuesByAccount.get(target.accountId);
+        if (list) list.push(target.id);
+        else queuesByAccount.set(target.accountId, [target.id]);
+    }
+    const accounts = Array.from(queuesByAccount.entries()).map(([accountId, queue]) => ({
+        accountId,
+        queue,
+        lastRunAt: 0,
+    }));
+
+    const sessionSummaries = new Map<string, SessionCompactionSummary>();
+    const flushedSessions = new Set<string>();
+    const flushSession = (sessionId: string) => {
+        if (flushedSessions.has(sessionId)) return;
+        const stats = sessionSummaries.get(sessionId);
+        if (stats && stats.chunksCreated > 0) {
+            flushedSessions.add(sessionId);
+            options.onProgress?.(stats);
+        }
+    };
+
+    let remainingChunks = limitChunks;
+    let cursor = 0;
+
+    while (remainingChunks > 0 && accounts.length > 0) {
+        const now = Date.now();
+        let chosenIdx = -1;
+        let minWaitMs = Number.POSITIVE_INFINITY;
+
+        for (let offset = 0; offset < accounts.length; offset += 1) {
+            const idx = (cursor + offset) % accounts.length;
+            const acct = accounts[idx];
+            const elapsed = acct.lastRunAt === 0 ? Number.POSITIVE_INFINITY : now - acct.lastRunAt;
+            if (elapsed >= perAccountThrottleMs) {
+                chosenIdx = idx;
+                break;
+            }
+            const wait = perAccountThrottleMs - elapsed;
+            if (wait < minWaitMs) minWaitMs = wait;
+        }
+
+        if (chosenIdx === -1) {
+            await sleep(Math.max(1, minWaitMs));
+            continue;
+        }
+
+        const acct = accounts[chosenIdx];
+        const sessionId = acct.queue[0];
+
+        try {
+            const res = await compactSessionNextChunk(sessionId, {
+                policy: options.policy,
+                nowMs,
+            });
+            acct.lastRunAt = Date.now();
+
+            if (res.compacted) {
+                let sStats = sessionSummaries.get(sessionId);
+                if (!sStats) {
+                    sStats = {
+                        sessionId,
+                        chunksCreated: 0,
+                        messagesCompacted: 0,
+                        rawCipherBytes: 0,
+                        compressedPayloadBytes: 0,
+                    };
+                    sessionSummaries.set(sessionId, sStats);
+                }
+                sStats.chunksCreated += 1;
+                sStats.messagesCompacted += res.messageCount;
+                sStats.rawCipherBytes += res.rawCipherBytes;
+                sStats.compressedPayloadBytes += res.compressedPayloadBytes;
+
+                summary.chunksCreated += 1;
+                summary.messagesCompacted += res.messageCount;
+                summary.rawCipherBytes += res.rawCipherBytes;
+                summary.compressedPayloadBytes += res.compressedPayloadBytes;
+                remainingChunks -= 1;
+                options.onChunk?.(res);
+
+                cursor = (chosenIdx + 1) % accounts.length;
+                if (throttleMs > 0 && remainingChunks > 0) {
+                    await sleep(throttleMs);
+                }
+            } else {
+                acct.queue.shift();
+                flushSession(sessionId);
+                if (acct.queue.length === 0) {
+                    accounts.splice(chosenIdx, 1);
+                    if (accounts.length > 0) cursor = chosenIdx % accounts.length;
+                } else {
+                    cursor = (chosenIdx + 1) % accounts.length;
+                }
+            }
+        } catch (error) {
+            acct.lastRunAt = Date.now();
+            log(
+                { module: 'message-compactor', level: 'warn', sessionId, accountId: acct.accountId, error },
+                'Skipping session chunk after compaction error',
+            );
+            acct.queue.shift();
+            flushSession(sessionId);
+            if (acct.queue.length === 0) {
+                accounts.splice(chosenIdx, 1);
+                if (accounts.length > 0) cursor = chosenIdx % accounts.length;
+            } else {
+                cursor = (chosenIdx + 1) % accounts.length;
+            }
         }
     }
+
+    for (const sessionId of sessionSummaries.keys()) {
+        flushSession(sessionId);
+    }
+    summary.sessionsCompacted = sessionSummaries.size;
 
     return summary;
 }
@@ -510,8 +650,12 @@ export function startSessionMessageCompactor(): () => void {
 
     const intervalMs = positiveIntEnv('VH_MESSAGE_COMPACTION_INTERVAL_SEC', 600) * 1000;
     const chunksPerTick = positiveIntEnv('VH_MESSAGE_COMPACTION_CHUNKS_PER_TICK', 40);
-    const sessionsPerTick = positiveIntEnv('VH_MESSAGE_COMPACTION_SESSIONS_PER_TICK', 20);
+    const sessionsPerTick = positiveIntEnv('VH_MESSAGE_COMPACTION_SESSIONS_PER_TICK', 50);
     const throttleMs = positiveIntEnv('VH_MESSAGE_COMPACTION_THROTTLE_MS', 100);
+    const perAccountThrottleMs = positiveIntEnv(
+        'VH_MESSAGE_COMPACTION_PER_ACCOUNT_THROTTLE_MS',
+        DEFAULT_PER_ACCOUNT_THROTTLE_MS,
+    );
 
     let stopped = false;
     let running = false;
@@ -525,6 +669,7 @@ export function startSessionMessageCompactor(): () => void {
                 limitSessions: sessionsPerTick,
                 limitChunks: chunksPerTick,
                 throttleMs,
+                perAccountThrottleMs,
             });
             if (res.chunksCreated > 0) {
                 const savedPct = res.rawCipherBytes > 0
@@ -556,7 +701,7 @@ export function startSessionMessageCompactor(): () => void {
     timer.unref?.();
 
     log(
-        { module: 'message-compactor', intervalMs, chunksPerTick, sessionsPerTick, throttleMs },
+        { module: 'message-compactor', intervalMs, chunksPerTick, sessionsPerTick, throttleMs, perAccountThrottleMs },
         'Background SessionMessage chunk compactor enabled',
     );
 
