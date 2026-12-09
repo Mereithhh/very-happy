@@ -75,6 +75,8 @@ const mocks = vi.hoisted(() => {
     /** B-633: what startSession was asked (loadSessionId) and what it answers. */
     startSessionOptions: [] as any[],
     startSessionResults: [] as any[],
+    nativeInstance: null as any,
+    nativeSteers: [] as string[],
   };
 
   return {
@@ -284,6 +286,67 @@ vi.mock('./AcpBackend', () => ({
   },
 }));
 
+vi.mock('@/pi/PiRpcBackend', () => ({
+  PiRpcBackend: class MockPiRpcBackend {
+    readonly supportsImageAttachments = true;
+    private processing = false;
+    private promptResolve: ((outcome: any) => void) | null = null;
+    private idleWaiters = new Set<(idle: boolean) => void>();
+
+    constructor(args: any) {
+      mocks.backendState.constructorArgs = args;
+      mocks.backendState.nativeInstance = this;
+    }
+    onMessage(handler: (message: any) => void) { mocks.backendState.listeners.push(handler); }
+    offMessage(handler: (message: any) => void) { mocks.backendState.listeners = mocks.backendState.listeners.filter((item) => item !== handler); }
+    async startSession() { return { sessionId: 'pi-native-test', agentSessionId: 'pi-native-test' }; }
+    isProcessing() { return this.processing; }
+    async waitUntilIdle(signal?: AbortSignal) {
+      if (!this.processing) return true;
+      if (signal?.aborted) return false;
+      return new Promise<boolean>((resolve) => {
+        const waiter = (idle: boolean) => { signal?.removeEventListener('abort', abort); resolve(idle); };
+        const abort = () => { this.idleWaiters.delete(waiter); resolve(false); };
+        signal?.addEventListener('abort', abort, { once: true });
+        this.idleWaiters.add(waiter);
+      });
+    }
+    emit(message: any) {
+      if (message.type === 'status' && message.status === 'running') this.processing = true;
+      if (message.type === 'status' && message.status === 'idle') {
+        this.processing = false;
+        for (const resolve of this.idleWaiters) resolve(true);
+        this.idleWaiters.clear();
+      }
+      for (const listener of mocks.backendState.listeners) listener(message);
+    }
+    async sendPrompt(sessionId: string, prompt: string, attachments?: any[]) {
+      mocks.backendState.prompts.push({ sessionId, prompt, ...(attachments?.length ? { attachments } : {}) });
+      return new Promise((resolve) => { this.promptResolve = resolve; });
+    }
+    complete(outcome: any = { stopReason: 'end_turn' }) {
+      const resolve = this.promptResolve;
+      this.promptResolve = null;
+      resolve?.(outcome);
+    }
+    async steer(message: string) { mocks.backendState.nativeSteers.push(message); }
+    async compact() { return {}; }
+    async getTree() { return { tree: [], leafId: null }; }
+    async getForkMessages() { return []; }
+    async fork() { return {}; }
+    async setSessionConfigOption() { return true; }
+    async setSessionMode() { return true; }
+    async setSessionModel() { return true; }
+    async setThinkingLevel() { return true; }
+    async cancel() { this.complete({ stopReason: 'cancelled' }); }
+    async dispose() {
+      for (const resolve of this.idleWaiters) resolve(false);
+      this.idleWaiters.clear();
+      this.complete({ stopReason: 'cancelled' });
+    }
+  },
+}));
+
 import { runAcp } from './runAcp';
 
 describe('runAcp', () => {
@@ -319,6 +382,8 @@ describe('runAcp', () => {
     mocks.backendState.sendPromptScript = null;
     mocks.backendState.startSessionError = null;
     mocks.backendState.supportsImages = false;
+    mocks.backendState.nativeInstance = null;
+    mocks.backendState.nativeSteers = [];
 
     mocks.mockApiCreate.mockResolvedValue({
       getOrCreateMachine: mocks.mockGetOrCreateMachine,
@@ -1658,6 +1723,55 @@ it('keeps the session usable after cancelling an in-flight turn', async () => {
       expect(syntheticTurnEnd).toEqual({ t: 'turn-end', status: 'completed' });
       expect(syntheticTurnEnd).not.toHaveProperty('durationMs');
     } finally {
+      await mocks.getKillHandler()!();
+      await runPromise;
+    }
+  });
+
+  it('C-389: native Pi self-run stays active past 60s, queues ordinary input, and preserves completed/ready plus steer', async () => {
+    const runPromise = runAcp({
+      credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32) } },
+      agentName: 'pi', command: 'pi', args: [], piNativeRpc: true,
+    });
+    await vi.waitFor(() => expect(mocks.getUserMessageHandler()).toBeTypeOf('function'));
+    const native = mocks.backendState.nativeInstance;
+    expect(native).toBeTruthy();
+    vi.useFakeTimers();
+    try {
+      const turnEnds = () => mocks.mockSession.sendSessionProtocolMessage.mock.calls
+        .map(([message]: any[]) => message.ev)
+        .filter((event: any) => event.t === 'turn-end');
+
+      native.emit({ type: 'status', status: 'running' });
+      native.emit({ type: 'tool-call', toolName: 'silent', callId: 'tool-c389', args: {} });
+      await vi.advanceTimersByTimeAsync(60_001);
+      expect(turnEnds()).toEqual([]);
+      expect(mocks.mockSession.sendSessionEvent).not.toHaveBeenCalledWith({ type: 'ready' });
+      vi.useRealTimers();
+
+      mocks.getUserMessageHandler()!({ role: 'user', content: { type: 'text', text: 'ordinary queued message' } });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(mocks.backendState.prompts).toEqual([]);
+
+      native.emit({ type: 'status', status: 'idle' });
+      await vi.waitFor(() => expect(mocks.backendState.prompts).toHaveLength(1));
+      expect(turnEnds().map((event: any) => event.status)).toEqual(['completed']);
+
+      native.emit({ type: 'status', status: 'running' });
+      mocks.getUserMessageHandler()!({ role: 'user', content: { type: 'text', text: 'change direction' }, meta: { delivery: 'steer' } });
+      await vi.waitFor(() => expect(mocks.backendState.nativeSteers).toEqual(['change direction']));
+      expect(mocks.backendState.prompts).toHaveLength(1);
+
+      expect(turnEnds().map((event: any) => event.status)).toEqual(['completed']);
+      expect(mocks.mockSession.sendSessionEvent).not.toHaveBeenCalledWith({ type: 'ready' });
+
+      native.emit({ type: 'status', status: 'idle' });
+      native.complete({ stopReason: 'end_turn' });
+      await vi.waitFor(() => expect(turnEnds().map((event: any) => event.status)).toEqual(['completed', 'completed']));
+      expect(mocks.mockSession.sendSessionEvent.mock.calls.filter(([event]) => event.type === 'ready')).toHaveLength(1);
+      expect(mocks.mockSession.sendQueueCancelReason).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
       await mocks.getKillHandler()!();
       await runPromise;
     }

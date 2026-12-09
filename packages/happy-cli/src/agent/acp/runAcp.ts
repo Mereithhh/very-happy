@@ -46,7 +46,7 @@ import { applyReconnectReplay, applyServerSnapshot, exitCursorStamp, mergeReconn
 import { OFFLINE_EXIT_STAMP_TIMEOUT_MS } from '@/claude/sessionExitLifecycle';
 import { piRestartNotice, readAcpReconnectEnv } from './acpSessionResume';
 import { takeReconnectEnv } from '@/utils/reconnectEnv';
-import { OUT_OF_TURN_QUIET_MS, outOfTurnAction } from './acpOutOfTurn';
+import { OUT_OF_TURN_QUIET_MS, outOfTurnAction, shouldEndOutOfTurnAfterQuiet } from './acpOutOfTurn';
 import { createPiSteerChannel } from './piSteerChannel';
 import { registerKillSessionHandler } from '@/claude/registerKillSessionHandler';
 import { StreamRelay } from '@/claude/streamRelay';
@@ -722,15 +722,17 @@ export async function runAcp(opts: {
   });
   const sessionManager = new AcpSessionManager(streamingEnabled ? { stream: streamRelay } : {});
   const messageQueue = new MessageQueue2<AcpSwitchMode>((mode) => hashObject(mode));
+  let promptQueueDrain: { onIdle: () => void } | null = null;
   // B-509: server-side prompt queue — one item per turn, only while idle.
   // Re-attached on every session-client swap (offline reconnection).
   function attachPromptQueueDrain(client: ApiSessionClient) {
     const drain = client.attachPromptQueueDrain({
-      isIdle: () => messageQueue.size() === 0 && messageQueue.isWaiting(),
+      isIdle: () => messageQueue.size() === 0 && messageQueue.isWaiting()
+        && (!(backend instanceof PiRpcBackend) || !backend.isProcessing()),
     });
+    promptQueueDrain = drain;
     messageQueue.setOnWait(() => drain.onIdle());
   }
-  attachPromptQueueDrain(session);
   // B-854: every queued message the runner drops is tombstoned (B-332), like
   // Codex and Claude — ACP never wired this, so its losses were silent.
   messageQueue.setOnDiscard((entries) => {
@@ -927,6 +929,7 @@ export async function runAcp(opts: {
   });
   // B-629: `let` — the agent process can die mid-session, and the next message starts a new one.
   let backend: AcpBackend | PiRpcBackend = createBackend();
+  attachPromptQueueDrain(session);
 
   // B-1017: Native pi RPC session tree & fork RPCs.
   if (useNativePiRpc) {
@@ -971,6 +974,19 @@ export async function runAcp(opts: {
     logger.debug(`[${opts.agentName}] Out-of-turn output ended (${reason})`);
     sendEnvelopes(sessionManager.endTurn('completed'));
     setThinking(false);
+  };
+  const armOutOfTurnQuietTimer = () => {
+    if (outOfTurnTimer) clearTimeout(outOfTurnTimer);
+    outOfTurnTimer = setTimeout(() => {
+      // A native Pi extension may be inside a silent tool for much longer than
+      // the generic lease fallback. Only Pi's real idle event proves success.
+      if (!shouldEndOutOfTurnAfterQuiet(backend instanceof PiRpcBackend && backend.isProcessing())) {
+        armOutOfTurnQuietTimer();
+        return;
+      }
+      endOutOfTurn('quiet');
+    }, OUT_OF_TURN_QUIET_MS);
+    outOfTurnTimer.unref?.();
   };
   const setThinking = (next: boolean) => {
     if (thinking === next) {
@@ -1390,6 +1406,9 @@ export async function runAcp(opts: {
           backendGone = new Error(msg.detail ?? `${opts.agentName} process exited`);
         }
       }
+      if (msg.status === 'idle' && backend instanceof PiRpcBackend && messageQueue.isWaiting()) {
+        promptQueueDrain?.onIdle();
+      }
     }
 
     if (msg.type === 'event' && msg.name === 'notice') {
@@ -1418,17 +1437,15 @@ export async function runAcp(opts: {
     }
 
     // B-632 ③: agent output with no prompt of ours running gets a turn of its own.
-    // B-1033: synthetic turns have no reliable prompt start and close on a quiet
-    // timeout, so omit durationMs instead of reporting timeout idle as work.
+    // B-1033: synthetic turns have no reliable prompt start and may close on a
+    // quiet fallback, so omit durationMs instead of reporting that delay as work.
     const action = outOfTurnAction(msg, { open: outOfTurnTimer !== null, inPromptTurn: thinking && outOfTurnTimer === null, backendStarted });
     if (action === 'start') {
       sendEnvelopes(sessionManager.startTurn({ trackDuration: false }));
       setThinking(true);
     }
     if (action === 'start' || action === 'touch') {
-      if (outOfTurnTimer) clearTimeout(outOfTurnTimer);
-      outOfTurnTimer = setTimeout(() => endOutOfTurn('quiet'), OUT_OF_TURN_QUIET_MS);
-      outOfTurnTimer.unref?.();
+      armOutOfTurnQuietTimer();
     }
 
     sendEnvelopes(sessionManager.mapMessage(msg));
@@ -1746,6 +1763,14 @@ export async function runAcp(opts: {
         break;
       }
       heldInput.hold(batch.sourceIds);
+
+      // Pi extensions can enqueue their own follow-up while the wrapper is
+      // waiting for input. Keep an ordinary queued prompt local until Pi has
+      // really gone idle instead of racing its RPC `prompt` command.
+      while (!shouldExit && backend instanceof PiRpcBackend && backend.isProcessing()) {
+        await backend.waitUntilIdle(abortController.signal);
+      }
+      if (shouldExit) break;
 
       logAcp('incoming', `Incoming prompt: ${formatUnknownForConsole(batch.message, ACP_EVENT_PREVIEW_CHARS)}`);
       // A synthetic turn still open (agent output that came by itself) ends before ours.
