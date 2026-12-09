@@ -27,7 +27,7 @@ describe('B-1032 messageChunkCodec & compaction policy', () => {
                         type: 'assistant',
                         message: {
                             role: 'assistant',
-                            model: 'apodex-a7b-mv8aw-fp8',
+                            model: 'test-model-v1',
                             content: [
                                 {
                                     type: 'tool_use',

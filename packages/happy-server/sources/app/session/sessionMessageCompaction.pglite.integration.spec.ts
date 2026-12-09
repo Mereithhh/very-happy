@@ -104,7 +104,7 @@ describe('B-1032 SessionMessage chunk compaction (pglite)', () => {
                                 type: 'assistant',
                                 message: {
                                     role: 'assistant',
-                                    model: 'apodex-a7b-mv8aw-fp8',
+                                    model: 'test-model-v1',
                                     content: [{ type: 'text', text: `Assistant response #${i}: verified SessionMessageChunk trigger accounting and read pagination.` }],
                                 },
                             },
@@ -159,7 +159,7 @@ describe('B-1032 SessionMessage chunk compaction (pglite)', () => {
         sessionTurns = await import('@/app/modelFeedback/sessionTurns');
         sessionDel = await import('./sessionDelete');
 
-        const owner = await createAccount('chris-test@example.com', 'christest');
+        const owner = await createAccount('alice@example.com', 'alice');
         ownerId = owner.id;
         ownerSecret = owner.secret;
         process.env.VH_FEEDBACK_ADMIN_ACCOUNT_IDS = ownerId;
@@ -256,7 +256,7 @@ describe('B-1032 SessionMessage chunk compaction (pglite)', () => {
                 sessionId,
                 turnId: 'turn-25',
                 rating: 2,
-                model: 'apodex-a7b-mv8aw-fp8',
+                model: 'test-model-v1',
                 requestIds: ['req-25'],
             },
         });
