@@ -1,65 +1,81 @@
 # Very Happy documentation
 
-Very Happy brings your connected machines, coding agent sessions, terminals, and
-files into one Web/PWA workspace. Choose where work runs and continue from your
-computer, phone, or tablet. Teams adds coordinated parallel work to that same hub.
+Very Happy is an open-source Web and PWA workspace for every connected machine
+and coding agent you run — Claude Code, Codex, Antigravity (`agy`), Gemini CLI,
+pi, DeepSeek Harness (`dsh`), OpenClaw, and real `tmux` terminals. Start single
+sessions or parallel Teams, share context across Projects, preview live
+Artifacts, and decide on background work from one Briefing inbox.
 
-## Use the product
+## Start and use the workspace
 
-- [Getting started](getting-started.md): install, sign in, connect a machine,
-  create the first session, and tour the workspace (including editable drafts).
-- [Projects](projects.md): group sessions across machines and agents, give them
-  shared instructions and a decision log, and see who is doing what.
-- [Very Happy Teams](agent-teams.md): give a goal to a lead, delegate parallel
-  tasks, inspect member conversations, and review results.
-- [Automations](automations.md): schedule or trigger agent sessions and scripts
-  on one machine, and decide on failed, expired or waiting runs from the board.
-- [Web plugins](plugins.md): let a program on your computer add a sidebar
-  badge, a full-page panel, decision cards and session widgets, each approved
-  per permission ([API v1](plugin-api-v1.md), [example](../examples/plugins/hello-board/)).
-- [Session sharing](session-sharing.md): let another account on your server
-  watch a conversation live, send messages into it under their own name, or
-  operate it (terminal, files, approvals — a time-limited, audited handover of
-  a shell on your machine); share a single web terminal view-only or to
-  operate; share a whole project (its sessions, terminals, instructions and
-  log, including what you add later); or hand out a read-only link that expires and can
-  be revoked.
-- [Keyboard and touch](keyboard-shortcuts.md): the command palette (one search entry),
-  `@` file mentions, fast navigation, PWA/browser shortcut boundaries, and mobile
-  equivalents.
-- [Public Cloud](public-server.md): hosted-instance trust, registration, capacity,
-  and service expectations.
-- [CLI architecture and operation](cli-architecture.md)
-- [Troubleshooting](troubleshooting.md)
+- [Getting started](getting-started.md): one-command bootstrap or manual setup,
+  sign-in, machine pairing, first session, Main agent briefing, and workspace tour.
+- [Projects](projects.md): group sessions, teams, and terminals across machines
+  with shared instructions and an append-only decision/handoff log.
+- [Very Happy Teams](agent-teams.md): give one goal to a lead, delegate up to 32
+  parallel tasks across Claude Code, Codex, Antigravity (`agy`), and pi in
+  isolated Git worktrees, read the folded *Just me & the lead* view, or move a
+  team if its host goes offline.
+- [Artifacts](artifacts.md): preview interactive HTML pages, Markdown reports,
+  SVGs, and images in an isolated sandbox, compare up to 20 versions, and create
+  revocable `/a/` share links.
+- [Session, terminal & project sharing](session-sharing.md): share an expiring
+  read-only `/s/` link with server-side secret masking, invite teammates on your
+  server to co-chat under their own name, grant a time-limited audited
+  **Can operate** terminal handover, or share an entire project.
+- [Automations](automations.md): schedule cron jobs or trigger runs via
+  `very-happy auto fire`, skip no-op ticks with lightweight prechecks, and act on
+  items waiting for your decision.
+- [Web plugins](plugins.md): let a local program on your machine add a sidebar
+  badge, sandboxed full-page panel, decision cards, and session widgets — each
+  approved per permission ([API v1](plugin-api-v1.md),
+  [Hello Board example](../examples/plugins/hello-board/)).
+- [Keyboard and touch](keyboard-shortcuts.md): the unified `⌘K` / `Ctrl+K`
+  command and full-text search palette, `@` file mentions, native terminal
+  shortcut preservation, PWA chords, and mobile gestures (including pull-to-reconnect).
+- [Public Cloud](public-server.md): hosted-instance trust boundary, registration,
+  capacity, and service expectations.
+- [CLI architecture and operation](cli-architecture.md): daemon lifecycle,
+  cross-machine session proxy (`--machine`), and automation commands.
+- [Troubleshooting](troubleshooting.md): login, machine pairing, multiple Node
+  prefixes, and recovery.
 
-## Operate your own instance
+## Deploy and operate your own instance
 
-- [Self-hosting](deployment.md)
-- [Configuration](configuration.md)
-- [Turning on Web plugins](plugins.md#self-hosting)
-- [Architecture and data flow](architecture.md)
-- [Security and privacy model](security.md)
-- [Accounts and quotas](accounts-and-quotas.md)
-- [Upgrading and rollback](upgrading.md)
+- [Self-hosting](deployment.md): single-container Docker deployment, TLS reverse
+  proxy, backups, and optional regional relays.
+- [Configuration](configuration.md): server, web, relay, and CLI environment
+  variables, agent credentials, and feature flags.
+- [Turning on Web plugins](plugins.md#self-hosting): wildcard panel origin and
+  operator controls.
+- [Architecture and data flow](architecture.md): control server vs measured-RTT
+  regional relays, structured runner normalization, and `tmux` control mode.
+- [Security and privacy model](security.md): server-trusted architecture (not
+  end-to-end encrypted), remote execution blast radius, and operator duties.
+- [Accounts and quotas](accounts-and-quotas.md): Email OTP, Google, OIDC, and
+  per-account resource limits.
+- [Upgrading and rollback](upgrading.md): compatibility order, blue-green
+  cutover, and daemon updates.
 
 ## Build and contribute
 
 - [Development](development.md)
 - [Contributing](CONTRIBUTING.md)
+- [Visual design contract](design-language.md)
 - [Product roadmap and north star](roadmap.md)
-- [Wire protocol](protocol.md), [API](api.md), [realtime/RPC](realtime-sync-and-rpc.md),
+- [External channels & MCP contracts](channels.md)
+- [Wire protocol](protocol.md), [HTTP API](api.md),
+  [realtime/RPC](realtime-sync-and-rpc.md), [permissions](permission-resolution.md),
   and [encryption formats](encryption.md)
 - [Shared wire schemas](happy-wire.md)
 
 The production frontend is `packages/happy-web-v2`; `packages/happy-app` is an
-experimental upstream Expo/Tauri seed for a possible future desktop client. It
-is intentionally excluded from the pnpm workspace, production, and current
-security support scope. Where old architecture notes disagree with current
-source, current package code and specs win.
+archived upstream Expo/Tauri seed kept only for historical reference and
+excluded from the supported security/build scope. Where older architecture notes
+differ from current code, package source and `specs/` win.
 
 ## Maintainer internals
 
-`PROCESS.md`, `backlog.md`, `verify-queue.md`, `operations.md`, and `../specs/`
-record the Owner's release process and production topology. They are useful to
-contributors but are not generic self-hosting instructions. Files under
-`docs/plans/` are upstream archives; new designs belong in `specs/`.
+`PROCESS.md`, `backlog.md`, `operations.md`, and `../specs/` document the
+release train and production runbooks. Files under `docs/plans/` are upstream
+archives; all new designs live in `specs/`.

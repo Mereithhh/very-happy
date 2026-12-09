@@ -10,13 +10,13 @@ export function TeamsDiagram() {
   const zh = language === 'zh-Hans';
   const [selected, select] = useState(0);
   const members = zh ? [
-    { role: '实现界面', agent: 'Claude Code', task: '补齐设置页面和移动端布局', result: '提交界面改动、截图与验证说明，交给负责人验收。' },
-    { role: '实现接口', agent: 'Codex', task: '补齐接口并覆盖边界情况', result: '在独立 worktree 中实现接口，提交改动和测试结果。' },
-    { role: '检查与验证', agent: 'pi', task: '核对行为与需求是否一致', result: '报告问题与证据；复杂任务可继续委派给下级成员。' },
+    { role: '实现界面', agent: 'Claude Code', task: '补齐设置页面和移动端布局', result: '在独立 worktree 中提交界面改动、截图与验证说明，交给负责人验收。' },
+    { role: '实现接口', agent: 'Codex', task: '补齐接口并覆盖边界情况', result: '在隔离分支实现接口，自动带回改动摘要与测试结果。' },
+    { role: '端到端核验', agent: 'Antigravity · pi', task: '核对行为与跨端兼容性', result: '用 agy 或 pi 独立复测并报告证据；复杂任务可继续向下委派。' },
   ] : [
-    { role: 'Build the UI', agent: 'Claude Code', task: 'Settings screen and mobile layout', result: 'Submit changes, screenshots, and verification notes for the lead to review.' },
-    { role: 'Build the API', agent: 'Codex', task: 'Endpoints and edge-case coverage', result: 'Work in an isolated worktree. Return changes and test results to the lead.' },
-    { role: 'Review & verify', agent: 'pi', task: 'Check behavior against the goal', result: 'Report issues with evidence. Delegate further when a task needs its own team.' },
+    { role: 'Build the UI', agent: 'Claude Code', task: 'Settings screen and mobile layout', result: 'Work in an isolated worktree and submit changes, screenshots, and verification notes.' },
+    { role: 'Build the API', agent: 'Codex', task: 'Endpoints and edge-case coverage', result: 'Implement on its own branch and return diffs and passing test results to the lead.' },
+    { role: 'Review & verify', agent: 'Antigravity · pi', task: 'Check behavior against the goal', result: 'Verify independently with agy or pi, report evidence, or delegate a sub-team.' },
   ];
   const member = members[selected]!;
   return <div className="teams-map" aria-label={zh ? 'Teams 协作示意，点击成员查看分工' : 'Teams collaboration example. Select a member to explore.'}>
@@ -41,8 +41,8 @@ export function TeamsStory() {
     </div>
     <ol>
       <li><span>01</span><h3>{zh ? '说清要做什么' : 'Describe the work'}</h3><p>{zh ? '选择电脑和项目，创建团队；也可以让已有对话担任负责人。App 自动提供官方协作指引。' : 'Choose a computer and project, or make an existing conversation the lead. The app supplies the official collaboration instructions.'}</p></li>
-      <li><span>02</span><h3>{zh ? '让任务并行起来' : 'Put agents to work'}</h3><p>{zh ? '负责人拆解目标，成员独立执行；复杂任务还可继续委派。Claude Code、Codex 和 pi 可以协作。' : 'The lead delegates, members work independently, and complex tasks can branch further. Claude Code, Codex, and pi can collaborate.'}</p></li>
-      <li><span>03</span><h3>{zh ? '看进展，验结果' : 'Follow the results'}</h3><p>{zh ? '从团队打开成员对话，查看任务、提交和验收。随时用手机跟进，普通对话与终端也照常使用。' : 'Open any member conversation from the team. Follow tasks, submissions, and reviews from your phone. Regular chats and terminals stay available.'}</p></li>
+      <li><span>02</span><h3>{zh ? '让任务并行起来' : 'Put agents to work'}</h3><p>{zh ? '负责人拆解目标，最多 32 路并行子任务在隔离 worktree 推进；Claude Code、Codex、Antigravity（agy）与 pi 都能组队协作。' : 'The lead delegates up to 32 parallel tasks across isolated Git worktrees. Claude Code, Codex, Antigravity (agy), and pi collaborate in one team.'}</p></li>
+      <li><span>03</span><h3>{zh ? '只看重点，随时迁移' : 'Follow the lead, not the noise'}</h3><p>{zh ? '默认「只看我和负责人」折叠内部流转，随时用手机跟进；执行电脑离线时，还可把整支团队迁移到另一台电脑继续。' : 'The "Just me & the lead" view folds internal traffic so you read clean summaries on desktop or phone—and if a host goes offline, you can move the team to another machine.'}</p></li>
     </ol>
   </section>;
 }

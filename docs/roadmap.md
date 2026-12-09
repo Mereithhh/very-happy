@@ -3,101 +3,113 @@
 ## North star
 
 **Work anywhere, while carrying as little operational context in your head as
-possible.** Very Happy should remember the sessions, files, tasks, decisions,
-interruptions, and agent handoffs around a piece of work. Desktop, mobile, and
-voice are different entrances to the same workspace—not separate products.
+possible.** Very Happy remembers the sessions, projects, files, artifacts,
+decisions, interruptions, and agent handoffs around a piece of work. Desktop,
+mobile PWA, CLI, and voice are entrances to the same workspace—not separate
+silos.
 
-This is not a promise to hide the machine. The common path should be calm and
-structured, while a real terminal stays one step away whenever complete control
-is required.
+The common path is calm and structured, while a real `tmux`-backed terminal
+stays one click away whenever raw machine control is required.
 
-This roadmap uses three explicit horizons. “Available now” describes code in the
-current release. “Next” is intended direction, not a compatibility promise or
-release date. “Long-term concept” is product exploration.
+This roadmap uses three explicit horizons:
+- **Available now**: shipped in the current release on `main`.
+- **Next**: active engineering direction (not a fixed release date).
+- **Long-term concept**: product exploration.
 
 ## Available now
 
-### Work surfaces
+### Unified multi-machine workspace
 
-- Structured Claude Code sessions with tools, diffs, permission requests,
-  attachments, usage, and resume. An optional, explicitly installed hook pair
-  mirrors hand-started Claude inside Very Happy terminals into that view.
-- Durable remote terminals with reconnect, local scrollback, mobile input, file
-  browsing, rich previews, notes, notifications, and a task board.
-- Responsive Web/PWA access across desktop, phone, tablet, and foldable layouts.
+- **First-class multi-agent conversations**: structured tool cards, file diffs,
+  collapsible thinking traces, live permission switching, prompt queueing/Steer,
+  inline transcript annotations, answer 👍/👎 feedback, and crash/offline
+  recovery across **Claude Code** (bundled Agent SDK + optional terminal mirror),
+  **Codex** (native app-server, Standard/Extended context), **Antigravity
+  (`agy`)** (native ACP session/fork, Google login or custom API key), **Gemini
+  CLI** (`--acp` streaming & custom accounts), **pi** (managed RPC/ACP runner,
+  question & sub-agent cards), **DeepSeek Harness (`dsh`)**, plus **OpenClaw**
+  gateway and generic CLI ACP presets (`opencode` / custom stdio).
+- **One-click harness installation & isolated worktrees**: install or update
+  Claude Code, Codex, Gemini CLI, and pi from the Web (user-level npm, never
+  `sudo`), start sessions in isolated Git worktrees, and fork conversations—even
+  while a turn is still running.
+- **Projects & shared memory**: group sessions, teams, and terminals across
+  machines; inject versioned Markdown instructions automatically; maintain an
+  append-only decision, finding, and handoff log; and batch move, summarize, or
+  wrap up sessions with desktop-style Shift/Cmd multi-select.
+- **Durable Web terminals & file handoff**: `tmux` control-mode terminals with
+  scrollback persistence, full-text search, quick-open path links, file browser
+  with 50 MiB downloads and CSV/Excel previews, and 8 MB clipboard/drag-and-drop
+  file handoff (`~/.happy/uploads/terminal/`) without auto-execution.
+- **Artifacts v2**: publish interactive HTML apps, Markdown reports, SVGs, and
+  images into an opaque-origin CSP sandbox (`/artifact-frame.html`), compare up
+  to 20 versions, and issue expiring, revocable `/a/` public links.
+- **Responsive Web & mobile PWA**: desktop, tablet, phone, and foldable support
+  with unified `⌘K` full-text command search, editable drafts, presence-aware
+  push notifications, four-sided safe areas, and touch pull-to-reconnect.
 
-### Agents and coordination
+### Coordination, automation, and extensions
 
-- Claude Code as the deepest provider integration, plus Codex sessions.
-- A beta Agent Client Protocol backend with Gemini and OpenCode presets plus a
-  generic runner for commands that expose compatible ACP over stdio. Provider
-  parity is not implied.
-- An OpenClaw adapter that connects through a configured local gateway using
-  OpenClaw's own protocol, not ACP.
-- Opt-in Agent Teams for same-account, single-machine collaboration: ordinary
-  managed sessions delegate, exchange messages, submit, review, and recover tasks.
-  Claude/Codex have real mixed-runner acceptance evidence; managed pi and deeper
-  recovery workflows remain subject to rollout validation. See [Teams](agent-teams.md).
-- A separate Claude-powered voice Assistant when a compatible voice service is configured.
-- Provider-style inbound commands and outgoing HTTPS webhooks for connecting
-  external task and notification systems. The CLI's automation commands cover
-  the full loop an external coordinator needs — spawn work with an origin tag,
-  permission mode and agent; message it; then list, read, stop or archive it —
-  so a bespoke agent layer can live outside this project rather than inside it.
+- **Very Happy Teams**: delegate a goal through a team lead across up to 32
+  parallel tasks in isolated worktrees using Claude Code, Codex, Antigravity
+  (`agy`), and pi; read the folded *Just me & the lead* view; restore archived
+  teams; or move a team to another machine if its host goes offline.
+- **Main agent, Briefing & Issues**: workspace-wide `/main-agent` coordinator
+  with hold-to-talk voice input, six *"Hand to Main agent"* entry points, built-in
+  Issues + external Todo provider loop, and a *Waiting on you / Needs my
+  decision* briefing inbox that folds no-op background checks.
+- **Account Automations**: cron, interval, one-shot, and local `very-happy auto
+  fire` triggers with zero-LLM prechecks (non-zero skips fold into `×N`) and
+  sticky session continuation.
+- **Web Plugins v1**: local programs extend Very Happy with sidebar badges,
+  origin-isolated panels (`*.p.<host>`), decision cards, and session widgets—each
+  explicitly approved per permission by a signed-in human.
+- **Live sharing & audited handover**: expiring `/s/` read-only links with
+  server-side secret redaction, named `Can send` co-chat, time-bounded audited
+  `Can operate` terminal handover, and whole-project or single-terminal sharing.
 
-### Operation
+### Deployment and operation
 
-- A capacity-limited community Cloud or a self-hosted trusted relay.
-- Email-code, optional password, and Google identities, configurable signup policy and account cap,
-  machine pairing, and explicit resource limits.
-- A server-trusted security model. Self-hosting changes the operator; it does not
-  turn the protocol into end-to-end encryption.
+- **Cloud or self-hosted**: start on Very Happy Cloud or run the pinned
+  open-source Docker image under your own access policy, storage, and backups,
+  with optional measured-RTT regional relays.
+- **Identity & quotas**: passwordless Email OTP, Google, optional OIDC /
+  password sign-in, configurable signup modes/caps, per-account resource quotas,
+  and compressed message chunk compaction.
+- **Explicit trust boundary**: server-trusted architecture (not end-to-end
+  encrypted), documented clearly across onboarding, sharing, and self-hosting.
 
 ## Next
 
-### A provider-aware coordination layer
+### Cross-machine teams and deeper provider routing
 
-- Extend Agent Teams beyond the current single-machine boundary, with explicit
-  resource budgets and measured cross-machine recovery.
-- Preserve subtask progress and return decisions, blockers, and results instead
-  of making the user watch activity.
-- Complete real-model acceptance for managed pi and multi-level delegation;
-  adapter availability alone is not proof of complete workflow parity.
-- Deepen task-provider and development-provider integrations without making any
-  one vendor the center of the product.
+- Allow a single Team to span multiple execution machines when repositories or
+  specialized hardware (e.g., GPU build box + local laptop) live on different
+  hosts, with explicit per-machine resource budgets.
+- Optional rule-based model/runner suggestions by task kind while keeping human
+  override explicit.
 
-### Durable work memory
+### Richer collaborative spaces and review loops
 
-- Promote workspace, project, checkout, and task memory to first-class concepts.
-- Make interruption recovery include the goal, active decisions, related files,
-  agent ownership, and next action—not only a resumed terminal process.
-- Add explicit session forking and multi-agent review flows with legible
-  ownership, progress, cost, and cancellation.
+- Shared team Spaces built on the people directory and project grants for
+  multi-owner engineering squads.
+- Deeper inline PR/diff review round-trips between human comments, Artifacts,
+  and running worktree teammates.
 
-### Less attention management
+### Optional native desktop shell
 
-- Route notifications using presence and activity instead of broadcasting every
-  event to every device.
-- Add scheduled work and repeatable pipelines with clear approval boundaries.
-- Keep improving keyboard, touch, foldable, accessibility, and low-bandwidth
-  behavior so mobile access remains a first-class work surface.
-- Keep the installable Web/PWA as the default client while evaluating the
-  retained Tauri shell as an optional desktop client with tighter operating
-  system integration. It is not a committed or supported release yet.
+- Keep the Web/PWA as the primary daily client while evaluating a lightweight
+  desktop wrapper for global OS hotkeys and local notification bridging.
 
-## Long-term concept: the virtual office
+## Long-term concept: the spatial agent office
 
-A multi-agent virtual office is one possible interface for the north star: a
-legible, perhaps pixel-art space where work has presence, agents have roles, and
-the user can see where judgment is needed and enter the right conversation.
-
-The visual metaphor is optional. The requirement is measurable: less context
-reconstruction, fewer unnecessary interruptions, clearer handoffs, and the
-ability to move between devices without losing the work.
+A spatial or pixel-art multi-agent overview remains an exploratory lens on top
+of the same workspace state: seeing active rooms, handoffs, and blocked
+decisions at a glance and stepping directly into the conversation that needs
+judgment.
 
 ## How roadmap items become commitments
 
-Ideas are not treated as shipped because they appear here. A roadmap item becomes
-a release commitment only after its behavior, trust boundary, compatibility, and
-failure modes are specified under `specs/`, implemented with proportional tests,
-and recorded as shipped in the release notes.
+A direction becomes a release commitment only after its behavior, trust
+boundary, compatibility matrix, and failure modes are specified under `specs/`,
+implemented with regression tests, and shipped through the release gates.

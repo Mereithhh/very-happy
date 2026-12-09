@@ -1,7 +1,8 @@
-import { ArrowRight, Cable, Github, Globe2, MonitorSmartphone, Server, TerminalSquare } from 'lucide-react';
+import { ArrowRight, Cable, Check, Copy, Github, Globe2, MonitorSmartphone, Server, ShieldCheck, TerminalSquare } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useEffect, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { PublicFooter, PublicHeader } from './PublicShell';
+import { CapabilityAtlas } from './CapabilityAtlas';
 import { CoreFeatureProofs } from './CoreFeatureProofs';
 import { KeyboardWorkflowProof } from './KeyboardWorkflowProof';
 import { MobileContinuityProof } from './MobileContinuityProof';
@@ -11,7 +12,7 @@ import { RuntimeArchitectureProof } from './RuntimeArchitectureProof';
 import { TeamsStory } from './TeamsStory';
 import { SchedulerTopologyProof } from './SchedulerTopologyProof';
 import { WhyVeryHappy } from './WhyVeryHappy';
-import { DAEMON_START_COMMAND, GITHUB_URL, INSTALL_COMMAND, LOGIN_COMMAND } from './publicContent';
+import { BOOTSTRAP_COMMAND, DAEMON_START_COMMAND, GITHUB_URL, INSTALL_COMMAND, LOGIN_COMMAND } from './publicContent';
 import { EXTERNAL_LINK } from '@/app/attribution';
 import { usePublicI18n } from '@/i18n/publicI18n';
 import { visibleChangelogReleases } from '@/app/changelogRelease';
@@ -27,16 +28,16 @@ function ProductShowcase() {
   const { language, copy } = usePublicI18n();
   const zh = language === 'zh-Hans';
   const c = copy.landing;
-  return <section className="pub-product" aria-labelledby="product-title">
+  return <section className="pub-product" id="workspace" aria-labelledby="product-title">
     <div className="pub-product-intro"><div><div className="eyebrow">{c.productEyebrow}</div><h2 id="product-title">{c.productTitle}</h2></div><p>{c.productBody}</p></div>
-    <div className="pub-product-frame"><div className="pub-product-frame-head mono"><span><i /> {zh ? '账户工作区 · 生产 UI 契约' : 'ACCOUNT WORKSPACE · PRODUCTION UI CONTRACTS'}</span><span>3 {zh ? '台机器' : 'MACHINES'} · CLAUDE + CODEX + TTY</span></div><ProductWorkspacePreview fileTransferDemo /></div>
-    <div className="pub-product-caption mono"><span>{zh ? '一个侧栏 · 多机器工作' : 'ONE SIDEBAR · MULTI-MACHINE WORK'}</span><span>{zh ? '粘贴文件 → 选定机器 · 8 MB · 不自动执行' : 'PASTE FILE → SELECTED MACHINE · 8 MB · NO AUTO-RUN'}</span><span>{zh ? '派发 · 观察 · 接管' : 'DISPATCH · WATCH · STEP IN'}</span></div>
+    <div className="pub-product-frame"><div className="pub-product-frame-head mono"><span><i /> {zh ? '账户工作区 · 生产 UI 契约' : 'ACCOUNT WORKSPACE · PRODUCTION UI CONTRACTS'}</span><span>3 {zh ? '台机器' : 'MACHINES'} · CLAUDE + CODEX + AGY + PI + TTY</span></div><ProductWorkspacePreview fileTransferDemo /></div>
+    <div className="pub-product-caption mono"><span>{zh ? '一个侧栏 · 多机器项目树' : 'ONE SIDEBAR · MULTI-MACHINE PROJECT TREE'}</span><span>{zh ? '粘贴文件 → 选定机器 · 8 MB · 不自动执行' : 'PASTE FILE → SELECTED MACHINE · 8 MB · NO AUTO-RUN'}</span><span>{zh ? '派发 · 观察 · 接管' : 'DISPATCH · WATCH · STEP IN'}</span></div>
     <div className="pub-product-facts">
       <article><MonitorSmartphone size={18} /><div><span className="mono">{c.webRecommended}</span><strong>{c.webRecommendedBody}</strong></div></article>
       <article><Cable size={18} /><div><span className="mono">{c.bridge}</span><strong>{c.bridgeBody}</strong></div></article>
       <article><TerminalSquare size={18} /><div><span className="mono">{c.agents}</span><strong>{c.agentsBody}</strong></div></article>
     </div>
-    <div className="pub-product-links"><Link to="/docs/architecture">{c.architecture} <ArrowRight size={14} /></Link><Link to="/docs/integrations">{c.matrix} <ArrowRight size={14} /></Link></div>
+    <div className="pub-product-links"><Link to="/docs/quickstart">{c.quickStart} <ArrowRight size={14} /></Link><Link to="/docs/architecture">{c.architecture} <ArrowRight size={14} /></Link><Link to="/docs/integrations">{c.matrix} <ArrowRight size={14} /></Link></div>
   </section>;
 }
 
@@ -44,6 +45,8 @@ function ProductShowcase() {
  * B-677: the newest release that has highlight cards, rendered with the same
  * component as the in-app notice and /changelog so the site never drifts from
  * what shipped. "Try it" actions that need the workspace are hidden (inApp=false).
+ * Uses normal navigation (`<a href>`) so anonymous visitors in PublicRoot hand
+ * off cleanly to AppRoot's unauthenticated `/whats-new` and `/changelog` routes.
  */
 function WhatsNewShowcase() {
   const { copy } = usePublicI18n();
@@ -51,14 +54,15 @@ function WhatsNewShowcase() {
   const c = copy.landing;
   const release = visibleChangelogReleases(useServerFeatures()).find((r) => (r.highlights?.length ?? 0) > 0);
   if (!release) return null;
+  const base = import.meta.env.BASE_URL;
   return <section className="pub-whatsnew" aria-labelledby="whatsnew-title">
     <div className="pub-whatsnew-copy">
       <div className="eyebrow">{c.whatsNewEyebrow}</div>
       <h2 id="whatsnew-title">{c.whatsNewTitleA}<br /><span>{c.whatsNewTitleB}</span></h2>
       <p>{c.whatsNewBody}</p>
       <div className="pub-whatsnew-release mono"><time dateTime={release.date}>{release.date}</time><span>{t(release.titleKey)}</span></div>
-      <Link to="/whats-new">{c.whatsNewFull} <ArrowRight size={14} /></Link>
-      <Link to="/changelog">{c.whatsNewLink} <ArrowRight size={14} /></Link>
+      <a href={`${base}whats-new`}>{c.whatsNewFull} <ArrowRight size={14} /></a>
+      <a href={`${base}changelog`}>{c.whatsNewLink} <ArrowRight size={14} /></a>
     </div>
     <div className="pub-whatsnew-cards"><ChangelogHighlights release={{ ...release, itemKeys: [], topics: [] }} inApp={false} /></div>
   </section>;
@@ -84,8 +88,17 @@ function RegionalRelayProof() {
 }
 
 function StartAndTrust() {
-  const { copy } = usePublicI18n();
+  const { language, copy } = usePublicI18n();
+  const zh = language === 'zh-Hans';
   const c = copy.landing;
+  const [copiedBootstrap, setCopiedBootstrap] = useState(false);
+  const copyBootstrap = async () => {
+    try {
+      await navigator.clipboard.writeText(BOOTSTRAP_COMMAND);
+      setCopiedBootstrap(true);
+      window.setTimeout(() => setCopiedBootstrap(false), 1800);
+    } catch { /* clipboard unavailable */ }
+  };
   return <section className="pub-start" aria-labelledby="start-title">
     <header className="pub-start-head">
       <div className="eyebrow">{c.startEyebrow}</div>
@@ -93,6 +106,16 @@ function StartAndTrust() {
       <p>{c.startBody}</p>
     </header>
     <div className="pub-start-main">
+      <div className="pub-bootstrap-box">
+        <div className="pub-bootstrap-head mono">
+          <span>{zh ? 'macOS / Linux 一条命令配对引导（无 sudo）' : 'ONE-COMMAND MACOS / LINUX BOOTSTRAP (NO SUDO)'}</span>
+          <button type="button" className="pub-bootstrap-copy mono" onClick={() => void copyBootstrap()} aria-label={zh ? '复制安装引导命令' : 'Copy bootstrap command'}>
+            {copiedBootstrap ? <Check size={13} /> : <Copy size={13} />}
+            <span>{copiedBootstrap ? copy.docs.copied : copy.docs.copyCode}</span>
+          </button>
+        </div>
+        <pre className="mono"><code>{BOOTSTRAP_COMMAND}</code></pre>
+      </div>
       <ol>
         <li><span className="mono">01</span><div><h3>{c.stepOne}</h3><p>{c.stepOneBody}</p></div></li>
         <li><span className="mono">02</span><div><h3>{c.stepTwo}</h3><code>{`${INSTALL_COMMAND}\nvery-happy doctor`}</code><p>{c.stepTwoBody}</p></div></li>
@@ -106,6 +129,7 @@ function StartAndTrust() {
       <p>{c.deploymentBody}</p>
       <div className="pub-start-choice"><Globe2 size={18} /><div><strong>{c.cloud}</strong><span>{c.cloudBody}</span></div><Link to="/docs/cloud" aria-label={c.cloudLabel}><ArrowRight size={15} /></Link></div>
       <div className="pub-start-choice"><Server size={18} /><div><strong>{c.selfHosted}</strong><span>{c.selfHostedBody}</span></div><Link to="/docs/self-hosting" aria-label={c.selfHostedLabel}><ArrowRight size={15} /></Link></div>
+      <div className="pub-start-choice"><ShieldCheck size={18} /><div><strong>{c.teamsAndLabs}</strong><span>{c.teamsAndLabsBody}</span></div><Link to={`/docs/self-hosting#${zh ? 'section-研发团队与模型实验室' : 'section-teams-ai-labs'}`} aria-label={c.teamsAndLabsLabel}><ArrowRight size={15} /></Link></div>
       <Link className="pub-start-security" to="/docs/security">{c.securityDetails} <ArrowRight size={15} /></Link>
     </aside>
   </section>;
@@ -153,10 +177,11 @@ export function LandingScreen() {
   const c = copy.landing;
   useEffect(() => { document.title = c.pageTitle; }, [c.pageTitle, language]);
   return <div className="pub-page pub-landing"><PublicHeader /><main id="main-content">
-    <section className="pub-hero hub-hero" aria-labelledby="hero-title"><AsciiField preset="hero" mark className="pub-hero-ascii" /><div className="pub-hero-copy"><HeroMark label={BRAND.name} /><div className="eyebrow">{c.heroEyebrow}</div><h1 id="hero-title" className={`pub-fleet-title${language === 'zh-Hans' ? ' is-zh' : ''}`}>{c.heroTitleA}<br /><span>{c.heroTitleB}<br />{c.heroTitleC}</span></h1><p>{c.heroBody}</p><div className="pub-hero-thesis mono"><span>{c.thesisA}</span><strong>{c.thesisB}</strong></div><div className="pub-actions"><a className="pub-button is-primary" href={`${import.meta.env.BASE_URL}login`}>{c.primaryCta} <ArrowRight size={16} /></a><a className="pub-button" href="#teams">{c.secondaryCta}</a></div><div className="pub-meta mono"><span>{c.metaWeb}</span><span>{c.metaChoice}</span><span>{c.metaHost}</span></div></div><HeroProductStage /></section>
+    <section className="pub-hero hub-hero" aria-labelledby="hero-title"><AsciiField preset="hero" mark className="pub-hero-ascii" /><div className="pub-hero-copy"><HeroMark label={BRAND.name} /><div className="eyebrow">{c.heroEyebrow}</div><h1 id="hero-title" className={`pub-fleet-title${language === 'zh-Hans' ? ' is-zh' : ''}`}>{c.heroTitleA}<br /><span>{c.heroTitleB}<br />{c.heroTitleC}</span></h1><p>{c.heroBody}</p><div className="pub-hero-thesis mono"><span>{c.thesisA}</span><strong>{c.thesisB}</strong></div><div className="pub-actions"><a className="pub-button is-primary" href={`${import.meta.env.BASE_URL}login`}>{c.primaryCta} <ArrowRight size={16} /></a><a className="pub-button" href="#workspace">{c.secondaryCta}</a><Link className="pub-button" to="/docs/self-hosting"><Server size={15} /> {c.tertiaryCta}</Link></div><div className="pub-meta mono"><span>{c.metaWeb}</span><span>{c.metaChoice}</span><span>{c.metaHost}</span></div></div><HeroProductStage /></section>
     <TeamsStory />
     <div className="pub-ascii-divider"><AsciiField preset="divider" /></div>
     <ProductShowcase />
+    <CapabilityAtlas />
     <WhatsNewShowcase />
     <RuntimeArchitectureProof />
     <RegionalRelayProof />

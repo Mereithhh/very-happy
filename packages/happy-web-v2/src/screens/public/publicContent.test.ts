@@ -17,9 +17,9 @@ describe('public documentation registry', () => {
     expect(PUBLIC_DOCS.map((doc) => doc.slug)).toEqual(expect.arrayContaining([
       'quickstart', 'keyboard', 'cli', 'cloud', 'self-hosting', 'configuration', 'architecture',
       'integrations', 'security', 'accounts-and-quotas', 'upgrades', 'troubleshooting', 'contributing',
-      'projects-teams-sessions',
+      'projects-teams-sessions', 'main-agent', 'artifacts', 'sharing',
     ]));
-    expect(PUBLIC_DOCS.slice(0, 2).map((doc) => doc.slug)).toEqual(['architecture', 'quickstart']);
+    expect(PUBLIC_DOCS.slice(0, 3).map((doc) => doc.slug)).toEqual(['quickstart', 'projects-teams-sessions', 'sessions']);
   });
 
   it('keeps onboarding commands and trust disclosure in the published content', () => {
@@ -109,7 +109,7 @@ describe('public documentation registry', () => {
     const images = architecture?.sections.flatMap((section) => section.blocks).filter((block) => block.type === 'image') ?? [];
 
     expect(images).toHaveLength(5);
-    expect(docsScreen).toContain('<Navigate replace to="/docs/architecture" />');
+    expect(docsScreen).toContain('<Navigate replace to="/docs/quickstart" />');
     expect(docsScreen).toContain('navigator.clipboard.writeText(code)');
     expect(docsScreen).toContain('<CopyableCode');
     expect(images.map((block) => block.type === 'image' ? block.src : '')).toEqual(expect.arrayContaining([
@@ -588,8 +588,8 @@ describe('public documentation registry', () => {
     const proof = readFileSync(new URL('./CoreFeatureProofs.tsx', import.meta.url), 'utf8');
     const styles = readFileSync(new URL('./coreFeatureProofs.css', import.meta.url), 'utf8');
     expect(proof).toContain("import '../sessions/newsession.css'");
-    expect(proof).toContain("['claude', 'codex', 'gemini', 'openclaw', 'pi']");
-    expect(proof).toContain("status: 'ACP · BETA'");
+    expect(proof).toContain("['claude', 'codex', 'agy', 'gemini', 'pi', 'dsh', 'openclaw']");
+    expect(proof).toContain("status: 'FIRST-CLASS · NATIVE ACP'");
     expect(proof).toContain('OpenClaw gateway over its own protocol—not ACP');
     expect(proof).toContain('SANITIZED DEMO · NO CONNECTION');
     const landing = readFileSync(new URL('./LandingScreen.tsx', import.meta.url), 'utf8');
@@ -643,6 +643,11 @@ describe('public documentation registry', () => {
   it('keeps anonymous public routes outside the authenticated app bundle', () => {
     const main = readFileSync(new URL('../../main.tsx', import.meta.url), 'utf8');
     const publicRoot = readFileSync(new URL('../../app/PublicRoot.tsx', import.meta.url), 'utf8');
+    const landing = readFileSync(new URL('./LandingScreen.tsx', import.meta.url), 'utf8');
+    expect(landing).not.toContain('to="/whats-new"');
+    expect(landing).not.toContain('to="/changelog"');
+    expect(landing).toContain('href={`${base}whats-new`}');
+    expect(landing).toContain('href={`${base}changelog`}');
     const appRoot = readFileSync(new URL('../../app/AppRoot.tsx', import.meta.url), 'utf8');
     const publicShell = readFileSync(new URL('./PublicShell.tsx', import.meta.url), 'utf8');
     const publicLegal = readFileSync(new URL('../legal/PublicLegalScreen.tsx', import.meta.url), 'utf8');

@@ -152,9 +152,10 @@ function ProductSidebar({ active, onSearch, onTerminal, onBoard, onCloseNav }: {
   // B-647/B-762: the real sidebar is a project tree by default; sessions
   // outside a project sit in one 不在项目中 area below.
   const groups: Array<{ key: string; label: string; project: boolean; attention?: number; rows: Array<{ icon: typeof TerminalSquare; title: string; meta: string; selected?: boolean; attention?: boolean; live?: boolean; actionable?: boolean }> }> = [
-    { key: 'project', label: zh ? '发布 0.9' : 'Release 0.9', project: true, attention: 1, rows: [
+    { key: 'project', label: zh ? '发布 1.0' : 'Release 1.0', project: true, attention: 1, rows: [
       { icon: TerminalSquare, title: zh ? '发布候选版' : 'Release candidate', actionable: true, meta: 'build · terminal', selected: active === 'terminal' || active === 'conversation', live: true },
       { icon: MessageSquare, title: zh ? '打磨新手流程' : 'Onboarding polish', meta: 'office · codex · ~/very-happy', selected: false },
+      { icon: MessageSquare, title: zh ? '跨端协议对齐' : 'ACP runner parity', meta: 'devbox · agy · ~/very-happy', selected: false },
       { icon: MessageSquare, title: zh ? '安全审查' : 'Security review', meta: 'stage · claude · ~/very-happy', attention: true },
     ] },
     { key: 'folder', label: '~/site', project: false, rows: [
@@ -345,16 +346,15 @@ export function LandingScreen() {
 }`,
   'README.md': `# Very Happy
 
-Work anywhere. Keep the thread.
+Every machine. Every agent. Anywhere.
 
-- Durable browser terminals
-- Structured Claude conversation
-- Files, previews, diffs, and tools
-- Task board across sessions
-- Claude, Codex, Gemini, OpenClaw
+- Claude Code, Codex, Antigravity, Gemini, pi, dsh
+- Parallel Agent Teams in isolated worktrees
+- Projects with shared instructions & decision log
+- Main agent briefing inbox & live Artifacts v2
+- Durable tmux terminals with 8 MB file handoff
 
-Cloud keeps multi-device access seamless;
-self-host when operator control matters.`,
+Start on Very Happy Cloud or self-host with Docker.`,
   'public.css': `.pub-page {
   min-height: 100%;
   background: var(--bg-0);
