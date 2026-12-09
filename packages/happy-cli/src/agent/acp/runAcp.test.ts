@@ -1650,6 +1650,56 @@ it('keeps the session usable after cancelling an in-flight turn', async () => {
       emit({ type: 'status', status: 'idle' });
       expect(events().slice(before)).toEqual(expect.arrayContaining(['turn-start', 'text', 'turn-end']));
       expect(mocks.mockSession.keepAlive).toHaveBeenLastCalledWith(false, 'remote');
+      // B-1033: synthetic out-of-turn output must omit durationMs.
+      const syntheticTurnEnd = mocks.mockSession.sendSessionProtocolMessage.mock.calls
+        .slice(before)
+        .map(([m]: any[]) => m.ev)
+        .find((ev: any) => ev.t === 'turn-end');
+      expect(syntheticTurnEnd).toEqual({ t: 'turn-end', status: 'completed' });
+      expect(syntheticTurnEnd).not.toHaveProperty('durationMs');
+    } finally {
+      await mocks.getKillHandler()!();
+      await runPromise;
+    }
+  });
+
+  it('B-1033: normal prompt turns report non-negative integer durationMs on completed, cancelled, and failed turn-end', async () => {
+    let call = 0;
+    mocks.backendState.sendPromptScript = async (emit) => {
+      call += 1;
+      emit({ type: 'status', status: 'running' });
+      if (call === 1) {
+        emit({ type: 'model-output', textDelta: 'done' });
+        return { stopReason: 'end_turn' };
+      }
+      if (call === 2) {
+        return { stopReason: 'cancelled' };
+      }
+      throw new Error('provider boom');
+    };
+    const runPromise = runAcp({ credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32) } }, agentName: 'pi', command: 'pi-acp', args: [] });
+    try {
+      await vi.waitFor(() => expect(mocks.getUserMessageHandler()).toBeTypeOf('function'));
+      const turnEnds = () => mocks.mockSession.sendSessionProtocolMessage.mock.calls
+        .map(([m]: any[]) => m.ev)
+        .filter((ev: any) => ev.t === 'turn-end');
+
+      mocks.getUserMessageHandler()!({ role: 'user', content: { type: 'text', text: 'turn 1' } });
+      await vi.waitFor(() => expect(turnEnds()).toHaveLength(1));
+
+      mocks.getUserMessageHandler()!({ role: 'user', content: { type: 'text', text: 'turn 2' } });
+      await vi.waitFor(() => expect(turnEnds()).toHaveLength(2));
+
+      mocks.getUserMessageHandler()!({ role: 'user', content: { type: 'text', text: 'turn 3' } });
+      await vi.waitFor(() => expect(turnEnds()).toHaveLength(3));
+
+      const ends = turnEnds();
+      expect(ends.map((e: any) => e.status)).toEqual(['completed', 'cancelled', 'failed']);
+      for (const ev of ends) {
+        expect(typeof ev.durationMs).toBe('number');
+        expect(Number.isInteger(ev.durationMs)).toBe(true);
+        expect(ev.durationMs).toBeGreaterThanOrEqual(0);
+      }
     } finally {
       await mocks.getKillHandler()!();
       await runPromise;

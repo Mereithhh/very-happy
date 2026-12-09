@@ -21,34 +21,34 @@ describe('AcpSessionManager turn lifecycle', () => {
   });
 
   it('emits completed turn-end from endTurn()', () => {
-    const mapper = new AcpSessionManager();
+    const mapper = new AcpSessionManager({ monotonicNow: () => 100 });
     const started = mapper.startTurn();
     const ended = mapper.endTurn('completed');
 
     expect(started).toHaveLength(1);
     expect(ended).toHaveLength(1);
-    expect(ended[0].ev).toEqual({ t: 'turn-end', status: 'completed' });
+    expect(ended[0].ev).toEqual({ t: 'turn-end', status: 'completed', durationMs: 0 });
     expect(ended[0].turn).toBe(started[0].turn);
   });
 
   it('emits failed turn-end from endTurn()', () => {
-    const mapper = new AcpSessionManager();
+    const mapper = new AcpSessionManager({ monotonicNow: () => 100 });
     const started = mapper.startTurn();
     const ended = mapper.endTurn('failed');
 
     expect(ended).toHaveLength(1);
-    expect(ended[0].ev).toEqual({ t: 'turn-end', status: 'failed' });
+    expect(ended[0].ev).toEqual({ t: 'turn-end', status: 'failed', durationMs: 0 });
     expect(ended[0].turn).toBe(started[0].turn);
   });
 
   it('B-845b: a failed turn-end carries the agent\'s reason; other statuses never do', () => {
-    const failed = new AcpSessionManager();
+    const failed = new AcpSessionManager({ monotonicNow: () => 100 });
     failed.startTurn();
     expect(failed.endTurn('failed', 'pi compact failed: Nothing to compact')[0].ev)
-      .toEqual({ t: 'turn-end', status: 'failed', error: 'pi compact failed: Nothing to compact' });
-    const completed = new AcpSessionManager();
+      .toEqual({ t: 'turn-end', status: 'failed', error: 'pi compact failed: Nothing to compact', durationMs: 0 });
+    const completed = new AcpSessionManager({ monotonicNow: () => 100 });
     completed.startTurn();
-    expect(completed.endTurn('completed', 'stray')[0].ev).toEqual({ t: 'turn-end', status: 'completed' });
+    expect(completed.endTurn('completed', 'stray')[0].ev).toEqual({ t: 'turn-end', status: 'completed', durationMs: 0 });
   });
 
   it('B-845b wiring: runAcp ends a failed prompt with its reason', () => {
@@ -58,12 +58,12 @@ describe('AcpSessionManager turn lifecycle', () => {
   });
 
   it('emits cancelled turn-end from endTurn()', () => {
-    const mapper = new AcpSessionManager();
+    const mapper = new AcpSessionManager({ monotonicNow: () => 100 });
     const started = mapper.startTurn();
     const ended = mapper.endTurn('cancelled');
 
     expect(ended).toHaveLength(1);
-    expect(ended[0].ev).toEqual({ t: 'turn-end', status: 'cancelled' });
+    expect(ended[0].ev).toEqual({ t: 'turn-end', status: 'cancelled', durationMs: 0 });
     expect(ended[0].turn).toBe(started[0].turn);
   });
 
@@ -154,7 +154,7 @@ describe('AcpSessionManager text mapping', () => {
     expect(envelopes).toHaveLength(2);
     expect(envelopes[0].ev).toEqual({ t: 'text', text: 'hello' });
     expect(envelopes[0].turn).toBe(start.turn);
-    expect(envelopes[1].ev).toEqual({ t: 'turn-end', status: 'completed' });
+    expect(envelopes[1].ev).toEqual({ t: 'turn-end', status: 'completed', durationMs: expect.any(Number) });
   });
 
   it('flushes accumulated output when thinking starts', () => {
@@ -313,7 +313,7 @@ describe('AcpSessionManager thinking mapping', () => {
     const envelopes = mapper.endTurn('completed');
     expect(envelopes).toHaveLength(2);
     expect(envelopes[0].ev).toEqual({ t: 'text', text: 'AB', thinking: true });
-    expect(envelopes[1].ev).toEqual({ t: 'turn-end', status: 'completed' });
+    expect(envelopes[1].ev).toEqual({ t: 'turn-end', status: 'completed', durationMs: expect.any(Number) });
     expect(envelopes[0].turn).toBe(start.turn);
   });
 
@@ -636,5 +636,116 @@ describe('pi subagent cards (B-632 ③)', () => {
     const end = manager.endTurn('cancelled');
     expect(end.map((e) => e.ev.t)).toEqual(['stop', 'turn-end']);
     expect(end[0]).toMatchObject({ subagent: open[1].subagent, ev: { t: 'stop', status: 'stopped' } });
+  });
+});
+
+describe('AcpSessionManager turn-end.durationMs (B-1033)', () => {
+  it('reports non-negative integer monotonic durationMs for completed, failed, and cancelled turns', () => {
+    let now = 1000.2;
+    const mapper = new AcpSessionManager({ monotonicNow: () => now });
+
+    // Completed turn (includes tool execution / permission waits)
+    mapper.startTurn();
+    now = 1450.6;
+    mapper.mapMessage({ type: 'tool-call', callId: 'c1', toolName: 'bash', args: {} });
+    now = 2350.8;
+    mapper.mapMessage({ type: 'tool-result', callId: 'c1', toolName: 'bash', result: 'ok' });
+    now = 2480.8;
+    const completed = mapper.endTurn('completed');
+    expect(completed[0].ev).toEqual({ t: 'turn-end', status: 'completed', durationMs: 1481 });
+
+    // Inter-turn idle is NOT counted in the next turn
+    now = 100_000.0;
+
+    // Failed turn reports elapsed time with its error
+    mapper.startTurn();
+    now = 100_320.4;
+    const failed = mapper.endTurn('failed', 'upstream timeout');
+    expect(failed[0].ev).toEqual({ t: 'turn-end', status: 'failed', error: 'upstream timeout', durationMs: 320 });
+
+    // Cancelled turn reports elapsed time
+    now = 200_000.0;
+    mapper.startTurn();
+    now = 201_234.5;
+    const cancelled = mapper.endTurn('cancelled');
+    expect(cancelled[0].ev).toEqual({ t: 'turn-end', status: 'cancelled', durationMs: 1235 });
+  });
+
+  it('does not reset the timer on duplicate startTurn() and does not duplicate turn-end on repeated endTurn()', () => {
+    let now = 500;
+    const mapper = new AcpSessionManager({ monotonicNow: () => now });
+
+    expect(mapper.startTurn()).toHaveLength(1);
+    now = 1200;
+    expect(mapper.startTurn()).toEqual([]); // duplicate startTurn must NOT reset start time
+    now = 1800;
+
+    const firstEnd = mapper.endTurn('completed');
+    expect(firstEnd).toHaveLength(1);
+    expect(firstEnd[0].ev).toEqual({ t: 'turn-end', status: 'completed', durationMs: 1300 });
+
+    // Repeated endTurn emits nothing and clears timing state cleanly
+    now = 5000;
+    expect(mapper.endTurn('completed')).toEqual([]);
+  });
+
+  it('isolates consecutive turns so idle gaps between turns are excluded', () => {
+    let now = 10_000;
+    const mapper = new AcpSessionManager({ monotonicNow: () => now });
+
+    mapper.startTurn();
+    now = 10_750;
+    const first = mapper.endTurn('completed');
+    expect(first[0].ev).toEqual({ t: 'turn-end', status: 'completed', durationMs: 750 });
+
+    // 60 seconds idle between turns
+    now = 70_750;
+    mapper.startTurn();
+    now = 71_000;
+    const second = mapper.endTurn('completed');
+    expect(second[0].ev).toEqual({ t: 'turn-end', status: 'completed', durationMs: 250 });
+  });
+
+  it('omits durationMs for synthetic / untracked turns and still tracks subsequent normal turns', () => {
+    let now = 1000;
+    const mapper = new AcpSessionManager({ monotonicNow: () => now });
+
+    mapper.startTurn({ trackDuration: false });
+    now = 30_000;
+    // Duplicate startTurn while synthetic turn is active must not start tracking
+    expect(mapper.startTurn()).toEqual([]);
+    now = 61_000;
+    const syntheticEnd = mapper.endTurn('completed');
+    expect(syntheticEnd).toHaveLength(1);
+    expect(syntheticEnd[0].ev).toEqual({ t: 'turn-end', status: 'completed' });
+    expect(syntheticEnd[0].ev).not.toHaveProperty('durationMs');
+
+    // Subsequent normal prompt turn still measures accurately
+    now = 70_000;
+    mapper.startTurn();
+    now = 70_420;
+    const normalEnd = mapper.endTurn('completed');
+    expect(normalEnd[0].ev).toEqual({ t: 'turn-end', status: 'completed', durationMs: 420 });
+  });
+
+  it('clamps negative clock deltas to 0 and omits durationMs for non-finite clock readings', () => {
+    let now = 5000;
+    const backward = new AcpSessionManager({ monotonicNow: () => now });
+    backward.startTurn();
+    now = 4900;
+    expect(backward.endTurn('completed')[0].ev).toEqual({ t: 'turn-end', status: 'completed', durationMs: 0 });
+
+    let nonFiniteNow = Number.NaN;
+    const broken = new AcpSessionManager({ monotonicNow: () => nonFiniteNow });
+    broken.startTurn();
+    nonFiniteNow = 100;
+    const end = broken.endTurn('completed');
+    expect(end[0].ev).toEqual({ t: 'turn-end', status: 'completed' });
+    expect(end[0].ev).not.toHaveProperty('durationMs');
+  });
+
+  it('B-1033 wiring: runAcp starts synthetic out-of-turn output with trackDuration: false', () => {
+    const source = readFileSync(join(__dirname, 'runAcp.ts'), 'utf8');
+    expect(source).toContain('sendEnvelopes(sessionManager.startTurn({ trackDuration: false }));');
   });
 });

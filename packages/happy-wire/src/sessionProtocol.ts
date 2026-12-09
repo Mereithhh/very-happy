@@ -161,8 +161,12 @@ export const sessionTurnEndEventSchema = z.object({
   // Human-readable SDK failure detail. Optional for backward compatibility;
   // successful and cancelled turns normally omit it.
   error: z.string().optional(),
-  // Optional per-turn metadata sourced from the SDK result message. Present
-  // only on turns ended by a result event; absent on lazily-closed turns.
+  // Optional per-turn metadata. `costUsd`, `numTurns`, and `usage` come from
+  // the SDK result message when available; `durationMs` (non-negative integer
+  // ms from turn start to turn end, including tool execution and permission
+  // waits, excluding inter-turn idle) comes either from the SDK result or from
+  // CLI wrapper monotonic timing on prompt turns. Absent on lazily-closed
+  // turns, synthetic out-of-turn output, and turns without a reliable start.
   costUsd: z.number().optional(),
   durationMs: z.number().optional(),
   numTurns: z.number().optional(),

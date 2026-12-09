@@ -30,6 +30,17 @@ export interface AcpSessionManagerOptions {
   stream?: AcpStreamSink;
   /** B-985: request ids this session's tagging forwarder sent since the last turn-end (absent = untagged). */
   takeModelRequestIds?: () => string[];
+  /** B-1033: monotonic clock (ms) for turn-end.durationMs; defaults to performance.now(). */
+  monotonicNow?: () => number;
+}
+
+export interface AcpStartTurnOptions {
+  /**
+   * B-1033: measure elapsed monotonic time for `turn-end.durationMs`.
+   * Defaults to true for real prompt turns; pass false for synthetic
+   * out-of-turn output or any turn without a reliable start point.
+   */
+  trackDuration?: boolean;
 }
 
 function turnOptions(turnId: string | null, time: number): CreateEnvelopeOptions {
@@ -110,10 +121,13 @@ function parseThinkingPayload(payload: unknown): { text: string; streaming: bool
 
 export class AcpSessionManager {
   private currentTurnId: string | null = null;
+  /** B-1033: monotonic start timestamp (ms) of the current turn; null for untracked/synthetic turns. */
+  private turnStartedAt: number | null = null;
   /** B-632 ③: ACP call id → sub-agent id of a running pi `subagent` call. */
   private readonly subagentByCall = new Map<string, string>();
   private readonly acpCallToSessionCall = new Map<string, string>();
   private readonly stream: AcpStreamSink | null;
+  private readonly monotonicNow: () => number;
 
   /** Monotonic clock: max(lastTime + 1, Date.now()) */
   private lastTime = 0;
@@ -136,6 +150,7 @@ export class AcpSessionManager {
   constructor(options: AcpSessionManagerOptions = {}) {
     this.stream = options.stream ?? null;
     this.takeModelRequestIds = options.takeModelRequestIds;
+    this.monotonicNow = options.monotonicNow ?? (() => performance.now());
   }
 
   /** B-985: set once tagging is up (the forwarder starts after the manager exists). */
@@ -146,6 +161,17 @@ export class AcpSessionManager {
   private nextTime(): number {
     this.lastTime = Math.max(this.lastTime + 1, Date.now());
     return this.lastTime;
+  }
+
+  private computeDurationMs(startedAt: number | null): number | undefined {
+    if (startedAt === null) {
+      return undefined;
+    }
+    const elapsed = this.monotonicNow() - startedAt;
+    if (!Number.isFinite(elapsed)) {
+      return undefined;
+    }
+    return Math.max(0, Math.round(elapsed));
   }
 
   private ensureSessionCallId(acpCallId: string): string {
@@ -213,7 +239,7 @@ export class AcpSessionManager {
     return [createEnvelope('agent', { t: 'text', text }, options)];
   }
 
-  startTurn(): SessionEnvelope[] {
+  startTurn(options?: AcpStartTurnOptions): SessionEnvelope[] {
     if (this.currentTurnId) {
       return [];
     }
@@ -224,6 +250,12 @@ export class AcpSessionManager {
     // pending block was opened before a turn id existed.
     const flushed = this.flush();
     this.currentTurnId = createId();
+    if (options?.trackDuration !== false) {
+      const startedAt = this.monotonicNow();
+      this.turnStartedAt = Number.isFinite(startedAt) ? startedAt : null;
+    } else {
+      this.turnStartedAt = null;
+    }
     this.acpCallToSessionCall.clear();
     this.blockCursor = 0;
     return [
@@ -235,21 +267,31 @@ export class AcpSessionManager {
   endTurn(status: 'completed' | 'failed' | 'cancelled', error?: string): SessionEnvelope[] {
     const flushed = this.flush();
     if (!this.currentTurnId) {
+      this.turnStartedAt = null;
       return flushed;
     }
 
     const turnId = this.currentTurnId;
+    const startedAt = this.turnStartedAt;
     const requestIds = this.takeModelRequestIds?.() ?? [];
     // A sub-agent call the turn ended without (Stop, agent death) is over too.
     const stops = [...this.subagentByCall.values()].map((subagent) =>
       createEnvelope('agent', { t: 'stop', status: status === 'completed' ? 'completed' : 'stopped' }, { turn: turnId, time: this.nextTime(), subagent }));
     this.subagentByCall.clear();
     this.currentTurnId = null;
+    this.turnStartedAt = null;
     this.acpCallToSessionCall.clear();
+    const durationMs = this.computeDurationMs(startedAt);
     return [
       ...flushed,
       ...stops,
-      createEnvelope('agent', { t: 'turn-end', status, ...(status === 'failed' && error ? { error } : {}), ...(requestIds.length > 0 ? { modelRequestIds: requestIds } : {}) }, { turn: turnId, time: this.nextTime() }),
+      createEnvelope('agent', {
+        t: 'turn-end',
+        status,
+        ...(status === 'failed' && error ? { error } : {}),
+        ...(durationMs !== undefined ? { durationMs } : {}),
+        ...(requestIds.length > 0 ? { modelRequestIds: requestIds } : {}),
+      }, { turn: turnId, time: this.nextTime() }),
     ];
   }
 

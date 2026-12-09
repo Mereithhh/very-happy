@@ -1418,9 +1418,11 @@ export async function runAcp(opts: {
     }
 
     // B-632 ③: agent output with no prompt of ours running gets a turn of its own.
+    // B-1033: synthetic turns have no reliable prompt start and close on a quiet
+    // timeout, so omit durationMs instead of reporting timeout idle as work.
     const action = outOfTurnAction(msg, { open: outOfTurnTimer !== null, inPromptTurn: thinking && outOfTurnTimer === null, backendStarted });
     if (action === 'start') {
-      sendEnvelopes(sessionManager.startTurn());
+      sendEnvelopes(sessionManager.startTurn({ trackDuration: false }));
       setThinking(true);
     }
     if (action === 'start' || action === 'touch') {

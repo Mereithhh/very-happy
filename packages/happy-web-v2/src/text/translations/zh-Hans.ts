@@ -3951,6 +3951,10 @@ export const zhHans: TranslationStructure = {
                 title: '下拉重连',
                 summary: '从会话列表顶部或会话页头下拉即可重连并补同步，无需刷新页面。',
             },
+            dec09: {
+                title: 'ACP 与 Pi 会话补齐轮次耗时 durationMs 上报',
+                summary: 'CLI 0.2.250 为 Pi 及其他 ACP 会话的正常轮次记录单调时钟耗时，在完成、失败、取消的 `turn-end` 事件中上报非负整数 `durationMs`（含工具执行与权限等待，不含轮间空闲）；无可靠起点的合成异步轮次保持留空。',
+            },
             dec08d: {
                 title: '修复 Linux 上 Antigravity（agy）spawn --fork 鉴权问题',
                 summary: 'CLI 0.2.249 在 `agy acp` 宣告鉴权方式时先执行 ACP `authenticate` 再调 `session/fork`，修复 Linux 主机上 `very-happy spawn --fork` 报 Authentication required。',

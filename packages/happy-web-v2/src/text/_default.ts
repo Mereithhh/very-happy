@@ -3802,6 +3802,10 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec09: {
+                title: 'Report per-turn durationMs on ACP and Pi sessions',
+                summary: 'CLI 0.2.250 records monotonic elapsed milliseconds on prompt turns for Pi and other ACP sessions and reports `durationMs` on completed, failed, and cancelled `turn-end` events, while omitting it on synthetic out-of-turn output.',
+            },
             dec08d: {
                 title: 'Fix Antigravity (agy) spawn --fork authentication on Linux',
                 summary: 'CLI 0.2.249 runs ACP `authenticate` before `session/fork` when `agy acp` advertises auth methods, fixing `very-happy spawn --fork` on Linux hosts.',
