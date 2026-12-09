@@ -3,7 +3,7 @@ import { PassThrough } from 'node:stream';
 import type { ChildProcess } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
 import { PiRpcBackend } from './PiRpcBackend';
-import { missingPiRpcPrerequisites, resolvePiBackendMode, splitPiModelSpec } from './piNativeArgs';
+import { missingPiRpcPrerequisites, resolvePiBackendMode, splitPiModelSpec, supportsPiAgentSettled } from './piNativeArgs';
 import type { AgentMessage } from '@/agent/core';
 import { resumePrecheck } from '@/daemon/resumePrecheck';
 import { buildResumeLaunch } from '@/resume/handleResumeCommand';
@@ -75,6 +75,13 @@ describe('B-1017 piNativeArgs', () => {
             provider: 'openai',
             modelId: 'gpt-5.6-sol',
         });
+    });
+
+    it('requires the Pi version that exposes the final agent_settled boundary', () => {
+        expect(supportsPiAgentSettled('0.80.3')).toBe(false);
+        expect(supportsPiAgentSettled('pi 0.80.4')).toBe(true);
+        expect(supportsPiAgentSettled('v1.7.0')).toBe(true);
+        expect(supportsPiAgentSettled('unknown')).toBe(false);
     });
 });
 
@@ -159,6 +166,7 @@ describe('B-1017 PiRpcBackend', () => {
                     isError: false,
                 });
                 fake.emitLine({ type: 'agent_end', messages: [], willRetry: false });
+                fake.emitLine({ type: 'agent_settled', aborted: false });
             } else if (cmd.type === 'get_session_stats') {
                 fake.emitLine({
                     id: cmd.id,
@@ -254,5 +262,130 @@ describe('B-1017 PiRpcBackend', () => {
         expect(parsedArgs.resume).toBe(longSessionFile);
 
         await backend.dispose();
+    });
+
+    it('C-389: waits through extension self-continuation and a long silent tool before dispatching one ordinary prompt', async () => {
+        vi.useFakeTimers();
+        const fake = createFakePiProcess();
+        const messages: AgentMessage[] = [];
+        let stateStreaming = false;
+        fake.setHandler((cmd) => {
+            if (cmd.type === 'get_state') {
+                fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { sessionId: 'pi-c389', isStreaming: stateStreaming, isCompacting: false, pendingMessageCount: 0 } });
+            } else if (cmd.type === 'get_available_models') {
+                fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { models: [] } });
+            } else if (cmd.type === 'get_available_thinking_levels') {
+                fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { levels: [] } });
+            } else if (cmd.type === 'get_commands') {
+                fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { commands: [] } });
+            } else if (cmd.type === 'prompt') {
+                fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: {} });
+            }
+        });
+
+        const backend = new PiRpcBackend({ cwd: '/repo', spawnProcess: () => fake.proc });
+        backend.onMessage((message) => messages.push(message));
+        try {
+            await backend.startSession();
+
+            // An extension starts work without a Very Happy prompt.
+            fake.emitLine({ type: 'agent_start' });
+            fake.emitLine({ type: 'tool_execution_start', toolCallId: 'silent-1', toolName: 'shell', args: {} });
+            const exit = new AbortController();
+            const interruptedWait = backend.waitUntilIdle(exit.signal);
+            exit.abort();
+            await expect(interruptedWait).resolves.toBe(false);
+            expect(backend.isProcessing()).toBe(true);
+            let promptDispatched = false;
+            let promptResolved = false;
+            const queuedPrompt = (async () => {
+                await backend.waitUntilIdle();
+                promptDispatched = true;
+                const outcome = await backend.sendPrompt('pi-c389', 'ordinary queued message');
+                promptResolved = true;
+                return outcome;
+            })();
+
+            await vi.advanceTimersByTimeAsync(60_001);
+            expect(promptDispatched).toBe(false);
+            expect(messages.some((message) => message.type === 'status' && message.status === 'idle')).toBe(false);
+
+            // A handler can defer another run until after agent_settled is written.
+            fake.emitLine({ type: 'agent_end', messages: [], willRetry: false });
+            stateStreaming = true;
+            fake.emitLine({ type: 'agent_settled', aborted: false });
+            await vi.advanceTimersByTimeAsync(0);
+            expect(promptDispatched).toBe(false);
+            fake.emitLine({ type: 'agent_start' });
+            expect(promptDispatched).toBe(false);
+
+            // Only stable idle releases the queued ordinary message.
+            fake.emitLine({ type: 'agent_end', messages: [], willRetry: false });
+            stateStreaming = false;
+            fake.emitLine({ type: 'agent_settled', aborted: false });
+            await vi.advanceTimersByTimeAsync(0);
+            expect(promptDispatched).toBe(true);
+            expect(fake.sent.filter((command) => command.type === 'prompt')).toHaveLength(1);
+            expect(promptResolved).toBe(false);
+
+            fake.emitLine({ type: 'agent_start' });
+            await vi.advanceTimersByTimeAsync(60_001);
+            expect(promptResolved).toBe(false);
+            // The delivered prompt can itself auto-continue; the first agent_end
+            // must not resolve it or let runAcp publish completed/ready.
+            fake.emitLine({ type: 'agent_end', messages: [], willRetry: false });
+            stateStreaming = true;
+            fake.emitLine({ type: 'agent_settled', aborted: false });
+            await vi.advanceTimersByTimeAsync(0);
+            fake.emitLine({ type: 'agent_start' });
+            expect(promptResolved).toBe(false);
+            fake.emitLine({ type: 'agent_end', messages: [], willRetry: false });
+            stateStreaming = false;
+            fake.emitLine({ type: 'agent_settled', aborted: false });
+            await expect(queuedPrompt).resolves.toEqual({ stopReason: 'end_turn' });
+            expect(promptResolved).toBe(true);
+        } finally {
+            await backend.dispose();
+            vi.useRealTimers();
+        }
+    });
+
+    it('C-389: agent_settled aborted overrides a prior successful agent_end', async () => {
+        const fake = createFakePiProcess();
+        let stateStreaming = true;
+        fake.setHandler((cmd) => {
+            if (cmd.type === 'get_state') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { sessionId: 'pi-abort', isStreaming: stateStreaming } });
+            else if (cmd.type === 'get_available_models') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { models: [] } });
+            else if (cmd.type === 'get_available_thinking_levels') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { levels: [] } });
+            else if (cmd.type === 'get_commands') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { commands: [] } });
+            else if (cmd.type === 'prompt') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: {} });
+        });
+        const backend = new PiRpcBackend({ cwd: '/repo', spawnProcess: () => fake.proc });
+        try {
+            await backend.startSession();
+            const prompt = backend.sendPrompt('pi-abort', 'stop this');
+            fake.emitLine({ type: 'agent_start' });
+            fake.emitLine({ type: 'agent_end', messages: [], willRetry: false });
+            fake.emitLine({ type: 'agent_settled', aborted: true });
+            await Promise.resolve();
+            fake.emitLine({ type: 'agent_start' });
+            fake.emitLine({ type: 'agent_end', messages: [], willRetry: false });
+            stateStreaming = false;
+            fake.emitLine({ type: 'agent_settled', aborted: false });
+            await expect(prompt).resolves.toEqual({ stopReason: 'cancelled' });
+        } finally {
+            await backend.dispose();
+        }
+    });
+
+    it('C-389: refuses a pre-agent_settled Pi RPC version', async () => {
+        const fake = createFakePiProcess();
+        const backend = new PiRpcBackend({
+            cwd: '/repo',
+            spawnProcess: () => fake.proc,
+            resolveVersion: () => '0.80.3',
+        });
+        await expect(backend.startSession()).rejects.toThrow('requires pi >= 0.80.4');
+        expect(fake.sent).toEqual([]);
     });
 });

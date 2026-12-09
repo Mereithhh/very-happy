@@ -7,6 +7,18 @@
  */
 
 export type PiBackendMode = 'rpc' | 'acp';
+export const PI_AGENT_SETTLED_MIN_VERSION = '0.80.4';
+
+export function supportsPiAgentSettled(versionOutput: string): boolean {
+    const match = /(?:^|\s|v)(\d+)\.(\d+)\.(\d+)(?:\D|$)/.exec(versionOutput.trim());
+    if (!match) return false;
+    const actual = match.slice(1, 4).map(Number);
+    const minimum = PI_AGENT_SETTLED_MIN_VERSION.split('.').map(Number);
+    for (let i = 0; i < 3; i += 1) {
+        if (actual[i] !== minimum[i]) return actual[i] > minimum[i];
+    }
+    return true;
+}
 
 /** Native pi flags that take a following value argument. */
 export const PI_NATIVE_VALUE_FLAGS: ReadonlySet<string> = new Set([

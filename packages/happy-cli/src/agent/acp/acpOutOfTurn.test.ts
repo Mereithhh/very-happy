@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAcpTurnContent, outOfTurnAction } from './acpOutOfTurn';
+import { isAcpTurnContent, outOfTurnAction, shouldEndOutOfTurnAfterQuiet } from './acpOutOfTurn';
 
 const idle = { open: false, inPromptTurn: false, backendStarted: true };
 
@@ -16,5 +16,10 @@ describe('out-of-turn output (B-632 ③)', () => {
     expect(outOfTurnAction({ type: 'status', status: 'idle' } as any, idle)).toBeNull();
     expect(outOfTurnAction({ type: 'event', name: 'available_commands', payload: [] } as any, idle)).toBeNull();
     expect(isAcpTurnContent({ type: 'model-output', textDelta: '' } as any)).toBe(false);
+  });
+
+  it('C-389: quiet alone cannot complete a synthetic turn while the backend is processing', () => {
+    expect(shouldEndOutOfTurnAfterQuiet(true)).toBe(false);
+    expect(shouldEndOutOfTurnAfterQuiet(false)).toBe(true);
   });
 });

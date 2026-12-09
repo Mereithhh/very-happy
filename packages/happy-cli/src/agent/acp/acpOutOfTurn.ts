@@ -5,8 +5,9 @@
  * turn around it the web shows orphan rows and the session looks idle while
  * the agent works. Such output opens a synthetic turn that holds the lease
  * (thinking) until the agent reports idle, or until it has been quiet for
- * {@link OUT_OF_TURN_QUIET_MS} (rule 13: a lease needs an expiry, not only a
- * signal that may never come). A real prompt closes it first.
+ * {@link OUT_OF_TURN_QUIET_MS} and the backend no longer reports work in
+ * progress (rule 13: a lease needs an expiry, not only a signal that may never
+ * come). A real prompt closes it first.
  */
 import type { AgentMessage } from '@/agent/core';
 
@@ -20,6 +21,11 @@ export function isAcpTurnContent(msg: AgentMessage): boolean {
 }
 
 export type OutOfTurnAction = 'start' | 'touch' | 'end' | null;
+
+/** A quiet clock is only a fallback; a backend that says it is busy cannot be completed. */
+export function shouldEndOutOfTurnAfterQuiet(backendProcessing: boolean): boolean {
+  return !backendProcessing;
+}
 
 /** What a backend message means for the synthetic turn. `inPromptTurn`: one of our prompts owns the turn. */
 export function outOfTurnAction(msg: AgentMessage, state: { open: boolean; inPromptTurn: boolean; backendStarted: boolean }): OutOfTurnAction {

@@ -16,7 +16,7 @@
  * - Native CLI flag passthrough (`--tools`, `-e`, `--models`, `--thinking`, `--approve`, ...)
  */
 
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type {
     AgentBackend,
@@ -32,7 +32,7 @@ import { agentExitError } from '@/agent/acp/acpAgentExit';
 import type { PendingAttachment } from '@/utils/MessageQueue2';
 import { appendStderrRing, killProcessTree, readableStderrTail, stopProcessGracefully } from '@/utils/processTree';
 import { logger } from '@/ui/logger';
-import { splitPiModelSpec } from './piNativeArgs';
+import { PI_AGENT_SETTLED_MIN_VERSION, splitPiModelSpec, supportsPiAgentSettled } from './piNativeArgs';
 
 export interface PiRpcBackendOptions {
     cwd: string;
@@ -43,6 +43,8 @@ export interface PiRpcBackendOptions {
     verbose?: boolean;
     /** Injectable spawn for unit tests. */
     spawnProcess?: (command: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv }) => ChildProcess;
+    /** Injectable version probe for unit tests. `null` means the version could not be read. */
+    resolveVersion?: (command: string, opts: { cwd: string; env: NodeJS.ProcessEnv }) => string | null;
 }
 
 type PendingRpc = {
@@ -100,7 +102,16 @@ export class PiRpcBackend implements AgentBackend {
         reject: (err: Error) => void;
         aborted: boolean;
         lastError?: string;
+        pendingOutcome?: PromptOutcome;
     } | null = null;
+    private processing = false;
+    private settledProbeGeneration = 0;
+    private settledAborted = false;
+    private idleWaiters = new Set<{
+        resolve: (idle: boolean) => void;
+        signal?: AbortSignal;
+        onAbort?: () => void;
+    }>();
 
     readonly supportsImageAttachments = true;
 
@@ -117,6 +128,92 @@ export class PiRpcBackend implements AgentBackend {
         if (idx >= 0) this.listeners.splice(idx, 1);
     }
 
+    /** Pi extensions can enqueue another turn without a Very Happy prompt. */
+    isProcessing(): boolean {
+        return this.processing;
+    }
+
+    /** Wait for Pi's protocol-level `agent_settled`, or stop waiting when the wrapper exits. */
+    async waitUntilIdle(signal?: AbortSignal): Promise<boolean> {
+        if (!this.isProcessing()) return true;
+        if (signal?.aborted) return false;
+        return new Promise<boolean>((resolve) => {
+            const waiter: { resolve: (idle: boolean) => void; signal?: AbortSignal; onAbort?: () => void } = { resolve, ...(signal ? { signal } : {}) };
+            if (signal) {
+                waiter.onAbort = () => {
+                    this.idleWaiters.delete(waiter);
+                    resolve(false);
+                };
+                signal.addEventListener('abort', waiter.onAbort, { once: true });
+                if (signal.aborted) {
+                    signal.removeEventListener('abort', waiter.onAbort);
+                    waiter.onAbort();
+                    return;
+                }
+            }
+            this.idleWaiters.add(waiter);
+        });
+    }
+
+    private markRunning(): void {
+        const continuing = this.processing;
+        this.processing = true;
+        // A new agent_start before stable idle is Pi continuing the same logical
+        // turn (for example an extension follow-up), not completion.
+        if (this.activePrompt?.pendingOutcome) {
+            this.activePrompt.pendingOutcome = undefined;
+        }
+        if (continuing && this.activePrompt) this.activePrompt.lastError = undefined;
+    }
+
+    private finalizeSettled(): void {
+        this.processing = false;
+        const aborted = this.settledAborted;
+        this.settledAborted = false;
+        if (this.activePrompt) {
+            const prompt = this.activePrompt;
+            this.activePrompt = null;
+            prompt.resolve(aborted || prompt.aborted
+                ? { stopReason: 'cancelled' }
+                : (prompt.pendingOutcome ?? { stopReason: prompt.lastError ? 'error' : 'end_turn' }));
+        }
+        this.emit({ type: 'status', status: 'idle' });
+        this.releaseIdleWaiters(true);
+    }
+
+    private async confirmSettled(aborted: boolean): Promise<void> {
+        this.settledAborted ||= aborted;
+        const generation = ++this.settledProbeGeneration;
+        try {
+            // Pi runs actions deferred by agent_settled handlers only after it writes
+            // the event. A state round-trip runs after those actions have started.
+            const state = await this.sendCommand<{
+                isStreaming?: boolean;
+                isCompacting?: boolean;
+                pendingMessageCount?: number;
+            }>({ type: 'get_state' }, 5_000);
+            if (generation !== this.settledProbeGeneration) return;
+            const busy = state?.isStreaming === true
+                || state?.isCompacting === true
+                || (typeof state?.pendingMessageCount === 'number' && state.pendingMessageCount > 0);
+            if (!busy) this.finalizeSettled();
+        } catch (error) {
+            if (generation !== this.settledProbeGeneration) return;
+            const failure = error instanceof Error ? error : new Error(String(error));
+            this.failAllPending(failure);
+            this.emit({ type: 'status', status: 'error', detail: failure.message });
+        }
+    }
+
+    private releaseIdleWaiters(idle: boolean): void {
+        this.processing = false;
+        for (const waiter of this.idleWaiters) {
+            if (waiter.signal && waiter.onAbort) waiter.signal.removeEventListener('abort', waiter.onAbort);
+            waiter.resolve(idle);
+        }
+        this.idleWaiters.clear();
+    }
+
     private emit(msg: AgentMessage): void {
         for (const listener of [...this.listeners]) {
             try {
@@ -127,9 +224,34 @@ export class PiRpcBackend implements AgentBackend {
         }
     }
 
-    private spawnChild(loadSessionId?: string): ChildProcess {
+    private commandAndEnv(): { command: string; env: NodeJS.ProcessEnv } {
         const env: NodeJS.ProcessEnv = { ...process.env, ...(this.options.env ?? {}) };
-        const command = env.PI_ACP_PI_COMMAND || this.options.command || 'pi';
+        return { command: env.PI_ACP_PI_COMMAND || this.options.command || 'pi', env };
+    }
+
+    private ensureAgentSettledProtocol(command: string, env: NodeJS.ProcessEnv): void {
+        // Injected child processes are test doubles unless they explicitly opt into probing.
+        if (this.options.spawnProcess && !this.options.resolveVersion) return;
+        const output = this.options.resolveVersion
+            ? this.options.resolveVersion(command, { cwd: this.options.cwd, env })
+            : (() => {
+                const probe = spawnSync(command, ['--version'], {
+                    cwd: this.options.cwd,
+                    env,
+                    encoding: 'utf8',
+                    timeout: 5_000,
+                    windowsHide: true,
+                });
+                return probe.status === 0 ? `${probe.stdout ?? ''}\n${probe.stderr ?? ''}`.trim() : null;
+            })();
+        if (!output || !supportsPiAgentSettled(output)) {
+            throw new Error(`Native pi RPC requires pi >= ${PI_AGENT_SETTLED_MIN_VERSION} (agent_settled). Upgrade pi or set HAPPY_PI_BACKEND=acp.`);
+        }
+    }
+
+    private spawnChild(loadSessionId?: string): ChildProcess {
+        const { command, env } = this.commandAndEnv();
+        this.ensureAgentSettledProtocol(command, env);
         const args = [
             '--mode', 'rpc',
             '--no-themes',
@@ -187,6 +309,7 @@ export class PiRpcBackend implements AgentBackend {
     }
 
     private failAllPending(err: Error): void {
+        this.releaseIdleWaiters(false);
         for (const [id, req] of this.pending.entries()) {
             clearTimeout(req.timer);
             req.reject(err);
@@ -255,6 +378,8 @@ export class PiRpcBackend implements AgentBackend {
 
         switch (msg.type) {
             case 'agent_start':
+                this.settledProbeGeneration += 1;
+                this.markRunning();
                 this.emit({ type: 'status', status: 'running' });
                 break;
 
@@ -328,15 +453,20 @@ export class PiRpcBackend implements AgentBackend {
                 break;
 
             case 'agent_end': {
-                if (msg.willRetry === true) break;
                 void this.refreshSessionStats();
-                if (this.activePrompt) {
+                if (this.activePrompt && msg.willRetry !== true) {
                     const p = this.activePrompt;
-                    this.activePrompt = null;
                     const stopReason = p.aborted ? 'cancelled' : (p.lastError ? 'error' : 'end_turn');
-                    p.resolve({ stopReason });
+                    p.pendingOutcome = { stopReason };
                 }
-                this.emit({ type: 'status', status: 'idle' });
+                break;
+            }
+
+            // Pi's AgentSession may emit several agent_end events while retries,
+            // compaction, queued messages, or extension agent_end handlers continue
+            // the same logical run. `agent_settled` is its real idle boundary.
+            case 'agent_settled': {
+                void this.confirmSettled(msg.aborted === true);
                 break;
             }
         }
