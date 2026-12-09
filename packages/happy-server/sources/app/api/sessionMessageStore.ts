@@ -188,3 +188,28 @@ export async function storeSessionMessagesInTx(tx: Tx, options: StoreSessionMess
         };
     }
 }
+
+export type RestorableSessionMessageRow = {
+    id: string;
+    sessionId: string;
+    seq: number;
+    localId: string | null;
+    senderAuth: string | null;
+    content: PrismaJson.SessionMessageContent;
+    createdAt: Date;
+    updatedAt: Date;
+};
+
+/**
+ * B-1032: restore historical rows unpacked from a SessionMessageChunk back into
+ * `SessionMessage` with their original `seq`s (never allocates new seqs). Caller
+ * must hold the `Account → Session FOR UPDATE` lock in `tx`.
+ */
+export async function restoreCompactedSessionMessagesInTx(
+    tx: Tx,
+    rows: readonly RestorableSessionMessageRow[],
+): Promise<void> {
+    for (const row of rows) {
+        await tx.sessionMessage.create({ data: row });
+    }
+}

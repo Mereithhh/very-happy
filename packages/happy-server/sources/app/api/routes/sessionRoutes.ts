@@ -9,6 +9,7 @@ import { log } from "@/utils/log";
 import { auditSessionArchive } from "@/app/session/sessionArchiveAudit";
 import { randomKeyNaked } from "@/utils/randomKeyNaked";
 import { sessionDelete } from "@/app/session/sessionDelete";
+import { readSessionMessagesPage } from "@/app/session/sessionMessageRead";
 import { isAccountResourceLimitError } from '../resourceLimits';
 import { createSessionWithQuota, sessionCreateSchema } from '@/app/state/accountStateStore';
 import { activityCache } from '@/app/presence/sessionCache';
@@ -380,18 +381,10 @@ export function sessionRoutes(app: Fastify) {
             return reply.code(404).send({ error: 'Session not found' });
         }
 
-        const messages = await db.sessionMessage.findMany({
-            where: { sessionId },
-            orderBy: { createdAt: 'desc' },
-            take: 150,
-            select: {
-                id: true,
-                seq: true,
-                localId: true,
-                content: true,
-                createdAt: true,
-                updatedAt: true
-            }
+        const { messages } = await readSessionMessagesPage({
+            sessionId,
+            latest: true,
+            limit: 150,
         });
 
         return reply.send({

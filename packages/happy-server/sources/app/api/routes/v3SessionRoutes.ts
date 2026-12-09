@@ -14,6 +14,7 @@ import { warn } from "@/utils/log";
 import { inTx } from "@/storage/inTx";
 import { closeSessionBackfill, declareSessionBackfill } from "@/app/api/sessionBackfill";
 import { resolveSessionAccess } from "@/app/session/sessionShares";
+import { readSessionMessagesPage } from "@/app/session/sessionMessageRead";
 import { randomKeyNaked } from "@/utils/randomKeyNaked";
 import { z } from "zod";
 import { parseSenderAuth, senderAuthOfMessageWrite } from "@/app/auth/senderAuth";
@@ -161,33 +162,13 @@ export function v3SessionRoutes(app: Fastify) {
             return reply.code(404).send({ error: 'Session not found' });
         }
 
-        // Backward direction is opt-in via `before_seq`; everything else (no
-        // params, or explicit `after_seq`) keeps the legacy forward semantics.
-        const isBackward = before_seq !== undefined;
-        const where = isBackward
-            ? { sessionId, seq: { lt: before_seq } }
-            : { sessionId, seq: { gt: after_seq ?? 0 } };
-        const orderBy = isBackward
-            ? { seq: 'desc' as const }
-            : { seq: 'asc' as const };
-
-        const messages = await db.sessionMessage.findMany({
-            where,
-            orderBy,
-            take: limit + 1,
-            select: {
-                id: true,
-                seq: true,
-                content: true,
-                localId: true,
-                senderAuth: true,
-                createdAt: true,
-                updatedAt: true
-            }
+        // B-1032: transparent read across hot SessionMessage rows and cold SessionMessageChunk rows.
+        const { messages: page, hasMore } = await readSessionMessagesPage({
+            sessionId,
+            afterSeq: after_seq,
+            beforeSeq: before_seq,
+            limit,
         });
-
-        const hasMore = messages.length > limit;
-        const page = hasMore ? messages.slice(0, limit) : messages;
 
         return reply.send({
             messages: page.map(toResponseMessage),

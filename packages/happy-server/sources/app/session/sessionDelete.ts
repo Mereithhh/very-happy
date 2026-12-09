@@ -45,17 +45,23 @@ export async function sessionDelete(ctx: Context, sessionId: string): Promise<bo
         // Delete all related data
         // Note: Order matters to avoid foreign key constraint violations
         
-        // 1. Delete session messages. The database trigger releases the exact
-        // account counters, including when an older server binary is running.
+        // 1. Delete session messages (hot rows + B-1032 compacted chunks).
+        // The database triggers release the exact account counters.
         const deletedMessages = await tx.sessionMessage.deleteMany({
             where: { sessionId }
         });
+        const deletedChunks = tx.sessionMessageChunk
+            ? await tx.sessionMessageChunk.deleteMany({
+                where: { sessionId }
+            })
+            : { count: 0 };
         log({ 
             module: 'session-delete', 
             userId: ctx.uid, 
             sessionId,
-            deletedCount: deletedMessages.count
-        }, `Deleted ${deletedMessages.count} session messages`);
+            deletedCount: deletedMessages.count,
+            deletedChunkCount: deletedChunks.count
+        }, `Deleted ${deletedMessages.count} session messages and ${deletedChunks.count} message chunks`);
 
         // 2. Delete usage reports
         const deletedReports = await tx.usageReport.deleteMany({

@@ -18,6 +18,7 @@
  * removes the ~4.5ms fixed cost each extra statement paid in production.
  */
 import type { SyncMessage, SyncSubResultOk } from '@slopus/happy-wire';
+import { hydrateSyncSnapshotFromChunks } from './sessionMessageRead';
 
 export interface SnapshotClient {
     $queryRawUnsafe<T = unknown>(query: string, ...values: unknown[]): Promise<T>;
@@ -58,6 +59,7 @@ export function planSnapshot(head: number, afterSeq: number | null, gapThreshold
 export type SnapshotRow = {
     idx: number;
     head: number;
+    compactedUpToSeq?: number | null;
     id: string | null;
     seq: number | null;
     content: unknown;
@@ -73,7 +75,7 @@ export type SnapshotRow = {
  * yields no row at all → `null` (not_found).
  */
 const LATEST_BATCH_SQL = `
-SELECT r.idx::int AS idx, s."seq" AS head, m."id", m."seq", m."content", m."localId", m."createdAt", m."updatedAt"
+SELECT r.idx::int AS idx, s."seq" AS head, s."compactedUpToSeq" AS "compactedUpToSeq", m."id", m."seq", m."content", m."localId", m."createdAt", m."updatedAt"
 FROM unnest($1::text[], $2::int[]) WITH ORDINALITY AS r(sid, lim, idx)
 JOIN "Session" s ON s."id" = r.sid
 LEFT JOIN LATERAL (
@@ -84,7 +86,7 @@ LEFT JOIN LATERAL (
 ) m ON true`;
 
 const INCREMENT_BATCH_SQL = `
-SELECT r.idx::int AS idx, s."seq" AS head, m."id", m."seq", m."content", m."localId", m."createdAt", m."updatedAt"
+SELECT r.idx::int AS idx, s."seq" AS head, s."compactedUpToSeq" AS "compactedUpToSeq", m."id", m."seq", m."content", m."localId", m."createdAt", m."updatedAt"
 FROM unnest($1::text[], $2::int[], $3::int[]) WITH ORDINALITY AS r(sid, after_seq, lim, idx)
 JOIN "Session" s ON s."id" = r.sid
 LEFT JOIN LATERAL (
@@ -158,7 +160,31 @@ export async function readLatestPages(client: SnapshotClient, reads: LatestRead[
         reads.map((read) => read.sessionId),
         reads.map((read) => read.limit),
     );
-    return splitSnapshotRows(rows, reads, 'latest');
+    const compactedByIndex = new Map<number, number>();
+    for (const row of rows) {
+        const index = Number(row.idx) - 1;
+        if (index >= 0 && index < reads.length && row.compactedUpToSeq) {
+            compactedByIndex.set(index, Number(row.compactedUpToSeq));
+        }
+    }
+    const snapshots = splitSnapshotRows(rows, reads, 'latest');
+    // B-1032: fast path touches no chunks when hot tail already satisfies `limit` or nothing is compacted.
+    return Promise.all(snapshots.map(async (snapshot, index) => {
+        if (!snapshot) return null;
+        const compactedUpToSeq = compactedByIndex.get(index) ?? 0;
+        if (compactedUpToSeq <= 0) return snapshot;
+        const target = Math.min(reads[index].limit, snapshot.head);
+        if (snapshot.messages.length >= target) return snapshot;
+        const hydrated = await hydrateSyncSnapshotFromChunks({
+            sessionId: reads[index].sessionId,
+            head: snapshot.head,
+            compactedUpToSeq,
+            kind: 'latest',
+            limit: reads[index].limit,
+            hotMessages: snapshot.messages,
+        });
+        return { head: snapshot.head, messages: hydrated.messages, hasMore: hydrated.hasMore };
+    }));
 }
 
 /** Every increment of one hello in ONE statement (§4.2, §4.4). */
@@ -170,7 +196,29 @@ export async function readIncrements(client: SnapshotClient, reads: IncrementRea
         reads.map((read) => read.afterSeq),
         reads.map((read) => read.limit + 1),
     );
-    return splitSnapshotRows(rows, reads, 'increment');
+    const compactedByIndex = new Map<number, number>();
+    for (const row of rows) {
+        const index = Number(row.idx) - 1;
+        if (index >= 0 && index < reads.length && row.compactedUpToSeq) {
+            compactedByIndex.set(index, Number(row.compactedUpToSeq));
+        }
+    }
+    const snapshots = splitSnapshotRows(rows, reads, 'increment');
+    return Promise.all(snapshots.map(async (snapshot, index) => {
+        if (!snapshot) return null;
+        const compactedUpToSeq = compactedByIndex.get(index) ?? 0;
+        if (compactedUpToSeq <= 0 || reads[index].afterSeq >= compactedUpToSeq) return snapshot;
+        const hydrated = await hydrateSyncSnapshotFromChunks({
+            sessionId: reads[index].sessionId,
+            head: snapshot.head,
+            compactedUpToSeq,
+            kind: 'increment',
+            limit: reads[index].limit,
+            afterSeq: reads[index].afterSeq,
+            hotMessages: snapshot.messages,
+        });
+        return { head: snapshot.head, messages: hydrated.messages, hasMore: hydrated.hasMore };
+    }));
 }
 
 /** One session through the batch statements (N = 1). `null` = the session row is gone. */
