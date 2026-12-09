@@ -60,13 +60,17 @@ describe('B-1032 SessionMessage chunk compaction (pglite)', () => {
         count: number;
         archivedAt?: Date | null;
         updatedAt?: Date;
+        accountId?: string;
+        secret?: Uint8Array;
     }) {
+        const targetOwnerId = opts.accountId ?? ownerId;
+        const targetSecret = opts.secret ?? ownerSecret;
         const dek = new Uint8Array(randomBytes(32));
-        const keys = crypto.contentKeyPairFromSecret(ownerSecret);
+        const keys = crypto.contentKeyPairFromSecret(targetSecret);
         const metadataPlain = { path: '/tmp/work', host: 'box', machineId: 'm1', flavor: 'claude', summary: { text: 'Test', updatedAt: 1 } };
         const session = await db.session.create({
             data: {
-                accountId: ownerId,
+                accountId: targetOwnerId,
                 tag: randomBytes(8).toString('hex'),
                 metadata: Buffer.from(crypto.encryptWithDataKey(metadataPlain, dek)).toString('base64'),
                 dataEncryptionKey: Buffer.from(crypto.wrapDataEncryptionKey(dek, keys.publicKey)),
@@ -294,6 +298,7 @@ describe('B-1032 SessionMessage chunk compaction (pglite)', () => {
             dryRun: false,
             sessionId,
             throttleMs: 0,
+            perAccountThrottleMs: 0,
             policy: { chunkSize: 100, activeHotTail: 500, archivedMinAgeMs: 24 * 3600_000 },
         });
         expect(pass.sessionsCompacted).toBe(1);
@@ -322,5 +327,48 @@ describe('B-1032 SessionMessage chunk compaction (pglite)', () => {
         const acct = await db.account.findUniqueOrThrow({ where: { id: ownerId }, select: { messageCount: true, messageBytes: true } });
         expect(Number(acct.messageCount)).toBe(0);
         expect(Number(acct.messageBytes)).toBe(0);
+    }, 60_000);
+
+    it('round-robins chunks across accounts and skips already-compacted high-seq sessions', async () => {
+        const twoDaysAgo = new Date(Date.now() - 48 * 3600_000);
+        const other = await createAccount('bob@example.com', 'bob');
+
+        // Seed one high-seq session that is already fully compacted, plus two uncompacted sessions on different accounts.
+        const alreadyDone = await createSessionWithMessages({ count: 90, archivedAt: twoDaysAgo, updatedAt: twoDaysAgo });
+        await compactor.compactSession(alreadyDone.sessionId, {
+            throttleMs: 0,
+            policy: { chunkSize: 30, activeHotTail: 500, archivedMinAgeMs: 24 * 3600_000 },
+        });
+
+        const sA = await createSessionWithMessages({ count: 60, archivedAt: twoDaysAgo, updatedAt: twoDaysAgo });
+        const sB = await createSessionWithMessages({
+            count: 60,
+            archivedAt: twoDaysAgo,
+            updatedAt: twoDaysAgo,
+            accountId: other.id,
+            secret: other.secret,
+        });
+
+        const chunkOrder: string[] = [];
+        const pass = await compactor.runCompactionPass({
+            dryRun: false,
+            limitSessions: 2,
+            limitChunks: 4,
+            throttleMs: 0,
+            perAccountThrottleMs: 0,
+            policy: { chunkSize: 30, activeHotTail: 500, archivedMinAgeMs: 24 * 3600_000 },
+            onChunk: (chunk) => {
+                chunkOrder.push(chunk.sessionId);
+            },
+        });
+
+        expect(pass.chunksCreated).toBe(4);
+        expect(pass.sessionsCompacted).toBe(2);
+        // Round-robin must alternate between the two accounts rather than draining one first.
+        expect(chunkOrder).toHaveLength(4);
+        expect(chunkOrder[0]).not.toBe(chunkOrder[1]);
+        expect(chunkOrder[1]).not.toBe(chunkOrder[2]);
+        expect(chunkOrder[2]).not.toBe(chunkOrder[3]);
+        expect(new Set(chunkOrder)).toEqual(new Set([sA.sessionId, sB.sessionId]));
     }, 60_000);
 });

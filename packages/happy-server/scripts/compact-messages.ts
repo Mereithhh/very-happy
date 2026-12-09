@@ -16,6 +16,7 @@ import { closeDatabase, db } from '@/storage/db';
 import {
     DEFAULT_ACTIVE_HOT_TAIL,
     DEFAULT_CHUNK_SIZE,
+    DEFAULT_PER_ACCOUNT_THROTTLE_MS,
     DEFAULT_THROTTLE_MS,
     runCompactionPass,
     uncompactSession,
@@ -30,6 +31,7 @@ function parseArgs(argv: string[]) {
         limitSessions: 100,
         limitChunks: 500,
         throttleMs: DEFAULT_THROTTLE_MS,
+        perAccountThrottleMs: DEFAULT_PER_ACCOUNT_THROTTLE_MS,
         chunkSize: DEFAULT_CHUNK_SIZE,
         activeHotTail: DEFAULT_ACTIVE_HOT_TAIL,
         archivedMinAgeHours: 24,
@@ -51,6 +53,7 @@ function parseArgs(argv: string[]) {
             case '--limit-sessions': args.limitSessions = Number.parseInt(next(), 10); break;
             case '--limit-chunks': args.limitChunks = Number.parseInt(next(), 10); break;
             case '--throttle-ms': args.throttleMs = Number.parseInt(next(), 10); break;
+            case '--per-account-throttle-ms': args.perAccountThrottleMs = Number.parseInt(next(), 10); break;
             case '--chunk-size': args.chunkSize = Number.parseInt(next(), 10); break;
             case '--active-hot-tail': args.activeHotTail = Number.parseInt(next(), 10); break;
             case '--archived-min-age-hours': args.archivedMinAgeHours = Number.parseFloat(next()); break;
@@ -63,6 +66,7 @@ function parseArgs(argv: string[]) {
                     '  --limit-sessions <N> (default 100)',
                     '  --limit-chunks <N> (default 500)',
                     '  --throttle-ms <N> (default 50)',
+                    '  --per-account-throttle-ms <N> (default 800)',
                     '  --chunk-size <N> (default 100)',
                     '  --active-hot-tail <N> (default 500)',
                     '  --archived-min-age-hours <H> (default 24)',
@@ -110,6 +114,7 @@ async function main() {
             limitSessions: args.limitSessions,
             limitChunks: args.limitChunks,
             throttleMs: args.throttleMs,
+            perAccountThrottleMs: args.perAccountThrottleMs,
             policy: {
                 chunkSize: args.chunkSize,
                 activeHotTail: args.activeHotTail,
