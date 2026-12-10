@@ -3951,6 +3951,10 @@ export const zhHans: TranslationStructure = {
                 title: '下拉重连',
                 summary: '从会话列表顶部或会话页头下拉即可重连并补同步，无需刷新页面。',
             },
+            dec10: {
+                title: 'Pi 原生 RPC 改为等待 agent_settled 再结算轮次',
+                summary: 'CLI 0.2.251 在收到 Pi `agent_settled` 并经 `get_state` 确认空闲后才结算轮次与派发普通队列消息，避免 60 秒静默超时或扩展续跑（如 `agent_before_settle`）提前报完成与撞忙；原生 Pi RPC 需 Pi >= 0.80.4。',
+            },
             dec09: {
                 title: 'ACP 与 Pi 会话补齐轮次耗时 durationMs 上报',
                 summary: 'CLI 0.2.250 为 Pi 及其他 ACP 会话的正常轮次记录单调时钟耗时，在完成、失败、取消的 `turn-end` 事件中上报非负整数 `durationMs`（含工具执行与权限等待，不含轮间空闲）；无可靠起点的合成异步轮次保持留空。',
