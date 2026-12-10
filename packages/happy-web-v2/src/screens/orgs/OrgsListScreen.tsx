@@ -3,13 +3,19 @@ import { useNavigate } from 'react-router-dom';
 import { Bot, Building2, Copy, MessageSquare, Plus, Users } from 'lucide-react';
 import type { OrgSummaryView } from '@slopus/happy-wire';
 import { BackButton } from '@/app/BackButton';
-import { apiOrgs, OrgApiError } from '@/sync/apiOrgs';
+import { useTranslation } from '@/i18n/useTranslation';
+import { apiOrgs, OrgApiError, setOrgUnreadTotal } from '@/sync/apiOrgs';
 import { Button, EmptyState, Input, Spinner, toast } from '@/ui';
+import { orgCopy } from './orgCopy';
 import './orgs.css';
 
 export function OrgsListScreen() {
     const navigate = useNavigate();
+    const { lang } = useTranslation();
+    const c = orgCopy(lang);
+
     const [orgs, setOrgs] = useState<OrgSummaryView[]>([]);
+    const [canCreate, setCanCreate] = useState(false);
     const [loading, setLoading] = useState(true);
     const [unsupported, setUnsupported] = useState(false);
 
@@ -25,17 +31,19 @@ export function OrgsListScreen() {
         try {
             const res = await apiOrgs.listOrgs();
             setOrgs(res.orgs);
+            setCanCreate(res.canCreateOrg === true);
+            if (typeof res.unreadTotal === 'number') setOrgUnreadTotal(res.unreadTotal);
             setUnsupported(false);
         } catch (err) {
             if (err instanceof OrgApiError && err.status === 404) {
                 setUnsupported(true);
             } else {
-                toast.error('加载组织列表失败');
+                toast.error(c.zh ? '加载组织列表失败' : 'Failed to load organizations');
             }
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [c.zh]);
 
     useEffect(() => {
         void load();
@@ -53,7 +61,7 @@ export function OrgsListScreen() {
                 description: description.trim() || undefined,
                 domains,
             });
-            toast.success(`已创建组织 ${org.name}`);
+            toast.success(c.zh ? `已创建组织 ${org.name}` : `Created ${org.name}`);
             setShowCreate(false);
             setName('');
             setSlug('');
@@ -61,7 +69,13 @@ export function OrgsListScreen() {
             setDescription('');
             navigate(`/org/${encodeURIComponent(org.slug)}`);
         } catch (err) {
-            toast.error(err instanceof OrgApiError ? `创建失败：${err.code}` : '创建组织失败');
+            if (err instanceof OrgApiError && err.code === 'public_email_domain_not_allowed') {
+                toast.error(c.zh ? '不能将公共邮箱域名（如 gmail.com）设为企业域名' : 'Public email domains cannot be registered as org domains');
+            } else if (err instanceof OrgApiError && err.code === 'org_creation_admin_only') {
+                toast.error(c.zh ? '当前仅实例管理员可创建组织' : 'Only instance admins can create organizations');
+            } else {
+                toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '创建组织失败' : 'Failed to create organization'));
+            }
         } finally {
             setCreating(false);
         }
@@ -70,7 +84,7 @@ export function OrgsListScreen() {
     const copyJoinLink = (orgSlug: string) => {
         const url = `${window.location.origin}/join/${orgSlug}`;
         void navigator.clipboard?.writeText(url);
-        toast.success(`已复制加入链接：${url}`);
+        toast.success(c.copiedJoinLink(url));
     };
 
     return (
@@ -80,23 +94,23 @@ export function OrgsListScreen() {
                     <div className="org-header-left">
                         <BackButton />
                         <div>
-                            <h1 className="org-title">组织协作</h1>
-                            <div className="org-subtitle">组织成员通讯录、共享上下文、命名 Agent 与人 × Agent 混合群聊</div>
+                            <h1 className="org-title">{c.orgsTitle}</h1>
+                            <div className="org-subtitle">{c.orgsSubtitle}</div>
                         </div>
                     </div>
-                    {!unsupported && (
+                    {!unsupported && canCreate && (
                         <Button size="sm" onClick={() => setShowCreate(v => !v)}>
-                            <Plus size={14} /> 创建组织
+                            <Plus size={14} /> {c.createOrg}
                         </Button>
                     )}
                 </div>
 
-                {showCreate && (
+                {showCreate && canCreate && (
                     <div className="org-card">
-                        <div className="org-field-label">创建新组织</div>
+                        <div className="org-field-label">{c.createOrgHeading}</div>
                         <div className="org-form-grid">
                             <div className="org-field">
-                                <label className="org-field-label">组织名称</label>
+                                <label className="org-field-label">{c.orgNameLabel}</label>
                                 <Input
                                     placeholder="Acme"
                                     value={name}
@@ -108,73 +122,68 @@ export function OrgsListScreen() {
                                 />
                             </div>
                             <div className="org-field">
-                                <label className="org-field-label">组织标识（加入链接 /join/slug）</label>
+                                <label className="org-field-label">{c.orgSlugLabel}</label>
                                 <Input placeholder="acme" value={slug} onChange={(e) => setSlug(e.target.value)} />
                             </div>
                             <div className="org-field">
-                                <label className="org-field-label">企业邮箱域名（可选，逗号分隔）</label>
-                                <Input placeholder="acme.com" value={domain} onChange={(e) => setDomain(e.target.value)} />
+                                <label className="org-field-label">{c.orgDomainsLabel}</label>
+                                <Input placeholder="acme.example" value={domain} onChange={(e) => setDomain(e.target.value)} />
                             </div>
                             <div className="org-field">
-                                <label className="org-field-label">简介（可选）</label>
-                                <Input placeholder="Acme 工程与研发团队" value={description} onChange={(e) => setDescription(e.target.value)} />
+                                <label className="org-field-label">{c.orgDescLabel}</label>
+                                <Input placeholder={c.zh ? '工程与研发团队' : 'Engineering & R&D'} value={description} onChange={(e) => setDescription(e.target.value)} />
                             </div>
                         </div>
                         <div className="org-actions">
                             <Button onClick={handleCreate} disabled={creating || !name.trim() || !slug.trim()}>
-                                {creating ? '创建中…' : '确认创建'}
+                                {creating ? c.creating : c.confirmCreate}
                             </Button>
-                            <Button variant="ghost" onClick={() => setShowCreate(false)}>取消</Button>
+                            <Button variant="ghost" onClick={() => setShowCreate(false)}>{c.cancel}</Button>
                         </div>
                     </div>
                 )}
 
                 {loading ? (
-                    <div style={{ padding: 48, display: 'flex', justifyContent: 'center' }}><Spinner /></div>
+                    <div className="org-center-spinner"><Spinner /></div>
                 ) : unsupported ? (
-                    <EmptyState
-                        icon={<Building2 size={28} />}
-                        title="当前服务端尚未启用组织协作"
-                        description="升级 Very Happy Server 后即可使用组织认领、全局上下文与混合协作群。"
-                    />
+                    <EmptyState icon={<Building2 size={28} />} title={c.unsupportedTitle} description={c.unsupportedDesc} />
                 ) : orgs.length === 0 ? (
-                    <EmptyState
-                        icon={<Building2 size={28} />}
-                        title="还没有加入任何组织"
-                        description="创建一个组织，或打开同事分享的 /join/<slug> 链接原地认领加入。"
-                    />
+                    <EmptyState icon={<Building2 size={28} />} title={c.noOrgsTitle} description={c.noOrgsDesc} />
                 ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div className="org-stack">
                         {orgs.map((org) => (
                             <div key={org.id} className="org-card">
                                 <div className="org-header">
                                     <button
                                         type="button"
                                         className="org-card-row org-card-row--clickable"
-                                        style={{ flex: 1, background: 'transparent', padding: 0 }}
+                                        style={{ flex: '1 1 240px', minWidth: 0, background: 'transparent', padding: 0 }}
                                         onClick={() => navigate(`/org/${encodeURIComponent(org.slug)}`)}
                                     >
                                         <div>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                            <div className="org-row-title">
                                                 <Building2 size={18} />
                                                 <span style={{ fontSize: 16, fontWeight: 600 }}>{org.name}</span>
                                                 <span className="org-badge">@{org.slug}</span>
                                                 <span className="org-badge">{org.role}</span>
+                                                {(org.unreadCount ?? 0) > 0 && (
+                                                    <span className="org-badge org-badge--danger">{c.unreadBadge(org.unreadCount!)}</span>
+                                                )}
                                             </div>
                                             {org.description && <div className="org-subtitle">{org.description}</div>}
                                             <div className="org-actions" style={{ marginTop: 8 }}>
-                                                <span className="org-muted"><Users size={12} /> {org.memberCount} 成员</span>
-                                                <span className="org-muted"><Bot size={12} /> {org.agentCount} Agent</span>
-                                                <span className="org-muted"><MessageSquare size={12} /> {org.roomCount} 群聊</span>
+                                                <span className="org-muted"><Users size={12} /> {c.membersCount(org.memberCount)}</span>
+                                                <span className="org-muted"><Bot size={12} /> {c.agentsCount(org.agentCount)}</span>
+                                                <span className="org-muted"><MessageSquare size={12} /> {c.roomsCount(org.roomCount)}</span>
                                             </div>
                                         </div>
                                     </button>
                                     <div className="org-actions">
                                         <Button variant="secondary" size="sm" onClick={() => copyJoinLink(org.slug)}>
-                                            <Copy size={13} /> 复制加入链接
+                                            <Copy size={13} /> {c.copyJoinLink}
                                         </Button>
                                         <Button size="sm" onClick={() => navigate(`/org/${encodeURIComponent(org.slug)}`)}>
-                                            进入
+                                            {c.enter}
                                         </Button>
                                     </div>
                                 </div>

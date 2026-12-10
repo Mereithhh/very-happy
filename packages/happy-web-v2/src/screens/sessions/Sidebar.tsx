@@ -105,7 +105,7 @@ import { SidebarOrderHint } from './SidebarOrderHint';
 import { DeferredMajorUpdateEntry } from '@/app/DeferredMajorUpdateEntry';
 import { ChangelogHintSlot } from '@/app/ChangelogHintSlot';
 import { sidebarNavEntries, orderCreateMenu, sidebarTopModel, NEW_TEAM_PATH, type SidebarNavKey } from './sidebarNavEntries';
-import { apiOrgs } from '@/sync/apiOrgs';
+import { apiOrgs, getOrgUnreadTotal, setOrgUnreadTotal, subscribeOrgUnreadTotal } from '@/sync/apiOrgs';
 import { NEW_PROJECT_EVENT } from './sidebarEvents';
 import { SidebarActionRows, SidebarChipRow, SidebarFooter } from './SidebarTop';
 import {
@@ -260,9 +260,15 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
   useEffect(() => { void ensureAgentArtifactsSupport().catch(() => { /* stays hidden */ }); }, []);
   // B-1034: 组织 shows only once `/v1/orgs` answered (an old server 404s → no entry).
   const [orgsVisible, setOrgsVisible] = useState(false);
+  const [orgAttention, setOrgAttention] = useState(() => getOrgUnreadTotal());
+  useEffect(() => subscribeOrgUnreadTotal(() => setOrgAttention(getOrgUnreadTotal())), []);
   useEffect(() => {
     let alive = true;
-    void apiOrgs.listOrgs().then(() => { if (alive) setOrgsVisible(true); }).catch(() => { /* stays hidden on old server */ });
+    void apiOrgs.listOrgs().then((res) => {
+      if (!alive) return;
+      setOrgsVisible(true);
+      if (typeof res.unreadTotal === 'number') setOrgUnreadTotal(res.unreadTotal);
+    }).catch(() => { /* stays hidden on old server */ });
     return () => { alive = false; };
   }, []);
   const automationAttentionRuns = useAutomations((s) => s.attention);
@@ -1560,7 +1566,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
     projectCount: projectsSnap.status === 'ready' ? projectsSnap.projects.length : null,
     teamCount: isTeamNavigationLoaded(teams) ? teams.length : null,
   });
-  const navEntries = sidebarNavEntries({ projectsVisible: projectsSnap.status === 'ready', projectAttention: projectBadgeTotal, teamsVisible: happyBotEntryVisible, automationsVisible: automationsEnabled, automationAttention, incomingPeople, issuesVisible: issuesEnabled, issueAttention, artifactsVisible, orgsVisible });
+  const navEntries = sidebarNavEntries({ projectsVisible: projectsSnap.status === 'ready', projectAttention: projectBadgeTotal, teamsVisible: happyBotEntryVisible, automationsVisible: automationsEnabled, automationAttention, incomingPeople, issuesVisible: issuesEnabled, issueAttention, artifactsVisible, orgsVisible, orgAttention });
   const navName: Record<SidebarNavKey, string> = {
     issues: issuesCopy.title,
     board: issuesCopy.sidebarRunning,

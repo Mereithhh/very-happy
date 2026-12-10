@@ -26,6 +26,21 @@ import { TokenStorage } from '@/auth/tokenStorage';
 import { getServerUrl } from './serverConfig';
 import { getHappyClientId } from './apiSocket';
 
+export {
+    bumpOrgUnreadTotal,
+    dispatchOrgRoomRealtimeEvent,
+    extractActiveMentionQuery,
+    getActiveOrgRoomId,
+    getOrgUnreadTotal,
+    insertMentionHandle,
+    reduceOrgRoomEvent,
+    setActiveOrgRoomId,
+    setOrgUnreadTotal,
+    subscribeOrgRoomEvents,
+    subscribeOrgUnreadTotal,
+    type OrgRoomRealtimeEvent,
+} from './orgRoomHelpers';
+
 export class OrgApiError extends Error {
     constructor(
         public readonly status: number,
@@ -35,15 +50,6 @@ export class OrgApiError extends Error {
         super(code);
     }
 }
-
-export {
-    dispatchOrgRoomRealtimeEvent,
-    extractActiveMentionQuery,
-    insertMentionHandle,
-    reduceOrgRoomEvent,
-    subscribeOrgRoomEvents,
-    type OrgRoomRealtimeEvent,
-} from './orgRoomHelpers';
 
 async function authHeaders(hasBody: boolean): Promise<Record<string, string>> {
     const creds = await TokenStorage.getCredentials();
@@ -73,8 +79,14 @@ async function req<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | '
 
 const enc = (s: string) => encodeURIComponent(s);
 
+function contextDocPath(scope: 'personal' | 'org', scopeId: string, slug: string): string {
+    return scope === 'personal'
+        ? `/v1/context/personal/${enc(slug)}`
+        : `/v1/context/orgs/${enc(scopeId)}/${enc(slug)}`;
+}
+
 export const apiOrgs = {
-    listOrgs: () => req<{ orgs: OrgSummaryView[] }>('/v1/orgs'),
+    listOrgs: () => req<{ orgs: OrgSummaryView[]; canCreateOrg?: boolean; unreadTotal?: number }>('/v1/orgs'),
     createOrg: (input: OrgCreate) => req<{ org: OrgSummaryView }>('/v1/orgs', 'POST', input),
     getOrg: (slugOrId: string) => req<{ org: OrgSummaryView }>(`/v1/orgs/${enc(slugOrId)}`),
 
@@ -104,7 +116,7 @@ export const apiOrgs = {
     addServiceMember: (orgId: string, input: OrgServiceMemberAdd) =>
         req<{ member: OrgMemberView }>(`/v1/orgs/${enc(orgId)}/members/service`, 'POST', input),
     backfillDomains: (orgId: string) =>
-        req<{ added: number; skipped: number }>(`/v1/orgs/${enc(orgId)}/domains/backfill`, 'POST', {}),
+        req<{ added: number; skipped: number }>(`/v1/orgs/${enc(orgId)}/members/backfill-domain`, 'POST', {}),
 
     listInvites: (orgId: string) => req<{ invites: OrgInviteView[] }>(`/v1/orgs/${enc(orgId)}/invites`),
     createInvite: (orgId: string, input: OrgInviteCreate) =>
@@ -112,11 +124,14 @@ export const apiOrgs = {
     revokeInvite: (orgId: string, inviteId: string) =>
         req<{ ok: true }>(`/v1/orgs/${enc(orgId)}/invites/${enc(inviteId)}`, 'DELETE'),
 
-    listSharedSessions: (orgId: string) => req<{ shares: OrgSessionShareView[] }>(`/v1/orgs/${enc(orgId)}/shares/sessions`),
+    listSharedSessions: async (orgId: string): Promise<{ shares: OrgSessionShareView[] }> => {
+        const res = await req<{ sessions: OrgSessionShareView[] }>(`/v1/orgs/${enc(orgId)}/sessions`);
+        return { shares: res.sessions ?? [] };
+    },
     shareSessionWithOrg: (orgId: string, sessionId: string, role: 'viewer' | 'driver' = 'viewer') =>
-        req<{ share: OrgSessionShareView }>(`/v1/orgs/${enc(orgId)}/shares/sessions`, 'POST', { sessionId, role }),
+        req<{ share: OrgSessionShareView }>(`/v1/orgs/${enc(orgId)}/sessions`, 'POST', { sessionId, role }),
     revokeOrgSessionShare: (orgId: string, sessionId: string) =>
-        req<{ ok: true }>(`/v1/orgs/${enc(orgId)}/shares/sessions/${enc(sessionId)}`, 'DELETE'),
+        req<{ ok: true }>(`/v1/orgs/${enc(orgId)}/sessions/${enc(sessionId)}`, 'DELETE'),
     listOrgProjects: (orgId: string) =>
         req<{ projects: Array<{ id: string; name: string; goal: string | null; ownerAccountId: string; updatedAt: number; createdAt: number }> }>(`/v1/orgs/${enc(orgId)}/projects`),
 
@@ -133,6 +148,8 @@ export const apiOrgs = {
         req<{ room: OrgRoomSummaryView }>(`/v1/orgs/${enc(orgId)}/rooms`, 'POST', input),
     getRoom: (roomId: string, limit = 80) =>
         req<OrgRoomDetailView>(`/v1/orgs/rooms/${enc(roomId)}?limit=${limit}`),
+    markRoomRead: (roomId: string, seq?: number) =>
+        req<{ ok: true; lastReadSeq: number }>(`/v1/orgs/rooms/${enc(roomId)}/read`, 'POST', seq !== undefined ? { seq } : {}),
     postRoomMessage: (roomId: string, body: string, replyToMessageId?: string) =>
         req<{ message: OrgRoomMessageView; dispatches: OrgRoomDispatchView[] }>(`/v1/orgs/rooms/${enc(roomId)}/messages`, 'POST', {
             body,
@@ -143,19 +160,19 @@ export const apiOrgs = {
     removeRoomParticipant: (roomId: string, participantId: string) =>
         req<{ ok: true }>(`/v1/orgs/rooms/${enc(roomId)}/participants/${enc(participantId)}`, 'DELETE'),
 
-    // Global Context Stack
+    // Global Context Stack (aligned 1:1 with contextRoutes.ts)
     getEffectiveContext: () => req<EffectiveContextResponse>('/v1/context/effective'),
-    listContextDocs: () => req<{ docs: ContextDocSummaryView[] }>('/v1/context/docs'),
+    listContextDocs: () => req<{ docs: ContextDocSummaryView[] }>('/v1/context'),
     getContextDoc: (scope: 'personal' | 'org', scopeId: string, slug: string) =>
-        req<{ doc: ContextDocView }>(`/v1/context/docs/${enc(scope)}/${enc(scopeId)}/${enc(slug)}`),
+        req<{ doc: ContextDocView }>(contextDocPath(scope, scopeId, slug)),
     putContextDoc: (
         scope: 'personal' | 'org',
         scopeId: string,
         slug: string,
         input: { title?: string; content: string; expectedVersion?: number; summary?: string },
-    ) => req<{ doc: ContextDocView }>(`/v1/context/docs/${enc(scope)}/${enc(scopeId)}/${enc(slug)}`, 'PUT', input),
+    ) => req<{ doc: ContextDocView }>(contextDocPath(scope, scopeId, slug), 'PUT', input),
     listContextRevisions: (scope: 'personal' | 'org', scopeId: string, slug: string) =>
-        req<{ revisions: ContextDocRevisionView[] }>(`/v1/context/docs/${enc(scope)}/${enc(scopeId)}/${enc(slug)}/revisions`),
+        req<{ revisions: ContextDocRevisionView[] }>(`${contextDocPath(scope, scopeId, slug)}/revisions`),
     deleteContextDoc: (scope: 'personal' | 'org', scopeId: string, slug: string) =>
-        req<{ ok: true }>(`/v1/context/docs/${enc(scope)}/${enc(scopeId)}/${enc(slug)}`, 'DELETE'),
+        req<{ ok: true }>(contextDocPath(scope, scopeId, slug), 'DELETE'),
 };

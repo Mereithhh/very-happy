@@ -23,7 +23,8 @@ import { Encryption } from '@/sync/encryption/encryption';
 import { handleClipboardPush } from '@/sync/clipboardPush';
 import { handleFilePreviewPush } from '@/sync/filePreviewPush';
 import { handleSessionStream } from '@/sync/liveStreamStore';
-import { dispatchOrgRoomRealtimeEvent, type OrgRoomRealtimeEvent } from './apiOrgs';
+import { appendLocalEntries } from '@/sync/localNotificationStore';
+import { bumpOrgUnreadTotal, dispatchOrgRoomRealtimeEvent, getActiveOrgRoomId, type OrgRoomRealtimeEvent } from './orgRoomHelpers';
 import { decodeBase64, encodeBase64 } from '@/encryption/base64';
 import { storage, isSessionDeleted } from './storage';
 import { markSendConfirmed } from './sendConfirmations';
@@ -4367,7 +4368,40 @@ class Sync {
 
     private handleEphemeralUpdate = (update: unknown) => {
         if (update && typeof update === 'object' && (update as { type?: unknown }).type === 'org-room-event') {
-            dispatchOrgRoomRealtimeEvent(update as OrgRoomRealtimeEvent);
+            const evt = update as OrgRoomRealtimeEvent;
+            dispatchOrgRoomRealtimeEvent(evt);
+            if (evt.kind === 'message' && evt.payload && typeof evt.payload === 'object' && evt.roomId !== getActiveOrgRoomId()) {
+                const msg = evt.payload as {
+                    id?: string;
+                    senderKind?: string;
+                    senderAccountId?: string | null;
+                    senderName?: string;
+                    senderHandle?: string | null;
+                    body?: string;
+                    createdAt?: number;
+                };
+                const myId = storage.getState().profile?.id ?? null;
+                const isSelfHuman = msg.senderKind === 'human' && myId && msg.senderAccountId === myId;
+                if (!isSelfHuman && msg.senderKind !== 'system' && typeof msg.body === 'string') {
+                    bumpOrgUnreadTotal(1);
+                    notifyUnreadMessage();
+                    const sender = msg.senderKind === 'agent'
+                        ? `@${msg.senderHandle ?? 'agent'}`
+                        : (msg.senderName ?? 'Member');
+                    const roomLabel = evt.roomName ? `#${evt.roomName}` : 'Org Room';
+                    const orgPath = encodeURIComponent(evt.orgSlug ?? evt.orgId);
+                    const preview = msg.body.replace(/\s+/g, ' ').trim().slice(0, 100);
+                    appendLocalEntries([{
+                        id: `org-room-${msg.id ?? Date.now()}`,
+                        key: `org-room:${evt.roomId}`,
+                        kind: 'needsInput',
+                        href: `/org/${orgPath}/rooms/${encodeURIComponent(evt.roomId)}`,
+                        title: preview ? `${roomLabel} · ${sender}: ${preview}` : `${roomLabel} · ${sender}`,
+                        createdAt: typeof msg.createdAt === 'number' ? msg.createdAt : Date.now(),
+                        read: false,
+                    }]);
+                }
+            }
             return;
         }
         const validatedUpdate = ApiEphemeralUpdateSchema.safeParse(update);

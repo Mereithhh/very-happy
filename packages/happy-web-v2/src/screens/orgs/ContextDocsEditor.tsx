@@ -3,6 +3,8 @@ import { BookOpen, History, Plus, Save, Trash2 } from 'lucide-react';
 import type { ContextDocRevisionView, ContextDocSummaryView, ContextDocView } from '@slopus/happy-wire';
 import { apiOrgs, OrgApiError } from '@/sync/apiOrgs';
 import { Button, Input, Spinner, toast } from '@/ui';
+import { useTranslation } from '@/i18n/useTranslation';
+import { orgCopy } from './orgCopy';
 import './orgs.css';
 
 interface ContextDocsEditorProps {
@@ -14,6 +16,8 @@ interface ContextDocsEditorProps {
 }
 
 export function ContextDocsEditor({ scope, scopeId, canEdit, heading, description }: ContextDocsEditorProps) {
+    const { lang } = useTranslation();
+    const copy = orgCopy(lang);
     const [docs, setDocs] = useState<ContextDocSummaryView[]>([]);
     const [selectedSlug, setSelectedSlug] = useState<string>('index');
     const [doc, setDoc] = useState<ContextDocView | null>(null);
@@ -49,12 +53,12 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
                 setTitle(scope === 'personal' ? 'Personal Global Context' : 'Organization Context');
                 setContent('');
             } else {
-                toast.error(err instanceof Error ? err.message : '加载文档失败');
+                toast.error(err instanceof Error ? err.message : copy.ctxLoadFailed);
             }
         } finally {
             setLoading(false);
         }
-    }, [scope, scopeId]);
+    }, [scope, scopeId, copy.ctxLoadFailed]);
 
     useEffect(() => {
         void loadList().catch(() => {});
@@ -74,12 +78,12 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
             setDoc(res.doc);
             setSummary('');
             await loadList();
-            toast.success(`已保存 v${res.doc.version}`);
+            toast.success(copy.ctxSaved(res.doc.version));
         } catch (err) {
             if (err instanceof OrgApiError && err.code === 'context_version_conflict') {
-                toast.error('文档已被他人更新，请刷新后重试');
+                toast.error(copy.ctxConflict);
             } else {
-                toast.error(err instanceof Error ? err.message : '保存失败');
+                toast.error(err instanceof Error ? err.message : copy.ctxSaveFailed);
             }
         } finally {
             setSaving(false);
@@ -89,7 +93,7 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
     const handleCreateSubdoc = async () => {
         const slug = newSlug.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-');
         if (!slug || slug === 'index') {
-            toast.error('请输入有效的子文档 slug（小写字母/数字/连字符）');
+            toast.error(copy.ctxInvalidSlug);
             return;
         }
         setSaving(true);
@@ -104,9 +108,9 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
             setNewTitle('');
             await loadList();
             setSelectedSlug(slug);
-            toast.success(`已创建子文档 ${slug}`);
+            toast.success(copy.ctxCreatedSubdoc(slug));
         } catch (err) {
-            toast.error(err instanceof Error ? err.message : '创建失败');
+            toast.error(err instanceof Error ? err.message : copy.ctxCreateFailed);
         } finally {
             setSaving(false);
         }
@@ -119,9 +123,9 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
             await apiOrgs.deleteContextDoc(scope, scopeId, selectedSlug);
             await loadList();
             setSelectedSlug('index');
-            toast.success('已删除子文档');
+            toast.success(copy.ctxDeletedSubdoc);
         } catch (err) {
-            toast.error(err instanceof Error ? err.message : '删除失败');
+            toast.error(err instanceof Error ? err.message : copy.ctxDeleteFailed);
         } finally {
             setSaving(false);
         }
@@ -152,7 +156,7 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
                 </div>
                 {canEdit && (
                     <Button variant="secondary" size="sm" onClick={() => setCreating(v => !v)}>
-                        <Plus size={14} /> 新建子文档
+                        <Plus size={14} /> {copy.ctxNewSubdoc}
                     </Button>
                 )}
             </div>
@@ -161,17 +165,17 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
                 <div className="org-card-row">
                     <div className="org-form-grid" style={{ flex: 1 }}>
                         <Input
-                            placeholder="slug，如 coding-style / infra"
+                            placeholder={copy.ctxSlugPlaceholder}
                             value={newSlug}
                             onChange={(e) => setNewSlug(e.target.value)}
                         />
                         <Input
-                            placeholder="标题，如 工程规范"
+                            placeholder={copy.ctxTitlePlaceholder}
                             value={newTitle}
                             onChange={(e) => setNewTitle(e.target.value)}
                         />
                     </div>
-                    <Button size="sm" onClick={handleCreateSubdoc} disabled={saving}>创建</Button>
+                    <Button size="sm" onClick={handleCreateSubdoc} disabled={saving}>{copy.ctxCreateBtn}</Button>
                 </div>
             )}
 
@@ -187,10 +191,10 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
                                 onClick={() => setSelectedSlug(slug)}
                             >
                                 <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500, fontSize: 13 }}>
-                                    <BookOpen size={13} /> {slug === 'index' ? 'index (主索引)' : slug}
+                                    <BookOpen size={13} /> {slug === 'index' ? copy.ctxIndexLabel : slug}
                                 </span>
                                 <span className="org-faint">
-                                    {meta ? `v${meta.version} · ${meta.sizeBytes}B` : '未创建'}
+                                    {meta ? `v${meta.version} · ${meta.sizeBytes}B` : copy.ctxNotCreated}
                                 </span>
                             </button>
                         );
@@ -202,20 +206,22 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
                         <div style={{ padding: 24, display: 'flex', justifyContent: 'center' }}><Spinner /></div>
                     ) : (
                         <>
-                            <div className="org-header">
-                                <Input
-                                    value={title}
-                                    onChange={(e) => setTitle(e.target.value)}
-                                    disabled={!canEdit}
-                                    placeholder="文档标题"
-                                />
+                            <div className="org-header" style={{ alignItems: 'center' }}>
+                                <div className="org-header-grow">
+                                    <Input
+                                        value={title}
+                                        onChange={(e) => setTitle(e.target.value)}
+                                        disabled={!canEdit}
+                                        placeholder={copy.ctxDocTitlePlaceholder}
+                                    />
+                                </div>
                                 <div className="org-actions">
                                     <span className="org-badge">
-                                        {doc ? `v${doc.version}` : '草稿'} · {byteCount}B
+                                        {doc ? `v${doc.version}` : copy.ctxDraft} · {byteCount}B
                                     </span>
                                     {doc && (
                                         <Button variant="ghost" size="sm" onClick={toggleRevisions}>
-                                            <History size={14} /> 历史
+                                            <History size={14} /> {copy.ctxHistoryBtn}
                                         </Button>
                                     )}
                                     {canEdit && selectedSlug !== 'index' && doc && (
@@ -232,28 +238,30 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
                                 onChange={(e) => setContent(e.target.value)}
                                 disabled={!canEdit}
                                 placeholder={selectedSlug === 'index'
-                                    ? '写下你希望在所有机器、所有 Agent（Claude / Codex / Gemini / pi / Agy）自动生效的精简规则与目录…'
-                                    : '子文档 Markdown 内容（Agent 通过 context_read 按需读取）…'}
+                                    ? copy.ctxIndexContentPlaceholder
+                                    : copy.ctxSubdocContentPlaceholder}
                             />
 
                             {canEdit && (
-                                <div className="org-header">
-                                    <Input
-                                        value={summary}
-                                        onChange={(e) => setSummary(e.target.value)}
-                                        placeholder="可选：本次修改说明"
-                                    />
+                                <div className="org-header" style={{ alignItems: 'center' }}>
+                                    <div className="org-header-grow">
+                                        <Input
+                                            value={summary}
+                                            onChange={(e) => setSummary(e.target.value)}
+                                            placeholder={copy.ctxSummaryPlaceholder}
+                                        />
+                                    </div>
                                     <Button onClick={handleSave} disabled={saving}>
-                                        <Save size={14} /> {saving ? '保存中…' : '保存'}
+                                        <Save size={14} /> {saving ? copy.saving : copy.save}
                                     </Button>
                                 </div>
                             )}
 
                             {revisions && (
                                 <div className="org-card">
-                                    <div className="org-field-label">最近版本历史（{revisions.length}）</div>
+                                    <div className="org-field-label">{copy.ctxRevHeading(revisions.length)}</div>
                                     {revisions.length === 0 ? (
-                                        <div className="org-muted">暂无历史版本</div>
+                                        <div className="org-muted">{copy.ctxRevEmpty}</div>
                                     ) : revisions.map((rev) => (
                                         <div key={rev.version} className="org-card-row">
                                             <div>
@@ -264,7 +272,7 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
                                             </div>
                                             {canEdit && (
                                                 <Button variant="ghost" size="sm" onClick={() => setContent(rev.content)}>
-                                                    载入到编辑器
+                                                    {copy.ctxLoadRev}
                                                 </Button>
                                             )}
                                         </div>

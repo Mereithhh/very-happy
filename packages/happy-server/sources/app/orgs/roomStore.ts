@@ -25,8 +25,75 @@ import { db } from '@/storage/db';
 import { inTx, type Tx } from '@/storage/inTx';
 import { displayNameOf, identitiesOf } from '@/app/social/accountDirectory';
 import { eventRouter } from '@/app/events/eventRouter';
+import { dispatchDeviceEventPush } from '@/app/push/pushDispatch';
 import { OrgError, requireOrg } from './errors';
 import { isOrgAdminRole, requireActiveOrgMember } from './orgStore';
+
+const ROOM_PUSH_THROTTLE_MS = 30_000;
+const ROOM_PUSH_THROTTLE_MAX = 2_000;
+const roomPushLastSent = new Map<string, number>();
+
+function allowRoomPush(userId: string, roomId: string, now = Date.now()): boolean {
+    const key = `${userId}:${roomId}`;
+    const last = roomPushLastSent.get(key) ?? 0;
+    if (now - last < ROOM_PUSH_THROTTLE_MS) return false;
+    if (roomPushLastSent.size >= ROOM_PUSH_THROTTLE_MAX) {
+        const oldest = roomPushLastSent.keys().next().value;
+        if (oldest !== undefined) roomPushLastSent.delete(oldest);
+    }
+    roomPushLastSent.set(key, now);
+    return true;
+}
+
+async function notifyRoomPush(opts: {
+    roomId: string;
+    roomName: string;
+    orgSlug: string;
+    excludeAccountId?: string | null;
+    senderLabel: string;
+    preview: string;
+    mentionedOwners?: Array<{ ownerAccountId: string; handle: string }>;
+}): Promise<void> {
+    try {
+        const url = `/org/${encodeURIComponent(opts.orgSlug)}/rooms/${encodeURIComponent(opts.roomId)}`;
+        const snippet = opts.preview.replace(/\s+/g, ' ').trim().slice(0, 140);
+        const notified = new Set<string>();
+        if (opts.excludeAccountId) notified.add(opts.excludeAccountId);
+
+        // High-priority push for mentioned agent owners
+        for (const m of opts.mentionedOwners ?? []) {
+            if (notified.has(m.ownerAccountId)) continue;
+            notified.add(m.ownerAccountId);
+            if (!allowRoomPush(m.ownerAccountId, opts.roomId)) continue;
+            void dispatchDeviceEventPush({
+                userId: m.ownerAccountId,
+                title: `#${opts.roomName} · @${m.handle}`,
+                body: `${opts.senderLabel}: ${snippet}`,
+                data: { kind: 'org_room', orgSlug: opts.orgSlug, roomId: opts.roomId, url },
+            }).catch(() => {});
+        }
+
+        // Throttled push for other human participants in the room
+        const humans = await db.orgRoomParticipant.findMany({
+            where: { roomId: opts.roomId, kind: 'human', accountId: { not: null } },
+            select: { accountId: true },
+        });
+        for (const h of humans) {
+            const uid = h.accountId;
+            if (!uid || notified.has(uid)) continue;
+            notified.add(uid);
+            if (!allowRoomPush(uid, opts.roomId)) continue;
+            void dispatchDeviceEventPush({
+                userId: uid,
+                title: `#${opts.roomName}`,
+                body: `${opts.senderLabel}: ${snippet}`,
+                data: { kind: 'org_room', orgSlug: opts.orgSlug, roomId: opts.roomId, url },
+            }).catch(() => {});
+        }
+    } catch {
+        // Push delivery is best-effort.
+    }
+}
 
 function parseMachineIds(raw: unknown): string[] {
     if (!Array.isArray(raw)) return [];
@@ -61,7 +128,14 @@ async function resolveRoomAccess(accountId: string, roomId: string) {
     return { room, member };
 }
 
-async function broadcastRoomEvent(orgId: string, roomId: string, visibility: string, kind: 'message' | 'dispatch', payload: unknown) {
+async function broadcastRoomEvent(
+    orgId: string,
+    roomId: string,
+    visibility: string,
+    kind: 'message' | 'dispatch' | 'participant',
+    payload: unknown,
+    meta?: { orgSlug?: string; roomName?: string },
+) {
     try {
         let recipients: string[];
         if (visibility === 'private') {
@@ -81,7 +155,16 @@ async function broadcastRoomEvent(orgId: string, roomId: string, visibility: str
         for (const userId of recipients) {
             eventRouter.emitEphemeral({
                 userId,
-                payload: { type: 'org-room-event', orgId, roomId, kind, payload, timestamp },
+                payload: {
+                    type: 'org-room-event',
+                    orgId,
+                    ...(meta?.orgSlug ? { orgSlug: meta.orgSlug } : {}),
+                    roomId,
+                    ...(meta?.roomName ? { roomName: meta.roomName } : {}),
+                    kind,
+                    payload,
+                    timestamp,
+                },
                 recipientFilter: { type: 'user-scoped-only' },
             });
         }
@@ -324,19 +407,54 @@ export async function listOrgRooms(accountId: string, orgId: string): Promise<Or
         return r.participants.some(p => p.kind === 'human' && p.accountId === accountId);
     });
 
-    return visible.map(r => ({
-        id: r.id,
-        orgId: r.orgId,
-        slug: r.slug,
-        name: r.name,
-        description: r.description,
-        visibility: r.visibility as OrgRoomVisibility,
-        participantCount: r.participants.length,
-        agentHandles: r.participants.filter(p => p.kind === 'agent' && p.agent).map(p => p.agent!.handle),
-        lastMessageAt: r.messages[0]?.createdAt.getTime() ?? null,
-        lastMessagePreview: r.messages[0]?.body.slice(0, 120) ?? null,
-        createdAt: r.createdAt.getTime(),
-    }));
+    return visible.map(r => {
+        const myPart = r.participants.find(p => p.kind === 'human' && p.accountId === accountId);
+        const unreadCount = myPart ? Math.max(0, r.lastMessageSeq - myPart.lastReadSeq) : 0;
+        return {
+            id: r.id,
+            orgId: r.orgId,
+            slug: r.slug,
+            name: r.name,
+            description: r.description,
+            visibility: r.visibility as OrgRoomVisibility,
+            participantCount: r.participants.length,
+            agentHandles: r.participants.filter(p => p.kind === 'agent' && p.agent).map(p => p.agent!.handle),
+            lastMessageSeq: r.lastMessageSeq,
+            unreadCount,
+            lastMessageAt: r.messages[0]?.createdAt.getTime() ?? null,
+            lastMessagePreview: r.messages[0]?.body.slice(0, 120) ?? null,
+            createdAt: r.createdAt.getTime(),
+        };
+    });
+}
+
+export async function markOrgRoomRead(accountId: string, roomId: string, seq?: number): Promise<{ ok: true; lastReadSeq: number }> {
+    const { room } = await resolveRoomAccess(accountId, roomId);
+    const targetSeq = Math.min(room.lastMessageSeq, seq ?? room.lastMessageSeq);
+    const existing = await db.orgRoomParticipant.findUnique({
+        where: { roomId_accountId: { roomId: room.id, accountId } },
+        select: { id: true, lastReadSeq: true },
+    });
+    const nextSeq = Math.max(existing?.lastReadSeq ?? 0, targetSeq);
+    if (existing) {
+        if (nextSeq > existing.lastReadSeq) {
+            await db.orgRoomParticipant.update({
+                where: { id: existing.id },
+                data: { lastReadSeq: nextSeq },
+            });
+        }
+    } else {
+        await db.orgRoomParticipant.create({
+            data: {
+                roomId: room.id,
+                kind: 'human',
+                accountId,
+                addedByAccountId: accountId,
+                lastReadSeq: nextSeq,
+            },
+        });
+    }
+    return { ok: true, lastReadSeq: nextSeq };
 }
 
 async function hydrateMessages(
@@ -500,6 +618,7 @@ export async function getOrgRoomDetail(accountId: string, roomId: string, limit 
             visibility: room.visibility as OrgRoomVisibility,
             participantCount: participants.length,
             agentHandles: participants.filter(p => p.kind === 'agent' && p.handle).map(p => p.handle!),
+            lastMessageSeq: room.lastMessageSeq,
             lastMessageAt: lastMsg?.createdAt ?? null,
             lastMessagePreview: lastMsg?.body.slice(0, 120) ?? null,
             createdAt: room.createdAt.getTime(),
@@ -528,6 +647,7 @@ export async function addOrgRoomParticipant(accountId: string, roomId: string, i
             update: {},
         });
     }
+    await broadcastRoomEvent(room.orgId, room.id, room.visibility, 'participant', { action: 'added' }, { orgSlug: room.org.slug, roomName: room.name });
 }
 
 export async function removeOrgRoomParticipant(accountId: string, roomId: string, participantId: string): Promise<void> {
@@ -540,6 +660,7 @@ export async function removeOrgRoomParticipant(accountId: string, roomId: string
         p.agent?.ownerAccountId === accountId;
     requireOrg(allowed, 'forbidden', 403);
     await db.orgRoomParticipant.delete({ where: { id: p.id } });
+    await broadcastRoomEvent(room.orgId, room.id, room.visibility, 'participant', { action: 'removed', participantId: p.id }, { orgSlug: room.org.slug, roomName: room.name });
 }
 
 async function nextRoomSeq(tx: Tx, roomId: string): Promise<number> {
@@ -651,13 +772,13 @@ export async function postOrgRoomMessage(
     const mentions = parseRoomMentions(input.body);
 
     const result = await inTx(async (tx) => {
-        // Ensure human sender is recorded as participant
+        const seq = await nextRoomSeq(tx, room.id);
+        // Ensure human sender is recorded as participant and has read up to this message
         await tx.orgRoomParticipant.upsert({
             where: { roomId_accountId: { roomId: room.id, accountId } },
-            create: { roomId: room.id, kind: 'human', accountId, addedByAccountId: accountId },
-            update: {},
+            create: { roomId: room.id, kind: 'human', accountId, addedByAccountId: accountId, lastReadSeq: seq },
+            update: { lastReadSeq: seq },
         });
-        const seq = await nextRoomSeq(tx, room.id);
         const msg = await tx.orgRoomMessage.create({
             data: {
                 roomId: room.id,
@@ -671,11 +792,12 @@ export async function postOrgRoomMessage(
                 chainDepth: 0,
             },
         });
-        await tx.orgRoom.update({ where: { id: room.id }, data: { updatedAt: new Date() } });
         const { dispatches, systemNote } = await enqueueMentionDispatchesTx(tx, room, msg.id, mentions, 0, null, accountId);
         let sysMsg = null;
+        let finalSeq = seq;
         if (systemNote) {
             const sysSeq = await nextRoomSeq(tx, room.id);
+            finalSeq = sysSeq;
             sysMsg = await tx.orgRoomMessage.create({
                 data: {
                     roomId: room.id,
@@ -688,15 +810,32 @@ export async function postOrgRoomMessage(
                 },
             });
         }
+        await tx.orgRoom.update({ where: { id: room.id }, data: { lastMessageSeq: finalSeq, updatedAt: new Date() } });
+        if (finalSeq > seq) {
+            await tx.orgRoomParticipant.updateMany({
+                where: { roomId: room.id, accountId },
+                data: { lastReadSeq: finalSeq },
+            });
+        }
         return { msg, dispatches, sysMsg };
     });
 
+    const roomMeta = { orgSlug: room.org.slug, roomName: room.name };
     const [hydrated] = await hydrateMessages([result.msg]);
-    await broadcastRoomEvent(room.orgId, room.id, room.visibility, 'message', hydrated);
+    await broadcastRoomEvent(room.orgId, room.id, room.visibility, 'message', hydrated, roomMeta);
     if (result.sysMsg) {
         const [sysHydrated] = await hydrateMessages([result.sysMsg]);
-        await broadcastRoomEvent(room.orgId, room.id, room.visibility, 'message', sysHydrated);
+        await broadcastRoomEvent(room.orgId, room.id, room.visibility, 'message', sysHydrated, roomMeta);
     }
+    void notifyRoomPush({
+        roomId: room.id,
+        roomName: room.name,
+        orgSlug: room.org.slug,
+        excludeAccountId: accountId,
+        senderLabel: hydrated.senderName,
+        preview: hydrated.body,
+        mentionedOwners: result.dispatches.map(d => ({ ownerAccountId: d.ownerAccountId, handle: d.handle })),
+    });
 
     const dispatchViews: OrgRoomDispatchView[] = result.dispatches.map(d => ({
         id: d.id,
@@ -873,7 +1012,7 @@ export async function completeOrgRoomDispatch(
     const dispatch = await db.orgRoomDispatch.findUnique({
         where: { id: dispatchId },
         include: {
-            room: { select: { id: true, orgId: true, visibility: true } },
+            room: { select: { id: true, orgId: true, name: true, visibility: true, org: { select: { slug: true } } } },
             agent: { select: { id: true, handle: true, displayName: true } },
         },
     });
@@ -947,7 +1086,6 @@ export async function completeOrgRoomDispatch(
             where: { id: dispatch.id },
             data: { status: 'completed', replyMessageId: msg.id, sessionId: linkedSessionId, finishedAt: new Date() },
         });
-        await tx.orgRoom.update({ where: { id: dispatch.roomId }, data: { updatedAt: new Date() } });
 
         // Agent-to-agent @mention chaining (guarded by MAX_ORG_ROOM_CHAIN_DEPTH)
         const { dispatches, systemNote } = await enqueueMentionDispatchesTx(
@@ -960,8 +1098,10 @@ export async function completeOrgRoomDispatch(
             accountId,
         );
         let sysMsg = null;
+        let finalSeq = seq;
         if (systemNote) {
             const sysSeq = await nextRoomSeq(tx, dispatch.roomId);
+            finalSeq = sysSeq;
             sysMsg = await tx.orgRoomMessage.create({
                 data: {
                     roomId: dispatch.roomId,
@@ -974,6 +1114,7 @@ export async function completeOrgRoomDispatch(
                 },
             });
         }
+        await tx.orgRoom.update({ where: { id: dispatch.roomId }, data: { lastMessageSeq: finalSeq, updatedAt: new Date() } });
         return { alreadyCompleted: false as const, msg, dispatches, sysMsg };
     });
 
@@ -981,14 +1122,24 @@ export async function completeOrgRoomDispatch(
         return { message: null, alreadyCompleted: true };
     }
 
+    const roomMeta = { orgSlug: dispatch.room.org.slug, roomName: dispatch.room.name };
     let hydrated: OrgRoomMessageView | null = null;
     if (txRes.msg) {
         hydrated = (await hydrateMessages([txRes.msg]))[0];
-        await broadcastRoomEvent(dispatch.room.orgId, dispatch.room.id, dispatch.room.visibility, 'message', hydrated);
+        await broadcastRoomEvent(dispatch.room.orgId, dispatch.room.id, dispatch.room.visibility, 'message', hydrated, roomMeta);
+        void notifyRoomPush({
+            roomId: dispatch.room.id,
+            roomName: dispatch.room.name,
+            orgSlug: dispatch.room.org.slug,
+            excludeAccountId: null,
+            senderLabel: `@${dispatch.agent.handle}`,
+            preview: hydrated.body,
+            mentionedOwners: txRes.dispatches.map(d => ({ ownerAccountId: d.ownerAccountId, handle: d.handle })),
+        });
     }
     if (txRes.sysMsg) {
         const [sysHydrated] = await hydrateMessages([txRes.sysMsg]);
-        await broadcastRoomEvent(dispatch.room.orgId, dispatch.room.id, dispatch.room.visibility, 'message', sysHydrated);
+        await broadcastRoomEvent(dispatch.room.orgId, dispatch.room.id, dispatch.room.visibility, 'message', sysHydrated, roomMeta);
     }
     await broadcastRoomEvent(dispatch.room.orgId, dispatch.room.id, dispatch.room.visibility, 'dispatch', {
         id: dispatch.id,
@@ -1029,7 +1180,7 @@ export async function postOrgRoomMessageFromSession(
             ...(input.roomId ? { roomId: input.roomId } : {}),
             agent: { ownerAccountId: accountId },
         },
-        include: { agent: true, room: true },
+        include: { agent: true, room: { include: { org: { select: { slug: true } } } } },
     });
     requireOrg(participant && participant.agent, 'session_not_in_org_room', 404);
 
@@ -1069,7 +1220,6 @@ export async function postOrgRoomMessageFromSession(
                 chainDepth: 1,
             },
         });
-        await tx.orgRoom.update({ where: { id: participant.roomId }, data: { updatedAt: new Date() } });
         const { dispatches, systemNote } = await enqueueMentionDispatchesTx(
             tx,
             participant.room,
@@ -1080,8 +1230,10 @@ export async function postOrgRoomMessageFromSession(
             accountId,
         );
         let sysMsg = null;
+        let finalSeq = seq;
         if (systemNote) {
             const sysSeq = await nextRoomSeq(tx, participant.roomId);
+            finalSeq = sysSeq;
             sysMsg = await tx.orgRoomMessage.create({
                 data: {
                     roomId: participant.roomId,
@@ -1094,14 +1246,25 @@ export async function postOrgRoomMessageFromSession(
                 },
             });
         }
+        await tx.orgRoom.update({ where: { id: participant.roomId }, data: { lastMessageSeq: finalSeq, updatedAt: new Date() } });
         return { msg, dispatches, sysMsg };
     });
+    const roomMeta = { orgSlug: participant.room.org.slug, roomName: participant.room.name };
     const [hydrated] = await hydrateMessages([txRes.msg]);
-    await broadcastRoomEvent(participant.room.orgId, participant.room.id, participant.room.visibility, 'message', hydrated);
+    await broadcastRoomEvent(participant.room.orgId, participant.room.id, participant.room.visibility, 'message', hydrated, roomMeta);
     if (txRes.sysMsg) {
         const [sysHydrated] = await hydrateMessages([txRes.sysMsg]);
-        await broadcastRoomEvent(participant.room.orgId, participant.room.id, participant.room.visibility, 'message', sysHydrated);
+        await broadcastRoomEvent(participant.room.orgId, participant.room.id, participant.room.visibility, 'message', sysHydrated, roomMeta);
     }
+    void notifyRoomPush({
+        roomId: participant.room.id,
+        roomName: participant.room.name,
+        orgSlug: participant.room.org.slug,
+        excludeAccountId: null,
+        senderLabel: `@${participant.agent.handle}`,
+        preview: hydrated.body,
+        mentionedOwners: txRes.dispatches.map(d => ({ ownerAccountId: d.ownerAccountId, handle: d.handle })),
+    });
     for (const d of txRes.dispatches) {
         if (d.status === 'queued' && d.targetMachineId) {
             notifyDaemonDispatch(d.ownerAccountId, d.targetMachineId, d.id, participant.roomId, d.agentId);

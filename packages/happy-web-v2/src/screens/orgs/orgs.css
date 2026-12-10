@@ -11,6 +11,10 @@
   overflow-y: auto;
 }
 
+.org-page--fixed {
+  overflow: hidden;
+}
+
 .org-page-inner {
   width: 100%;
   max-width: 980px;
@@ -18,14 +22,19 @@
   padding: 20px 20px 48px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .org-page-inner--wide {
-  max-width: 1200px;
+  max-width: 1240px;
   flex: 1;
   min-height: 0;
-  padding-bottom: 16px;
+  padding: 16px 20px 16px;
+}
+
+.org-page-inner--scroll {
+  overflow-y: auto;
+  padding-bottom: 48px;
 }
 
 .org-header {
@@ -74,6 +83,10 @@
   gap: 12px;
 }
 
+.org-card--nested {
+  background: var(--bg-0);
+}
+
 .org-card-row {
   display: flex;
   align-items: center;
@@ -82,6 +95,7 @@
   padding: 10px 12px;
   border-radius: 8px;
   background: var(--bg-2);
+  flex-wrap: wrap;
 }
 
 .org-card-row--clickable {
@@ -106,6 +120,12 @@
   border-bottom: 1px solid var(--line);
   padding-bottom: 6px;
   overflow-x: auto;
+  flex-shrink: 0;
+  scrollbar-width: none;
+}
+
+.org-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .org-tab {
@@ -193,10 +213,38 @@
   color: var(--text);
 }
 
+/* Getting started 3-step strip */
+.org-gs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.org-gs-step {
+  background: var(--bg-2);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.org-gs-step-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
 .org-form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 10px;
+  align-items: end;
+}
+
+.org-header-grow {
+  flex: 1 1 220px;
+  min-width: 0;
 }
 
 .org-field {
@@ -211,7 +259,6 @@
   font-weight: 500;
 }
 
-.org-select,
 .org-textarea {
   background: var(--bg-2);
   color: var(--text);
@@ -220,33 +267,24 @@
   padding: 8px 10px;
   font: inherit;
   font-size: 13px;
-}
-
-.org-textarea {
   resize: vertical;
-  min-height: 220px;
+  min-height: 240px;
   font-family: var(--font-mono, monospace);
   line-height: 1.5;
 }
 
-.org-select:focus-visible,
 .org-textarea:focus-visible {
   border-color: var(--accent-2);
 }
 
-/* Mixed Human x Agent Rooms layout */
+/* Mixed Human x Agent Rooms layout: true full-height flex with single inner scroll */
 .org-rooms-layout {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 256px minmax(0, 1fr);
   gap: 14px;
   flex: 1;
-  min-height: 460px;
-}
-
-@media (max-width: 780px) {
-  .org-rooms-layout {
-    grid-template-columns: 1fr;
-  }
+  min-height: 0;
+  overflow: hidden;
 }
 
 .org-rooms-sidebar {
@@ -258,6 +296,7 @@
   flex-direction: column;
   gap: 6px;
   overflow-y: auto;
+  min-height: 0;
 }
 
 .org-room-item {
@@ -270,7 +309,14 @@
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+}
+
+.org-room-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -295,14 +341,42 @@
   overflow: hidden;
 }
 
+.org-room-mobile-back {
+  display: none;
+}
+
+/* Mobile master-detail switch: list OR active room, never stacked double-scroll */
+@media (max-width: 780px) {
+  .org-page-inner--wide {
+    padding: 12px 12px 12px;
+  }
+
+  .org-rooms-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .org-rooms-layout--room-open .org-rooms-sidebar {
+    display: none;
+  }
+
+  .org-rooms-layout:not(.org-rooms-layout--room-open) .org-room-main {
+    display: none;
+  }
+
+  .org-room-mobile-back {
+    display: inline-flex;
+  }
+}
+
 .org-room-header {
-  padding: 12px 14px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .org-room-participants {
@@ -314,20 +388,19 @@
 
 .org-room-messages {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-height: 260px;
-  max-height: 58vh;
 }
 
 .org-msg {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 10px 14px;
   border-radius: 10px;
   background: var(--bg-2);
 }
@@ -349,6 +422,7 @@
   gap: 8px;
   font-size: 12px;
   color: var(--text-dim);
+  flex-wrap: wrap;
 }
 
 .org-msg-author {
@@ -357,14 +431,21 @@
 }
 
 .org-msg-body {
-  white-space: pre-wrap;
   word-break: break-word;
   line-height: 1.55;
   color: var(--text);
 }
 
+.org-msg-body > :first-child {
+  margin-top: 0;
+}
+
+.org-msg-body > :last-child {
+  margin-bottom: 0;
+}
+
 .org-msg-workcard {
-  margin-top: 4px;
+  margin-top: 2px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -391,6 +472,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .org-mention-popover {
@@ -440,16 +522,21 @@
 
 .org-composer-input {
   flex: 1;
-  min-height: 40px;
+  min-height: 44px;
   max-height: 140px;
-  resize: vertical;
+  resize: none;
   background: var(--bg-2);
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 8px 10px;
+  padding: 9px 10px;
   font: inherit;
   font-size: 13px;
+  line-height: 1.45;
+}
+
+.org-composer-input:focus-visible {
+  border-color: var(--accent-2);
 }
 
 /* Global Context 2-pane editor */
@@ -481,18 +568,51 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 6px 10px;
   border-radius: 8px;
   background: var(--bg-2);
   font-size: 13px;
 }
 
+.org-machine-chip--selected {
+  box-shadow: inset 0 0 0 1px var(--accent-2);
+}
+
 .org-muted {
   color: var(--text-dim);
   font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .org-faint {
   color: var(--text-faint);
   font-size: 12px;
+}
+
+.org-center-spinner {
+  padding: 48px;
+  display: flex;
+  justify-content: center;
+}
+
+.org-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.org-link {
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.org-row-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }

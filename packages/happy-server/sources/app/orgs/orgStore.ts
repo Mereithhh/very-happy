@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
     CONTEXT_INDEX_SLUG,
+    isPublicEmailDomain,
     type OrgCreate,
     type OrgDomainUpsert,
     type OrgInviteCreate,
@@ -19,9 +20,26 @@ import { db } from '@/storage/db';
 import { inTx, type Tx } from '@/storage/inTx';
 import { consumeEmailLoginChallengeWithClient, normalizeEmail } from '@/app/auth/emailLoginSecurity';
 import { displayNameOf, identitiesOf } from '@/app/social/accountDirectory';
+import { isFeedbackAdmin } from '@/app/feedback/rules';
+import { instanceConfig } from '@/app/instance/instanceConfig';
 import { OrgError, requireOrg } from './errors';
 
 const ADMIN_ROLES: ReadonlySet<string> = new Set(['owner', 'admin']);
+
+export function isInstanceAdmin(accountId: string): boolean {
+    return isFeedbackAdmin(accountId) || instanceConfig().admins.includes(accountId);
+}
+
+/**
+ * B-1034 org creation policy:
+ * - Default (`admin`): only instance admins (`VH_FEEDBACK_ADMIN_ACCOUNT_IDS` or `instanceConfig().admins`)
+ *   may create new organizations or claim email domains.
+ * - `VH_ORG_CREATION_MODE=all`: any signed-in user may create an organization (public consumer domains still blocked).
+ */
+export function canCreateOrg(accountId: string): boolean {
+    if (process.env.VH_ORG_CREATION_MODE === 'all') return true;
+    return isInstanceAdmin(accountId);
+}
 
 export function isOrgAdminRole(role: string): boolean {
     return ADMIN_ROLES.has(role);
@@ -60,11 +78,15 @@ async function verifiedEmailsForAccount(accountId: string, tx: Pick<typeof db, '
 }
 
 export async function createOrg(accountId: string, input: OrgCreate): Promise<OrgSummaryView> {
+    requireOrg(canCreateOrg(accountId), 'org_creation_admin_only', 403);
     const existing = await db.organization.findUnique({ where: { slug: input.slug }, select: { id: true } });
     requireOrg(!existing, 'org_slug_taken', 409);
 
     const emails = await verifiedEmailsForAccount(accountId);
     const domainSet = new Set((input.domains ?? []).map(d => d.toLowerCase()));
+    for (const d of domainSet) {
+        requireOrg(!isPublicEmailDomain(d), 'public_email_domain_not_allowed', 400, { domain: d });
+    }
     const matchedEmail = emails.find(e => domainSet.has(emailDomain(e))) ?? emails[0] ?? null;
 
     const org = await inTx(async (tx) => {
@@ -139,6 +161,27 @@ export async function listUserOrgs(accountId: string): Promise<OrgSummaryView[]>
         },
         orderBy: { joinedAt: 'asc' },
     });
+    const orgIds = memberships.map(m => m.orgId);
+    const unreadByOrg = new Map<string, number>();
+    if (orgIds.length > 0) {
+        const myParts = await db.orgRoomParticipant.findMany({
+            where: {
+                kind: 'human',
+                accountId,
+                room: { orgId: { in: orgIds }, archivedAt: null },
+            },
+            select: {
+                lastReadSeq: true,
+                room: { select: { orgId: true, lastMessageSeq: true } },
+            },
+        });
+        for (const p of myParts) {
+            const diff = Math.max(0, p.room.lastMessageSeq - p.lastReadSeq);
+            if (diff > 0) {
+                unreadByOrg.set(p.room.orgId, (unreadByOrg.get(p.room.orgId) ?? 0) + diff);
+            }
+        }
+    }
     return memberships.map(m => ({
         id: m.org.id,
         slug: m.org.slug,
@@ -148,6 +191,7 @@ export async function listUserOrgs(accountId: string): Promise<OrgSummaryView[]>
         memberCount: m.org._count.members,
         roomCount: m.org._count.rooms,
         agentCount: m.org._count.agents,
+        unreadCount: unreadByOrg.get(m.org.id) ?? 0,
         domains: m.org.domains.map(d => d.domain),
         createdAt: m.org.createdAt.getTime(),
     }));
@@ -387,7 +431,9 @@ export async function joinOrgBySlug(accountId: string, slug: string, input: OrgJ
 
 export async function upsertOrgDomain(accountId: string, orgId: string, input: OrgDomainUpsert) {
     await requireOrgAdmin(accountId, orgId);
+    requireOrg(canCreateOrg(accountId), 'org_creation_admin_only', 403);
     const domain = input.domain.toLowerCase();
+    requireOrg(!isPublicEmailDomain(domain), 'public_email_domain_not_allowed', 400, { domain });
     return db.organizationDomain.upsert({
         where: { orgId_domain: { orgId, domain } },
         create: { orgId, domain, claimMode: input.claimMode ?? 'verified_email', oidcProvider: input.oidcProvider ?? null },

@@ -199,7 +199,7 @@ function Toggle({
 function Overview() {
   const navigate = useNavigate();
   const { logout } = useAuth();
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const [loggingOut, setLoggingOut] = useState(false);
 
   async function onLogout() {
@@ -279,8 +279,8 @@ function Overview() {
             onClick={() => navigate('/settings/snippets')}
           />
           <Item
-            title="全局上下文 / Global Context"
-            subtitle="跨机器、跨 Harness 自动注入的个人规则与文档"
+            title={lang.startsWith('zh') ? '全局上下文' : 'Global Context'}
+            subtitle={lang.startsWith('zh') ? '跨机器、跨 Harness 自动注入的个人规则与文档' : 'Cross-machine, cross-harness personal rules & docs'}
             left={<BookOpen size={18} />}
             right={<ChevronRight size={16} />}
             onClick={() => navigate('/settings/context')}

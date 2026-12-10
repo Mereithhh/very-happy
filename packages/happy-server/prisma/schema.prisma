@@ -1734,6 +1734,7 @@ model OrgRoom {
     description        String?
     /// org | private
     visibility         String               @default("org")
+    lastMessageSeq     Int                  @default(0)
     createdByAccountId String
     archivedAt         DateTime?
     createdAt          DateTime             @default(now())
@@ -1757,6 +1758,7 @@ model OrgRoomParticipant {
     agent            OrgAgent? @relation(fields: [agentId], references: [id], onDelete: Cascade)
     boundSessionId   String?
     boundMachineId   String?
+    lastReadSeq      Int       @default(0)
     addedByAccountId String
     joinedAt         DateTime  @default(now())
 

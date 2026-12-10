@@ -12,15 +12,19 @@ import type * as Crypto from '@/app/session/sessionCrypto';
 
 vi.mock('@/utils/log', () => ({ log: () => undefined, warn: () => undefined }));
 vi.mock('@/app/audit/producer', () => ({ businessAuditEnabled: () => false, publishAudit: () => undefined }));
-const { emitUpdate, emitEphemeral, emitToRooms } = vi.hoisted(() => ({
+const { emitUpdate, emitEphemeral, emitToRooms, pushed } = vi.hoisted(() => ({
     emitUpdate: vi.fn(),
     emitEphemeral: vi.fn(),
     emitToRooms: vi.fn(),
+    pushed: [] as Array<{ userId: string; title: string; body: string; data?: Record<string, unknown> }>,
 }));
 vi.mock('@/app/events/eventRouter', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/app/events/eventRouter')>();
     return { ...actual, eventRouter: { emitUpdate, emitEphemeral, emitToRooms, setSessionFanout: vi.fn() } };
 });
+vi.mock('@/app/push/pushDispatch', () => ({
+    dispatchDeviceEventPush: vi.fn(async (p: (typeof pushed)[number]) => { pushed.push(p); }),
+}));
 
 describe('B-1034 org core, global context, org agents & mixed rooms (pglite)', () => {
     const root = mkdtempSync(join(tmpdir(), 'vh-org-collab-'));
@@ -89,17 +93,41 @@ describe('B-1034 org core, global context, org agents & mixed rooms (pglite)', (
         bob = await createAccount('bob', 'bob@gmail.com');
         carol = await createAccount('carol', 'carol@acme.com');
         serviceBot = await createAccount('ai_cto');
+        // Alice is the instance admin under default VH_ORG_CREATION_MODE=admin
+        process.env.VH_FEEDBACK_ADMIN_ACCOUNT_IDS = alice.id;
     }, 30_000);
 
     beforeEach(() => {
         emitUpdate.mockClear();
         emitEphemeral.mockClear();
         emitToRooms.mockClear();
+        pushed.length = 0;
     });
 
     afterAll(async () => {
+        delete process.env.VH_FEEDBACK_ADMIN_ACCOUNT_IDS;
+        delete process.env.VH_ORG_CREATION_MODE;
         try { await db?.$disconnect(); } catch {}
         rmSync(root, { recursive: true, force: true });
+    });
+
+    it('enforces admin-only org creation by default and blocks public consumer email domains', async () => {
+        expect(orgStore.canCreateOrg(alice.id)).toBe(true);
+        expect(orgStore.canCreateOrg(bob.id)).toBe(false);
+
+        await expect(orgStore.createOrg(bob.id, { slug: 'rogue', name: 'Rogue' })).rejects.toMatchObject({
+            code: 'org_creation_admin_only',
+            status: 403,
+        });
+
+        await expect(orgStore.createOrg(alice.id, {
+            slug: 'bad-domain',
+            name: 'Bad Domain',
+            domains: ['gmail.com'],
+        })).rejects.toMatchObject({
+            code: 'public_email_domain_not_allowed',
+            status: 400,
+        });
     });
 
     it('creates org, configures domain, supports 1-click verified domain join, OTP claim & safe empty-account reclaim', async () => {
@@ -432,5 +460,33 @@ describe('B-1034 org core, global context, org agents & mixed rooms (pglite)', (
         const claimed = await roomStore.claimOrgRoomDispatches(carol.id, 'm-carol-offline');
         expect(claimed).toHaveLength(1);
         expect(claimed[0].dispatchId).toBe(posted.dispatches[0].id);
+    });
+
+    it('tracks per-room unread counts, marks read, and sends throttled device push notifications on mentions/replies', async () => {
+        const org = await orgStore.resolveOrgBySlugOrId(alice.id, 'acme');
+        const room = await roomStore.createOrgRoom(alice.id, org.id, {
+            name: 'Push & Unread Test',
+            visibility: 'org',
+        });
+        await roomStore.addOrgRoomParticipant(alice.id, room.id, { kind: 'human', accountId: bob.id });
+
+        // Alice posts -> Bob has 1 unread, Alice has 0 unread, Bob gets a push (Alice does not)
+        await roomStore.postOrgRoomMessage(alice.id, room.id, { body: 'Release is live!' });
+        await new Promise((r) => setTimeout(r, 30));
+
+        const bobRooms = await roomStore.listOrgRooms(bob.id, org.id);
+        expect(bobRooms.find(r => r.id === room.id)?.unreadCount).toBe(1);
+        const aliceRooms = await roomStore.listOrgRooms(alice.id, org.id);
+        expect(aliceRooms.find(r => r.id === room.id)?.unreadCount).toBe(0);
+
+        const bobOrgs = await orgStore.listUserOrgs(bob.id);
+        expect((bobOrgs.find(o => o.id === org.id)?.unreadCount ?? 0)).toBeGreaterThanOrEqual(1);
+        expect(pushed.some(p => p.userId === bob.id && p.title.includes('Push & Unread Test'))).toBe(true);
+        expect(pushed.some(p => p.userId === alice.id)).toBe(false);
+
+        // Bob marks room read -> unread drops to 0
+        await roomStore.markOrgRoomRead(bob.id, room.id);
+        const bobRoomsAfter = await roomStore.listOrgRooms(bob.id, org.id);
+        expect(bobRoomsAfter.find(r => r.id === room.id)?.unreadCount).toBe(0);
     });
 });

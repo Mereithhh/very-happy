@@ -1,0 +1,166 @@
+/**
+ * B-1034 bilingual copy for Organizations, Org Join, Mixed Human×Agent Rooms,
+ * Named Org Agents, and the 3-Layer Global Context Stack.
+ */
+export function orgCopy(lang: string) {
+    const zh = lang.toLowerCase().startsWith('zh');
+    return {
+        zh,
+        orgsTitle: zh ? '组织协作' : 'Organizations',
+        orgsSubtitle: zh
+            ? '成员通讯录、三层全局上下文、多机命名 Agent 与人 × Agent 混合群聊'
+            : 'Member directory, 3-layer global context, multi-machine named agents & mixed human-agent rooms',
+        createOrg: zh ? '创建组织' : 'Create organization',
+        creating: zh ? '创建中…' : 'Creating…',
+        confirmCreate: zh ? '确认创建' : 'Create',
+        cancel: zh ? '取消' : 'Cancel',
+        save: zh ? '保存' : 'Save',
+        saving: zh ? '保存中…' : 'Saving…',
+        edit: zh ? '编辑' : 'Edit',
+        delete: zh ? '删除' : 'Delete',
+        remove: zh ? '移除' : 'Remove',
+        confirmRemove: zh ? '确认移除' : 'Confirm remove',
+        enter: zh ? '进入' : 'Open',
+        copyJoinLink: zh ? '复制加入链接' : 'Copy join link',
+        copiedJoinLink: (url: string) => zh ? `已复制加入链接：${url}` : `Copied join link: ${url}`,
+        refresh: zh ? '刷新' : 'Refresh',
+        membersCount: (n: number) => zh ? `${n} 成员` : `${n} members`,
+        agentsCount: (n: number) => zh ? `${n} Agent` : `${n} agents`,
+        roomsCount: (n: number) => zh ? `${n} 群聊` : `${n} rooms`,
+        unreadBadge: (n: number) => zh ? `${n} 条未读` : `${n} unread`,
+        noOrgsTitle: zh ? '还没有加入任何组织' : 'No organizations yet',
+        noOrgsDesc: zh
+            ? '打开管理员分享的 /join/<slug> 链接或邀请链接即可原地认领个人账号加入。'
+            : 'Open a /join/<slug> or invite link from your org admin to claim your existing account in place.',
+        unsupportedTitle: zh ? '当前服务端尚未启用组织协作' : 'Organizations not enabled on this server',
+        unsupportedDesc: zh
+            ? '升级 Very Happy Server 后即可使用组织认领、全局上下文与混合协作群。'
+            : 'Upgrade your Very Happy Server to use organization claiming, global context, and mixed rooms.',
+
+        // Create org form
+        createOrgHeading: zh ? '创建新组织（实例管理员）' : 'Create organization (instance admin)',
+        orgNameLabel: zh ? '组织名称' : 'Organization name',
+        orgSlugLabel: zh ? '组织标识（加入链接 /join/slug）' : 'Organization slug (/join/<slug>)',
+        orgDomainsLabel: zh ? '企业邮箱域名（可选，逗号分隔）' : 'Company domains (optional, comma-separated)',
+        orgDescLabel: zh ? '简介（可选）' : 'Description (optional)',
+
+        // Join screen
+        joinTitle: (name: string) => zh ? `加入 ${name}` : `Join ${name}`,
+        joinNotFound: zh ? '未找到该组织，请检查链接。' : 'Organization not found. Check the link.',
+        joinLoadFailed: zh ? '加载组织信息失败。' : 'Failed to load organization details.',
+        joinPrivacyTitle: zh ? '个人账号原地认领，数据完全隔离' : 'Claim in place — your personal data stays private',
+        joinPrivacyBody: zh
+            ? '你的个人会话、已连接机器、私有项目和密钥不会自动共享给组织，运行中的 Agent 也不会中断。只有你主动分享的会话或注册到组织的 Agent 才会对同事可见。'
+            : 'Your personal sessions, connected machines, private projects, and keys are never shared automatically, and running daemons stay uninterrupted.',
+        joinAlreadyMember: (name: string, role: string) => zh ? `你已经是 ${name} 成员（${role}）` : `You are already a member of ${name} (${role})`,
+        joinEnterHub: zh ? '进入组织协作空间' : 'Open organization',
+        joinViaInvite: (name: string) => zh ? `使用邀请链接加入 ${name}` : `Join ${name} with invite`,
+        joinOneClick: (email: string) => zh ? `使用已验证邮箱 ${email} 一键加入` : `Join in one click as ${email}`,
+        joinJoining: zh ? '加入中…' : 'Joining…',
+        joinVerifyEmailLabel: (domains: string[]) => zh
+            ? `验证企业邮箱（${domains.length > 0 ? domains.map(d => `@${d}`).join(' / ') : '输入工作邮箱'}）`
+            : `Verify work email (${domains.length > 0 ? domains.map(d => `@${d}`).join(' / ') : 'company email'})`,
+        joinSendCode: zh ? '发送验证码' : 'Send code',
+        joinResendCode: zh ? '重发' : 'Resend',
+        joinCodeLabel: zh ? '输入 6 位邮箱验证码' : 'Enter 6-digit verification code',
+        joinVerifyBtn: zh ? '验证并加入' : 'Verify & join',
+        joinReclaimBtn: (name: string) => zh ? `确认认领空账号邮箱并加入 ${name}` : `Reclaim empty-account email & join ${name}`,
+        joinEmptyConflict: zh
+            ? '该企业邮箱曾注册过一个空账号（0 台机器、0 条会话）。确认后会将该邮箱认领到你当前账号并加入组织。'
+            : 'This work email is tied to an empty account (0 machines, 0 sessions). Confirm to reclaim it onto your current account.',
+        joinActiveConflict: zh
+            ? '该企业邮箱已绑定另一个有活跃数据的 Very Happy 账号。为防数据混淆不自动合并，请直接用该邮箱登录，或联系组织管理员处理。'
+            : 'This work email already belongs to an active account with machines or sessions. Sign in with that email directly or contact an org admin.',
+
+        // Tabs
+        tabRooms: zh ? '协作群' : 'Rooms',
+        tabPeople: zh ? '成员与 Agent' : 'People & Agents',
+        tabShared: zh ? '共享内容' : 'Shared',
+        tabContext: zh ? '组织上下文' : 'Org Context',
+
+        // Rooms
+        newRoom: zh ? '新建群聊' : 'New room',
+        backToRooms: zh ? '返回群列表' : 'All rooms',
+        roomName: zh ? '群名称' : 'Room name',
+        roomVisibility: zh ? '可见性' : 'Visibility',
+        visOrg: zh ? '组织内可见' : 'Organization-wide',
+        visPrivate: zh ? '私密（仅受邀成员）' : 'Private (invited only)',
+        initialAgents: zh ? '初始拉入的组织 Agent' : 'Initial org agents',
+        addAgentPlaceholder: zh ? '+ 拉入 Agent' : '+ Add agent',
+        emptyRoomList: zh ? '还没有群聊，点击上方创建第一个人 × Agent 混合群。' : 'No rooms yet. Create your first mixed human-agent room above.',
+        selectRoomTitle: zh ? '选择一个协作群' : 'Select a room',
+        selectRoomDesc: zh ? '在群里输入 @handle 即可唤醒对应成员机器上的 Agent 协作处理。' : 'Mention @handle in a room to dispatch a colleague\'s registered agent.',
+        emptyMessages: zh ? '还没有消息。输入 @agent-handle 即可派发任务给群里的 Agent。' : 'No messages yet. Type @agent-handle to dispatch an agent.',
+        composerPlaceholder: zh ? '输入消息或 @agent…（⌘/Ctrl+Enter 发送）' : 'Message or @agent… (⌘/Ctrl+Enter)',
+        send: zh ? '发送' : 'Send',
+        viewWorkCard: zh ? '查看 Agent 工作会话（只读）' : 'Inspect agent session (read-only)',
+        dispatchOffline: zh ? '机器离线排队中' : 'Queued (machine offline)',
+        dispatchRunning: zh ? '执行中…' : 'Running…',
+        dispatchQueued: zh ? '等待派发…' : 'Dispatching…',
+        systemLabel: zh ? '系统提示' : 'System',
+
+        // Getting started strip inside Org Hub
+        gsTitle: zh ? '3 步上手组织协作' : 'Get started in 3 steps',
+        gsStep1Title: zh ? '1. 注册命名 Agent' : '1. Register a named agent',
+        gsStep1Desc: zh ? '把你的一台或多台机器绑定成 @handle（支持主/备自动切换）。' : 'Bind one or more of your machines to an @handle with automatic failover.',
+        gsStep2Title: zh ? '2. 创建人 × Agent 协作群' : '2. Create a mixed room',
+        gsStep2Desc: zh ? '拉入同事与多个 Agent，通过 @handle 协作并随时点开只读工作会话。' : 'Bring teammates and agents together; @mention any agent and inspect its read-only session.',
+        gsStep3Title: zh ? '3. 维护三层全局上下文' : '3. Set org & global context',
+        gsStep3Desc: zh ? '组织规范 + 个人全局规则自动跨机器、跨 Harness 注入每个会话。' : 'Org handbook + personal global rules inject automatically across all machines and harnesses.',
+
+        // Agents & Members
+        agentsHeading: zh ? '组织命名 Agent（多机宿主机池）' : 'Named Org Agents (Multi-Machine Host Pool)',
+        agentsSub: zh ? '注册后可在群聊中通过 @handle 唤醒，自动路由到优先级最高的在线机器' : 'Summon via @handle in any room; routes automatically to the highest-priority online machine',
+        registerAgent: zh ? '注册我的 Agent' : 'Register agent',
+        editAgent: zh ? '编辑 Agent' : 'Edit agent',
+        membersHeading: (n: number) => zh ? `组织成员 (${n})` : `Members (${n})`,
+        membersSub: (name: string) => zh ? `已原地认领加入 ${name} 的同事与服务账号` : `Teammates and service accounts claimed into ${name}`,
+        backfillBtn: zh ? '按域名补录已有同事' : 'Backfill domain members',
+        backfillingBtn: zh ? '补录中…' : 'Backfilling…',
+        createInviteBtn: zh ? '生成邀请链接' : 'Create invite link',
+
+        // Global Context Settings
+        globalCtxTitle: zh ? '全局上下文' : 'Global Context',
+        globalCtxNavSub: zh ? '跨机器、跨 Harness 自动注入的个人规则与文档' : 'Cross-machine, cross-harness personal rules & docs',
+        globalCtxHeader: zh ? '全局上下文（跨机器 · 跨 Harness）' : 'Global Context (Cross-Machine · Cross-Harness)',
+        globalCtxBanner: zh
+            ? '主索引（index）会在每个会话首轮按 token 预算自动注入；其他子文档（如 coding-style、infra）会作为目录提示提供，Agent 按需调用 context_read 读取，无需在每台机器上同步本地 dotfiles。'
+            : 'The index document injects automatically on turn 1 within a strict byte budget; sub-documents are listed as hints for on-demand context_read without syncing dotfiles across machines.',
+
+        // ContextDocsEditor
+        ctxNewSubdoc: zh ? '新建子文档' : 'New sub-doc',
+        ctxSlugPlaceholder: zh ? 'slug，如 coding-style / infra' : 'slug, e.g. coding-style / infra',
+        ctxTitlePlaceholder: zh ? '标题，如 工程规范' : 'Title, e.g. Engineering handbook',
+        ctxCreateBtn: zh ? '创建' : 'Create',
+        ctxIndexLabel: zh ? 'index (主索引)' : 'index (primary)',
+        ctxNotCreated: zh ? '未创建' : 'Not created',
+        ctxDraft: zh ? '草稿' : 'Draft',
+        ctxDocTitlePlaceholder: zh ? '文档标题' : 'Document title',
+        ctxHistoryBtn: zh ? '历史' : 'History',
+        ctxIndexContentPlaceholder: zh
+            ? '写下你希望在所有机器、所有 Agent（Claude / Codex / Gemini / pi / Agy）自动生效的精简规则与目录…'
+            : 'Write concise rules and pointers injected automatically across all machines and harnesses (Claude / Codex / Gemini / pi / Agy)…',
+        ctxSubdocContentPlaceholder: zh
+            ? '子文档 Markdown 内容（Agent 通过 context_read 按需读取）…'
+            : 'Sub-document Markdown content (loaded on demand via context_read)…',
+        ctxSummaryPlaceholder: zh ? '可选：本次修改说明' : 'Optional revision note',
+        ctxRevHeading: (n: number) => zh ? `最近版本历史（${n}）` : `Revision history (${n})`,
+        ctxRevEmpty: zh ? '暂无历史版本' : 'No revisions yet',
+        ctxLoadRev: zh ? '载入到编辑器' : 'Load into editor',
+        ctxLoadFailed: zh ? '加载文档失败' : 'Failed to load document',
+        ctxSaved: (v: number) => zh ? `已保存 v${v}` : `Saved v${v}`,
+        ctxConflict: zh ? '文档已被他人更新，请刷新后重试' : 'Document was updated elsewhere. Refresh and retry.',
+        ctxSaveFailed: zh ? '保存失败' : 'Failed to save',
+        ctxInvalidSlug: zh ? '请输入有效的子文档 slug（小写字母/数字/连字符）' : 'Enter a valid slug (lowercase letters, digits, hyphens)',
+        ctxCreatedSubdoc: (slug: string) => zh ? `已创建子文档 ${slug}` : `Created sub-doc ${slug}`,
+        ctxCreateFailed: zh ? '创建失败' : 'Failed to create',
+        ctxDeletedSubdoc: zh ? '已删除子文档' : 'Sub-document deleted',
+        ctxDeleteFailed: zh ? '删除失败' : 'Failed to delete',
+
+        // ShareDialog org sharing
+        shareOrgGroupLabel: zh ? '分享到组织' : 'Share with organization',
+        shareOrgReadOnlyLabel: zh ? '分享到组织（只读）' : 'Share with organization (read-only)',
+        shareOrgSuccess: (name: string) => zh ? `已分享给组织 ${name}` : `Shared with ${name}`,
+        shareOrgFailed: zh ? '分享给组织失败' : 'Failed to share with organization',
+    };
+}

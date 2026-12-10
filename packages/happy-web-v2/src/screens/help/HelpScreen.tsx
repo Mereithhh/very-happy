@@ -16,6 +16,7 @@ import { NewSessionModal } from '@/screens/sessions/NewSessionModal';
 import './helpScreen.css';
 import { MachineWorkflowGuide, AgentSkillsGuide } from '@/screens/onboarding/CapabilityGuide';
 import { TeamGettingStarted } from '@/screens/onboarding/TeamGettingStarted';
+import { OrgGettingStarted } from '@/screens/onboarding/OrgGettingStarted';
 import { AutomationsGettingStarted } from '@/screens/onboarding/AutomationsGettingStarted';
 
 const GROUPS = [
@@ -70,6 +71,7 @@ export function HelpScreen() {
 
         <MachineWorkflowGuide />
         <TeamGettingStarted />
+        <OrgGettingStarted />
         <AutomationsGettingStarted />
         <AgentSkillsGuide />
 
@@ -113,6 +115,7 @@ export function HelpScreen() {
           <button type="button" onClick={() => navigate('/changelog')}>{t('settings.whatsNew')} <ArrowRight size={13} /></button>
           <button type="button" onClick={() => navigate('/settings/machines')}>{lang.startsWith('zh') ? '机器与 CLI 更新' : 'Machines and CLI updates'} <ArrowRight size={13} /></button>
           <button type="button" onClick={() => navigate('/docs/quickstart')}>{t('workspaceGuide.quickStart')} <ArrowRight size={13} /></button>
+          <button type="button" onClick={() => navigate('/docs/organizations')}>{lang.startsWith('zh') ? '组织协作与全局上下文' : 'Organizations & Global Context'} <ArrowRight size={13} /></button>
           <button type="button" onClick={() => navigate('/docs/keyboard')}>{t('workspaceGuide.keyboardGuide')} <ArrowRight size={13} /></button>
           <button type="button" onClick={() => navigate('/settings/about')}><Info size={14} />{t('settings.about')}</button>
         </nav>

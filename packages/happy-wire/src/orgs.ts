@@ -20,6 +20,38 @@ export const EFFECTIVE_CONTEXT_ROOM_BYTES = 2 * 1024;
 
 export const MAX_ORG_ROOM_CHAIN_DEPTH = 3;
 export const ORG_ROOM_MAX_DISPATCHES_PER_MINUTE = 20;
+
+export const PUBLIC_EMAIL_DOMAINS: ReadonlySet<string> = new Set([
+    'gmail.com',
+    'googlemail.com',
+    'outlook.com',
+    'hotmail.com',
+    'live.com',
+    'msn.com',
+    'yahoo.com',
+    'ymail.com',
+    'icloud.com',
+    'me.com',
+    'mac.com',
+    'qq.com',
+    '163.com',
+    '126.com',
+    'yeah.net',
+    'foxmail.com',
+    'sina.com',
+    'sohu.com',
+    'proton.me',
+    'protonmail.com',
+    'aol.com',
+]);
+
+export function isPublicEmailDomain(domain: string): boolean {
+    return PUBLIC_EMAIL_DOMAINS.has(domain.trim().toLowerCase());
+}
+
+export const OrgRoomReadSchema = z.object({
+    seq: z.number().int().min(0).optional(),
+});
 export const ORG_ROOM_MESSAGE_MAX_BYTES = 32 * 1024;
 
 export const OrgMemberRoleSchema = z.enum(['owner', 'admin', 'member', 'guest']);
@@ -184,6 +216,7 @@ export interface OrgSummaryView {
     memberCount: number;
     roomCount: number;
     agentCount: number;
+    unreadCount?: number;
     domains: string[];
     createdAt: number;
 }
@@ -327,6 +360,8 @@ export interface OrgRoomSummaryView {
     visibility: OrgRoomVisibility;
     participantCount: number;
     agentHandles: string[];
+    lastMessageSeq?: number;
+    unreadCount?: number;
     lastMessageAt: number | null;
     lastMessagePreview: string | null;
     createdAt: number;

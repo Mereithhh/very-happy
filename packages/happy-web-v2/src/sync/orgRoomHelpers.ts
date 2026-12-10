@@ -3,13 +3,48 @@ import type { OrgRoomDetailView, OrgRoomDispatchView, OrgRoomMessageView } from 
 export interface OrgRoomRealtimeEvent {
     type: 'org-room-event';
     orgId: string;
+    orgSlug?: string;
     roomId: string;
-    event: 'message' | 'dispatch' | 'participant';
+    roomName?: string;
+    kind: 'message' | 'dispatch' | 'participant';
     payload: unknown;
+    timestamp?: number;
 }
 
 type OrgRoomEventListener = (evt: OrgRoomRealtimeEvent) => void;
 const roomListeners = new Set<OrgRoomEventListener>();
+
+let activeRoomId: string | null = null;
+let orgUnreadTotal = 0;
+const unreadListeners = new Set<() => void>();
+
+export function setActiveOrgRoomId(roomId: string | null): void {
+    activeRoomId = roomId;
+}
+
+export function getActiveOrgRoomId(): string | null {
+    return activeRoomId;
+}
+
+export function getOrgUnreadTotal(): number {
+    return orgUnreadTotal;
+}
+
+export function setOrgUnreadTotal(count: number): void {
+    const next = Math.max(0, Math.floor(count));
+    if (next === orgUnreadTotal) return;
+    orgUnreadTotal = next;
+    for (const l of unreadListeners) l();
+}
+
+export function bumpOrgUnreadTotal(delta: number): void {
+    setOrgUnreadTotal(orgUnreadTotal + delta);
+}
+
+export function subscribeOrgUnreadTotal(listener: () => void): () => void {
+    unreadListeners.add(listener);
+    return () => { unreadListeners.delete(listener); };
+}
 
 export function subscribeOrgRoomEvents(listener: OrgRoomEventListener): () => void {
     roomListeners.add(listener);
@@ -28,7 +63,7 @@ export function reduceOrgRoomEvent(
     evt: OrgRoomRealtimeEvent,
 ): OrgRoomDetailView | null {
     if (!current || current.room.id !== evt.roomId) return current;
-    if (evt.event === 'message' && evt.payload && typeof evt.payload === 'object') {
+    if (evt.kind === 'message' && evt.payload && typeof evt.payload === 'object') {
         const msg = evt.payload as OrgRoomMessageView;
         if (current.messages.some(m => m.id === msg.id)) return current;
         return {
@@ -36,7 +71,7 @@ export function reduceOrgRoomEvent(
             messages: [...current.messages, msg].sort((a, b) => a.seq - b.seq),
         };
     }
-    if (evt.event === 'dispatch' && evt.payload && typeof evt.payload === 'object') {
+    if (evt.kind === 'dispatch' && evt.payload && typeof evt.payload === 'object') {
         const d = evt.payload as OrgRoomDispatchView;
         const others = current.activeDispatches.filter(x => x.id !== d.id);
         const keepActive = d.status === 'queued' || d.status === 'claimed' || d.status === 'running' || d.status === 'offline_queued';

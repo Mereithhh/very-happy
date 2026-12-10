@@ -248,8 +248,10 @@ export type EphemeralEvent = {
     /** B-1034: real-time org room message or dispatch status update for room members. */
     type: 'org-room-event';
     orgId: string;
+    orgSlug?: string;
     roomId: string;
-    kind: 'message' | 'dispatch';
+    roomName?: string;
+    kind: 'message' | 'dispatch' | 'participant';
     payload: unknown;
     timestamp: number;
 } | {

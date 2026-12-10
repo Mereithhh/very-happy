@@ -1,18 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { OrgRoomDetailView } from '@slopus/happy-wire';
 import {
+    bumpOrgUnreadTotal,
     dispatchOrgRoomRealtimeEvent,
     extractActiveMentionQuery,
+    getOrgUnreadTotal,
     insertMentionHandle,
     reduceOrgRoomEvent,
+    setOrgUnreadTotal,
     subscribeOrgRoomEvents,
+    subscribeOrgUnreadTotal,
 } from './orgRoomHelpers';
 
 describe('B-1034 apiOrgs helpers', () => {
     it('extracts active @mention query at cursor and ignores emails', () => {
         expect(extractActiveMentionQuery('hello @inf', 10)).toEqual({ start: 6, query: 'inf' });
         expect(extractActiveMentionQuery('@', 1)).toEqual({ start: 0, query: '' });
-        expect(extractActiveMentionQuery('mail alice@acme', 17)).toBeNull();
+        expect(extractActiveMentionQuery('mail alice@acme', 15)).toBeNull();
         expect(extractActiveMentionQuery('hello world', 11)).toBeNull();
     });
 
@@ -22,7 +26,7 @@ describe('B-1034 apiOrgs helpers', () => {
         expect(res.nextCursor).toBe(15);
     });
 
-    it('folds real-time message and dispatch WS events into OrgRoomDetailView idempotently', () => {
+    it('folds real-time message and dispatch WS events (canonical `kind`) into OrgRoomDetailView idempotently', () => {
         const base: OrgRoomDetailView = {
             room: {
                 id: 'r1',
@@ -33,6 +37,8 @@ describe('B-1034 apiOrgs helpers', () => {
                 visibility: 'org',
                 participantCount: 2,
                 agentHandles: ['infra-bot'],
+                lastMessageSeq: 1,
+                unreadCount: 0,
                 lastMessageAt: null,
                 lastMessagePreview: null,
                 createdAt: 100,
@@ -62,7 +68,7 @@ describe('B-1034 apiOrgs helpers', () => {
             type: 'org-room-event',
             orgId: 'o1',
             roomId: 'r1',
-            event: 'message',
+            kind: 'message',
             payload: m2,
         });
         expect(afterMsg?.messages.map(m => m.id)).toEqual(['m1', 'm2']);
@@ -72,7 +78,7 @@ describe('B-1034 apiOrgs helpers', () => {
             type: 'org-room-event',
             orgId: 'o1',
             roomId: 'r1',
-            event: 'message',
+            kind: 'message',
             payload: m2,
         });
         expect(afterDup?.messages).toHaveLength(2);
@@ -100,7 +106,7 @@ describe('B-1034 apiOrgs helpers', () => {
             type: 'org-room-event',
             orgId: 'o1',
             roomId: 'r1',
-            event: 'dispatch',
+            kind: 'dispatch',
             payload: runningDispatch,
         });
         expect(withDispatch?.activeDispatches).toHaveLength(1);
@@ -109,18 +115,29 @@ describe('B-1034 apiOrgs helpers', () => {
             type: 'org-room-event',
             orgId: 'o1',
             roomId: 'r1',
-            event: 'dispatch',
+            kind: 'dispatch',
             payload: { ...runningDispatch, status: 'completed' },
         });
         expect(cleared?.activeDispatches).toHaveLength(0);
     });
 
-    it('subscribes and unsubscribes org room realtime listeners', () => {
+    it('subscribes org room realtime events and tracks unread total reactively', () => {
         const received: string[] = [];
         const unsub = subscribeOrgRoomEvents((e) => received.push(e.roomId));
-        dispatchOrgRoomRealtimeEvent({ type: 'org-room-event', orgId: 'o1', roomId: 'r1', event: 'participant', payload: {} });
+        dispatchOrgRoomRealtimeEvent({ type: 'org-room-event', orgId: 'o1', roomId: 'r1', kind: 'participant', payload: {} });
         unsub();
-        dispatchOrgRoomRealtimeEvent({ type: 'org-room-event', orgId: 'o1', roomId: 'r2', event: 'participant', payload: {} });
+        dispatchOrgRoomRealtimeEvent({ type: 'org-room-event', orgId: 'o1', roomId: 'r2', kind: 'participant', payload: {} });
         expect(received).toEqual(['r1']);
+
+        let ticks = 0;
+        const unsubUnread = subscribeOrgUnreadTotal(() => { ticks++; });
+        setOrgUnreadTotal(2);
+        expect(getOrgUnreadTotal()).toBe(2);
+        bumpOrgUnreadTotal(1);
+        expect(getOrgUnreadTotal()).toBe(3);
+        bumpOrgUnreadTotal(-10);
+        expect(getOrgUnreadTotal()).toBe(0);
+        expect(ticks).toBe(3);
+        unsubUnread();
     });
 });

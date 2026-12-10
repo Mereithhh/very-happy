@@ -10,6 +10,7 @@ import {
     OrgRoomCreateSchema,
     OrgRoomMessagePostSchema,
     OrgRoomParticipantAddSchema,
+    OrgRoomReadSchema,
     OrgServiceMemberAddSchema,
     OrgSessionShareCreateSchema,
 } from '@slopus/happy-wire';
@@ -20,6 +21,7 @@ import {
     addOrgServiceMember,
     attachProjectToOrg,
     backfillOrgDomainMembers,
+    canCreateOrg,
     createOrg,
     createOrgInvite,
     joinOrgBySlug,
@@ -47,6 +49,7 @@ import {
     getOrgRoomDetail,
     listOrgAgents,
     listOrgRooms,
+    markOrgRoomRead,
     postOrgRoomMessage,
     postOrgRoomMessageFromSession,
     removeOrgRoomParticipant,
@@ -71,7 +74,11 @@ export function orgRoutes(app: Fastify) {
     const auth = { preHandler: app.authenticate };
 
     // ---- Static / join / daemon routes BEFORE /:orgId ----
-    app.get('/v1/orgs', auth, async (request, reply) => handle(reply, async () => ({ orgs: await listUserOrgs(request.userId) })));
+    app.get('/v1/orgs', auth, async (request, reply) => handle(reply, async () => {
+        const orgs = await listUserOrgs(request.userId);
+        const unreadTotal = orgs.reduce((sum, o) => sum + (o.unreadCount ?? 0), 0);
+        return { orgs, canCreateOrg: canCreateOrg(request.userId), unreadTotal };
+    }));
     app.post('/v1/orgs', { ...auth, schema: { body: OrgCreateSchema } }, async (request, reply) => handle(reply, async () => ({ org: await createOrg(request.userId, request.body) })));
 
     app.get('/v1/orgs/join/:slug', {
@@ -141,6 +148,11 @@ export function orgRoutes(app: Fastify) {
         ...auth,
         schema: { params: idParam, body: OrgRoomMessagePostSchema },
     }, async (request, reply) => handle(reply, () => postOrgRoomMessage(request.userId, request.params.id, request.body)));
+
+    app.post('/v1/orgs/rooms/:id/read', {
+        ...auth,
+        schema: { params: idParam, body: OrgRoomReadSchema.optional() },
+    }, async (request, reply) => handle(reply, () => markOrgRoomRead(request.userId, request.params.id, request.body?.seq)));
 
     app.post('/v1/orgs/rooms/:id/participants', {
         ...auth,

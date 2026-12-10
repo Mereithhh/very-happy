@@ -93,17 +93,26 @@ export function createContextClient(deps: ContextClientDeps = {}) {
             const qs = opts.roomId ? `?roomId=${enc(opts.roomId)}` : '';
             return request<EffectiveContextResponse>(`/v1/context/effective${qs}`, 'GET', undefined, timeoutMs);
         },
-        list: () => request<{ docs: ContextDocSummaryView[] }>('/v1/context/docs', 'GET'),
-        read: (scope: 'personal' | 'org', scopeId: string, slug: string) =>
-            request<{ doc: ContextDocView }>(`/v1/context/docs/${enc(scope)}/${enc(scopeId)}/${enc(slug)}`, 'GET'),
+        list: () => request<{ docs: ContextDocSummaryView[] }>('/v1/context', 'GET'),
+        read: (scope: 'personal' | 'org', scopeId: string, slug: string) => {
+            const path = scope === 'personal'
+                ? `/v1/context/personal/${enc(slug)}`
+                : `/v1/context/orgs/${enc(scopeId)}/${enc(slug)}`;
+            return request<{ doc: ContextDocView }>(path, 'GET');
+        },
         write: (
             scope: 'personal' | 'org',
             scopeId: string,
             slug: string,
             input: { title?: string; content: string; expectedVersion?: number; summary?: string },
-        ) => request<{ doc: ContextDocView }>(`/v1/context/docs/${enc(scope)}/${enc(scopeId)}/${enc(slug)}`, 'PUT', input),
+        ) => {
+            const path = scope === 'personal'
+                ? `/v1/context/personal/${enc(slug)}`
+                : `/v1/context/orgs/${enc(scopeId)}/${enc(slug)}`;
+            return request<{ doc: ContextDocView }>(path, 'PUT', input);
+        },
         postOrgRoomMessage: (sessionId: string, input: { roomId?: string; body: string }) =>
-            request<{ message: OrgRoomMessageView }>(`/v1/orgs/sessions/${enc(sessionId)}/room-message`, 'POST', input),
+            request<{ message: OrgRoomMessageView }>(`/v1/orgs/session/${enc(sessionId)}/room-post`, 'POST', input),
     };
 }
 

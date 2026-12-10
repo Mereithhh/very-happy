@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Info, TriangleAlert, X } from 'lucide-react';
 import type { NoticeView } from '@slopus/happy-wire';
 import { useTranslation } from '@/i18n/useTranslation';
@@ -22,6 +23,7 @@ import './globalNotice.css';
  * notes are open and steps aside for anything above it.
  */
 export function GlobalNotice() {
+  const navigate = useNavigate();
   const [notices, setNotices] = useState<NoticeView[]>([]);
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const [now, setNow] = useState(() => Date.now());
@@ -55,14 +57,24 @@ export function GlobalNotice() {
     sync.applySettings({ dismissedNoticeIds: withDismissed(current, notice.id) });
   };
   const closeForNow = () => setClosed((prev) => new Set(prev).add(notice.id));
-  return <GlobalNoticeCard key={notice.id} notice={notice} onDismiss={dismiss} onClose={closeForNow} />;
+  return <GlobalNoticeCard key={notice.id} notice={notice} onDismiss={dismiss} onClose={closeForNow} onNavigate={(path) => navigate(path)} />;
 }
 
-export function GlobalNoticeCard({ notice, onDismiss, onClose }: { notice: NoticeView; onDismiss: () => void; onClose: () => void }) {
+export function GlobalNoticeCard({ notice, onDismiss, onClose, onNavigate }: { notice: NoticeView; onDismiss: () => void; onClose: () => void; onNavigate?: (path: string) => void }) {
   const { lang } = useTranslation();
   const copy = noticesCopy(lang);
   const titleId = useId();
   const Icon = notice.level === 'warning' ? TriangleAlert : Info;
+  const internalPath = (href: string): string | null => {
+    if (!onNavigate) return null;
+    try {
+      const u = new URL(href);
+      if (typeof window !== 'undefined' && u.origin === window.location.origin) {
+        return `${u.pathname}${u.search}${u.hash}`;
+      }
+    } catch { /* ignore */ }
+    return null;
+  };
   return (
     <aside className="gn-card" data-level={notice.level} role="region" aria-live="polite" aria-labelledby={titleId} aria-roledescription={copy.region}>
       {!notice.dismissible && (
@@ -74,9 +86,26 @@ export function GlobalNoticeCard({ notice, onDismiss, onClose }: { notice: Notic
       </div>
       {notice.body && (
         <p className="gn-body">
-          {splitNoticeBody(notice.body).map((part, i) => part.kind === 'link'
-            ? <a key={i} href={part.href} target="_blank" rel="noopener noreferrer">{part.href}</a>
-            : <span key={i}>{part.text}</span>)}
+          {splitNoticeBody(notice.body).map((part, i) => {
+            if (part.kind !== 'link') return <span key={i}>{part.text}</span>;
+            const local = internalPath(part.href);
+            if (local && onNavigate) {
+              return (
+                <a
+                  key={i}
+                  href={local}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onClose();
+                    onNavigate(local);
+                  }}
+                >
+                  {part.href}
+                </a>
+              );
+            }
+            return <a key={i} href={part.href} target="_blank" rel="noopener noreferrer">{part.href}</a>;
+          })}
         </p>
       )}
       {notice.dismissible && (
