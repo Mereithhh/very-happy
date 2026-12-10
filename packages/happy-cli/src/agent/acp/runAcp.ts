@@ -1644,12 +1644,14 @@ export async function runAcp(opts: {
   // session says so — pi-acp has no resume for us yet (follow-up).
   // What a freshly started agent session needs before its first prompt: the saved or
   // web-chosen model, the attachment kinds it accepts, the file-backed permission mode.
-  const afterSessionStarted = async (requestedModel: string | null | undefined) => {
+  const afterSessionStarted = async (requestedModel: string | null | undefined, startupOpts?: { preserveLoadedConfig?: boolean }) => {
+    const preserveLoadedConfig = startupOpts?.preserveLoadedConfig === true;
     if (opts.agentName === 'agy') {
       const targetModel = resolveAgyStartupModel({
         requestedModel,
         accountDefaultModel: geminiAccount.defaultModel,
         availableModelCodes: (modelSelector?.options ?? []).map((option) => option.code),
+        preserveLoadedConfig,
       });
       if (targetModel) {
         await switchModelIfRequested(targetModel);
@@ -1660,6 +1662,7 @@ export async function runAcp(opts: {
       const targetEffort = resolveAgyStartupEffort({
         currentEffort,
         availableThoughtCodes: (thoughtSelector?.options ?? []).map((option) => option.code),
+        preserveLoadedConfig,
       });
       if (targetEffort) {
         await switchEffortIfRequested(targetEffort, true).catch((err) => {
@@ -1724,7 +1727,7 @@ export async function runAcp(opts: {
     backendGone = null;
     todoDiscoverySent = false;
     projectInjector.reset();
-    await afterSessionStarted(currentModel ?? opts.model);
+    await afterSessionStarted(currentModel ?? opts.model, { preserveLoadedConfig: started.resumed === 'loaded' });
     logger.debug(`[${opts.agentName}] Restarted the agent after it exited: ${gone?.message ?? 'unknown'} (conversation: ${started.resumed ?? 'new'}${started.loadFailure ? `, ${started.loadFailure}` : ''})`);
     session.sendSessionEvent({ type: 'message', message: piRestartNotice(opts.agentName, 'agent-exit', started) });
   };
@@ -1735,7 +1738,7 @@ export async function runAcp(opts: {
     acpSessionId = started.sessionId;
     rememberAgentSession(started.agentSessionId);
     backendStarted = true;
-    await afterSessionStarted(opts.model ?? geminiAccount.defaultModel);
+    await afterSessionStarted(opts.model ?? geminiAccount.defaultModel, { preserveLoadedConfig: Boolean(resumeId && started.resumed === 'loaded') });
     if (forkAgySessionId && !reconnect) {
       await publishForkBackfillWhenCommitted(session, { count: 0 });
     }

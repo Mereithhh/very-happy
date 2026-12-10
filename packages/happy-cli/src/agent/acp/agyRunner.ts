@@ -27,11 +27,12 @@ export const AGY_LIVE_PERMISSION_CAPABILITY = 'agy-live-permission-v1';
 export const AGY_DEFAULT_MODEL = 'gemini-4-neon';
 export const AGY_DEFAULT_EFFORT = 'high';
 
-/** Resolve the startup ACP model id for `agy`: explicit request > bound API account model > `gemini-4-neon` (when available). */
+/** Resolve the startup ACP model id for `agy`: explicit request > bound API account model > loaded session > `gemini-4-neon` (when available). */
 export function resolveAgyStartupModel(input: {
     requestedModel?: string | null;
     accountDefaultModel?: string | null;
     availableModelCodes?: readonly string[];
+    preserveLoadedConfig?: boolean;
 }): string | null {
     const requested = input.requestedModel?.trim();
     if (requested && requested !== 'default' && requested !== 'latest') {
@@ -41,6 +42,9 @@ export function resolveAgyStartupModel(input: {
     if (account) {
         return account;
     }
+    if (input.preserveLoadedConfig) {
+        return null;
+    }
     const available = input.availableModelCodes ?? [];
     if (available.length === 0 || available.includes(AGY_DEFAULT_MODEL)) {
         return AGY_DEFAULT_MODEL;
@@ -48,15 +52,19 @@ export function resolveAgyStartupModel(input: {
     return null;
 }
 
-/** Resolve the startup ACP `thought_level` for `agy`: explicit request > `high` (when supported by current model). */
+/** Resolve the startup ACP `thought_level` for `agy`: explicit request > loaded session > `high` (when supported by current model). */
 export function resolveAgyStartupEffort(input: {
     currentEffort?: string | null;
     availableThoughtCodes?: readonly string[];
+    preserveLoadedConfig?: boolean;
 }): string | null {
     const available = input.availableThoughtCodes ?? [];
     const requested = input.currentEffort?.trim();
     if (requested) {
         return available.length === 0 || available.includes(requested) ? requested : null;
+    }
+    if (input.preserveLoadedConfig) {
+        return null;
     }
     if (available.includes(AGY_DEFAULT_EFFORT)) {
         return AGY_DEFAULT_EFFORT;

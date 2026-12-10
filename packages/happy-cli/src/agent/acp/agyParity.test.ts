@@ -206,10 +206,14 @@ describe('B-1030 Antigravity CLI (agy) native parity', () => {
         expect(resolveAgyStartupModel({ requestedModel: 'gemini-4-carbon', accountDefaultModel: AGY_DEFAULT_MODEL })).toBe('gemini-4-carbon');
         expect(resolveAgyStartupModel({ accountDefaultModel: 'gemini-4-carbon' })).toBe('gemini-4-carbon');
         expect(resolveAgyStartupModel({ availableModelCodes: ['custom-only'] })).toBeNull();
+        expect(resolveAgyStartupModel({ availableModelCodes: ['gemini-3.1-pro', AGY_DEFAULT_MODEL], preserveLoadedConfig: true })).toBeNull();
+        expect(resolveAgyStartupModel({ requestedModel: 'gemini-4-carbon', availableModelCodes: ['gemini-4-carbon'], preserveLoadedConfig: true })).toBe('gemini-4-carbon');
 
         expect(resolveAgyStartupEffort({ availableThoughtCodes: ['low', 'high'] })).toBe(AGY_DEFAULT_EFFORT);
         expect(resolveAgyStartupEffort({ currentEffort: 'xhigh', availableThoughtCodes: ['low', 'high', 'xhigh'] })).toBe('xhigh');
         expect(resolveAgyStartupEffort({ availableThoughtCodes: ['low', 'medium'] })).toBeNull();
+        expect(resolveAgyStartupEffort({ availableThoughtCodes: ['low', 'high'], preserveLoadedConfig: true })).toBeNull();
+        expect(resolveAgyStartupEffort({ currentEffort: 'xhigh', availableThoughtCodes: ['low', 'high', 'xhigh'], preserveLoadedConfig: true })).toBe('xhigh');
 
         expect(shouldSteerAgyTurn({ agentName: 'agy', delivery: 'steer', fromPeer: false, thinking: true })).toBe(true);
         expect(shouldSteerAgyTurn({ agentName: 'agy', delivery: 'steer', fromPeer: true, thinking: true })).toBe(false);
@@ -226,9 +230,10 @@ describe('B-1030 Antigravity CLI (agy) native parity', () => {
         expect([b1?.message, b2?.message, b3?.message]).toEqual(['steer-1', 'steer-2', 'queued-1']);
 
         const runAcpSrc = read('./runAcp.ts');
-        expect(runAcpSrc).toContain('AGY_STEER_CAPABILITY');
-        expect(runAcpSrc).toContain('resolveAgyStartupModel');
-        expect(runAcpSrc).toContain('resolveAgyStartupEffort');
-        expect(runAcpSrc).toContain('messageQueue.pushSteer(');
+        expect(runAcpSrc).toContain('AGY_LIVE_PERMISSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGY_STEER_CAPABILITY');
+        expect(runAcpSrc).toContain('const targetModel = resolveAgyStartupModel({');
+        expect(runAcpSrc).toContain('const targetEffort = resolveAgyStartupEffort({');
+        expect(runAcpSrc).toContain('preserveLoadedConfig: Boolean(resumeId && started.resumed === \'loaded\')');
+        expect(runAcpSrc).toContain('messageQueue.pushSteer(message.content.text');
     });
 });
