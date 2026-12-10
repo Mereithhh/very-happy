@@ -84,6 +84,10 @@ const IssueDetailScreen = lazy(() => import('@/screens/issues/IssueDetailScreen'
 const ExternalTodosRoute = lazy(() => import('@/screens/issues/ExternalTodosRoute').then((m) => ({ default: m.ExternalTodosRoute })));
 // B-621: people directory (friends) — the share picker and later Spaces build on it.
 const PeopleScreen = lazy(() => import('@/screens/people/PeopleScreen').then((m) => ({ default: m.PeopleScreen })));
+// B-1034: Organizations, Org Join, Named Org Agents & Mixed Human x Agent Rooms.
+const OrgJoinScreen = lazy(() => import('@/screens/orgs/OrgJoinScreen').then((m) => ({ default: m.OrgJoinScreen })));
+const OrgsListScreen = lazy(() => import('@/screens/orgs/OrgsListScreen').then((m) => ({ default: m.OrgsListScreen })));
+const OrgHubScreen = lazy(() => import('@/screens/orgs/OrgHubScreen').then((m) => ({ default: m.OrgHubScreen })));
 const ChangelogScreen = lazy(() => import('@/screens/changelog/ChangelogScreen').then((m) => ({ default: m.ChangelogScreen })));
 const WhatsNewScreen = lazy(() => import('@/screens/whatsnew/WhatsNewScreen').then((m) => ({ default: m.WhatsNewScreen })));
 // B-599: iOS standalone viewport diagnostics — no auth, reached from 设置 → 诊断.
@@ -533,6 +537,10 @@ export const appRoutes: RouteObject[] = [{ errorElement: <RouteError />, childre
             { path: 'issues/external', element: <Lazy><ExternalTodosRoute /></Lazy> },
             { path: 'issues/:key', element: <Lazy><IssueDetailScreen /></Lazy> },
             { path: 'people', element: <Lazy><PeopleScreen /></Lazy> },
+            { path: 'orgs', element: <Lazy><OrgsListScreen /></Lazy> },
+            { path: 'org/:slug', element: <Lazy><OrgHubScreen /></Lazy> },
+            { path: 'org/:slug/rooms/:roomId', element: <Lazy><OrgHubScreen /></Lazy> },
+            { path: 'join/:slug', element: <Lazy><OrgJoinScreen /></Lazy> },
             { path: 'session/:id', element: <Lazy><SessionDetailScreen /></Lazy> },
             { path: 'terminal', element: <Lazy><TerminalPickerScreen /></Lazy> },
             { path: 'terminal/:machineId', element: <Lazy fullViewport={false} centered><WebTerminalRoute /></Lazy> },

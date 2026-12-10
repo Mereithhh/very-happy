@@ -23,6 +23,7 @@ import { Encryption } from '@/sync/encryption/encryption';
 import { handleClipboardPush } from '@/sync/clipboardPush';
 import { handleFilePreviewPush } from '@/sync/filePreviewPush';
 import { handleSessionStream } from '@/sync/liveStreamStore';
+import { dispatchOrgRoomRealtimeEvent, type OrgRoomRealtimeEvent } from './apiOrgs';
 import { decodeBase64, encodeBase64 } from '@/encryption/base64';
 import { storage, isSessionDeleted } from './storage';
 import { markSendConfirmed } from './sendConfirmations';
@@ -4365,6 +4366,10 @@ class Sync {
     }
 
     private handleEphemeralUpdate = (update: unknown) => {
+        if (update && typeof update === 'object' && (update as { type?: unknown }).type === 'org-room-event') {
+            dispatchOrgRoomRealtimeEvent(update as OrgRoomRealtimeEvent);
+            return;
+        }
         const validatedUpdate = ApiEphemeralUpdateSchema.safeParse(update);
         if (!validatedUpdate.success) {
             console.log('Invalid ephemeral update received:', validatedUpdate.error);

@@ -1023,6 +1023,10 @@ model Project {
     instructionsSummary    String?
     /// [ProjectFolders]
     folders                Json      @default("[]")
+    /// B-1034: optional Organization ownership for org-scoped projects (null = personal project).
+    orgId                  String?
+    /// B-1034: 'private' | 'org' when orgId is set.
+    orgVisibility          String?
     /// [ProjectDefaults]
     defaults               Json      @default("{}")
     /// Monotonic counter behind `ProjectLogEntry.seq` ("#12").
@@ -1580,4 +1584,247 @@ model AgentArtifactShareLinkAccess {
 
     @@index([linkId, at])
     @@index([at])
+}
+
+//
+// B-1034: Organizations, 3-Layer Global Context, Named Org Agents, Mixed Human×Agent Rooms
+// (specs/2026-12-org-context-rooms.md)
+//
+
+model Organization {
+    id                 String               @id @default(cuid())
+    slug               String               @unique
+    name               String
+    description        String?
+    settings           Json                 @default("{}")
+    createdByAccountId String
+    createdAt          DateTime             @default(now())
+    updatedAt          DateTime             @updatedAt
+    members            OrganizationMember[]
+    domains            OrganizationDomain[]
+    invites            OrganizationInvite[]
+    agents             OrgAgent[]
+    rooms              OrgRoom[]
+    sessionShares      OrgSessionShare[]
+}
+
+model OrganizationMember {
+    id            String       @id @default(cuid())
+    orgId         String
+    org           Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+    accountId     String
+    /// owner | admin | member | guest
+    role          String       @default("member")
+    /// human | service
+    kind          String       @default("human")
+    /// active | suspended | removed
+    status        String       @default("active")
+    verifiedEmail String?
+    /// email_otp | oidc | invite | admin
+    verifiedVia   String       @default("email_otp")
+    joinedAt      DateTime     @default(now())
+    removedAt     DateTime?
+
+    @@unique([orgId, accountId])
+    @@unique([orgId, verifiedEmail])
+    @@index([accountId, status])
+    @@index([orgId, status])
+}
+
+model OrganizationDomain {
+    id           String       @id @default(cuid())
+    orgId        String
+    org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+    domain       String
+    /// verified_email | otp | oidc
+    claimMode    String       @default("verified_email")
+    oidcProvider String?
+    createdAt    DateTime     @default(now())
+
+    @@unique([orgId, domain])
+    @@index([domain])
+}
+
+model OrganizationInvite {
+    id                 String       @id @default(cuid())
+    orgId              String
+    org                Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+    code               String       @unique
+    /// member | guest
+    role               String       @default("member")
+    email              String?
+    maxUses            Int?
+    usedCount          Int          @default(0)
+    expiresAt          DateTime?
+    revokedAt          DateTime?
+    createdByAccountId String
+    createdAt          DateTime     @default(now())
+
+    @@index([orgId])
+}
+
+model ContextDocument {
+    id                 String                    @id @default(cuid())
+    /// personal | org
+    scope              String
+    /// accountId (personal) or orgId (org)
+    scopeId            String
+    /// 'index' for primary doc, or named sub-doc slug
+    slug               String                    @default("index")
+    title              String
+    content            String                    @default("")
+    version            Int                       @default(1)
+    updatedByAccountId String
+    createdAt          DateTime                  @default(now())
+    updatedAt          DateTime                  @updatedAt
+    revisions          ContextDocumentRevision[]
+
+    @@unique([scope, scopeId, slug])
+    @@index([scope, scopeId])
+}
+
+model ContextDocumentRevision {
+    id                 String          @id @default(cuid())
+    documentId         String
+    document           ContextDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+    version            Int
+    content            String
+    summary            String?
+    updatedByAccountId String
+    createdAt          DateTime        @default(now())
+
+    @@index([documentId, version])
+}
+
+model OrgAgent {
+    id             String               @id @default(cuid())
+    orgId          String
+    org            Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+    ownerAccountId String
+    handle         String
+    displayName    String
+    description    String?
+    /// claude | codex | gemini | pi | agy
+    harness        String               @default("claude")
+    model          String?
+    directory      String?
+    /// Ordered priority list of machineIds
+    machineIds     Json                 @default("[]")
+    /// fallback | queue
+    offlinePolicy  String               @default("fallback")
+    /// readonly | owner_gated | autonomous
+    permissionTier String               @default("owner_gated")
+    enabled        Boolean              @default(true)
+    createdAt      DateTime             @default(now())
+    updatedAt      DateTime             @updatedAt
+    participants   OrgRoomParticipant[]
+    dispatches     OrgRoomDispatch[]
+
+    @@unique([orgId, handle])
+    @@index([orgId, enabled])
+    @@index([ownerAccountId])
+}
+
+model OrgRoom {
+    id                 String               @id @default(cuid())
+    orgId              String
+    org                Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+    slug               String
+    name               String
+    description        String?
+    /// org | private
+    visibility         String               @default("org")
+    createdByAccountId String
+    archivedAt         DateTime?
+    createdAt          DateTime             @default(now())
+    updatedAt          DateTime             @updatedAt
+    participants       OrgRoomParticipant[]
+    messages           OrgRoomMessage[]
+    dispatches         OrgRoomDispatch[]
+
+    @@unique([orgId, slug])
+    @@index([orgId, archivedAt])
+}
+
+model OrgRoomParticipant {
+    id               String    @id @default(cuid())
+    roomId           String
+    room             OrgRoom   @relation(fields: [roomId], references: [id], onDelete: Cascade)
+    /// human | agent
+    kind             String
+    accountId        String?
+    agentId          String?
+    agent            OrgAgent? @relation(fields: [agentId], references: [id], onDelete: Cascade)
+    boundSessionId   String?
+    boundMachineId   String?
+    addedByAccountId String
+    joinedAt         DateTime  @default(now())
+
+    @@unique([roomId, accountId])
+    @@unique([roomId, agentId])
+    @@index([roomId])
+    @@index([boundSessionId])
+}
+
+model OrgRoomMessage {
+    id               String   @id @default(cuid())
+    roomId           String
+    room             OrgRoom  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+    seq              Int
+    /// human | agent | system
+    senderKind       String
+    senderAccountId  String?
+    senderAgentId    String?
+    body             String
+    mentions         Json     @default("[]")
+    replyToMessageId String?
+    linkedSessionId  String?
+    chainDepth       Int      @default(0)
+    createdAt        DateTime @default(now())
+
+    @@unique([roomId, seq])
+    @@index([roomId, createdAt])
+}
+
+model OrgRoomDispatch {
+    id               String    @id @default(cuid())
+    roomId           String
+    room             OrgRoom   @relation(fields: [roomId], references: [id], onDelete: Cascade)
+    orgId            String
+    agentId          String
+    agent            OrgAgent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+    ownerAccountId   String
+    triggerMessageId String
+    targetMachineId  String?
+    sessionId        String?
+    /// queued | offline_queued | claimed | running | completed | failed
+    status           String    @default("queued")
+    chainDepth       Int       @default(0)
+    error            String?
+    replyMessageId   String?
+    claimedAt        DateTime?
+    finishedAt       DateTime?
+    createdAt        DateTime  @default(now())
+    updatedAt        DateTime  @updatedAt
+
+    @@index([ownerAccountId, status])
+    @@index([targetMachineId, status])
+    @@index([roomId, createdAt])
+    @@index([sessionId])
+}
+
+model OrgSessionShare {
+    id                String       @id @default(cuid())
+    orgId             String
+    org               Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+    sessionId         String
+    sharedByAccountId String
+    /// viewer | driver
+    role              String       @default("viewer")
+    revokedAt         DateTime?
+    createdAt         DateTime     @default(now())
+
+    @@unique([orgId, sessionId])
+    @@index([orgId, revokedAt])
+    @@index([sessionId, revokedAt])
 }

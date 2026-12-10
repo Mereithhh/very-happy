@@ -90,8 +90,8 @@ describe('B-924 (QA P1-3) owner-only tools refuse every other turn', () => {
         expect(ran).toEqual([name])
     })
 
-    it('covers archive, kill, restart, wrap-up and hand-off (B-924b: + handoff_send, self-restart, team cancel / hand-off)', () => {
-        expect([...OWNER_ONLY_TOOLS].sort()).toEqual(['handoff_send', 'request_idle_restart', 'session_archive', 'session_handoff', 'session_kill', 'session_restart', 'session_wrapup', 'team_cancel', 'team_handoff'])
+    it('covers archive, kill, restart, wrap-up and hand-off (B-924b: + handoff_send, self-restart, team cancel / hand-off; B-1034: + context_write)', () => {
+        expect([...OWNER_ONLY_TOOLS].sort()).toEqual(['context_write', 'handoff_send', 'request_idle_restart', 'session_archive', 'session_handoff', 'session_kill', 'session_restart', 'session_wrapup', 'team_cancel', 'team_handoff'])
     })
 
     it('nothing installed = not the owner', () => {

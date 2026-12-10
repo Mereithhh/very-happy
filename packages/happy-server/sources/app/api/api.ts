@@ -63,6 +63,8 @@ import { pluginRoutes } from './routes/pluginRoutes';
 import { CORS_OPTIONS } from './corsOptions';
 import { agentArtifactRoutes } from './routes/agentArtifactRoutes';
 import { agentArtifactPublicRoutes } from './routes/agentArtifactPublicRoutes';
+import { orgRoutes } from './routes/orgRoutes';
+import { contextRoutes } from './routes/contextRoutes';
 import { handlePluginHostRequest, handlePluginHostUpgrade } from '@/app/plugins/pluginGateway';
 import { relayFeatureConfig } from '@/app/relay/relayConfig';
 
@@ -199,6 +201,9 @@ export async function startApi(opts: StartApiOptions = {}) {
     // B-994 Artifacts v2 (new tables and /v2 routes; /v1/artifacts above is unchanged).
     agentArtifactRoutes(typed);
     agentArtifactPublicRoutes(typed);
+    // B-1034 Organizations, 3-layer global Context, Org Agents, and Mixed Human×Agent Rooms.
+    orgRoutes(typed);
+    contextRoutes(typed);
 
     // Static webapp (self-host mode)
     if (opts.staticDir) {

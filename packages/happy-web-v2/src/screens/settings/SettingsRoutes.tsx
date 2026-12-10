@@ -1,4 +1,5 @@
 import { useTeamNavigationCopy } from '@/screens/sessions/teamNavigationCopy';
+import { GlobalContextSettings } from './GlobalContextSettings';
 import { CHAT_TEXT_SCALE, CHAT_TEXT_SIZES, useChatTextSize } from '@/ui/chatTextSize';
 import { useAsciiMotion } from '@/ui/asciiField/asciiMotionPreference';
 import { EffortSegments } from '@/components/EffortSegments';
@@ -276,6 +277,13 @@ function Overview() {
             left={<Bookmark size={18} />}
             right={<ChevronRight size={16} />}
             onClick={() => navigate('/settings/snippets')}
+          />
+          <Item
+            title="全局上下文 / Global Context"
+            subtitle="跨机器、跨 Harness 自动注入的个人规则与文档"
+            left={<BookOpen size={18} />}
+            right={<ChevronRight size={16} />}
+            onClick={() => navigate('/settings/context')}
           />
           <Item
             title={t('notifications.title')}
@@ -2866,6 +2874,7 @@ export function SettingsRoutes({ basePath }: { basePath?: string } = {}) {
       <Route path={MODELS_ACCOUNTS_PATH} element={<ModelsAndAccounts />} />
       {Object.entries(LEGACY_SETTINGS_REDIRECTS).map(([from, to]) => <Route key={from} path={from} element={<SettingsRedirect to={to} />} />)}
       <Route path="snippets" element={<Snippets />} />
+      <Route path="context" element={<GlobalContextSettings />} />
       <Route path="notifications" element={<Notifications />} />
       <Route path="channels" element={<Channels />} />
       <Route path="voice" element={<VoiceSettings />} />

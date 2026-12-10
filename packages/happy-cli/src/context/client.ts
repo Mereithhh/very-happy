@@ -1,0 +1,115 @@
+import type {
+    ContextDocView,
+    ContextDocSummaryView,
+    EffectiveContextResponse,
+    OrgRoomMessageView,
+} from '@slopus/happy-wire';
+import { configuration } from '@/configuration';
+import { readCredentialsForConfiguredRelay } from '@/persistence';
+
+/**
+ * B-1034 Global Context & Org Room session REST client.
+ *
+ * Compatibility: an older server returns 404 Not Found for `/v1/context/*`
+ * or `/v1/orgs/*`. That switches the client off for UNSUPPORTED_BACKOFF_MS
+ * (10 minutes) and throws ContextUnsupportedError so wrappers/tools degrade
+ * cleanly with zero user-facing errors.
+ */
+export const CONTEXT_UNSUPPORTED_BACKOFF_MS = 10 * 60_000;
+
+export class ContextUnsupportedError extends Error {
+    constructor() {
+        super('This Very Happy server does not support global context');
+    }
+}
+
+export class ContextRequestError extends Error {
+    constructor(
+        public status: number,
+        public code: string | null,
+        public details: Record<string, unknown>,
+    ) {
+        super(code ? `Context request failed: ${code}` : `Context request failed (HTTP ${status})`);
+    }
+}
+
+const KNOWN_404_CODES = new Set([
+    'context_doc_not_found',
+    'org_not_found',
+    'session_not_in_org_room',
+    'room_not_found',
+]);
+
+type Fetch = typeof fetch;
+export type ContextClientDeps = {
+    serverUrl?: string;
+    token?: () => Promise<string | null>;
+    fetch?: Fetch;
+    now?: () => number;
+};
+
+export function createContextClient(deps: ContextClientDeps = {}) {
+    const now = deps.now ?? Date.now;
+    const doFetch = deps.fetch ?? fetch;
+    const token = deps.token ?? (async () => (await readCredentialsForConfiguredRelay())?.token ?? null);
+    let disabledUntil = 0;
+
+    async function request<T>(path: string, method: string, body?: unknown, timeoutMs = 10_000): Promise<T> {
+        if (now() < disabledUntil) throw new ContextUnsupportedError();
+        const bearer = await token();
+        if (!bearer) throw new ContextRequestError(401, 'not_signed_in', {});
+        const response = await doFetch(`${deps.serverUrl ?? configuration.serverUrl}${path}`, {
+            method,
+            redirect: 'error',
+            headers: {
+                authorization: `Bearer ${bearer}`,
+                ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+            },
+            body: body === undefined ? undefined : JSON.stringify(body),
+            signal: AbortSignal.timeout(timeoutMs),
+        });
+        let json: any = null;
+        try {
+            json = await response.json();
+        } catch {
+            // non-JSON 404 from an older server
+        }
+        if (response.status === 404 && !KNOWN_404_CODES.has(String(json?.error ?? ''))) {
+            disabledUntil = now() + CONTEXT_UNSUPPORTED_BACKOFF_MS;
+            throw new ContextUnsupportedError();
+        }
+        if (!response.ok) {
+            const { error, ...details } = (json && typeof json === 'object') ? json : {} as Record<string, unknown>;
+            throw new ContextRequestError(response.status, typeof error === 'string' ? error : null, details);
+        }
+        return json as T;
+    }
+
+    const enc = (s: string) => encodeURIComponent(s);
+
+    return {
+        isDisabled: () => now() < disabledUntil,
+        effective: (opts: { roomId?: string } = {}, timeoutMs = 1500) => {
+            const qs = opts.roomId ? `?roomId=${enc(opts.roomId)}` : '';
+            return request<EffectiveContextResponse>(`/v1/context/effective${qs}`, 'GET', undefined, timeoutMs);
+        },
+        list: () => request<{ docs: ContextDocSummaryView[] }>('/v1/context/docs', 'GET'),
+        read: (scope: 'personal' | 'org', scopeId: string, slug: string) =>
+            request<{ doc: ContextDocView }>(`/v1/context/docs/${enc(scope)}/${enc(scopeId)}/${enc(slug)}`, 'GET'),
+        write: (
+            scope: 'personal' | 'org',
+            scopeId: string,
+            slug: string,
+            input: { title?: string; content: string; expectedVersion?: number; summary?: string },
+        ) => request<{ doc: ContextDocView }>(`/v1/context/docs/${enc(scope)}/${enc(scopeId)}/${enc(slug)}`, 'PUT', input),
+        postOrgRoomMessage: (sessionId: string, input: { roomId?: string; body: string }) =>
+            request<{ message: OrgRoomMessageView }>(`/v1/orgs/sessions/${enc(sessionId)}/room-message`, 'POST', input),
+    };
+}
+
+export type ContextClient = ReturnType<typeof createContextClient>;
+
+let shared: ContextClient | undefined;
+export function sharedContextClient(): ContextClient {
+    return shared ??= createContextClient();
+}

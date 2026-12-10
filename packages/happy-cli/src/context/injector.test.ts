@@ -1,0 +1,92 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { EffectiveContextResponse } from '@slopus/happy-wire';
+import { createGlobalContextInjector, formatGlobalContextBlock } from './injector';
+import { ContextUnsupportedError, type ContextClient } from './client';
+
+function makeClient(over: Partial<Record<keyof ContextClient, any>> = {}) {
+    return {
+        isDisabled: vi.fn(() => false),
+        effective: vi.fn(async (): Promise<EffectiveContextResponse> => ({
+            versionHash: 'hash-v1',
+            orgs: [{
+                orgId: 'org-1',
+                orgSlug: 'acme',
+                orgName: 'Acme',
+                indexContent: 'Always run CI before merging.',
+                indexVersion: 1,
+                truncated: false,
+                subDocs: [{ slug: 'infra', title: 'Infra Guide', version: 2 }],
+            }],
+            personal: {
+                indexContent: 'Reply in Chinese, UTC+8.',
+                indexVersion: 1,
+                truncated: false,
+                subDocs: [{ slug: 'style', title: 'Style', version: 1 }],
+            },
+        })),
+        list: vi.fn(),
+        read: vi.fn(),
+        write: vi.fn(),
+        postOrgRoomMessage: vi.fn(),
+        ...over,
+    } as unknown as ContextClient & { effective: ReturnType<typeof vi.fn> };
+}
+
+describe('B-1034 global context injector', () => {
+    it('formats org + personal index and sub-doc hints, returning null when completely empty', () => {
+        const empty: EffectiveContextResponse = {
+            versionHash: 'empty',
+            orgs: [],
+            personal: { indexContent: '  ', indexVersion: 0, truncated: false, subDocs: [] },
+        };
+        expect(formatGlobalContextBlock(empty)).toBeNull();
+    });
+
+    it('injects full block on turn 1, skips within refresh interval, and emits 1-line digest when versionHash changes', async () => {
+        let clock = 1000;
+        const client = makeClient();
+        const inj = createGlobalContextInjector({ client, now: () => clock, refreshIntervalMs: 30_000 });
+
+        const first = await inj.decorate('fix bug');
+        expect(first).toContain('<veryhappy-global-context>');
+        expect(first).toContain('Always run CI before merging.');
+        expect(first).toContain('Reply in Chinese, UTC+8.');
+        expect(first).toContain('infra ("Infra Guide")');
+        expect(first).toContain('fix bug');
+        expect(client.effective).toHaveBeenCalledTimes(1);
+
+        // Within 30s refresh interval -> zero extra HTTP calls
+        clock += 5_000;
+        expect(await inj.decorate('second')).toBe('second');
+        expect(client.effective).toHaveBeenCalledTimes(1);
+
+        // After 30s with unchanged hash -> untouched
+        clock += 30_000;
+        expect(await inj.decorate('third')).toBe('third');
+        expect(client.effective).toHaveBeenCalledTimes(2);
+
+        // After 30s with updated hash -> compact 1-line digest
+        clock += 30_000;
+        client.effective.mockResolvedValueOnce({
+            versionHash: 'hash-v2',
+            orgs: [],
+            personal: { indexContent: 'Updated rule', indexVersion: 2, truncated: false, subDocs: [] },
+        });
+        const fourth = await inj.decorate('fourth');
+        expect(fourth).toContain('[Global context updated;');
+        expect(fourth).toContain('fourth');
+
+        // Reset triggers full block again
+        inj.reset();
+        const afterReset = await inj.decorate('fresh');
+        expect(afterReset).toContain('<veryhappy-global-context>');
+    });
+
+    it('degrades silently when server returns 404 ContextUnsupportedError or times out', async () => {
+        const client = makeClient({
+            effective: vi.fn(async () => { throw new ContextUnsupportedError(); }),
+        });
+        const inj = createGlobalContextInjector({ client });
+        expect(await inj.decorate('unchanged')).toBe('unchanged');
+    });
+});

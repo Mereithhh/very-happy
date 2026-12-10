@@ -1,0 +1,161 @@
+import type {
+    ContextDocRevisionView,
+    ContextDocSummaryView,
+    ContextDocView,
+    EffectiveContextResponse,
+    OrgAgentCreate,
+    OrgAgentUpdate,
+    OrgAgentView,
+    OrgCreate,
+    OrgInviteCreate,
+    OrgInviteView,
+    OrgJoin,
+    OrgJoinPreviewView,
+    OrgMemberUpdate,
+    OrgMemberView,
+    OrgRoomCreate,
+    OrgRoomDetailView,
+    OrgRoomDispatchView,
+    OrgRoomMessageView,
+    OrgRoomSummaryView,
+    OrgServiceMemberAdd,
+    OrgSessionShareView,
+    OrgSummaryView,
+} from '@slopus/happy-wire';
+import { TokenStorage } from '@/auth/tokenStorage';
+import { getServerUrl } from './serverConfig';
+import { getHappyClientId } from './apiSocket';
+
+export class OrgApiError extends Error {
+    constructor(
+        public readonly status: number,
+        public readonly code: string,
+        public readonly details: Record<string, unknown> = {},
+    ) {
+        super(code);
+    }
+}
+
+export {
+    dispatchOrgRoomRealtimeEvent,
+    extractActiveMentionQuery,
+    insertMentionHandle,
+    reduceOrgRoomEvent,
+    subscribeOrgRoomEvents,
+    type OrgRoomRealtimeEvent,
+} from './orgRoomHelpers';
+
+async function authHeaders(hasBody: boolean): Promise<Record<string, string>> {
+    const creds = await TokenStorage.getCredentials();
+    if (!creds?.token) throw new OrgApiError(401, 'not_authenticated');
+    return {
+        Authorization: `Bearer ${creds.token}`,
+        'X-Happy-Client': getHappyClientId(),
+        ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+    };
+}
+
+async function req<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET', body?: unknown): Promise<T> {
+    const headers = await authHeaders(body !== undefined);
+    const res = await fetch(`${getServerUrl()}${path}`, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    let json: any = null;
+    try { json = await res.json(); } catch { /* empty body */ }
+    if (!res.ok) {
+        const { error, ...details } = (json && typeof json === 'object') ? json : {};
+        throw new OrgApiError(res.status, typeof error === 'string' ? error : `http_${res.status}`, details);
+    }
+    return json as T;
+}
+
+const enc = (s: string) => encodeURIComponent(s);
+
+export const apiOrgs = {
+    listOrgs: () => req<{ orgs: OrgSummaryView[] }>('/v1/orgs'),
+    createOrg: (input: OrgCreate) => req<{ org: OrgSummaryView }>('/v1/orgs', 'POST', input),
+    getOrg: (slugOrId: string) => req<{ org: OrgSummaryView }>(`/v1/orgs/${enc(slugOrId)}`),
+
+    previewJoin: (slug: string, inviteCode?: string) => {
+        const qs = inviteCode ? `?invite=${enc(inviteCode)}` : '';
+        return req<OrgJoinPreviewView>(`/v1/orgs/join/${enc(slug)}${qs}`);
+    },
+    joinOrg: (slug: string, input: OrgJoin) => req<{ org: OrgSummaryView }>(`/v1/orgs/join/${enc(slug)}`, 'POST', input),
+    sendVerificationCode: async (email: string): Promise<{ challengeId: string }> => {
+        const res = await fetch(`${getServerUrl()}/v1/auth/email/code`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Happy-Client': getHappyClientId() },
+            body: JSON.stringify({ email }),
+        });
+        let json: any = null;
+        try { json = await res.json(); } catch {}
+        if (!res.ok) {
+            throw new OrgApiError(res.status, typeof json?.error === 'string' ? json.error : `http_${res.status}`, json ?? {});
+        }
+        return { challengeId: String(json.challengeId ?? json.id ?? '') };
+    },
+
+    listMembers: (orgId: string, includeInactive = false) =>
+        req<{ members: OrgMemberView[] }>(`/v1/orgs/${enc(orgId)}/members${includeInactive ? '?includeInactive=1' : ''}`),
+    updateMember: (orgId: string, accountId: string, input: OrgMemberUpdate) =>
+        req<{ member: OrgMemberView }>(`/v1/orgs/${enc(orgId)}/members/${enc(accountId)}`, 'PATCH', input),
+    addServiceMember: (orgId: string, input: OrgServiceMemberAdd) =>
+        req<{ member: OrgMemberView }>(`/v1/orgs/${enc(orgId)}/members/service`, 'POST', input),
+    backfillDomains: (orgId: string) =>
+        req<{ added: number; skipped: number }>(`/v1/orgs/${enc(orgId)}/domains/backfill`, 'POST', {}),
+
+    listInvites: (orgId: string) => req<{ invites: OrgInviteView[] }>(`/v1/orgs/${enc(orgId)}/invites`),
+    createInvite: (orgId: string, input: OrgInviteCreate) =>
+        req<{ invite: OrgInviteView }>(`/v1/orgs/${enc(orgId)}/invites`, 'POST', input),
+    revokeInvite: (orgId: string, inviteId: string) =>
+        req<{ ok: true }>(`/v1/orgs/${enc(orgId)}/invites/${enc(inviteId)}`, 'DELETE'),
+
+    listSharedSessions: (orgId: string) => req<{ shares: OrgSessionShareView[] }>(`/v1/orgs/${enc(orgId)}/shares/sessions`),
+    shareSessionWithOrg: (orgId: string, sessionId: string, role: 'viewer' | 'driver' = 'viewer') =>
+        req<{ share: OrgSessionShareView }>(`/v1/orgs/${enc(orgId)}/shares/sessions`, 'POST', { sessionId, role }),
+    revokeOrgSessionShare: (orgId: string, sessionId: string) =>
+        req<{ ok: true }>(`/v1/orgs/${enc(orgId)}/shares/sessions/${enc(sessionId)}`, 'DELETE'),
+    listOrgProjects: (orgId: string) =>
+        req<{ projects: Array<{ id: string; name: string; goal: string | null; ownerAccountId: string; updatedAt: number; createdAt: number }> }>(`/v1/orgs/${enc(orgId)}/projects`),
+
+    listAgents: (orgId: string) => req<{ agents: OrgAgentView[] }>(`/v1/orgs/${enc(orgId)}/agents`),
+    createAgent: (orgId: string, input: OrgAgentCreate) =>
+        req<{ agent: OrgAgentView }>(`/v1/orgs/${enc(orgId)}/agents`, 'POST', input),
+    updateAgent: (orgId: string, agentId: string, input: OrgAgentUpdate) =>
+        req<{ agent: OrgAgentView }>(`/v1/orgs/${enc(orgId)}/agents/${enc(agentId)}`, 'PATCH', input),
+    deleteAgent: (orgId: string, agentId: string) =>
+        req<{ ok: true }>(`/v1/orgs/${enc(orgId)}/agents/${enc(agentId)}`, 'DELETE'),
+
+    listRooms: (orgId: string) => req<{ rooms: OrgRoomSummaryView[] }>(`/v1/orgs/${enc(orgId)}/rooms`),
+    createRoom: (orgId: string, input: OrgRoomCreate) =>
+        req<{ room: OrgRoomSummaryView }>(`/v1/orgs/${enc(orgId)}/rooms`, 'POST', input),
+    getRoom: (roomId: string, limit = 80) =>
+        req<OrgRoomDetailView>(`/v1/orgs/rooms/${enc(roomId)}?limit=${limit}`),
+    postRoomMessage: (roomId: string, body: string, replyToMessageId?: string) =>
+        req<{ message: OrgRoomMessageView; dispatches: OrgRoomDispatchView[] }>(`/v1/orgs/rooms/${enc(roomId)}/messages`, 'POST', {
+            body,
+            ...(replyToMessageId ? { replyToMessageId } : {}),
+        }),
+    addRoomParticipant: (roomId: string, input: { kind: 'human' | 'agent'; accountId?: string; agentId?: string }) =>
+        req<{ ok: true }>(`/v1/orgs/rooms/${enc(roomId)}/participants`, 'POST', input),
+    removeRoomParticipant: (roomId: string, participantId: string) =>
+        req<{ ok: true }>(`/v1/orgs/rooms/${enc(roomId)}/participants/${enc(participantId)}`, 'DELETE'),
+
+    // Global Context Stack
+    getEffectiveContext: () => req<EffectiveContextResponse>('/v1/context/effective'),
+    listContextDocs: () => req<{ docs: ContextDocSummaryView[] }>('/v1/context/docs'),
+    getContextDoc: (scope: 'personal' | 'org', scopeId: string, slug: string) =>
+        req<{ doc: ContextDocView }>(`/v1/context/docs/${enc(scope)}/${enc(scopeId)}/${enc(slug)}`),
+    putContextDoc: (
+        scope: 'personal' | 'org',
+        scopeId: string,
+        slug: string,
+        input: { title?: string; content: string; expectedVersion?: number; summary?: string },
+    ) => req<{ doc: ContextDocView }>(`/v1/context/docs/${enc(scope)}/${enc(scopeId)}/${enc(slug)}`, 'PUT', input),
+    listContextRevisions: (scope: 'personal' | 'org', scopeId: string, slug: string) =>
+        req<{ revisions: ContextDocRevisionView[] }>(`/v1/context/docs/${enc(scope)}/${enc(scopeId)}/${enc(slug)}/revisions`),
+    deleteContextDoc: (scope: 'personal' | 'org', scopeId: string, slug: string) =>
+        req<{ ok: true }>(`/v1/context/docs/${enc(scope)}/${enc(scopeId)}/${enc(slug)}`, 'DELETE'),
+};

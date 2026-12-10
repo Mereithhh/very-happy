@@ -5,14 +5,14 @@
  * 2026-10-sidebar-header §B-896).
  */
 import { useRef, useState, type KeyboardEvent } from 'react';
-import { Activity, ChevronDown, CircleHelp, Contact, Ellipsis, FolderKanban, FolderPlus, LayoutGrid, ListChecks, ListTodo, MessageSquareHeart, Pin, Plus, Settings, Shapes, StickyNote, UsersRound, Zap } from 'lucide-react';
+import { Activity, Building2, ChevronDown, CircleHelp, Contact, Ellipsis, FolderKanban, FolderPlus, LayoutGrid, ListChecks, ListTodo, MessageSquareHeart, Pin, Plus, Settings, Shapes, StickyNote, UsersRound, Zap } from 'lucide-react';
 import { ActionDropdownMenu, Checkbox, QuickThemeToggle, Spinner, type MenuItemDef } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
 import { prefetchSessionDetail } from '@/app/prefetchSessionDetail';
 import { NotificationBell } from '@/screens/notifications/NotificationBell';
 import { isEntryCurrent, moreMenuEntries, navAttentionTotal, navMenuLabel, splitNavEntries, stripFocusTarget, togglePinnedEntry, type SidebarActionRow, type SidebarChip, type SidebarNavEntry, type SidebarNavKey } from './sidebarNavEntries';
 
-const navIcon = { issues: ListTodo, board: Activity, projects: FolderKanban, teams: UsersRound, automations: Zap, todos: ListChecks, people: Contact, artifacts: Shapes, feedback: MessageSquareHeart } as const;
+const navIcon = { issues: ListTodo, board: Activity, projects: FolderKanban, teams: UsersRound, automations: Zap, todos: ListChecks, people: Contact, orgs: Building2, artifacts: Shapes, feedback: MessageSquareHeart } as const;
 
 /** Capability entries as menu items (phone 「更多 ▾」), each with its count. */
 export function capabilityMenuItems(entries: readonly SidebarNavEntry[], names: Record<SidebarNavKey, string>, onNavigate: (path: string) => void): MenuItemDef[] {

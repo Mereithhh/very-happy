@@ -1060,6 +1060,110 @@
    ],
    "$schema": "http://json-schema.org/draft-07/schema#"
   },
+  "context_list": {
+   "type": "object",
+   "properties": {
+    "scope": {
+     "type": "string",
+     "enum": [
+      "all",
+      "personal",
+      "org"
+     ],
+     "description": "Filter by scope (default: all)."
+    },
+    "cursor": {
+     "description": "Continue a truncated answer: pass the cursor named in its \"[truncated: … cursor=…]\" line",
+     "type": "string",
+     "maxLength": 16
+    }
+   },
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "context_read": {
+   "type": "object",
+   "properties": {
+    "scope": {
+     "type": "string",
+     "enum": [
+      "personal",
+      "org"
+     ],
+     "description": "Document scope: \"personal\" or \"org\"."
+    },
+    "scopeId": {
+     "type": "string",
+     "minLength": 1,
+     "description": "For personal use \"me\"; for org use the orgId or org slug."
+    },
+    "slug": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Document slug, e.g. \"index\" or a sub-doc slug from context_list."
+    },
+    "cursor": {
+     "description": "Continue a truncated answer: pass the cursor named in its \"[truncated: … cursor=…]\" line",
+     "type": "string",
+     "maxLength": 16
+    }
+   },
+   "required": [
+    "scope",
+    "scopeId",
+    "slug"
+   ],
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "context_write": {
+   "type": "object",
+   "properties": {
+    "scope": {
+     "type": "string",
+     "enum": [
+      "personal",
+      "org"
+     ],
+     "description": "Document scope: \"personal\" or \"org\"."
+    },
+    "scopeId": {
+     "type": "string",
+     "minLength": 1,
+     "description": "For personal use \"me\"; for org use the orgId or org slug (requires org admin)."
+    },
+    "slug": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Document slug, e.g. \"index\" or \"coding-style\"."
+    },
+    "title": {
+     "type": "string",
+     "maxLength": 120,
+     "description": "Optional human-readable document title."
+    },
+    "content": {
+     "type": "string",
+     "description": "Full Markdown content of the document."
+    },
+    "expectedVersion": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991,
+     "description": "Optional optimistic concurrency version from context_read."
+    },
+    "summary": {
+     "type": "string",
+     "maxLength": 240,
+     "description": "Optional short edit summary recorded in revision history."
+    }
+   },
+   "required": [
+    "scope",
+    "scopeId",
+    "slug",
+    "content"
+   ],
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
   "copy_to_clipboard": {
    "type": "object",
    "properties": {
@@ -1533,6 +1637,25 @@
    },
    "required": [
     "path"
+   ],
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "org_room_post": {
+   "type": "object",
+   "properties": {
+    "body": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 8000,
+     "description": "Message Markdown text to post to the Org Room."
+    },
+    "roomId": {
+     "type": "string",
+     "description": "Optional roomId if this session is bound to a specific Org Room."
+    }
+   },
+   "required": [
+    "body"
    ],
    "$schema": "http://json-schema.org/draft-07/schema#"
   },
@@ -4147,6 +4270,100 @@
    ],
    "$schema": "http://json-schema.org/draft-07/schema#"
   },
+  "context_list": {
+   "type": "object",
+   "properties": {
+    "scope": {
+     "type": "string",
+     "enum": [
+      "all",
+      "personal",
+      "org"
+     ],
+     "description": "Filter by scope (default: all)."
+    }
+   },
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "context_read": {
+   "type": "object",
+   "properties": {
+    "scope": {
+     "type": "string",
+     "enum": [
+      "personal",
+      "org"
+     ],
+     "description": "Document scope: \"personal\" or \"org\"."
+    },
+    "scopeId": {
+     "type": "string",
+     "minLength": 1,
+     "description": "For personal use \"me\"; for org use the orgId or org slug."
+    },
+    "slug": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Document slug, e.g. \"index\" or a sub-doc slug from context_list."
+    }
+   },
+   "required": [
+    "scope",
+    "scopeId",
+    "slug"
+   ],
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "context_write": {
+   "type": "object",
+   "properties": {
+    "scope": {
+     "type": "string",
+     "enum": [
+      "personal",
+      "org"
+     ],
+     "description": "Document scope: \"personal\" or \"org\"."
+    },
+    "scopeId": {
+     "type": "string",
+     "minLength": 1,
+     "description": "For personal use \"me\"; for org use the orgId or org slug (requires org admin)."
+    },
+    "slug": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Document slug, e.g. \"index\" or \"coding-style\"."
+    },
+    "title": {
+     "type": "string",
+     "maxLength": 120,
+     "description": "Optional human-readable document title."
+    },
+    "content": {
+     "type": "string",
+     "description": "Full Markdown content of the document."
+    },
+    "expectedVersion": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991,
+     "description": "Optional optimistic concurrency version from context_read."
+    },
+    "summary": {
+     "type": "string",
+     "maxLength": 240,
+     "description": "Optional short edit summary recorded in revision history."
+    }
+   },
+   "required": [
+    "scope",
+    "scopeId",
+    "slug",
+    "content"
+   ],
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
   "copy_to_clipboard": {
    "type": "object",
    "properties": {
@@ -4314,6 +4531,25 @@
    },
    "required": [
     "path"
+   ],
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "org_room_post": {
+   "type": "object",
+   "properties": {
+    "body": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 8000,
+     "description": "Message Markdown text to post to the Org Room."
+    },
+    "roomId": {
+     "type": "string",
+     "description": "Optional roomId if this session is bound to a specific Org Room."
+    }
+   },
+   "required": [
+    "body"
    ],
    "$schema": "http://json-schema.org/draft-07/schema#"
   },
