@@ -8,7 +8,7 @@
  * computed here once. B-756: 项目 (the /projects list) leads once the projects
  * API answered — same gate as 新建项目.
  */
-export type SidebarNavKey = 'issues' | 'board' | 'projects' | 'teams' | 'automations' | 'todos' | 'people' | 'artifacts' | 'feedback';
+export type SidebarNavKey = 'issues' | 'board' | 'projects' | 'teams' | 'automations' | 'todos' | 'people' | 'orgs' | 'artifacts' | 'feedback';
 
 export interface SidebarNavEntry {
   key: SidebarNavKey;
@@ -35,6 +35,10 @@ export function sidebarNavEntries(input: {
   issueAttention?: number;
   /** B-994: only once the server answered `/v2/artifacts` (a 404 hides the entry) */
   artifactsVisible?: boolean;
+  /** B-1034: only once the server answered `/v1/orgs` (a 404 hides the entry) */
+  orgsVisible?: boolean;
+  /** B-1034: unread org room message count */
+  orgAttention?: number;
 }): SidebarNavEntry[] {
   const entries: SidebarNavEntry[] = [];
   // B-873: Issues leads, 运行中 (/board) right after it; 待办 is folded into Issues (/todos redirects).
@@ -47,6 +51,8 @@ export function sidebarNavEntries(input: {
   if (input.automationsVisible) entries.push({ key: 'automations', path: '/automations', attention: Math.max(0, input.automationAttention) });
   if (!input.issuesVisible) entries.push({ key: 'todos', path: '/todos', attention: 0 });
   entries.push({ key: 'people', path: '/people', attention: Math.max(0, input.incomingPeople) });
+  // B-1034: organizations & mixed human x agent rooms.
+  if (input.orgsVisible) entries.push({ key: 'orgs', path: '/orgs', attention: Math.max(0, input.orgAttention ?? 0) });
   // B-994: after the daily rows, so the default pinned four do not change; the user can pin it.
   if (input.artifactsVisible) entries.push({ key: 'artifacts', path: '/artifacts', attention: 0 });
   entries.push({ key: 'feedback', path: '/settings/feedback', attention: 0, foldedByDefault: true });

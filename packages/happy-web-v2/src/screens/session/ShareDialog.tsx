@@ -13,6 +13,10 @@ import { useSessionShares } from '@/sync/sessionSharesStore';
 import { useAcceptedFriends, useSession } from '@/sync/storage';
 import { getDisplayName } from '@/sync/friendTypes';
 import { SessionShareApiError } from '@/sync/apiSessionShares';
+import { apiOrgs } from '@/sync/apiOrgs';
+import { orgCopy } from '@/screens/orgs/orgCopy';
+import type { OrgSummaryView } from '@slopus/happy-wire';
+import { toast } from '@/ui';
 import { tierOf, type SessionGrantView, type ShareExpiryDays, type ShareTier } from '@/sync/sessionShareTypes';
 import { Button, Checkbox, Input } from '@/ui';
 import { SelectMenu } from '@/ui/SelectMenu';
@@ -48,7 +52,8 @@ function initials(name: string): string {
 }
 
 export function ShareDialog({ sessionId, open, onOpenChange }: { sessionId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
-    const { t } = useTranslation();
+    const { t, lang } = useTranslation();
+    const oCopy = orgCopy(lang);
     const grants = useSessionShares((s) => s.grantsBySession[sessionId]);
     const refreshGrants = useSessionShares((s) => s.refreshGrants);
     const share = useSessionShares((s) => s.share);
@@ -79,11 +84,15 @@ export function ShareDialog({ sessionId, open, onOpenChange }: { sessionId: stri
     const [listError, setListError] = useState<string | null>(null);
     // Inline two-step revoke: a global confirm modal would sit UNDER this Radix dialog.
     const [confirmRevoke, setConfirmRevoke] = useState<string | null>(null);
+    // B-1034: user's joined orgs for 1-click "Share with Org" (silently absent on old servers).
+    const [orgs, setOrgs] = useState<OrgSummaryView[]>([]);
+    const [sharingOrgId, setSharingOrgId] = useState<string | null>(null);
 
     useEffect(() => {
         if (!open) return;
         setError(null); setListError(null); setConfirmRevoke(null); setPendingOperator(null); setOperatorAck(false);
         refreshGrants(sessionId).catch((e) => setListError(shareErrorCopy(t, e instanceof SessionShareApiError ? e.code : 'unknown')));
+        void apiOrgs.listOrgs().then((r) => setOrgs(r.orgs)).catch(() => { /* old server */ });
     }, [open, sessionId, refreshGrants, t]);
 
     const submit = async () => {
@@ -198,6 +207,36 @@ export function ShareDialog({ sessionId, open, onOpenChange }: { sessionId: stri
                                             </button>
                                         );
                                     })}
+                                </div>
+                            </div>
+                        )}
+                        {orgs.length > 0 && (
+                            <div className="shd-friends" role="group" aria-label={oCopy.shareOrgGroupLabel}>
+                                <span className="shd-friends-label">{oCopy.shareOrgReadOnlyLabel}</span>
+                                <div className="shd-friends-row">
+                                    {orgs.map((o) => (
+                                        <button
+                                            key={o.id}
+                                            type="button"
+                                            className="shd-friend"
+                                            disabled={sharingOrgId !== null}
+                                            aria-busy={sharingOrgId === o.id}
+                                            onClick={async () => {
+                                                setSharingOrgId(o.id);
+                                                try {
+                                                    await apiOrgs.shareSessionWithOrg(o.id, sessionId, 'viewer');
+                                                    toast.success(oCopy.shareOrgSuccess(o.name));
+                                                } catch {
+                                                    setError(oCopy.shareOrgFailed);
+                                                } finally {
+                                                    setSharingOrgId(null);
+                                                }
+                                            }}
+                                        >
+                                            <span className="shd-grant-avatar" aria-hidden>{initials(o.name)}</span>
+                                            <span className="shd-friend-name">{o.name}</span>
+                                        </button>
+                                    ))}
                                 </div>
                             </div>
                         )}

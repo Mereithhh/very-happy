@@ -1,6 +1,7 @@
 import { registerProjectTools, createProjectToolExecutor, PROJECT_TOOL_NAMES } from '@/projects/tools';
 import { registerIssueTools, createIssueToolExecutor, ISSUE_TOOL_NAMES } from '@/issues/tools';
 import { AGENT_ARTIFACT_TOOL_NAMES, createArtifactToolExecutor, registerArtifactTools, sessionArtifactContext } from '@/artifacts/tools';
+import { CONTEXT_TOOL_NAMES, createContextToolExecutor, registerContextTools } from '@/context/tools';
 import { registerIdleRestartTool, idleRestartToolResult, IDLE_RESTART_TOOL_NAMES } from '@/sessions/idleRestartTool';
 import { requestIdleRestartViaDaemon } from '@/daemon/controlClient';
 import { PiContextReportSchema, type PiContextReport } from '@/agent/acp/piContextUsage';
@@ -180,6 +181,8 @@ function createMcpServer(handlers: HappyMcpHandlers, options?: StartHappyServerO
             cwd: () => client.getMetadata?.()?.path || process.cwd(),
             agent: () => client.getMetadata?.()?.flavor ?? undefined,
         })));
+        // B-1034: context_list / context_read / context_write / org_room_post — cross-machine global context & org rooms.
+        if (client) registerContextTools(mcp, createContextToolExecutor(() => client.sessionId));
         // B-911: the agent asks the daemon to restart its own session once idle (the daemon matches this wrapper's pid).
         // B-924f: owner_only tools go through the gate as well (taint check in the owner's turn; dispatchGate.ts).
         if (client) registerIdleRestartTool(dispatchRegistrar, async () => idleRestartToolResult(await requestIdleRestartViaDaemon(client.sessionId, process.pid)));
@@ -653,6 +656,7 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
                 ...PROJECT_TOOL_NAMES,
                 ...ISSUE_TOOL_NAMES,
                 ...AGENT_ARTIFACT_TOOL_NAMES,
+                ...CONTEXT_TOOL_NAMES,
                 ...IDLE_RESTART_TOOL_NAMES,
                 ...WRAPUP_TOOL_NAMES,
                 // Auto-allow only; the tools themselves appear for a lead on a board server.

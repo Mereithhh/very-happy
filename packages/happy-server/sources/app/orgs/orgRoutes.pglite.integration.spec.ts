@@ -1,0 +1,190 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import fastify, { type FastifyInstance } from 'fastify';
+import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-type-provider-zod';
+import type { PrismaClient } from '@prisma/client';
+
+vi.mock('@/utils/log', () => ({ log: () => undefined, warn: () => undefined }));
+vi.mock('@/app/audit/producer', () => ({ businessAuditEnabled: () => false, publishAudit: () => undefined }));
+vi.mock('@/app/push/pushDispatch', () => ({ dispatchDeviceEventPush: vi.fn(async () => undefined) }));
+vi.mock('@/app/events/eventRouter', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/app/events/eventRouter')>();
+    return { ...actual, eventRouter: { emitUpdate: vi.fn(), emitEphemeral: vi.fn(), emitToRooms: vi.fn(), setSessionFanout: vi.fn() } };
+});
+
+describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'vh-org-routes-'));
+    let db: PrismaClient;
+    let app: FastifyInstance;
+    let adminId: string;
+    let memberId: string;
+
+    async function createAccount(username: string, email: string) {
+        const account = await db.account.create({
+            data: { publicKey: randomBytes(16).toString('hex'), username, firstName: username },
+        });
+        await db.accountIdentity.create({
+            data: { accountId: account.id, provider: 'email', providerSubject: email, email },
+        });
+        return account.id;
+    }
+
+    beforeAll(async () => {
+        process.env.DB_PROVIDER = 'pglite';
+        process.env.PGLITE_DIR = join(root, 'db');
+        process.env.HANDY_MASTER_SECRET = 'org-routes-contract-test-only';
+        const { runMigrations } = await import('../../standalone');
+        await runMigrations({ pgliteDir: process.env.PGLITE_DIR, migrationsDir: join(process.cwd(), 'prisma/migrations') });
+        await (await import('@/modules/encrypt')).initEncrypt();
+        ({ db } = await import('@/storage/db'));
+
+        adminId = await createAccount('admin_u', 'admin@acme.example');
+        memberId = await createAccount('member_u', 'member@acme.example');
+        process.env.VH_FEEDBACK_ADMIN_ACCOUNT_IDS = adminId;
+
+        app = fastify({ logger: false });
+        app.setValidatorCompiler(validatorCompiler);
+        app.setSerializerCompiler(serializerCompiler);
+        app.decorate('authenticate', async (request: any) => {
+            request.userId = String(request.headers['x-test-user'] ?? adminId);
+        });
+        const typed = app.withTypeProvider<ZodTypeProvider>();
+        const { orgRoutes } = await import('@/app/api/routes/orgRoutes');
+        const { contextRoutes } = await import('@/app/api/routes/contextRoutes');
+        orgRoutes(typed as any);
+        contextRoutes(typed as any);
+        await app.ready();
+    }, 30_000);
+
+    afterAll(async () => {
+        delete process.env.VH_FEEDBACK_ADMIN_ACCOUNT_IDS;
+        await app?.close();
+        try { await db?.$disconnect(); } catch {}
+        rmSync(root, { recursive: true, force: true });
+    });
+
+    it('matches every exact HTTP path used by happy-web-v2 apiOrgs & happy-cli context client', async () => {
+        const asAdmin = { 'x-test-user': adminId };
+        const asMember = { 'x-test-user': memberId };
+
+        // Non-admin cannot create org under default admin policy
+        const listMember0 = await app.inject({ method: 'GET', url: '/v1/orgs', headers: asMember });
+        expect(listMember0.statusCode).toBe(200);
+        expect(listMember0.json()).toMatchObject({ orgs: [], canCreateOrg: false, unreadTotal: 0 });
+
+        const forbiddenCreate = await app.inject({
+            method: 'POST',
+            url: '/v1/orgs',
+            headers: asMember,
+            payload: { slug: 'rogue', name: 'Rogue' },
+        });
+        expect(forbiddenCreate.statusCode).toBe(403);
+        expect(forbiddenCreate.json().error).toBe('org_creation_admin_only');
+
+        // Admin creates org
+        const created = await app.inject({
+            method: 'POST',
+            url: '/v1/orgs',
+            headers: asAdmin,
+            payload: { slug: 'acme', name: 'Acme', domains: ['acme.example'] },
+        });
+        expect(created.statusCode).toBe(200);
+        const orgId = created.json().org.id as string;
+
+        // Backfill exact path used by apiOrgs.backfillDomains
+        const backfill = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/${orgId}/members/backfill-domain`,
+            headers: asAdmin,
+            payload: {},
+        });
+        expect(backfill.statusCode).toBe(200);
+        expect(backfill.json().added).toBe(1);
+
+        // Shared sessions exact path used by apiOrgs.listSharedSessions/shareSessionWithOrg
+        const sess = await db.session.create({
+            data: { accountId: adminId, tag: 't1', metadata: 'enc' },
+        });
+        const shared = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/${orgId}/sessions`,
+            headers: asAdmin,
+            payload: { sessionId: sess.id, role: 'viewer' },
+        });
+        expect(shared.statusCode).toBe(200);
+        const listedShares = await app.inject({
+            method: 'GET',
+            url: `/v1/orgs/${orgId}/sessions`,
+            headers: asMember,
+        });
+        expect(listedShares.statusCode).toBe(200);
+        expect(listedShares.json().sessions).toHaveLength(1);
+
+        // Room + message + unread + mark read exact paths
+        const roomRes = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/${orgId}/rooms`,
+            headers: asAdmin,
+            payload: { name: 'General', visibility: 'org' },
+        });
+        expect(roomRes.statusCode).toBe(200);
+        const roomId = roomRes.json().room.id as string;
+        await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/participants`,
+            headers: asAdmin,
+            payload: { kind: 'human', accountId: memberId },
+        });
+        const msgRes = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/messages`,
+            headers: asAdmin,
+            payload: { body: 'Hello **team**!' },
+        });
+        expect(msgRes.statusCode).toBe(200);
+
+        const memberOrgs = await app.inject({ method: 'GET', url: '/v1/orgs', headers: asMember });
+        expect(memberOrgs.json().unreadTotal).toBe(1);
+
+        const readRes = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/read`,
+            headers: asMember,
+            payload: {},
+        });
+        expect(readRes.statusCode).toBe(200);
+        expect(readRes.json()).toEqual({ ok: true, lastReadSeq: 1 });
+
+        const memberOrgsAfter = await app.inject({ method: 'GET', url: '/v1/orgs', headers: asMember });
+        expect(memberOrgsAfter.json().unreadTotal).toBe(0);
+
+        // Context exact paths used by apiOrgs & happy-cli context/client.ts
+        const putPersonal = await app.inject({
+            method: 'PUT',
+            url: '/v1/context/personal/index',
+            headers: asMember,
+            payload: { title: 'My Rules', content: 'Be concise.' },
+        });
+        expect(putPersonal.statusCode).toBe(200);
+
+        const putOrg = await app.inject({
+            method: 'PUT',
+            url: `/v1/context/orgs/${orgId}/index`,
+            headers: asAdmin,
+            payload: { title: 'Acme Handbook', content: 'Always verify CI.' },
+        });
+        expect(putOrg.statusCode).toBe(200);
+
+        const listCtx = await app.inject({ method: 'GET', url: '/v1/context', headers: asMember });
+        expect(listCtx.statusCode).toBe(200);
+        expect(listCtx.json().docs.length).toBeGreaterThanOrEqual(2);
+
+        const effCtx = await app.inject({ method: 'GET', url: '/v1/context/effective', headers: asMember });
+        expect(effCtx.statusCode).toBe(200);
+        expect(effCtx.json().personal.indexContent).toContain('Be concise.');
+        expect(effCtx.json().orgs[0].indexContent).toContain('Always verify CI.');
+    });
+});

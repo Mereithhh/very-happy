@@ -778,6 +778,20 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
       ] },
     ],
   },
+  {
+    slug: 'organizations', label: 'Organizations, global context & rooms', summary: 'Claim personal accounts into an organization in place, share 3-layer cross-machine context, and collaborate in mixed human-agent rooms.',
+    sections: [
+      { heading: 'In-place account claiming', blocks: [
+        { type: 'p', text: 'Open your organization join link (/join/<slug>) or invite link to attach your existing personal account without switching accounts, merging encrypted history, or interrupting running daemons.' },
+        { type: 'list', items: ['Personal sessions, connected machines, and private projects stay private unless explicitly shared.', 'Verified company-domain accounts join in one click; personal-email accounts verify a work email via OTP.', 'By default (VH_ORG_CREATION_MODE=admin), only instance admins can create organizations and register company email domains; public consumer email domains are blocked.'] },
+      ] },
+      { heading: '3-layer global context & mixed rooms', blocks: [
+        { type: 'p', text: 'Configure Org Context (org admins) and Personal Global Context (Settings → Global Context) once in Markdown. Very Happy injects the index automatically on turn 1 across Claude Code, Codex, Gemini CLI, pi, and Antigravity CLI, with on-demand context_list / context_read MCP tools.' },
+        { type: 'list', items: ['Register named @handle Org Agents backed by an ordered multi-machine host pool (fallback to backup machines or queue while offline) with readonly, owner_gated, or autonomous permission tiers.', 'In Org Rooms, type @handle to dispatch agents (code blocks and email addresses are ignored), follow progress live, and click read-only session work-cards to inspect traces.', 'Agent-to-agent @mention chains stop automatically at depth 3 (20 dispatches/min per room), with unread badges, NotificationBell entries, and throttled device Push.'] },
+        { type: 'link', href: `${GITHUB_URL}/blob/main/docs/org-collaboration.md`, label: 'Open the full Organization Collaboration guide ↗' },
+      ] },
+    ],
+  },
 ];
 
 const DOC_GROUP_BY_SLUG: Record<string, DocGroup> = {
@@ -789,6 +803,7 @@ const DOC_GROUP_BY_SLUG: Record<string, DocGroup> = {
   'main-agent': 'work',
   artifacts: 'work',
   sharing: 'work',
+  organizations: 'work',
   terminals: 'work',
   keyboard: 'work',
   automations: 'extend',
@@ -815,6 +830,7 @@ const DOC_ORDER: readonly string[] = [
   'main-agent',
   'artifacts',
   'sharing',
+  'organizations',
   'terminals',
   'keyboard',
   'automations',

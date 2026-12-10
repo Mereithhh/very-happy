@@ -34,6 +34,7 @@ import { displayNameOf, identitiesOf, identityOf, profileInclude, resolveAccount
 import { RelationshipStatus } from '@prisma/client';
 import { beginOperatorTeardown, onShareCrossSlotChange, operatorGrantsChanged, type OperatorEndReason } from './operatorBroker';
 import { invalidateProjectShareCaches, noteProjectDerivedOpen, projectGranteeIds, projectSharedSessions, resolveProjectSessionAccess, wireProjectShares } from '@/app/share/projectShares';
+import { resolveOrgSessionAccess } from '@/app/orgs/orgStore';
 import { normalizeModeCap } from './operatorPolicy';
 import {
     contentKeyPairFromSecret,
@@ -56,7 +57,9 @@ export type SessionAccess =
     | { kind: 'owner'; ownerId: string }
     | { kind: 'grant'; ownerId: string; role: SessionGrantRole; grantId: string }
     /** B-878 PR-B: derived from a project share (never an operator). */
-    | { kind: 'project'; ownerId: string; role: SessionGrantRole; grantId: string; projectId: string };
+    | { kind: 'project'; ownerId: string; role: SessionGrantRole; grantId: string; projectId: string }
+    /** B-1034: derived from an OrgSessionShare or visible OrgRoom work-card (never an operator). */
+    | { kind: 'org'; ownerId: string; role: SessionGrantRole; orgId: string };
 
 const MAX_GRANTS_PER_SESSION = 20;
 const DEK_CACHE_TTL_MS = 10 * 60_000;
@@ -93,8 +96,10 @@ export async function resolveSessionAccess(userId: string, sessionId: string, cl
     if (grant?.role === 'driver') return { kind: 'grant', ownerId: grant.session.accountId, role: grant.role, grantId: grant.id };
     const derived = await resolveProjectSessionAccess(userId, sessionId);
     if (derived && (!grant || derived.role === 'driver')) return { kind: 'project', ownerId: derived.ownerId, role: derived.role, grantId: derived.projectGrantId, projectId: derived.projectId };
-    if (!grant) return null;
-    return { kind: 'grant', ownerId: grant.session.accountId, role: grant.role, grantId: grant.id };
+    if (grant) return { kind: 'grant', ownerId: grant.session.accountId, role: grant.role, grantId: grant.id };
+    const orgAccess = await resolveOrgSessionAccess(userId, sessionId);
+    if (orgAccess) return orgAccess;
+    return null;
 }
 
 export async function requireSessionAccess(userId: string, sessionId: string, minimum: 'viewer' | 'driver' | 'owner'): Promise<SessionAccess> {
@@ -456,10 +461,11 @@ export async function listPendingSessionInvites(granteeAccountId: string): Promi
 /** Rows a grantee sees in /v1/sessions: the owner's row with the grantee-wrapped key and redacted metadata. */
 type SharedRowShare = {
     grantId: string; role: SessionGrantRole; operate: boolean; modeCap: string | null; expiresAt: number | null; owner: { id: string; displayName: string };
-    /** B-878 PR-B: how the row is reachable. Absent = direct (older servers). */
-    via?: 'direct' | 'project' | 'both';
+    /** B-878 PR-B / B-1034: how the row is reachable. Absent = direct (older servers). */
+    via?: 'direct' | 'project' | 'both' | 'org';
     projectId?: string;
     projectGrantId?: string;
+    orgId?: string;
 };
 
 export async function listSharedSessionRows<T extends SessionKeyRow & { metadata: string }>(
@@ -535,7 +541,44 @@ export async function listSharedSessionRows<T extends SessionKeyRow & { metadata
 export async function sharedSessionRowFor<T extends SessionKeyRow & { metadata: string }>(granteeAccountId: string, sessionId: string, select: Prisma.SessionSelect) {
     // A single read always includes project-derived access: a client only asks for an id it was told about.
     const rows = await listSharedSessionRows<T>(granteeAccountId, select, { projects: true, onlySessionId: sessionId });
-    return rows.find((entry) => entry.row.id === sessionId) ?? null;
+    const found = rows.find((entry) => entry.row.id === sessionId);
+    if (found) return found;
+
+    // B-1034: OrgSessionShare or visible OrgRoom work-card session.
+    const orgAccess = await resolveOrgSessionAccess(granteeAccountId, sessionId);
+    if (!orgAccess) return null;
+    const publicKey = await granteeContentPublicKey(granteeAccountId);
+    if (!publicKey) return null;
+    const raw = await db.session.findUnique({
+        where: { id: sessionId },
+        select: { ...select, id: true, accountId: true, dataEncryptionKey: true, metadata: true },
+    });
+    if (!raw || raw.accountId !== orgAccess.ownerId) return null;
+    const row = raw as unknown as T;
+    const dek = await openSessionDataKey(row);
+    const metadata = dek ? await redactedMetadataFor(row) : null;
+    if (!dek || !metadata) return null;
+    const ownerRow = await db.account.findUnique({
+        where: { id: orgAccess.ownerId },
+        select: { id: true, firstName: true, lastName: true, username: true },
+    });
+    if (!ownerRow) return null;
+    const ownerIdentity = await identityOf(ownerRow.id);
+    return {
+        row,
+        share: {
+            grantId: `org:${orgAccess.orgId}`,
+            role: orgAccess.role,
+            operate: false,
+            modeCap: null,
+            expiresAt: null,
+            owner: { id: ownerRow.id, displayName: displayNameOf(ownerRow, ownerIdentity) },
+            via: 'org' as const,
+            orgId: orgAccess.orgId,
+        },
+        dataEncryptionKey: Buffer.from(wrapDataEncryptionKey(dek, publicKey)),
+        metadata,
+    };
 }
 
 // ---------------------------------------------------------------- driver messages

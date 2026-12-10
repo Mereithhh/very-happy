@@ -343,4 +343,18 @@ export const PUBLIC_DOCS_ZH_HANS: Record<string, PublicDocTranslation> = {
       ] },
     ],
   },
+  organizations: {
+    label: '组织协作、全局上下文与混合群聊', summary: '个人账号原地认领加入组织、跨机器跨 Harness 三层全局上下文，以及人 × Agent 混合协作群。',
+    sections: [
+      { heading: '个人账号原地认领加入组织', blocks: [
+        '打开组织加入链接（/join/<slug>）或邀请链接即可把现有个人账号原地加入组织，不切换账号、不合并加密历史，也不会中断正在运行的机器与会话。',
+        ['个人会话、已连接机器与私有项目默认完全私有，只有主动分享的内容或注册到组织的 Agent 才会对同事可见。', '已验证企业邮箱域名的账号可一键加入；使用个人邮箱（如 Gmail）注册的账号通过企业邮箱 OTP 验证即可绑定加入。', '默认策略（VH_ORG_CREATION_MODE=admin）仅实例管理员可创建组织和绑定企业域名，且禁止把公共邮箱域名设为企业域名。'],
+      ] },
+      { heading: '三层全局上下文与人 × Agent 混合群', blocks: [
+        '在「组织上下文」和「设置 → 全局上下文」用 Markdown 维护一次规则与索引，即可跨机器自动注入 Claude Code、Codex、Gemini CLI、pi 与 Antigravity CLI 首轮会话，并支持按需调用 context_list / context_read。',
+        ['可将自己的多台机器按优先级绑定为命名 @agent（支持离线自动切备机 fallback 或排队 queue），并设置 readonly / owner_gated / autonomous 权限档位。', '在组织协作群中输入 @handle 派发任务（自动忽略代码块与邮箱），回复自动附带可点击的只读工作会话卡片，方便同事查看完整执行过程。', '内置防死循环保护（Agent 互 @ 最大深度 3、单群每分钟最多 20 次派发），并接入侧栏未读红点、站内通知铃铛与设备 Push。'],
+        '查看完整组织协作与全局上下文指南 ↗',
+      ] },
+    ],
+  },
 };

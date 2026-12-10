@@ -79,6 +79,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 interface ServerToDaemonEvents {
     update: (data: Update) => void;
+    ephemeral: (data: { type?: string; [key: string]: unknown }) => void;
     'rpc-request': (data: { method: string, params: string }, callback: (response: string) => void) => void;
     'rpc-registered': (data: { method: string }) => void;
     'rpc-unregistered': (data: { method: string }) => void;
@@ -414,6 +415,12 @@ export class ApiMachineClient {
     /** B-719: `harness-install` — the owner asked this machine to install one harness id. */
     setHarnessInstallHandler(handler: (params: unknown) => Promise<unknown>): void {
         this.rpcHandlerManager.registerHandler('harness-install', (params: unknown) => handler(params));
+    }
+
+    private orgRoomDispatchHandler: (() => void) | null = null;
+
+    setOrgRoomDispatchHandler(handler: () => void): void {
+        this.orgRoomDispatchHandler = handler;
     }
 
     /** B-877 「退出团队模式」 for a team lead session on this machine (Web session ⋯ / team menu). */
@@ -1755,6 +1762,12 @@ export class ApiMachineClient {
                 }
             } else {
                 logger.debug(`[API MACHINE] Received unknown update type: ${(data.body as any).t}`);
+            }
+        });
+
+        socket.on('ephemeral', (data) => {
+            if (data && data.type === 'org-room-dispatch') {
+                this.orgRoomDispatchHandler?.();
             }
         });
 

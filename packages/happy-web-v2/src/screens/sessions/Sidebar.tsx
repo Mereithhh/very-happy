@@ -105,6 +105,7 @@ import { SidebarOrderHint } from './SidebarOrderHint';
 import { DeferredMajorUpdateEntry } from '@/app/DeferredMajorUpdateEntry';
 import { ChangelogHintSlot } from '@/app/ChangelogHintSlot';
 import { sidebarNavEntries, orderCreateMenu, sidebarTopModel, NEW_TEAM_PATH, type SidebarNavKey } from './sidebarNavEntries';
+import { apiOrgs, getOrgUnreadTotal, setOrgUnreadTotal, subscribeOrgUnreadTotal } from '@/sync/apiOrgs';
 import { NEW_PROJECT_EVENT } from './sidebarEvents';
 import { SidebarActionRows, SidebarChipRow, SidebarFooter } from './SidebarTop';
 import {
@@ -257,6 +258,19 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
   // B-994: 产物 shows only once `/v2/artifacts` answered (an old server 404s → no entry).
   const artifactsVisible = useAgentArtifactsSupported();
   useEffect(() => { void ensureAgentArtifactsSupport().catch(() => { /* stays hidden */ }); }, []);
+  // B-1034: 组织 shows only once `/v1/orgs` answered (an old server 404s → no entry).
+  const [orgsVisible, setOrgsVisible] = useState(false);
+  const [orgAttention, setOrgAttention] = useState(() => getOrgUnreadTotal());
+  useEffect(() => subscribeOrgUnreadTotal(() => setOrgAttention(getOrgUnreadTotal())), []);
+  useEffect(() => {
+    let alive = true;
+    void apiOrgs.listOrgs().then((res) => {
+      if (!alive) return;
+      setOrgsVisible(true);
+      if (typeof res.unreadTotal === 'number') setOrgUnreadTotal(res.unreadTotal);
+    }).catch(() => { /* stays hidden on old server */ });
+    return () => { alive = false; };
+  }, []);
   const automationAttentionRuns = useAutomations((s) => s.attention);
   const automationAttention = automationAttentionRuns.length;
   // B-508: sessions some flagged run is about (its own or payload-named) get a marker on their row.
@@ -1552,7 +1566,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
     projectCount: projectsSnap.status === 'ready' ? projectsSnap.projects.length : null,
     teamCount: isTeamNavigationLoaded(teams) ? teams.length : null,
   });
-  const navEntries = sidebarNavEntries({ projectsVisible: projectsSnap.status === 'ready', projectAttention: projectBadgeTotal, teamsVisible: happyBotEntryVisible, automationsVisible: automationsEnabled, automationAttention, incomingPeople, issuesVisible: issuesEnabled, issueAttention, artifactsVisible });
+  const navEntries = sidebarNavEntries({ projectsVisible: projectsSnap.status === 'ready', projectAttention: projectBadgeTotal, teamsVisible: happyBotEntryVisible, automationsVisible: automationsEnabled, automationAttention, incomingPeople, issuesVisible: issuesEnabled, issueAttention, artifactsVisible, orgsVisible, orgAttention });
   const navName: Record<SidebarNavKey, string> = {
     issues: issuesCopy.title,
     board: issuesCopy.sidebarRunning,
@@ -1561,6 +1575,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
     automations: t('automations.sidebarEntry'),
     todos: t('todos.title'),
     people: t('people.title'),
+    orgs: lang.startsWith('zh') ? '组织' : 'Orgs',
     artifacts: lang.startsWith('zh') ? '产物' : 'Artifacts',
     // B-926: a visible row label, so the short word (the page keeps 发送反馈 / Send feedback)
     feedback: lang.startsWith('zh') ? '反馈' : 'Feedback',

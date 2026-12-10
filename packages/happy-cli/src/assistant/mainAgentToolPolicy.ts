@@ -120,6 +120,10 @@ export const MAIN_AGENT_TOOL_POLICY = {
     artifact_publish: ['allow', 'B-994c: a private artifact in the owner\'s account (only the owner can share it)'],
     artifact_get: ['allow', 'read'],
     artifact_list: ['allow', 'read'],
+    context_list: ['allow', 'read'],
+    context_read: ['allow', 'read'],
+    context_write: ['owner_only', 'B-1034: modifies personal or org global context'],
+    org_room_post: ['allow', 'B-1034: posts to the org room bound to this session (no-op outside room sessions)'],
 } as const satisfies Record<string, Entry>
 
 export type MainAgentToolName = keyof typeof MAIN_AGENT_TOOL_POLICY

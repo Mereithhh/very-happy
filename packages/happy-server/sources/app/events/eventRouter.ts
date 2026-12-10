@@ -244,6 +244,24 @@ export type EphemeralEvent = {
     /** B-510: in-app target for an `attention` event (panel deep link); additive. */
     url?: string;
     timestamp: number;
+} | {
+    /** B-1034: real-time org room message or dispatch status update for room members. */
+    type: 'org-room-event';
+    orgId: string;
+    orgSlug?: string;
+    roomId: string;
+    roomName?: string;
+    kind: 'message' | 'dispatch' | 'participant';
+    payload: unknown;
+    timestamp: number;
+} | {
+    /** B-1034: wakeup signal for a daemon hosting an OrgAgent with a queued room dispatch. */
+    type: 'org-room-dispatch';
+    dispatchId: string;
+    roomId: string;
+    agentId: string;
+    machineId: string;
+    timestamp: number;
 };
 
 // === EVENT PAYLOAD TYPES ===

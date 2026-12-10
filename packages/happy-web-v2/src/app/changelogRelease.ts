@@ -158,6 +158,19 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-11-orgs-global-context-rooms',
+    date: '2026-12-11',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.253',
+    titleKey: 'changelog.releases.dec11b.title',
+    summaryKey: 'changelog.releases.dec11b.summary',
+    itemKeys: [
+      'changelog.releases.dec11b.orgs',
+      'changelog.releases.dec11b.context',
+      'changelog.releases.dec11b.rooms',
+    ],
+  },
+  {
     id: '2026-12-11-agy-defaults-steer-spawn',
     date: '2026-12-11',
     buildVersion: __APP_VERSION__,

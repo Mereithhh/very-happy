@@ -1,7 +1,8 @@
 import type { ProjectPresenceEntry, ProjectSessionContext } from '@slopus/happy-wire';
 import { logger } from '@/ui/logger';
 import { buildDigestLine, buildFirstTurnPrefix, FIRST_TURN_UNREAD_SHOWN, fitDigestMessages, isolateContext, isolateDigest, prependToMessage } from './prompt';
-import { ProjectsUnsupportedError, type ProjectsClient } from './client';
+import { ProjectsUnsupportedError, sharedProjectsClient, type ProjectsClient } from './client';
+import { createGlobalContextInjector, type GlobalContextInjector } from '@/context/injector';
 import { createIssueDigest, type IssueDigest } from '@/issues/digest';
 import { createTeamExitNotice, type TeamExitNotice } from '@/teams/exitNotice';
 import { createTeamLanguageBackfill, type TeamLanguageBackfill } from '@/teams/languageBackfill';
@@ -36,6 +37,8 @@ export type ProjectInjectorDeps = {
     teamExitNotice?: Pick<TeamExitNotice, 'decorate'> | null;
     /** B-877c: the language rule, once, for a team session that started without it; default = one for this session. */
     teamLanguageBackfill?: Pick<TeamLanguageBackfill, 'decorate'> | null;
+    /** B-1034: cross-machine, cross-harness Global Context injector; auto-enabled when using sharedProjectsClient(). */
+    globalContext?: Pick<GlobalContextInjector, 'decorate' | 'reset'> | null;
     /**
      * B-939c: hand a message another session stored for this one while it was
      * offline to the agent the way a live session message arrives — local
@@ -87,6 +90,9 @@ export function createProjectInjector(deps: ProjectInjectorDeps) {
     const issueDigest = deps.issueDigest === undefined ? createIssueDigest({ sessionId: deps.sessionId, metadata: () => deps.metadata?.() ?? null, timeoutMs }) : deps.issueDigest;
     const teamExitNotice = deps.teamExitNotice === undefined ? createTeamExitNotice({ sessionId: deps.sessionId }) : deps.teamExitNotice;
     const teamLanguageBackfill = deps.teamLanguageBackfill === undefined ? createTeamLanguageBackfill({ sessionId: deps.sessionId }) : deps.teamLanguageBackfill;
+    const globalContext = deps.globalContext === undefined
+        ? (deps.client === sharedProjectsClient() ? createGlobalContextInjector({ timeoutMs }) : null)
+        : deps.globalContext;
 
     function withTimeout<T>(p: Promise<T>): Promise<T> {
         return Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error('project injection timeout')), timeoutMs).unref?.())]);
@@ -206,7 +212,7 @@ export function createProjectInjector(deps: ProjectInjectorDeps) {
         /** B-939d: the process is exiting — from now on nothing is marked delivered (handed or shown). */
         close() { closed = true; },
         /** A fresh agent with no memory of earlier turns (ACP backend restart, new Claude conversation) needs P again. */
-        reset() { state.prefixSent = false; state.cursor = 0; },
+        reset() { state.prefixSent = false; state.cursor = 0; globalContext?.reset(); },
         async decorate<T>(message: T): Promise<T> {
             if (typeof message !== 'string') return message;
             if ((deps.handedOn ?? 'decorate') === 'decorate' && dispatched.size) {
@@ -214,7 +220,8 @@ export function createProjectInjector(deps: ProjectInjectorDeps) {
             }
             // The team-exit note goes first: it changes how the model reads everything after it.
             const withIssue = async (text: string) => {
-                const digested = issueDigest ? await issueDigest.decorate(text) : text;
+                const withGlobal = globalContext ? await globalContext.decorate(text) : text;
+                const digested = issueDigest ? await issueDigest.decorate(withGlobal) : withGlobal;
                 const noticed = teamExitNotice ? teamExitNotice.decorate(digested) : digested;
                 return teamLanguageBackfill ? teamLanguageBackfill.decorate(noticed, message) : noticed;
             };

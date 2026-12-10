@@ -123,6 +123,7 @@ import { readSessionLock } from '@/utils/sessionLock';
 import { createTeamWorker } from './teams/worker';
 import { TEAM_RETRY_CAPABILITY_VERSION } from './teams/spawnRetry';
 import { createAutomationRunner } from './automations/runner';
+import { createOrgRoomWorker } from './orgRooms/worker';
 import { createIssueWorker, issueExitEvent } from './issues/worker';
 import { createIssuesClient } from '@/issues/client';
 import { teamRequest } from '@/teams/client';
@@ -400,6 +401,8 @@ export async function startDaemon(): Promise<void> {
     // B-856: the heartbeat saw a newer bundle on disk (a hand-run `npm i -g`); a handover follows.
     let bundleReplacedSeen = false;
     let automationRunner: ReturnType<typeof createAutomationRunner> | undefined;
+    // B-1034: OrgRoom @mention dispatch worker (late-bound like teamWorker).
+    let orgRoomWorker: ReturnType<typeof createOrgRoomWorker> | undefined;
     // B-925: event wake-ups + follow-up ledger of the account's main agent (only on its machine).
     let mainAgentProactive: MainAgentProactive | undefined;
     // B-874: issue dispatch worker (late-bound like teamWorker).
@@ -1842,6 +1845,7 @@ export async function startDaemon(): Promise<void> {
       }
       if (session?.happySessionId && !autoRestartExits.has(session.happySessionId) && (session.spawnedBy === 'teams' || teamWorker?.hasSession(session.happySessionId))) teamWorker?.report(session.happySessionId, 'exited');
       if (session?.happySessionId && automationRunner?.hasSession(session.happySessionId)) automationRunner.report(session.happySessionId, 'exited');
+      if (session?.happySessionId && orgRoomWorker?.hasSession(session.happySessionId)) orgRoomWorker.report(session.happySessionId, 'exited');
       if (session?.happySessionId) turnActivity.forget(session.happySessionId);
       if (session?.happySessionId) backgroundTasks.forget(session.happySessionId);
       if (session?.happySessionId) autoRestart?.forget(session.happySessionId);
@@ -1885,6 +1889,7 @@ export async function startDaemon(): Promise<void> {
       if (event === 'needs_input') mainAgentProactive?.onNeedsInput(sessionId);
       // B-496: a run's session blocking on input is an attention signal for that run.
       if (automationRunner?.hasSession(sessionId)) automationRunner.report(sessionId, event === 'completed' ? 'idle' : 'blocked');
+      if (orgRoomWorker?.hasSession(sessionId)) orgRoomWorker.report(sessionId, event === 'completed' ? 'idle' : 'blocked');
       if (spawnedByFromSession === 'teams' || teamWorker?.hasSession(sessionId) || [...pidToTrackedSession.values()].some(s => s.happySessionId === sessionId && s.spawnedBy === 'teams')) {
         teamWorker?.report(sessionId, event === 'completed' ? 'idle' : 'blocked');
         return; // Teams has its own recipient; never route to the legacy assistant singleton.
@@ -2813,6 +2818,7 @@ export async function startDaemon(): Promise<void> {
           : '[DAEMON RUN] Daemon bundle replaced on disk and verified, handing off to new daemon');
         teamWorker?.stop();
         automationRunner?.stop();
+        orgRoomWorker?.stop();
         issueWorker?.stop();
         mainAgentProactive?.stop();
         projectPresence?.stop();
@@ -2948,6 +2954,16 @@ export async function startDaemon(): Promise<void> {
       log: message => logger.debug(`[DAEMON RUN] ${message}`),
     });
 
+    // B-1034: OrgRoom @mention dispatch worker — wakes on `org-room-dispatch` WS event + 15s fallback poll.
+    orgRoomWorker = createOrgRoomWorker({
+      machineId,
+      token: credentials.token,
+      spawn: spawnSession,
+      live: id => [...pidToTrackedSession.values()].some(s => s.happySessionId === id && isPidAlive(s.pid)),
+      log: message => logger.debug(`[DAEMON RUN] ${message}`),
+    });
+    apiMachine.setOrgRoomDispatchHandler(() => orgRoomWorker?.wake());
+
     // B-925: proactive main agent — a 60 s poll (board, failed runs, follow-ups) and the session events above.
     {
       const proactiveIssues = createIssuesClient({ token: async () => credentials.token });
@@ -3051,6 +3067,7 @@ export async function startDaemon(): Promise<void> {
       teamWorker?.stop();
       // Real shutdown: kill live script trees; the next daemon reports them from the receipt, never re-runs them.
       automationRunner?.stop({ killScripts: true });
+      orgRoomWorker?.stop();
       issueWorker?.stop();
       mainAgentProactive?.stop();
       projectPresence?.stop();
