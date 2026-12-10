@@ -10,7 +10,7 @@ vi.mock('@/persistence', () => ({
   clearDaemonState: mocks.clearDaemonState,
 }));
 
-import { checkIfDaemonRunningAndCleanupStaleState, daemonProbeFailure, listDaemonSessions, ownerRestartReplyFrom, resumeDaemonSession, setTerminalTitleViaDaemon, spawnDaemonSession } from './controlClient';
+import { checkIfDaemonRunningAndCleanupStaleState, daemonPostTimeoutMs, daemonProbeFailure, listDaemonSessions, ownerRestartReplyFrom, resumeDaemonSession, setTerminalTitleViaDaemon, spawnDaemonSession } from './controlClient';
 
 const baseState = {
   pid: 4242,
@@ -202,5 +202,15 @@ describe('ownerRestartReplyFrom (B-919)', () => {
         expect(ownerRestartReplyFrom({ error: 'Request failed: /session-restart-owner, HTTP 404' })).toEqual({ ok: false, code: 'daemon-too-old' });
         expect(ownerRestartReplyFrom({ error: 'No daemon running, no state file found' })).toMatchObject({ ok: false, code: 'daemon-unreachable' });
         expect(ownerRestartReplyFrom(undefined)).toMatchObject({ ok: false, code: 'daemon-unreachable' });
+    });
+});
+
+describe('daemonPostTimeoutMs (B-1035)', () => {
+    it('gives spawn/resume/restart routes longer timeout than default control calls', () => {
+        expect(daemonPostTimeoutMs('/spawn-session', {})).toBe(45_000);
+        expect(daemonPostTimeoutMs('/resume-session', {})).toBe(45_000);
+        expect(daemonPostTimeoutMs('/restart-session', {})).toBe(45_000);
+        expect(daemonPostTimeoutMs('/list', {})).toBe(10_000);
+        expect(daemonPostTimeoutMs('/spawn-session', { HAPPY_DAEMON_HTTP_TIMEOUT: '60000' })).toBe(60_000);
     });
 });

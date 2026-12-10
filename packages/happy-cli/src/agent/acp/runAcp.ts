@@ -4,7 +4,7 @@ import { loadGeminiWrapperAccount, MACHINE_GEMINI_ACCOUNT, type GeminiWrapperAcc
 import { SPAWN_ACCOUNT_ENV } from '@/agentProfiles/store';
 import { startAcpRequestTagging } from '@/modelTagging/acpTagging';
 import { DSH_AUTO_APPROVED_REASON, DSH_COMPACT_NOTICE, DSH_LIVE_PERMISSION_CAPABILITY, DSH_SESSION_NOTICE, dshAutoApprovedNotice, acpPendingRequestExtras, dshAutoApproves, dshContextUsageOf, dshFailureHint } from './dshRunner';
-import { AGY_AUTO_APPROVED_REASON, AGY_LIVE_PERMISSION_CAPABILITY, agyAcpModeFor, agyAutoApproves, agyFailureHint, normalizeAgyPermissionMode } from './agyRunner';
+import { AGY_AUTO_APPROVED_REASON, AGY_LIVE_PERMISSION_CAPABILITY, agyAcpModeFor, agyAutoApproves, agyFailureHint, normalizeAgyPermissionMode, resolveAgyStartupEffort, resolveAgyStartupModel, shouldSteerAgyTurn } from './agyRunner';
 import { isSessionPeerPrompt } from '@/claude/nonUserPrompt';
 import { readPiModelsJson, resolvePiContextUsage, type PiContextReport } from './piContextUsage';
 import { buildAcpPrompt, routeAcpUserText } from './acpSlashCommand';
@@ -23,7 +23,7 @@ import { acpNoticeMessage, type AcpNotice } from './acpNotices';
 import { describeAcpTurnFailure } from './acpTurnFailure';
 import { DefaultTransport } from '@/agent/transport';
 import { AcpSessionManager } from './AcpSessionManager';
-import { AGENT_PROFILE_SESSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, DSH_CONTEXT_CAPABILITY, ISSUE_SESSION_CAPABILITY, PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, accountModelNameOk, type AgyPermissionMode, type SessionEnvelope } from '@slopus/happy-wire';
+import { AGENT_PROFILE_SESSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGY_STEER_CAPABILITY, DSH_CONTEXT_CAPABILITY, ISSUE_SESSION_CAPABILITY, PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, accountModelNameOk, type AgyPermissionMode, type SessionEnvelope } from '@slopus/happy-wire';
 import { PiRpcBackend } from '@/pi/PiRpcBackend';
 import { issueSessionMetadata } from '@/issues/sessionMetadata';
 import { createProjectInjector } from '@/projects/injector';
@@ -596,8 +596,8 @@ export async function runAcp(opts: {
   metadata.capabilities = [...(metadata.capabilities ?? []), ISSUE_SESSION_CAPABILITY];
   // B-970: dsh's usage_update is mirrored into agentState.dshContextUsage (composer meter).
   if (opts.agentName === 'dsh') metadata.capabilities = [...metadata.capabilities, DSH_CONTEXT_CAPABILITY];
-  // Antigravity CLI: live 5-mode permission toggle, 1M usage meter, image/file attachments, auto title sync, native cards, fork backfill, and per-session custom API accounts.
-  if (opts.agentName === 'agy') metadata.capabilities = [...metadata.capabilities, AGY_LIVE_PERMISSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, FORK_BACKFILL_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY];
+  // Antigravity CLI: live 5-mode permission toggle, steer support, 1M usage meter, image/file attachments, auto title sync, native cards, fork backfill, and per-session custom API accounts.
+  if (opts.agentName === 'agy') metadata.capabilities = [...metadata.capabilities, AGY_LIVE_PERMISSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGY_STEER_CAPABILITY, FORK_BACKFILL_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY];
   if (opts.agentName === 'gemini') metadata.capabilities = [...metadata.capabilities, AGENT_PROFILE_SESSION_CAPABILITY];
   metadata.attachmentKinds = [];
   // B-844: report the model the machine's Gemini config pins (null = none),
@@ -1532,6 +1532,26 @@ export async function runAcp(opts: {
         } catch (err) {
           logger.debug(`[${opts.agentName}] Native pi RPC steer failed; queuing:`, err);
         }
+      } else if (shouldSteerAgyTurn({ agentName: opts.agentName, delivery: message.meta?.delivery, fromPeer, thinking })) {
+        // B-1035: prioritise the steered prompt ahead of queued turns and cancel
+        // the in-flight ACP prompt so agy immediately runs the steered message next.
+        messageQueue.pushSteer(message.content.text, {
+          permissionMode: currentPermissionMode,
+          model: currentModel,
+          effort: currentEffort,
+        }, attachments, message.localKey);
+        if (promptInFlight && acpSessionId && !steerCancelInFlight) {
+          steerCancelInFlight = true;
+          turnCancelled = true;
+          try {
+            await backend.cancel(acpSessionId);
+          } catch (err) {
+            steerCancelInFlight = false;
+            logger.debug(`[agy] Cancel for mid-turn steer failed:`, err);
+          }
+        }
+        logger.debug(`[agy] User message queued as steer`);
+        return;
       }
 
       const queued = {
@@ -1557,6 +1577,7 @@ export async function runAcp(opts: {
   // B-629: set around `sendPrompt` only, so a Stop pressed while the agent is being
   // restarted does not mark the turn that then runs in full as cancelled.
   let promptInFlight = false;
+  let steerCancelInFlight = false;
   async function handleAbort() {
     turnCancelled = thinking && promptInFlight;
     try {
@@ -1623,8 +1644,32 @@ export async function runAcp(opts: {
   // session says so — pi-acp has no resume for us yet (follow-up).
   // What a freshly started agent session needs before its first prompt: the saved or
   // web-chosen model, the attachment kinds it accepts, the file-backed permission mode.
-  const afterSessionStarted = async (requestedModel: string | null | undefined) => {
-    if (requestedModel) {
+  const afterSessionStarted = async (requestedModel: string | null | undefined, startupOpts?: { preserveLoadedConfig?: boolean }) => {
+    const preserveLoadedConfig = startupOpts?.preserveLoadedConfig === true;
+    if (opts.agentName === 'agy') {
+      const targetModel = resolveAgyStartupModel({
+        requestedModel,
+        accountDefaultModel: geminiAccount.defaultModel,
+        availableModelCodes: (modelSelector?.options ?? []).map((option) => option.code),
+        preserveLoadedConfig,
+      });
+      if (targetModel) {
+        await switchModelIfRequested(targetModel);
+        if (requestedModel && requestedModel !== 'default' && requestedModel !== 'latest' && !isCurrentRequestedModel(requestedModel)) {
+          session.sendSessionEvent({ type: 'message', message: 'The saved model is unavailable for this agent; using its current model.' });
+        }
+      }
+      const targetEffort = resolveAgyStartupEffort({
+        currentEffort,
+        availableThoughtCodes: (thoughtSelector?.options ?? []).map((option) => option.code),
+        preserveLoadedConfig,
+      });
+      if (targetEffort) {
+        await switchEffortIfRequested(targetEffort, true).catch((err) => {
+          logger.debug(`[agy] Startup thought level switch skipped:`, err);
+        });
+      }
+    } else if (requestedModel) {
       await switchModelIfRequested(requestedModel);
       const applied = isCurrentRequestedModel(requestedModel);
       if (!applied) session.sendSessionEvent({ type: 'message', message: 'The saved model is unavailable for this agent; using its current model.' });
@@ -1682,7 +1727,7 @@ export async function runAcp(opts: {
     backendGone = null;
     todoDiscoverySent = false;
     projectInjector.reset();
-    await afterSessionStarted(currentModel ?? opts.model);
+    await afterSessionStarted(currentModel ?? opts.model, { preserveLoadedConfig: started.resumed === 'loaded' });
     logger.debug(`[${opts.agentName}] Restarted the agent after it exited: ${gone?.message ?? 'unknown'} (conversation: ${started.resumed ?? 'new'}${started.loadFailure ? `, ${started.loadFailure}` : ''})`);
     session.sendSessionEvent({ type: 'message', message: piRestartNotice(opts.agentName, 'agent-exit', started) });
   };
@@ -1693,7 +1738,7 @@ export async function runAcp(opts: {
     acpSessionId = started.sessionId;
     rememberAgentSession(started.agentSessionId);
     backendStarted = true;
-    await afterSessionStarted(opts.model ?? geminiAccount.defaultModel);
+    await afterSessionStarted(opts.model ?? geminiAccount.defaultModel, { preserveLoadedConfig: Boolean(resumeId && started.resumed === 'loaded') });
     if (forkAgySessionId && !reconnect) {
       await publishForkBackfillWhenCommitted(session, { count: 0 });
     }
@@ -1827,6 +1872,7 @@ export async function runAcp(opts: {
           }
         } finally {
           promptInFlight = false;
+          steerCancelInFlight = false;
         }
         if (!slashCommand) todoDiscoverySent = true;
         const stopReason = outcome && typeof outcome === 'object' ? outcome.stopReason : undefined;

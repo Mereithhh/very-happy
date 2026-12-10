@@ -3951,6 +3951,13 @@ export const zhHans: TranslationStructure = {
                 title: '下拉重连',
                 summary: '从会话列表顶部或会话页头下拉即可重连并补同步，无需刷新页面。',
             },
+            dec11: {
+                title: 'Antigravity（agy）：默认 Gemini 4 Neon + 高思考、运行中插队与启动防孤儿',
+                summary: 'CLI 0.2.252 与 Web 对齐 Antigravity 客户端默认模型/思考档位，支持运行中直接插队「调整方向」，并修复慢启动时 `/spawn-session` 超时留下 0 消息孤儿会话的问题。',
+                defaults: '新建 Antigravity（agy）会话默认使用 Gemini 4 Neon + 高思考（high），覆盖设置页、输入框选择器、CLI 启动与 ACP 会话初始化；显式选型、已恢复会话或自定义 API 账号设置不会被覆盖。',
+                steer: '运行中的 Antigravity 会话支持「调整方向」插队：插队消息优先于普通队列并取消当前在飞 ACP 轮次，立即在原会话开始执行。',
+                spawn: 'daemon 生命周期接口（`/spawn-session`、`/resume-session`、`/restart-session`）默认等待放宽至 45 秒；若调用方在拉起过程中提前断开，`/spawn-session` 会自动停止刚创建的新会话防止孤儿残留。',
+            },
             dec10: {
                 title: 'Pi 原生 RPC 改为等待 agent_settled 再结算轮次',
                 summary: 'CLI 0.2.251 在收到 Pi `agent_settled` 并经 `get_state` 确认空闲后才结算轮次与派发普通队列消息，避免 60 秒静默超时或扩展续跑（如 `agent_before_settle`）提前报完成与撞忙；原生 Pi RPC 需 Pi >= 0.80.4。',

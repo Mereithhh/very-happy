@@ -71,11 +71,14 @@ describe('Settings → Agents (B-370)', () => {
         const dshGroup = html.slice(html.indexOf('eyebrow">dsh<'), html.indexOf('eyebrow">Machine<'));
         expect(dshGroup).toContain('<span class="vh-item__title">Permission</span></span><span class="vh-item__right"><span class="set-value">default permissions (default)</span>');
         expect(dshGroup).toContain('<span class="vh-item__title">Model</span></span><span class="vh-item__right"><span class="set-value">Machine config (default)</span>');
-        const piGroup = html.slice(html.indexOf('eyebrow">pi<'));
+        const piGroup = html.slice(html.indexOf('eyebrow">pi<'), html.indexOf('eyebrow">dsh<'));
         // 「先审阅改动」 is on by default: the row says what a new pi session starts with.
         expect(piGroup).toContain('<span class="vh-item__title">Permission</span></span><span class="vh-item__right"><span class="set-value">default permissions (review changes first)</span>');
         expect(piGroup).toContain('<span class="vh-item__title">Model</span></span><span class="vh-item__right"><span class="set-value">Machine config (default)</span>');
         expect(piGroup).not.toContain('<span class="vh-item__title">Thinking</span>');
+        const agyGroup = html.slice(html.indexOf('eyebrow">agy<'), html.indexOf('eyebrow">Machine<'));
+        expect(agyGroup).toContain('<span class="vh-item__title">Model</span></span><span class="vh-item__right"><span class="set-value">Gemini 4 Neon (default)</span>');
+        expect(agyGroup).toContain('Auto (High)');
     });
 
     it('B-844b: with no session to resolve against, follow-latest says it depends on the machine (never the table head)', () => {

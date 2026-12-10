@@ -80,11 +80,33 @@ describe('resolveFirstMessageMeta', () => {
     })
 
     it('never sends the sentinel itself', () => {
-        for (const agent of ['claude', 'codex', 'gemini', 'pi', 'openclaw']) {
+        for (const agent of ['claude', 'codex', 'gemini', 'pi', 'openclaw', 'agy']) {
             for (const capabilities of [null, capable]) {
                 expect(resolveFirstMessageMeta({ agent, permissionMode: 'default', capabilities }).model).not.toBe(LATEST_MODEL_MODE)
             }
         }
+    })
+
+    it('agy: defaults to gemini-4-neon + high thinking unless overridden or excluded by catalog (B-1035)', () => {
+        expect(resolveFirstMessageMeta({ agent: 'agy', permissionMode: 'bypassPermissions' })).toEqual({
+            permissionMode: 'bypassPermissions',
+            model: 'gemini-4-neon',
+            modelIntent: 'gemini-4-neon',
+            effort: 'high',
+            effortIntent: 'high',
+        })
+        expect(resolveFirstMessageMeta({ agent: 'agy', permissionMode: 'default', explicitModel: 'gemini-4-carbon' })).toEqual({
+            permissionMode: 'default',
+            model: 'gemini-4-carbon',
+            modelIntent: 'gemini-4-carbon',
+            effort: 'high',
+            effortIntent: 'high',
+        })
+        expect(resolveFirstMessageMeta({ agent: 'agy', permissionMode: 'default', catalog: [{ code: 'custom-only', value: 'custom-only' }] })).toEqual({
+            permissionMode: 'default',
+            effort: 'high',
+            effortIntent: 'high',
+        })
     })
 
     it('only codex/gemini following latest wait for the model catalog', () => {

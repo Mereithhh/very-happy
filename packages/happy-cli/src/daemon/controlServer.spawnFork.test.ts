@@ -7,10 +7,11 @@ import { startDaemonControlServer } from './controlServer';
 describe('control server /spawn-session fork fields', () => {
     const token = 'spawn-fork-test-control-token-with-at-least-256-bits-of-material';
     const spawnSession = vi.fn(async () => ({ type: 'success' as const, sessionId: 'new-session' }));
+    const stopSession = vi.fn(() => true);
     let server: Awaited<ReturnType<typeof startDaemonControlServer>>;
     beforeAll(async () => {
         server = await startDaemonControlServer({
-            controlToken: token, getChildren: () => [], stopSession: () => false,
+            controlToken: token, getChildren: () => [], stopSession,
             spawnSession: spawnSession as any,
             requestShutdown: () => {}, onHappySessionWebhook: () => {},
             pushClipboard: () => ({ delivered: false, truncated: false, totalBytes: 0 }),
@@ -47,5 +48,31 @@ describe('control server /spawn-session fork fields', () => {
         spawnSession.mockClear();
         expect((await post({ directory: '/w', resumeClaudeSessionId: '../../etc/passwd' })).status).toBe(400);
         expect(spawnSession).not.toHaveBeenCalled();
+    });
+
+    it('stops a freshly spawned session when the HTTP caller disconnects mid-spawn (B-1035)', async () => {
+        const { request } = await import('node:http');
+        stopSession.mockClear();
+        let releaseSpawn!: (res: { type: 'success'; sessionId: string }) => void;
+        spawnSession.mockImplementationOnce(() => new Promise((resolve) => { releaseSpawn = resolve; }) as any);
+
+        await new Promise<void>((resolve) => {
+            const req = request(`http://127.0.0.1:${server.port}/spawn-session`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, Connection: 'close' },
+                agent: false,
+            });
+            req.on('error', () => {});
+            req.write(JSON.stringify({ directory: '/w', agent: 'agy' }));
+            req.end();
+            vi.waitFor(() => expect(spawnSession).toHaveBeenCalledOnce()).then(() => {
+                req.destroy();
+                resolve();
+            });
+        });
+
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        releaseSpawn({ type: 'success', sessionId: 'orphan-agy-1' });
+        await vi.waitFor(() => expect(stopSession).toHaveBeenCalledWith('orphan-agy-1'));
     });
 });
