@@ -41,7 +41,7 @@
 
 **Very Happy** is an open-source Web/PWA workspace for every computer and coding agent you run. Pair your workstation, laptop, and remote servers once—then run **Claude Code, Codex, Antigravity (`agy`), Gemini CLI, pi, DeepSeek Harness (`dsh`), OpenClaw, and durable `tmux` terminals** from one calm console on desktop, tablet, or phone.
 
-It is neither a browser repaint of one vendor's CLI nor a bare remote shell. Very Happy carries the operational thread around your work: **shared Project memory, parallel Agent Teams in isolated Git worktrees, a workspace-wide Main agent with a *Needs-you* Briefing inbox, live sandboxed Artifacts, and audited team handover.**
+It is neither a browser repaint of one vendor's CLI nor a bare remote shell. Very Happy carries the operational thread around your work: **Organizations with a top Workspace Switcher, Mixed Human×Agent Rooms, 3-layer Cross-Machine Global Context, shared Project memory, parallel Agent Teams in isolated Git worktrees, a workspace-wide Main agent with a *Needs-you* Briefing inbox, live sandboxed Artifacts, and audited team handover.**
 
 > [!TIP]
 > **Make the Web or installable PWA your daily workspace.** Install the lightweight CLI once per machine to start its background daemon, then live in the responsive Web/PWA across desktop and mobile. Start in 60 seconds on [Very Happy Cloud](https://veryhappy.dev/welcome), or run the exact same MIT open-source stack on your own Docker host.
@@ -77,6 +77,12 @@ It is neither a browser repaint of one vendor's CLI nor a bare remote shell. Ver
     <td width="50%" valign="top">
       <h3>06 · Durable <code>tmux</code> TTY &amp; Automations</h3>
       Drop into real <code>xterm-256color</code> terminals with 8 MB clipboard/drag file handoff, schedule cron or <code>auto fire</code> Automations with zero-LLM prechecks, and extend the UI with permission-gated local <strong>Web Plugins</strong>.
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <h3>07 · Organizations, Mixed Human×Agent Rooms &amp; 3-Layer Global Context</h3>
+      Claim personal accounts into an organization in place via <code>/join/&lt;slug&gt;</code> (private sessions, machines, and projects stay isolated), switch cleanly between Personal and Organization workspaces from the top-left <strong>Workspace Switcher</strong>, collaborate with colleagues and multi-machine <code>@agent</code> host pools in mixed rooms, and auto-inject <strong>Org → Personal → Project</strong> global context across every machine and harness. See the <a href="docs/org-collaboration.md">Organization Collaboration guide</a>.
     </td>
   </tr>
 </table>

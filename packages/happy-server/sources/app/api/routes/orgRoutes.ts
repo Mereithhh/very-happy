@@ -53,6 +53,7 @@ import {
     postOrgRoomMessage,
     postOrgRoomMessageFromSession,
     removeOrgRoomParticipant,
+    retryOrgRoomDispatch,
     updateOrgAgent,
 } from '@/app/orgs/roomStore';
 
@@ -169,6 +170,15 @@ export function orgRoutes(app: Fastify) {
         await removeOrgRoomParticipant(request.userId, request.params.id, request.params.participantId);
         return { ok: true };
     }));
+
+    app.post('/v1/orgs/rooms/:id/dispatches/:dispatchId/retry', {
+        ...auth,
+        schema: {
+            params: z.object({ id: z.string().min(1).max(128), dispatchId: z.string().min(1).max(128) }),
+        },
+    }, async (request, reply) => handle(reply, async () => ({
+        dispatch: await retryOrgRoomDispatch(request.userId, request.params.id, request.params.dispatchId),
+    })));
 
     // ---- Scoped Org routes ----
     app.get('/v1/orgs/:orgId', { ...auth, schema: { params: orgIdParam } }, async (request, reply) => handle(reply, async () => ({

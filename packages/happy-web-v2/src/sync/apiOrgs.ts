@@ -159,6 +159,8 @@ export const apiOrgs = {
         req<{ ok: true }>(`/v1/orgs/rooms/${enc(roomId)}/participants`, 'POST', input),
     removeRoomParticipant: (roomId: string, participantId: string) =>
         req<{ ok: true }>(`/v1/orgs/rooms/${enc(roomId)}/participants/${enc(participantId)}`, 'DELETE'),
+    retryRoomDispatch: (roomId: string, dispatchId: string) =>
+        req<{ dispatch: OrgRoomDispatchView }>(`/v1/orgs/rooms/${enc(roomId)}/dispatches/${enc(dispatchId)}/retry`, 'POST', {}),
 
     // Global Context Stack (aligned 1:1 with contextRoutes.ts)
     getEffectiveContext: () => req<EffectiveContextResponse>('/v1/context/effective'),

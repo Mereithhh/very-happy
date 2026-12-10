@@ -4,12 +4,12 @@ import { NEW_TEAM_PATH, isEntryCurrent, navAttentionTotal, navMenuLabel, orderCr
 
 const all = { teamsVisible: true, automationsVisible: true, automationAttention: 0, incomingPeople: 0 };
 
-describe('sidebarNavEntries (B-641)', () => {
+describe('sidebarNavEntries (B-641, B-1036)', () => {
   it('lists every capability entry in priority order with its route — 帮助 is not one (B-713: footer)', () => {
     expect(sidebarNavEntries(all).map((e) => [e.key, e.path])).toEqual([
-      ['teams', '/teams'],
       ['automations', '/automations'],
       ['todos', '/todos'],
+      ['teams', '/teams'],
       ['people', '/people'],
       ['feedback', '/settings/feedback'],
     ]);
@@ -31,7 +31,7 @@ describe('sidebarNavEntries (B-641)', () => {
     expect(sidebarNavEntries(all).map((e) => e.key)).not.toContain('artifacts');
     const withArtifacts = sidebarNavEntries({ ...all, artifactsVisible: true });
     expect(withArtifacts.map((e) => [e.key, e.path])).toEqual([
-      ['teams', '/teams'], ['automations', '/automations'], ['todos', '/todos'], ['people', '/people'], ['artifacts', '/artifacts'], ['feedback', '/settings/feedback'],
+      ['automations', '/automations'], ['todos', '/todos'], ['teams', '/teams'], ['people', '/people'], ['artifacts', '/artifacts'], ['feedback', '/settings/feedback'],
     ]);
     expect(splitNavEntries(withArtifacts, null).pinned.map((e) => e.key)).toEqual(splitNavEntries(sidebarNavEntries(all), null).pinned.map((e) => e.key));
   });
@@ -50,39 +50,28 @@ describe('sidebarNavEntries (B-641)', () => {
   });
 });
 
-describe('B-873 Issues entries (spec 2026-11-issues §10 / Q11)', () => {
-  it('switch off (or not answered yet): exactly the entries and chips from before', () => {
+describe('B-873 / B-1036 Issues entries', () => {
+  it('switch off (or not answered yet): keeps personal entries without issues/board', () => {
     const before = sidebarNavEntries(all);
     expect(sidebarNavEntries({ ...all, issuesVisible: false, issueAttention: 5 })).toEqual(before);
-    expect(before.map((e) => e.key)).toEqual(['teams', 'automations', 'todos', 'people', 'feedback']);
+    expect(before.map((e) => e.key)).toEqual(['automations', 'todos', 'teams', 'people', 'feedback']);
     expect(sidebarTopModel({ isDesktop: false, projectsReady: true, teamsVisible: true, issuesVisible: false })).toEqual(sidebarTopModel({ isDesktop: false, projectsReady: true, teamsVisible: true }));
   });
-  it('switch on: Issues first, 运行中 (/board) right after it, 待办 gone (/todos redirects)', () => {
+  it('switch on: Projects, Issues, Automations lead as the slim 3 pinned destinations; Todos gone', () => {
     const entries = sidebarNavEntries({ ...all, projectsVisible: true, issuesVisible: true, issueAttention: 2 });
-    expect(entries.map((e) => [e.key, e.path]).slice(0, 3)).toEqual([['issues', '/issues'], ['board', '/board'], ['projects', '/projects']]);
+    expect(entries.map((e) => [e.key, e.path]).slice(0, 4)).toEqual([['projects', '/projects'], ['issues', '/issues'], ['automations', '/automations'], ['board', '/board']]);
     expect(entries.map((e) => e.key)).not.toContain('todos');
-    expect(entries[0]).toMatchObject({ attention: 2, tone: 'warn' });
+    expect(entries[1]).toMatchObject({ attention: 2, tone: 'warn' });
     expect(sidebarTopModel({ isDesktop: false, projectsReady: true, teamsVisible: true, issuesVisible: true }).chips).toEqual(['issues', 'projects', 'teams', 'more']);
   });
 });
 
-describe('sidebar top model (B-676, B-713, B-896)', () => {
+describe('sidebar top model (B-676, B-713, B-896, B-1036)', () => {
   const base = { projectsReady: true, teamsVisible: true };
-  it('desktop: no ⋯ — header 🔍 · collapse; an account with projects and teams keeps only 新建会话 ▾', () => {
+  it('desktop: single 新建会话 ▾ action row regardless of project/team counts (New project / team live in ▾)', () => {
     expect(sidebarTopModel({ isDesktop: true, ...base, projectCount: 3, teamCount: 1 })).toEqual({ header: ['search', 'collapse'], actions: ['new-session'], chips: [] });
-  });
-  it('B-896: a new account still sees labelled 新建项目 / 新建团队 rows, each gone once it has one', () => {
-    expect(sidebarTopModel({ isDesktop: true, ...base, projectCount: 0, teamCount: 0 }).actions).toEqual(['new-session', 'new-project', 'new-team']);
-    expect(sidebarTopModel({ isDesktop: true, ...base, projectCount: 1, teamCount: 0 }).actions).toEqual(['new-session', 'new-team']);
-    expect(sidebarTopModel({ isDesktop: true, ...base, projectCount: 0, teamCount: 2 }).actions).toEqual(['new-session', 'new-project']);
-  });
-  it('B-896: an unknown count (not loaded / failed) shows no row, so existing accounts never see one flash in', () => {
-    expect(sidebarTopModel({ isDesktop: true, ...base }).actions).toEqual(['new-session']);
+    expect(sidebarTopModel({ isDesktop: true, ...base, projectCount: 0, teamCount: 0 }).actions).toEqual(['new-session']);
     expect(sidebarTopModel({ isDesktop: true, ...base, projectCount: null, teamCount: null }).actions).toEqual(['new-session']);
-  });
-  it('desktop drops 新建项目 without the projects API and 新建团队 when Teams is hidden', () => {
-    expect(sidebarTopModel({ isDesktop: true, projectsReady: false, teamsVisible: true, projectCount: 0, teamCount: 0 }).actions).toEqual(['new-session', 'new-team']);
-    expect(sidebarTopModel({ isDesktop: true, projectsReady: true, teamsVisible: false, projectCount: 0, teamCount: 0 }).actions).toEqual(['new-session', 'new-project']);
   });
   it('phone: header 🔍 · ＋ (B-641 create menu), one chip row 项目 · 团队 · 更多 and no action rows', () => {
     expect(sidebarTopModel({ isDesktop: false, ...base })).toEqual({ header: ['search', 'create-menu'], actions: [], chips: ['projects', 'teams', 'more'] });
@@ -122,25 +111,25 @@ describe('capability rows keyboard (B-896, B-926)', () => {
   });
 });
 
-describe('pinned rows vs 更多 (B-926)', () => {
+describe('pinned rows vs 更多 (B-926, B-1036)', () => {
   const on = sidebarNavEntries({ ...all, projectsVisible: true, issuesVisible: true });
   const off = sidebarNavEntries({ ...all, projectsVisible: true });
   const keys = (xs: readonly { key: string }[]) => xs.map((e) => e.key);
-  it('default: the first four rows stay, the rest (and 反馈) fold into 更多, both in priority order', () => {
-    expect(keys(splitNavEntries(on, null).pinned)).toEqual(['issues', 'board', 'projects', 'teams']);
-    expect(keys(splitNavEntries(on, null).more)).toEqual(['automations', 'people', 'feedback']);
-    expect(keys(splitNavEntries(off, null).pinned)).toEqual(['projects', 'teams', 'automations', 'todos']);
-    expect(keys(splitNavEntries(off, null).more)).toEqual(['people', 'feedback']);
+  it('default: the first three daily rows stay, the rest (and 反馈) fold into 更多, both in priority order', () => {
+    expect(keys(splitNavEntries(on, null).pinned)).toEqual(['projects', 'issues', 'automations']);
+    expect(keys(splitNavEntries(on, null).more)).toEqual(['board', 'teams', 'people', 'feedback']);
+    expect(keys(splitNavEntries(off, null).pinned)).toEqual(['projects', 'automations', 'todos']);
+    expect(keys(splitNavEntries(off, null).more)).toEqual(['teams', 'people', 'feedback']);
   });
   it('a user choice keeps priority order and ignores unknown / currently hidden keys', () => {
     const split = splitNavEntries(off, ['people', 'issues', 'nope', 'projects']);
     expect(keys(split.pinned)).toEqual(['projects', 'people']);
-    expect(keys(split.more)).toEqual(['teams', 'automations', 'todos', 'feedback']);
+    expect(keys(split.more)).toEqual(['automations', 'todos', 'teams', 'feedback']);
     expect(keys(splitNavEntries(off, []).pinned)).toEqual([]);
   });
   it('toggling materialises the default first, then adds / removes one key; hidden pins survive', () => {
-    expect(togglePinnedEntry(on, null, 'teams')).toEqual(['issues', 'board', 'projects']);
-    expect(togglePinnedEntry(on, null, 'feedback')).toEqual(['issues', 'board', 'projects', 'teams', 'feedback']);
+    expect(togglePinnedEntry(on, null, 'automations')).toEqual(['projects', 'issues']);
+    expect(togglePinnedEntry(on, null, 'feedback')).toEqual(['projects', 'issues', 'automations', 'feedback']);
     // Issues off right now: its pin is kept for when it comes back
     expect(togglePinnedEntry(off, ['issues', 'projects'], 'people')).toEqual(['issues', 'projects', 'people']);
   });

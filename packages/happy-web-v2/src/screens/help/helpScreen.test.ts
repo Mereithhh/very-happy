@@ -56,7 +56,8 @@ describe('compact workspace help screen', () => {
   });
 
   it('scopes the clickable brand sizing so the public product preview keeps its wordmark', () => {
-    expect(sidebar).toContain('sb-brand sb-brand--button');
+    const switcher = readFileSync(new URL('../sessions/WorkspaceSwitcher.tsx', import.meta.url), 'utf8');
+    expect(sidebar + switcher).toContain('sb-brand sb-brand--button');
     expect(sidebarStyles).toMatch(/\.sb-brand--button \{[^}]*min-height: 32px;/s);
     expect(sidebarStyles).not.toMatch(/\.sb-brand \{[^}]*width:/s);
   });

@@ -16,7 +16,7 @@ vi.mock('@/ui', async (importOriginal) => ({ ...(await importOriginal<typeof imp
 const { CapabilityNav, SidebarActionRows, SidebarChipRow, SidebarFooter, capabilityMenuItems } = await import('./SidebarTop');
 const { moreMenuEntries, sidebarNavEntries, sidebarTopModel } = await import('./sidebarNavEntries');
 
-const names = { issues: 'Issues', board: 'Running', projects: 'Projects', teams: 'Teams', automations: 'Automations', todos: 'Todos', people: 'People', orgs: 'Orgs', artifacts: 'Artifacts', feedback: 'Send feedback' };
+const names = { issues: 'Issues', board: 'Running', projects: 'Projects', teams: 'Agent Teams', automations: 'Automations', todos: 'Todos', people: 'People', orgs: 'Orgs', artifacts: 'Artifacts', context: 'Global Context', feedback: 'Send feedback' };
 const entries = sidebarNavEntries({ teamsVisible: true, automationsVisible: true, automationAttention: 2, incomingPeople: 1 });
 const desktop = sidebarTopModel({ isDesktop: true, projectsReady: true, teamsVisible: true });
 const phone = sidebarTopModel({ isDesktop: false, projectsReady: true, teamsVisible: true });
@@ -63,17 +63,13 @@ function desktopRows(opts: { actions?: readonly ('new-session' | 'new-project' |
 const cells = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>('.sb-cap-row')];
 const rowKeys = (el: HTMLElement) => cells(el).map((b) => b.dataset.cap ?? 'more');
 
-it('a new account: 新建会话 ▾ / 新建项目 / 新建团队 without opening a menu; 新建团队 starts the create flow', async () => {
-  const onNewTeam = vi.fn();
+it('B-1036: desktop keeps a single 新建会话 ▾ split row even for a new account', async () => {
   const onNewChat = vi.fn();
-  const el = await render(desktopRows({ onNewTeam, onNewChat }));
+  const el = await render(desktopRows({ onNewChat }));
   expect(el.querySelector('.sb-new-main')?.textContent).toBe('sidebar.newSession');
   expect(el.querySelector('.sb-new-more')?.getAttribute('aria-label')).toBe('sidebar.newMenu');
-  expect(el.querySelector('[data-action="new-project"]')?.textContent).toBe('sidebar.newProject');
-  const team = el.querySelector<HTMLButtonElement>('[data-action="new-team"]')!;
-  expect(team.textContent).toBe('sidebar.newTeam');
-  await act(async () => team.click());
-  expect(onNewTeam).toHaveBeenCalledTimes(1);
+  expect(el.querySelector('[data-action="new-project"]')).toBeNull();
+  expect(el.querySelector('[data-action="new-team"]')).toBeNull();
   await act(async () => el.querySelector<HTMLButtonElement>('.sb-new-main')!.click());
   expect(onNewChat).toHaveBeenCalledTimes(1);
 });
@@ -85,10 +81,10 @@ it('an account with a project and a team: only 新建会话 ▾ above the entry 
   expect(el.querySelector('.sb-cap-nav')).not.toBeNull();
 });
 
-it('B-926: every pinned entry is a labelled row — its name is visible text, the count a badge at the row end', async () => {
+it('B-926 / B-1036: every pinned entry is a labelled row — top 3 stay pinned, rest fold into 更多', async () => {
   const onNavigate = vi.fn();
   const el = await render(desktopRows({ onNavigate }));
-  expect(rowKeys(el)).toEqual(['teams', 'automations', 'todos', 'people', 'more']);
+  expect(rowKeys(el)).toEqual(['automations', 'todos', 'teams', 'more']);
   expect(el.querySelector('.sb-cap-nav')?.getAttribute('role')).toBe('toolbar');
   expect(el.querySelector('.sb-cap-nav')?.getAttribute('aria-orientation')).toBe('vertical');
   const auto = el.querySelector<HTMLButtonElement>('[data-cap="automations"]')!;
@@ -99,25 +95,25 @@ it('B-926: every pinned entry is a labelled row — its name is visible text, th
   expect(auto.querySelector('.sb-nav-attn')?.textContent).toBe('2');
   await act(async () => el.querySelector<HTMLButtonElement>('[data-cap="todos"]')!.click());
   expect(onNavigate).toHaveBeenCalledWith('/todos');
-  // 反馈 is folded by default
+  // 反馈 and 联系人 are folded by default
   expect(el.querySelector('[data-cap="feedback"]')).toBeNull();
   const more = el.querySelector<HTMLButtonElement>('.sb-cap-more')!;
   expect(more.querySelector('.sb-cap-name')?.textContent).toBe('sidebar.moreEntries');
 });
 
-it('4 rows + 更多 with Issues on (自动化 · 联系人 · 反馈 folded, their count on 更多)', async () => {
+it('3 rows + 更多 with Issues on (运行中 · Agent团队 · 联系人 · 反馈 folded, their count on 更多)', async () => {
   const on = sidebarNavEntries({ projectsVisible: true, issuesVisible: true, teamsVisible: true, automationsVisible: true, automationAttention: 3, incomingPeople: 1 });
   const el = await render(desktopRows({ capabilities: on }));
-  expect(rowKeys(el)).toEqual(['issues', 'board', 'projects', 'teams', 'more']);
+  expect(rowKeys(el)).toEqual(['projects', 'issues', 'automations', 'more']);
   const more = el.querySelector<HTMLButtonElement>('.sb-cap-more')!;
-  expect(more.getAttribute('aria-label')).toBe('sidebar.moreEntries · 4');
+  expect(more.getAttribute('aria-label')).toBe('sidebar.moreEntries · 1');
   // a hint says what an entry is in its tooltip (QA P3-2); the label stays the short name
-  await act(async () => root!.render(<CapabilityNav entries={on} names={names} activePath="/" onNavigate={() => {}} pinned={null} onPinnedChange={() => {}} hints={{ board: 'Every agent that is running' }} />));
+  await act(async () => root!.render(<CapabilityNav entries={on} names={names} activePath="/" onNavigate={() => {}} pinned={['projects', 'issues', 'board']} onPinnedChange={() => {}} hints={{ board: 'Every agent that is running' }} />));
   const board = el.querySelector<HTMLButtonElement>('[data-cap="board"]')!;
   expect(board.getAttribute('title')).toBe('Running — Every agent that is running');
   expect(board.getAttribute('aria-label')).toBe('Running');
   expect(el.querySelector('[data-cap="issues"]')?.getAttribute('title')).toBe('Issues');
-  expect(more.querySelector('.sb-nav-attn')?.textContent).toBe('4');
+  expect(el.querySelector('.sb-cap-more .sb-nav-attn')?.textContent).toBe('4');
 });
 
 it('the user\'s pinned rows replace the default; 更多 → 调整入口 lists every entry as a checkbox that pins / unpins', async () => {
@@ -127,14 +123,14 @@ it('the user\'s pinned rows replace the default; 更多 → 调整入口 lists e
   const more = el.querySelector<HTMLButtonElement>('.sb-cap-more')!;
   await act(async () => { more.focus(); more.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
   const menuItems = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-  expect(menuItems.map((m) => m.textContent?.trim())).toEqual(['Teams', 'Automations · 2', 'Todos', 'sidebar.editEntries']);
+  expect(menuItems.map((m) => m.textContent?.trim())).toEqual(['Automations · 2', 'Todos', 'Agent Teams', 'sidebar.editEntries']);
   await act(async () => { menuItems.at(-1)!.click(); });
   await act(async () => { await new Promise((r) => requestAnimationFrame(r)); });
   const boxes = [...el.querySelectorAll<HTMLInputElement>('.sb-cap-edit input[type="checkbox"]')];
-  expect(boxes.map((b) => [b.dataset.cap, b.checked])).toEqual([['teams', false], ['automations', false], ['todos', false], ['people', true], ['feedback', true]]);
+  expect(boxes.map((b) => [b.dataset.cap, b.checked])).toEqual([['automations', false], ['todos', false], ['teams', false], ['people', true], ['feedback', true]]);
   expect(el.querySelector('.sb-cap-edit')?.getAttribute('aria-label')).toBe('sidebar.pinnedEntries');
   await act(async () => boxes[0].click());
-  expect(onPinnedChange).toHaveBeenLastCalledWith(['people', 'feedback', 'teams']);
+  expect(onPinnedChange).toHaveBeenLastCalledWith(['people', 'feedback', 'automations']);
   await act(async () => el.querySelector<HTMLButtonElement>('.sb-cap-edit-btn:not(.sb-cap-edit-done)')!.click());
   expect(onPinnedChange).toHaveBeenLastCalledWith(null);
   // Esc (or 完成) leaves the editor back to the rows
@@ -152,39 +148,39 @@ it('one Tab stop: the current page holds it and carries aria-current; ↑/↓/Ho
   const nav = el.querySelector<HTMLElement>('.sb-cap-nav')!;
   const press = (key: string) => act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
   const focused = () => (document.activeElement as HTMLElement).dataset.cap ?? 'more';
-  await act(async () => cells(el)[1].focus());
+  await act(async () => cells(el)[0].focus());
   await press('ArrowDown');
   expect(focused()).toBe('todos');
   expect(tabbable()).toEqual(['todos']);
   await press('End');
   expect(focused()).toBe('more');
   await press('Home');
-  expect(focused()).toBe('teams');
+  expect(focused()).toBe('automations');
   await press('ArrowUp');
   expect(focused()).toBe('more');
   await press('ArrowLeft');
-  expect(focused()).toBe('people');
+  expect(focused()).toBe('teams');
   await press('ArrowRight');
   expect(focused()).toBe('more');
   await press('Home');
   expect(nav.contains(document.activeElement)).toBe(true);
   await act(async () => (document.activeElement as HTMLButtonElement).click());
-  expect(onNavigate).toHaveBeenCalledWith('/teams');
+  expect(onNavigate).toHaveBeenCalledWith('/automations');
 });
 
 it('no current entry: the first row is the Tab stop; a folded current page puts it on 更多', async () => {
   const el = await render(desktopRows({ activePath: '/session/abc' }));
-  expect(cells(el).map((b) => b.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+  expect(cells(el).map((b) => b.tabIndex)).toEqual([0, -1, -1, -1]);
   expect(el.querySelector('[aria-current]')).toBeNull();
   await act(async () => root!.render(desktopRows({ activePath: '/settings/feedback' })));
-  expect(cells(el).map((b) => b.tabIndex)).toEqual([-1, -1, -1, -1, 0]);
+  expect(cells(el).map((b) => b.tabIndex)).toEqual([-1, -1, -1, 0]);
   expect(el.querySelector('.sb-cap-more')?.classList.contains('is-current')).toBe(true);
 });
 
 it('the phone 更多 menu lists entries with counts and routes', () => {
   const onNavigate = vi.fn();
-  const items = capabilityMenuItems(entries.slice(1).filter((e) => !e.foldedByDefault), names, onNavigate);
-  expect(items.map((i) => i.label)).toEqual(['Automations · 2', 'Todos', 'People · 1']);
+  const items = capabilityMenuItems(entries.filter((e) => !e.foldedByDefault), names, onNavigate);
+  expect(items.map((i) => i.label)).toEqual(['Automations · 2', 'Todos', 'Agent Teams', 'People · 1']);
   items[0].onSelect?.();
   expect(onNavigate).toHaveBeenCalledWith('/automations');
 });
@@ -200,7 +196,7 @@ it('phone: no action rows; chips 项目 · 团队 open their lists (B-756), 更�
   );
   expect(el.querySelector('.sb-actions')).toBeNull();
   const chips = [...el.querySelectorAll('.sb-chips > button')];
-  expect(chips.map((c) => c.getAttribute('aria-label'))).toEqual(['Projects', 'Teams', 'sidebar.moreCapabilities · 3']);
+  expect(chips.map((c) => c.getAttribute('aria-label'))).toEqual(['Projects', 'Agent Teams', 'sidebar.moreCapabilities · 3']);
   await act(async () => (chips[0] as HTMLButtonElement).click());
   await act(async () => (chips[1] as HTMLButtonElement).click());
   expect(onNavigate.mock.calls).toEqual([['/projects'], ['/teams']]);

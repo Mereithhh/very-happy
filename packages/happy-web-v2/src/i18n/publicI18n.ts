@@ -83,7 +83,7 @@ const en = {
   },
   whatsNew: {
     pageTitle: 'What’s new — Very Happy', eyebrow: 'WHAT’S NEW', openApp: 'Open Very Happy', updateCli: 'Update your machines',
-    heroMeta: 'WEB + CLI', highlightsEyebrow: 'HIGHLIGHTS', highlightsTitle: 'Four things to try today.',
+    heroMeta: 'WEB + CLI', highlightsEyebrow: 'HIGHLIGHTS', highlightsTitle: 'Highlights to try today.',
     topicsEyebrow: 'AND ACROSS THE APP', topicsTitle: 'Smaller changes you will notice.',
     restEyebrow: 'EVERYTHING ELSE', webList: 'Web', cliList: 'CLI',
     upgradeEyebrow: 'UPGRADE', upgradeTitle: 'Update the CLI on each machine.',
@@ -169,7 +169,7 @@ const zhHans: PublicCopy = {
   },
   whatsNew: {
     pageTitle: '更新了什么 — Very Happy', eyebrow: '最新更新', openApp: '打开 Very Happy', updateCli: '升级机器上的 CLI',
-    heroMeta: '网页 + CLI', highlightsEyebrow: '亮点', highlightsTitle: '今天就能试的四件事。',
+    heroMeta: '网页 + CLI', highlightsEyebrow: '亮点', highlightsTitle: '今天就能试的亮点。',
     topicsEyebrow: '还有这些', topicsTitle: '用起来就能感觉到的改进。',
     restEyebrow: '其他改进', webList: '网页', cliList: 'CLI',
     upgradeEyebrow: '升级', upgradeTitle: '在每台机器上升级 CLI。',
