@@ -74,7 +74,7 @@ export function reduceOrgRoomEvent(
     if (evt.kind === 'dispatch' && evt.payload && typeof evt.payload === 'object') {
         const d = evt.payload as OrgRoomDispatchView;
         const others = current.activeDispatches.filter(x => x.id !== d.id);
-        const keepActive = d.status === 'queued' || d.status === 'claimed' || d.status === 'running' || d.status === 'offline_queued';
+        const keepActive = d.status === 'queued' || d.status === 'claimed' || d.status === 'running' || d.status === 'offline_queued' || d.status === 'failed';
         return {
             ...current,
             activeDispatches: keepActive ? [d, ...others] : others,

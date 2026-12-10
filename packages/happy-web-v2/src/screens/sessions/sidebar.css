@@ -1091,3 +1091,119 @@
 @media (pointer: coarse) {
   .sb-select-bar-cancel { min-height: 44px; }
 }
+
+/* B-1036: Workspace Switcher + Org Sidebar body (strictly Console design tokens). */
+.sb-ws-trigger {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  text-align: left;
+  background: transparent;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sb-ws-trigger:hover { background: var(--fill-hover); }
+}
+.sb-ws-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--accent-dim);
+  color: var(--accent-2);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.sb-ws-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-ws-caret {
+  margin-left: auto;
+  color: var(--text-dim);
+  flex: none;
+}
+.sb-org-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 8px 10px 16px;
+}
+.sb-org-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sb-org-primary-btn {
+  flex: 1 1 auto;
+  justify-content: center;
+  padding: 6px 10px;
+  gap: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-1);
+}
+.sb-org-invite-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  gap: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-1);
+  color: var(--text-dim);
+}
+.sb-org-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sb-org-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-faint);
+  letter-spacing: 0.02em;
+}
+.sb-org-head-link {
+  background: transparent;
+  border: 0;
+  color: var(--accent-2);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.sb-org-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  flex: none;
+}
+.sb-org-dot.is-live { background: var(--accent); }
+.sb-org-meta {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-faint);
+  flex: none;
+}
+.sb-org-muted-row { color: var(--text-faint); }
+.sb-org-empty {
+  padding: 8px;
+  display: flex;
+  justify-content: center;
+}

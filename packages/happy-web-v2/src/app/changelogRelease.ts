@@ -158,6 +158,49 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-11-orgs-workspace-rooms',
+    date: '2026-12-11',
+    buildVersion: __APP_VERSION__,
+    featured: true,
+    major: true,
+    featuredTaglineKey: 'changelog.releases.dec11c.tagline',
+    titleKey: 'changelog.releases.dec11c.title',
+    summaryKey: 'changelog.releases.dec11c.summary',
+    hero: changelogShots('2026-12-11', 'hero', { width: 1280, height: 640 }, 'changelog.releases.dec11c.heroAlt'),
+    highlights: [
+      {
+        key: 'workspace',
+        titleKey: 'changelog.releases.dec11c.workspaceTitle',
+        bodyKey: 'changelog.releases.dec11c.workspaceBody',
+        image: changelogShots('2026-12-11', 'workspace', SHOT_SIZE, 'changelog.releases.dec11c.workspaceAlt'),
+        action: { kind: 'link', href: '/orgs' },
+        docsHref: '/docs/organizations',
+      },
+      {
+        key: 'rooms',
+        titleKey: 'changelog.releases.dec11c.roomsTitle',
+        bodyKey: 'changelog.releases.dec11c.roomsBody',
+        image: changelogShots('2026-12-11', 'rooms', SHOT_SIZE, 'changelog.releases.dec11c.roomsAlt'),
+        action: { kind: 'link', href: '/orgs' },
+        docsHref: '/docs/organizations',
+      },
+      {
+        key: 'context',
+        titleKey: 'changelog.releases.dec11c.contextTitle',
+        bodyKey: 'changelog.releases.dec11c.contextBody',
+        image: changelogShots('2026-12-11', 'context', SHOT_SIZE, 'changelog.releases.dec11c.contextAlt'),
+        action: { kind: 'link', href: '/settings/context' },
+        docsHref: '/docs/organizations',
+      },
+    ],
+    itemKeys: [
+      'changelog.releases.dec11c.slimSidebar',
+      'changelog.releases.dec11c.roomErgonomics',
+      'changelog.releases.dec11c.liveRetry',
+      'changelog.releases.dec11c.quickAgent',
+    ],
+  },
+  {
     id: '2026-12-11-orgs-global-context-rooms',
     date: '2026-12-11',
     buildVersion: __APP_VERSION__,

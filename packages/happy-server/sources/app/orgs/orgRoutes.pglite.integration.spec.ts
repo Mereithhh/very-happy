@@ -145,9 +145,20 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
             payload: { body: 'Hello **team**!' },
         });
         expect(msgRes.statusCode).toBe(200);
+        const firstMsgId = msgRes.json().message.id as string;
+
+        // Quote-reply message carries replyToMessageId
+        const replyRes = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/messages`,
+            headers: asAdmin,
+            payload: { body: 'Following up on this', replyToMessageId: firstMsgId },
+        });
+        expect(replyRes.statusCode).toBe(200);
+        expect(replyRes.json().message.replyToMessageId).toBe(firstMsgId);
 
         const memberOrgs = await app.inject({ method: 'GET', url: '/v1/orgs', headers: asMember });
-        expect(memberOrgs.json().unreadTotal).toBe(1);
+        expect(memberOrgs.json().unreadTotal).toBe(2);
 
         const readRes = await app.inject({
             method: 'POST',
@@ -156,10 +167,51 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
             payload: {},
         });
         expect(readRes.statusCode).toBe(200);
-        expect(readRes.json()).toEqual({ ok: true, lastReadSeq: 1 });
+        expect(readRes.json()).toEqual({ ok: true, lastReadSeq: 2 });
 
         const memberOrgsAfter = await app.inject({ method: 'GET', url: '/v1/orgs', headers: asMember });
         expect(memberOrgsAfter.json().unreadTotal).toBe(0);
+
+        // Register an agent, mark a dispatch failed, verify GET room surfaces it, then retry via HTTP
+        const machine = await db.machine.create({
+            data: { id: 'm-retry-1', accountId: adminId, metadata: '{}', active: true, lastActiveAt: new Date() },
+        });
+        const agentRes = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/${orgId}/agents`,
+            headers: asAdmin,
+            payload: {
+                handle: 'ops-bot',
+                displayName: 'Ops Bot',
+                machineIds: [machine.id],
+                harness: 'claude',
+            },
+        });
+        expect(agentRes.statusCode).toBe(200);
+        const mentionRes = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/messages`,
+            headers: asMember,
+            payload: { body: '@ops-bot check status' },
+        });
+        expect(mentionRes.statusCode).toBe(200);
+        const dispatchId = mentionRes.json().dispatches[0].id as string;
+        await db.orgRoomDispatch.update({
+            where: { id: dispatchId },
+            data: { status: 'failed', error: 'simulated timeout' },
+        });
+        const detailBeforeRetry = await app.inject({ method: 'GET', url: `/v1/orgs/rooms/${roomId}`, headers: asMember });
+        expect(detailBeforeRetry.statusCode).toBe(200);
+        expect(detailBeforeRetry.json().activeDispatches.some((d: any) => d.id === dispatchId && d.status === 'failed')).toBe(true);
+
+        const retryRes = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/dispatches/${dispatchId}/retry`,
+            headers: asMember,
+        });
+        expect(retryRes.statusCode).toBe(200);
+        expect(retryRes.json().dispatch.status).toBe('queued');
+        expect(retryRes.json().dispatch.error).toBeNull();
 
         // Context exact paths used by apiOrgs & happy-cli context/client.ts
         const putPersonal = await app.inject({

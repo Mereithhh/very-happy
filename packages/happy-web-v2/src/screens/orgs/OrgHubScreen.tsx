@@ -1,22 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
     ArrowLeft,
     BookOpen,
     Bot,
     Building2,
     Copy,
+    CornerUpLeft,
     ExternalLink,
     FolderKanban,
+    Lock,
     MessageSquare,
     Pencil,
     Plus,
     RefreshCw,
+    RotateCw,
     Send,
     Share2,
+    Sparkles,
     Trash2,
     UserPlus,
     Users,
+    X,
 } from 'lucide-react';
 import type {
     OrgAgentHarness,
@@ -27,6 +32,7 @@ import type {
     OrgMemberRole,
     OrgMemberView,
     OrgRoomDetailView,
+    OrgRoomMessageView,
     OrgRoomSummaryView,
     OrgSessionShareView,
     OrgSummaryView,
@@ -35,6 +41,7 @@ import { BackButton } from '@/app/BackButton';
 import { useTranslation } from '@/i18n/useTranslation';
 import { Markdown } from '@/screens/session/Markdown';
 import { useAllMachines, storage } from '@/sync/storage';
+import { useWorkspaceStore } from '@/sync/workspaceStore';
 import {
     apiOrgs,
     bumpOrgUnreadTotal,
@@ -55,15 +62,20 @@ type HubTab = 'rooms' | 'people' | 'shared' | 'context';
 
 export function OrgHubScreen() {
     const { slug = '', roomId: routeRoomId } = useParams();
+    const [searchParams, setSearchParams] = useSearchParams();
     const navigate = useNavigate();
     const { lang } = useTranslation();
     const c = orgCopy(lang);
-    const myMachines = useAllMachines();
+    const myMachines = useAllMachines({ includeOffline: true });
     const myAccountId = storage((s) => s.profile?.id ?? null);
+    const myProfile = storage((s) => s.profile);
 
     const [org, setOrg] = useState<OrgSummaryView | null>(null);
     const [loading, setLoading] = useState(true);
-    const [tab, setTab] = useState<HubTab>('rooms');
+    const [tab, setTab] = useState<HubTab>(() => {
+        const t = searchParams.get('tab');
+        return (t === 'people' || t === 'shared' || t === 'context') ? t : 'rooms';
+    });
 
     const [members, setMembers] = useState<OrgMemberView[]>([]);
     const [agents, setAgents] = useState<OrgAgentView[]>([]);
@@ -77,9 +89,15 @@ export function OrgHubScreen() {
     const [roomDetail, setRoomDetail] = useState<OrgRoomDetailView | null>(null);
     const [roomLoading, setRoomLoading] = useState(false);
 
-    // Room composer state + @mention autocomplete
+    // Room composer state + @mention keyboard autocomplete + quote reply + participants drawer
     const [draft, setDraft] = useState('');
     const [cursorPos, setCursorPos] = useState(0);
+    const [mentionIndex, setMentionIndex] = useState(0);
+    const [replyToMsg, setReplyToMsg] = useState<OrgRoomMessageView | null>(null);
+    const [showParticipants, setShowParticipants] = useState(false);
+    const [retryingDispatchId, setRetryingDispatchId] = useState<string | null>(null);
+    const [quickRegistering, setQuickRegistering] = useState(false);
+    const [quickDismissed, setQuickDismissed] = useState(false);
     const [sending, setSending] = useState(false);
     const composerRef = useRef<HTMLTextAreaElement | null>(null);
     const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -133,8 +151,12 @@ export function OrgHubScreen() {
             setRooms(rRes.rooms);
             setShares(sRes.shares);
             setProjects(pRes.projects);
+            useWorkspaceStore.getState().setOrgRooms(loaded.id, rRes.rooms);
+            useWorkspaceStore.getState().setOrgAgents(loaded.id, aRes.agents);
+            // B-1036: Never auto-select an unread room on landing so unread badges stay trustworthy.
             if (!routeRoomId && rRes.rooms.length > 0) {
-                setSelectedRoomId((prev) => prev ?? rRes.rooms[0].id);
+                const safeDefault = rRes.rooms.find((r) => (r.unreadCount ?? 0) === 0) ?? null;
+                setSelectedRoomId((prev) => prev ?? safeDefault?.id ?? null);
             }
             if (loaded.role === 'owner' || loaded.role === 'admin') {
                 const iRes = await apiOrgs.listInvites(loaded.id);
@@ -147,6 +169,18 @@ export function OrgHubScreen() {
         }
     }, [slug, routeRoomId, c.zh]);
 
+    // Reset stale room state and keep Workspace Switcher in sync (even on mobile where Sidebar is unmounted)
+    useEffect(() => {
+        if (slug) useWorkspaceStore.getState().syncFromPath(`/org/${encodeURIComponent(slug)}`);
+        setRoomDetail(null);
+        setSelectedRoomId(routeRoomId ?? null);
+        setMobileRoomOpen(Boolean(routeRoomId));
+        setShowParticipants(false);
+        setReplyToMsg(null);
+        setQuickDismissed(false);
+        setShowNewRoom(false);
+    }, [slug]);
+
     useEffect(() => {
         void loadOrgData();
     }, [loadOrgData]);
@@ -156,8 +190,34 @@ export function OrgHubScreen() {
             setSelectedRoomId(routeRoomId);
             setMobileRoomOpen(true);
             setTab('rooms');
+            setShowParticipants(false);
+            setReplyToMsg(null);
         }
     }, [routeRoomId]);
+
+    // Sync ?tab=, ?newRoom=1, ?newAgent=1 shortcuts from OrgSidebarBody
+    useEffect(() => {
+        const qTab = searchParams.get('tab');
+        if (qTab === 'people' || qTab === 'shared' || qTab === 'context' || qTab === 'rooms') {
+            setTab(qTab);
+        }
+        if (searchParams.get('newRoom') === '1') {
+            setTab('rooms');
+            setShowNewRoom(true);
+            const next = new URLSearchParams(searchParams);
+            next.delete('newRoom');
+            setSearchParams(next, { replace: true });
+        }
+        if (searchParams.get('newAgent') === '1') {
+            setTab('people');
+            setEditingAgentId(null);
+            setAgentMachineIds(myMachines.filter(m => m.active).slice(0, 1).map(m => m.id));
+            setShowAgentForm(true);
+            const next = new URLSearchParams(searchParams);
+            next.delete('newAgent');
+            setSearchParams(next, { replace: true });
+        }
+    }, [searchParams, setSearchParams, myMachines]);
 
     // Track active room so live notifications suppress double-counting for the room currently open
     useEffect(() => {
@@ -171,9 +231,10 @@ export function OrgHubScreen() {
             await apiOrgs.markRoomRead(rid, seq);
             const cleared = roomsRef.current.find(r => r.id === rid)?.unreadCount ?? 0;
             setRooms((prev) => prev.map(r => r.id === rid ? { ...r, unreadCount: 0 } : r));
+            if (org) useWorkspaceStore.getState().markRoomReadLocal(org.id, rid);
             if (cleared > 0) bumpOrgUnreadTotal(-cleared);
         } catch { /* best effort */ }
-    }, []);
+    }, [org]);
 
     const loadRoomDetail = useCallback(async (rid: string) => {
         setRoomLoading(true);
@@ -238,11 +299,16 @@ export function OrgHubScreen() {
         );
     }, [mentionQuery, roomAgents]);
 
+    useEffect(() => {
+        setMentionIndex(0);
+    }, [mentionQuery?.query, mentionSuggestions.length]);
+
     const pickMention = (handle: string) => {
         if (!mentionQuery) return;
         const { nextText, nextCursor } = insertMentionHandle(draft, mentionQuery.start, cursorPos, handle);
         setDraft(nextText);
         setCursorPos(nextCursor);
+        setMentionIndex(0);
         requestAnimationFrame(() => {
             composerRef.current?.focus();
             composerRef.current?.setSelectionRange(nextCursor, nextCursor);
@@ -254,9 +320,10 @@ export function OrgHubScreen() {
         if (!body || !selectedRoomId || sending) return;
         setSending(true);
         try {
-            const res = await apiOrgs.postRoomMessage(selectedRoomId, body);
+            const res = await apiOrgs.postRoomMessage(selectedRoomId, body, replyToMsg?.id);
             setDraft('');
             setCursorPos(0);
+            setReplyToMsg(null);
             setRoomDetail((prev) => {
                 if (!prev || prev.room.id !== selectedRoomId) return prev;
                 const exists = prev.messages.some(m => m.id === res.message.id);
@@ -274,6 +341,89 @@ export function OrgHubScreen() {
         }
     };
 
+    const handleAddHumanToRoom = async (accountId: string) => {
+        if (!selectedRoomId || !accountId) return;
+        try {
+            await apiOrgs.addRoomParticipant(selectedRoomId, { kind: 'human', accountId });
+            await loadRoomDetail(selectedRoomId);
+            toast.success(c.addedColleague);
+        } catch (err) {
+            toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '添加失败' : 'Failed to add member'));
+        }
+    };
+
+    const handleRemoveParticipant = async (participantId: string) => {
+        if (!selectedRoomId) return;
+        try {
+            await apiOrgs.removeRoomParticipant(selectedRoomId, participantId);
+            await loadRoomDetail(selectedRoomId);
+            toast.success(c.removedParticipant);
+        } catch (err) {
+            toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '移出失败' : 'Failed to remove participant'));
+        }
+    };
+
+    const handleRetryDispatch = async (dispatchId: string, handle: string) => {
+        if (!selectedRoomId || retryingDispatchId) return;
+        setRetryingDispatchId(dispatchId);
+        try {
+            const { dispatch } = await apiOrgs.retryRoomDispatch(selectedRoomId, dispatchId);
+            setRoomDetail((prev) => {
+                if (!prev || prev.room.id !== selectedRoomId) return prev;
+                return {
+                    ...prev,
+                    activeDispatches: prev.activeDispatches.map((d) => d.id === dispatch.id ? dispatch : d),
+                };
+            });
+            toast.success(c.retriedDispatch(handle));
+        } catch (err) {
+            toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '重试失败' : 'Retry failed'));
+        } finally {
+            setRetryingDispatchId(null);
+        }
+    };
+
+    const firstOnlineMachine = useMemo(
+        () => myMachines.find((m) => m.active) ?? myMachines[0] ?? null,
+        [myMachines],
+    );
+    const myRegisteredAgentsCount = useMemo(
+        () => myAccountId ? agents.filter((a) => a.ownerAccountId === myAccountId && a.enabled).length : 0,
+        [agents, myAccountId],
+    );
+    const suggestedQuickHandle = useMemo(() => {
+        const base = (myProfile?.username || myProfile?.firstName || firstOnlineMachine?.metadata?.host || 'my')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '')
+            .slice(0, 18) || 'my';
+        return `${base}-bot`;
+    }, [myProfile, firstOnlineMachine]);
+
+    const handleQuickRegisterAgent = async () => {
+        if (!org || !firstOnlineMachine || quickRegistering) return;
+        setQuickRegistering(true);
+        try {
+            const hostLabel = firstOnlineMachine.metadata?.displayName || firstOnlineMachine.metadata?.host || firstOnlineMachine.id;
+            const { agent } = await apiOrgs.createAgent(org.id, {
+                handle: suggestedQuickHandle,
+                displayName: `${hostLabel} Agent`,
+                harness: 'claude',
+                machineIds: [firstOnlineMachine.id],
+                offlinePolicy: 'fallback',
+                permissionTier: 'readonly',
+            });
+            const nextAgents = [...agents, agent];
+            setAgents(nextAgents);
+            useWorkspaceStore.getState().setOrgAgents(org.id, nextAgents);
+            toast.success(c.zh ? `已一键注册 @${agent.handle}` : `Registered @${agent.handle}`);
+        } catch (err) {
+            toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '注册失败' : 'Registration failed'));
+        } finally {
+            setQuickRegistering(false);
+        }
+    };
+
     const handleCreateRoom = async () => {
         if (!org || !newRoomName.trim()) return;
         try {
@@ -283,7 +433,9 @@ export function OrgHubScreen() {
                 visibility: newRoomVisibility,
                 agentIds: newRoomAgentIds,
             });
-            setRooms(prev => [room, ...prev]);
+            const nextRooms = [room, ...rooms];
+            setRooms(nextRooms);
+            useWorkspaceStore.getState().setOrgRooms(org.id, nextRooms);
             setSelectedRoomId(room.id);
             setMobileRoomOpen(true);
             setShowNewRoom(false);
@@ -353,7 +505,9 @@ export function OrgHubScreen() {
                     permissionTier: agentPermTier,
                     enabled: agentEnabled,
                 });
-                setAgents(prev => prev.map(x => x.id === agent.id ? agent : x));
+                const nextAgents = agents.map(x => x.id === agent.id ? agent : x);
+                setAgents(nextAgents);
+                useWorkspaceStore.getState().setOrgAgents(org.id, nextAgents);
                 toast.success(c.zh ? `已更新 @${agent.handle}` : `Updated @${agent.handle}`);
             } else {
                 if (!agentHandle.trim()) {
@@ -370,7 +524,9 @@ export function OrgHubScreen() {
                     offlinePolicy: agentOfflinePolicy,
                     permissionTier: agentPermTier,
                 });
-                setAgents(prev => [...prev, agent]);
+                const nextAgents = [...agents, agent];
+                setAgents(nextAgents);
+                useWorkspaceStore.getState().setOrgAgents(org.id, nextAgents);
                 toast.success(c.zh ? `已注册 @${agent.handle}` : `Registered @${agent.handle}`);
             }
             setShowAgentForm(false);
@@ -468,8 +624,13 @@ export function OrgHubScreen() {
     const availableAgentsToAdd = agents.filter(
         a => a.enabled && !(roomDetail?.participants ?? []).some(p => p.agentId === a.id),
     );
+    const availableMembersToAdd = members.filter(
+        m => m.status === 'active' && !(roomDetail?.participants ?? []).some(p => p.kind === 'human' && p.accountId === m.accountId),
+    );
+    const messagesById = new Map((roomDetail?.messages ?? []).map((m) => [m.id, m]));
     const totalRoomUnread = rooms.reduce((sum, r) => sum + (r.unreadCount ?? 0), 0);
     const showGettingStarted = rooms.length === 0 || agents.length === 0;
+    const showQuickAgentBanner = !quickDismissed && firstOnlineMachine !== null && myRegisteredAgentsCount === 0;
     const isFixedRoomsTab = tab === 'rooms' && !showNewRoom && !showGettingStarted;
 
     return (
@@ -516,6 +677,30 @@ export function OrgHubScreen() {
                         <BookOpen size={14} /> {c.tabContext}
                     </button>
                 </div>
+
+                {showQuickAgentBanner && (
+                    <div className="org-quick-agent-banner" data-quick-agent-banner>
+                        <div style={{ minWidth: 0 }}>
+                            <div className="org-row-title" style={{ fontSize: 13, fontWeight: 600 }}>
+                                <Sparkles size={14} /> {c.quickAgentTitle(org.name)}
+                            </div>
+                            <div className="org-subtitle" style={{ marginTop: 2 }}>
+                                {c.quickAgentDesc(
+                                    firstOnlineMachine!.metadata?.displayName || firstOnlineMachine!.metadata?.host || firstOnlineMachine!.id,
+                                    suggestedQuickHandle,
+                                )}
+                            </div>
+                        </div>
+                        <div className="org-actions">
+                            <Button size="sm" onClick={() => void handleQuickRegisterAgent()} disabled={quickRegistering}>
+                                <Bot size={13} /> {quickRegistering ? c.saving : c.quickAgentBtn(suggestedQuickHandle)}
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => setQuickDismissed(true)}>
+                                {c.dismiss}
+                            </Button>
+                        </div>
+                    </div>
+                )}
 
                 {showGettingStarted && tab === 'rooms' && (
                     <div className="org-card">
@@ -605,7 +790,7 @@ export function OrgHubScreen() {
                             </div>
                         )}
 
-                        <div className={`org-rooms-layout ${mobileRoomOpen && selectedRoomId ? 'org-rooms-layout--room-open' : ''}`}>
+                        <div className={`org-rooms-layout org-rooms-layout--single ${mobileRoomOpen && selectedRoomId ? 'org-rooms-layout--room-open' : ''}`}>
                             <div className="org-rooms-sidebar">
                                 <Button variant="secondary" size="sm" onClick={() => setShowNewRoom(v => !v)}>
                                     <Plus size={14} /> {c.newRoom}
@@ -656,88 +841,245 @@ export function OrgHubScreen() {
                                                     <ArrowLeft size={14} /> {c.backToRooms}
                                                 </Button>
                                                 <div>
-                                                    <div style={{ fontWeight: 600, fontSize: 15 }}># {roomDetail.room.name}</div>
+                                                    <div className="org-row-title" style={{ fontWeight: 600, fontSize: 15, gap: 6 }}>
+                                                        {roomDetail.room.visibility === 'private' ? <Lock size={14} /> : <span>#</span>}
+                                                        <span>{roomDetail.room.name}</span>
+                                                    </div>
                                                     {roomDetail.room.description && <div className="org-faint">{roomDetail.room.description}</div>}
                                                 </div>
                                             </div>
-                                            <div className="org-room-participants">
-                                                {roomAgents.map((p) => (
-                                                    <span key={p.id} className={`org-badge ${p.online ? 'org-badge--live' : ''}`}>
-                                                        <span className={`org-dot ${p.online ? 'org-dot--live' : ''}`} />
-                                                        @{p.handle}
-                                                    </span>
-                                                ))}
-                                                {availableAgentsToAdd.length > 0 && (
-                                                    <SelectMenu<string>
-                                                        value=""
-                                                        label={c.addAgentPlaceholder}
-                                                        placeholder={c.addAgentPlaceholder}
-                                                        align="end"
-                                                        options={availableAgentsToAdd.map((a) => ({
-                                                            value: a.id,
-                                                            label: `@${a.handle} (${a.displayName})`,
-                                                        }))}
-                                                        onChange={(val) => {
-                                                            if (val) void handleAddAgentToRoom(val);
-                                                        }}
-                                                    />
-                                                )}
+                                            <div className="org-room-header-right">
+                                                <div className="org-room-participants">
+                                                    {roomAgents.map((p) => (
+                                                        <span key={p.id} className={`org-badge ${p.online ? 'org-badge--live' : ''}`}>
+                                                            <span className={`org-dot ${p.online ? 'org-dot--live' : ''}`} />
+                                                            @{p.handle}
+                                                        </span>
+                                                    ))}
+                                                    {availableAgentsToAdd.length > 0 && (
+                                                        <SelectMenu<string>
+                                                            value=""
+                                                            label={c.addAgentPlaceholder}
+                                                            placeholder={c.addAgentPlaceholder}
+                                                            align="end"
+                                                            options={availableAgentsToAdd.map((a) => ({
+                                                                value: a.id,
+                                                                label: `@${a.handle} (${a.displayName})`,
+                                                            }))}
+                                                            onChange={(val) => {
+                                                                if (val) void handleAddAgentToRoom(val);
+                                                            }}
+                                                        />
+                                                    )}
+                                                </div>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    data-room-participants-toggle
+                                                    onClick={() => setShowParticipants((v) => !v)}
+                                                >
+                                                    <Users size={13} /> {c.participantsBtn(roomDetail.participants.length)}
+                                                </Button>
                                             </div>
                                         </div>
+
+                                        {showParticipants && (
+                                            <div className="org-participants-panel" data-room-participants-panel>
+                                                <div className="org-header" style={{ alignItems: 'center' }}>
+                                                    <span className="org-field-label">{c.participantsBtn(roomDetail.participants.length)}</span>
+                                                    <div className="org-actions">
+                                                        {availableMembersToAdd.length > 0 && (
+                                                            <SelectMenu<string>
+                                                                value=""
+                                                                label={c.addColleaguePlaceholder}
+                                                                placeholder={c.addColleaguePlaceholder}
+                                                                align="end"
+                                                                options={availableMembersToAdd.map((m) => ({
+                                                                    value: m.accountId,
+                                                                    label: `${m.displayName}${m.verifiedEmail ? ` (${m.verifiedEmail})` : ''}`,
+                                                                }))}
+                                                                onChange={(val) => {
+                                                                    if (val) void handleAddHumanToRoom(val);
+                                                                }}
+                                                            />
+                                                        )}
+                                                        <Button variant="ghost" size="sm" onClick={() => setShowParticipants(false)}>
+                                                            <X size={13} />
+                                                        </Button>
+                                                    </div>
+                                                </div>
+                                                <div className="org-participants-list">
+                                                    {roomDetail.participants.map((p) => {
+                                                        const canRemove = isAdmin && !(p.kind === 'human' && p.accountId === myAccountId);
+                                                        return (
+                                                            <span key={p.id} className="org-participant-chip">
+                                                                <span className={`org-dot ${p.online ? 'org-dot--live' : ''}`} />
+                                                                <span>{p.kind === 'agent' ? `@${p.handle}` : p.displayName}</span>
+                                                                {canRemove && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="org-chip-remove"
+                                                                        aria-label={c.remove}
+                                                                        onClick={() => void handleRemoveParticipant(p.id)}
+                                                                    >
+                                                                        <X size={11} />
+                                                                    </button>
+                                                                )}
+                                                            </span>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        )}
 
                                         <div className="org-room-messages">
                                             {roomDetail.messages.length === 0 ? (
                                                 <div className="org-muted" style={{ padding: 24, justifyContent: 'center' }}>{c.emptyMessages}</div>
-                                            ) : roomDetail.messages.map((m) => (
-                                                <div
-                                                    key={m.id}
-                                                    className={`org-msg ${m.senderKind === 'agent' ? 'org-msg--agent' : m.senderKind === 'system' ? 'org-msg--system' : ''}`}
-                                                >
-                                                    <div className="org-msg-meta">
-                                                        <span className="org-msg-author">
-                                                            {m.senderKind === 'agent'
-                                                                ? `@${m.senderHandle ?? 'agent'} · ${m.senderName}`
-                                                                : m.senderKind === 'system'
-                                                                    ? c.systemLabel
-                                                                    : m.senderName}
-                                                        </span>
-                                                        <span>#{m.seq}</span>
-                                                        <span>{new Date(m.createdAt).toLocaleTimeString()}</span>
+                                            ) : roomDetail.messages.map((m) => {
+                                                const quoted = m.replyToMessageId ? messagesById.get(m.replyToMessageId) ?? null : null;
+                                                return (
+                                                    <div
+                                                        key={m.id}
+                                                        className={`org-msg ${m.senderKind === 'agent' ? 'org-msg--agent' : m.senderKind === 'system' ? 'org-msg--system' : ''}`}
+                                                    >
+                                                        <div className="org-msg-head">
+                                                            <div className="org-msg-meta">
+                                                                <span className="org-msg-author">
+                                                                    {m.senderKind === 'agent'
+                                                                        ? `@${m.senderHandle ?? 'agent'} · ${m.senderName}`
+                                                                        : m.senderKind === 'system'
+                                                                            ? c.systemLabel
+                                                                            : m.senderName}
+                                                                </span>
+                                                                <span>#{m.seq}</span>
+                                                                <span>{new Date(m.createdAt).toLocaleTimeString()}</span>
+                                                            </div>
+                                                            {m.senderKind !== 'system' && (
+                                                                <div className="org-msg-actions">
+                                                                    <button
+                                                                        type="button"
+                                                                        className="org-msg-action-btn"
+                                                                        data-reply-msg={m.id}
+                                                                        onClick={() => {
+                                                                            setReplyToMsg(m);
+                                                                            composerRef.current?.focus();
+                                                                        }}
+                                                                    >
+                                                                        <CornerUpLeft size={12} /> {c.reply}
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        className="org-msg-action-btn"
+                                                                        onClick={() => {
+                                                                            void navigator.clipboard?.writeText(m.body);
+                                                                            toast.success(c.copiedText);
+                                                                        }}
+                                                                    >
+                                                                        <Copy size={12} /> {c.copyText}
+                                                                    </button>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                        {quoted && (
+                                                            <div className="org-msg-quote">
+                                                                <span style={{ fontWeight: 600, flexShrink: 0 }}>
+                                                                    {quoted.senderKind === 'agent' ? `@${quoted.senderHandle ?? 'agent'}` : quoted.senderName}:
+                                                                </span>
+                                                                <span className="org-msg-quote-text">{quoted.body.replace(/\s+/g, ' ').trim()}</span>
+                                                            </div>
+                                                        )}
+                                                        <div className="org-msg-body">
+                                                            <Markdown text={m.body} hideOptions />
+                                                        </div>
+                                                        {m.linkedSessionId && (
+                                                            <Link className="org-msg-workcard" to={`/session/${encodeURIComponent(m.linkedSessionId)}`}>
+                                                                <ExternalLink size={12} /> {c.viewWorkCard}
+                                                            </Link>
+                                                        )}
                                                     </div>
-                                                    <div className="org-msg-body">
-                                                        <Markdown text={m.body} hideOptions />
-                                                    </div>
-                                                    {m.linkedSessionId && (
-                                                        <Link className="org-msg-workcard" to={`/session/${encodeURIComponent(m.linkedSessionId)}`}>
-                                                            <ExternalLink size={12} /> {c.viewWorkCard}
-                                                        </Link>
-                                                    )}
-                                                </div>
-                                            ))}
+                                                );
+                                            })}
 
                                             {roomDetail.activeDispatches.length > 0 && (
-                                                <div className="org-actions">
-                                                    {roomDetail.activeDispatches.map((d) => (
-                                                        <span
-                                                            key={d.id}
-                                                            className={`org-badge ${d.status === 'running' ? 'org-badge--live' : d.status === 'offline_queued' ? 'org-badge--warn' : ''}`}
-                                                        >
-                                                            <Bot size={12} /> @{d.agentHandle} · {d.status === 'offline_queued' ? c.dispatchOffline : d.status === 'running' ? c.dispatchRunning : c.dispatchQueued}
-                                                        </span>
-                                                    ))}
+                                                <div className="org-dispatch-strip">
+                                                    {roomDetail.activeDispatches.map((d) => {
+                                                        const isFailed = d.status === 'failed';
+                                                        const isLive = d.status === 'running' || d.status === 'claimed' || d.status === 'queued';
+                                                        const statusLabel = d.status === 'offline_queued'
+                                                            ? c.dispatchOffline
+                                                            : d.status === 'running' || d.status === 'claimed'
+                                                                ? c.dispatchRunning
+                                                                : d.status === 'failed'
+                                                                    ? c.dispatchFailed
+                                                                    : c.dispatchQueued;
+                                                        const hostName = d.targetMachineId
+                                                            ? (myMachines.find(m => m.id === d.targetMachineId)?.metadata?.displayName
+                                                                || myMachines.find(m => m.id === d.targetMachineId)?.metadata?.host
+                                                                || d.targetMachineId)
+                                                            : null;
+                                                        return (
+                                                            <div
+                                                                key={d.id}
+                                                                className={`org-dispatch-row ${isLive ? 'org-dispatch-row--live' : isFailed ? 'org-dispatch-row--failed' : ''}`}
+                                                            >
+                                                                <span className="org-row-title" style={{ fontSize: 12 }}>
+                                                                    {isLive ? <span className="org-pulse" /> : <Bot size={13} />}
+                                                                    <strong>@{d.agentHandle}</strong>
+                                                                    <span>· {statusLabel}{hostName ? ` (${hostName})` : ''}</span>
+                                                                    {d.error && <span className="org-faint">— {d.error}</span>}
+                                                                </span>
+                                                                <div className="org-actions">
+                                                                    {d.sessionId && (
+                                                                        <Link className="org-msg-workcard" style={{ marginTop: 0 }} to={`/session/${encodeURIComponent(d.sessionId)}`}>
+                                                                            <ExternalLink size={12} /> {c.watchLiveSession}
+                                                                        </Link>
+                                                                    )}
+                                                                    {isFailed && (
+                                                                        <Button
+                                                                            variant="secondary"
+                                                                            size="sm"
+                                                                            data-retry-dispatch={d.id}
+                                                                            disabled={retryingDispatchId === d.id}
+                                                                            onClick={() => void handleRetryDispatch(d.id, d.agentHandle)}
+                                                                        >
+                                                                            <RotateCw size={12} /> {retryingDispatchId === d.id ? c.retryingDispatch : c.retryDispatch}
+                                                                        </Button>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
                                                 </div>
                                             )}
                                             <div ref={messagesEndRef} />
                                         </div>
 
                                         <div className="org-room-composer">
+                                            {replyToMsg && (
+                                                <div className="org-reply-bar" data-reply-bar>
+                                                    <span className="org-msg-quote-text">
+                                                        <strong>{c.replyingTo(replyToMsg.senderKind === 'agent' ? `@${replyToMsg.senderHandle ?? 'agent'}` : replyToMsg.senderName)}:</strong>{' '}
+                                                        {replyToMsg.body.replace(/\s+/g, ' ').trim()}
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        className="org-chip-remove"
+                                                        aria-label={c.cancel}
+                                                        onClick={() => setReplyToMsg(null)}
+                                                    >
+                                                        <X size={13} />
+                                                    </button>
+                                                </div>
+                                            )}
                                             {mentionSuggestions.length > 0 && (
-                                                <div className="org-mention-popover">
-                                                    {mentionSuggestions.map((a) => (
+                                                <div className="org-mention-popover" role="listbox">
+                                                    {mentionSuggestions.map((a, idx) => (
                                                         <button
                                                             key={a.id}
                                                             type="button"
-                                                            className="org-mention-option"
+                                                            role="option"
+                                                            aria-selected={idx === mentionIndex}
+                                                            className={`org-mention-option ${idx === mentionIndex ? 'org-mention-option--active' : ''}`}
                                                             onClick={() => pickMention(a.handle!)}
                                                         >
                                                             <span>@{a.handle} · {a.displayName}</span>
@@ -759,7 +1101,36 @@ export function OrgHubScreen() {
                                                     }}
                                                     onClick={(e) => setCursorPos((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
                                                     onKeyDown={(e) => {
-                                                        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                                                        const composing = e.nativeEvent.isComposing || e.keyCode === 229;
+                                                        if (composing) return;
+                                                        if (mentionSuggestions.length > 0) {
+                                                            if (e.key === 'ArrowDown') {
+                                                                e.preventDefault();
+                                                                e.stopPropagation();
+                                                                setMentionIndex((i) => (i + 1) % mentionSuggestions.length);
+                                                                return;
+                                                            }
+                                                            if (e.key === 'ArrowUp') {
+                                                                e.preventDefault();
+                                                                e.stopPropagation();
+                                                                setMentionIndex((i) => (i - 1 + mentionSuggestions.length) % mentionSuggestions.length);
+                                                                return;
+                                                            }
+                                                            if (e.key === 'Enter' || e.key === 'Tab') {
+                                                                e.preventDefault();
+                                                                e.stopPropagation();
+                                                                const chosen = mentionSuggestions[mentionIndex] ?? mentionSuggestions[0];
+                                                                if (chosen?.handle) pickMention(chosen.handle);
+                                                                return;
+                                                            }
+                                                            if (e.key === 'Escape') {
+                                                                e.preventDefault();
+                                                                e.stopPropagation();
+                                                                setCursorPos(0);
+                                                                return;
+                                                            }
+                                                        }
+                                                        if (e.key === 'Enter' && !e.shiftKey) {
                                                             e.preventDefault();
                                                             void handleSendMessage();
                                                         }

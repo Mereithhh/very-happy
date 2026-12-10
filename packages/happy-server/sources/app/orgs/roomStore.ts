@@ -533,7 +533,13 @@ export async function getOrgRoomDetail(accountId: string, roomId: string, limit 
             take: Math.min(200, Math.max(1, limit)),
         }),
         db.orgRoomDispatch.findMany({
-            where: { roomId: room.id, status: { in: ['queued', 'offline_queued', 'claimed', 'running'] } },
+            where: {
+                roomId: room.id,
+                OR: [
+                    { status: { in: ['queued', 'offline_queued', 'claimed', 'running'] } },
+                    { status: { in: ['failed', 'timed_out'] }, updatedAt: { gte: new Date(Date.now() - 30 * 60_000) } },
+                ],
+            },
             include: { agent: { select: { handle: true, displayName: true } } },
             orderBy: { createdAt: 'desc' },
             take: 20,
@@ -864,6 +870,74 @@ export async function postOrgRoomMessage(
     }
 
     return { message: hydrated, dispatches: dispatchViews };
+}
+
+export async function retryOrgRoomDispatch(
+    accountId: string,
+    roomId: string,
+    dispatchId: string,
+): Promise<OrgRoomDispatchView> {
+    const { room } = await resolveRoomAccess(accountId, roomId);
+    const existing = await db.orgRoomDispatch.findFirst({
+        where: { id: dispatchId, roomId: room.id },
+        include: { agent: true },
+    });
+    requireOrg(existing, 'dispatch_not_found', 404);
+    requireOrg(
+        existing.status === 'failed' || existing.status === 'timed_out',
+        'dispatch_not_retryable',
+        409,
+    );
+    requireOrg(existing.agent.enabled, 'agent_disabled', 400);
+
+    const participant = await db.orgRoomParticipant.findUnique({
+        where: { roomId_agentId: { roomId: room.id, agentId: existing.agentId } },
+    });
+    const activeMachines = await db.machine.findMany({
+        where: { accountId: existing.agent.ownerAccountId, active: true },
+        select: { id: true },
+    });
+    const routing = selectOrgAgentMachine({
+        preferredMachineIds: parseMachineIds(existing.agent.machineIds),
+        offlinePolicy: existing.agent.offlinePolicy as OrgAgentOfflinePolicy,
+        onlineMachineIds: new Set(activeMachines.map(m => m.id)),
+        boundMachineId: participant?.boundMachineId ?? null,
+    });
+
+    const updated = await db.orgRoomDispatch.update({
+        where: { id: existing.id },
+        data: {
+            targetMachineId: routing.machineId,
+            sessionId: routing.reusedBound ? (participant?.boundSessionId ?? null) : null,
+            status: routing.status,
+            error: null,
+        },
+    });
+
+    const view: OrgRoomDispatchView = {
+        id: updated.id,
+        roomId: updated.roomId,
+        orgId: updated.orgId,
+        agentId: updated.agentId,
+        agentHandle: existing.agent.handle,
+        agentDisplayName: existing.agent.displayName,
+        ownerAccountId: updated.ownerAccountId,
+        triggerMessageId: updated.triggerMessageId,
+        targetMachineId: updated.targetMachineId,
+        sessionId: updated.sessionId,
+        status: updated.status as OrgRoomDispatchStatus,
+        chainDepth: updated.chainDepth,
+        error: updated.error,
+        replyMessageId: updated.replyMessageId,
+        createdAt: updated.createdAt.getTime(),
+        updatedAt: updated.updatedAt.getTime(),
+    };
+
+    if (view.status === 'queued' && view.targetMachineId) {
+        notifyDaemonDispatch(view.ownerAccountId, view.targetMachineId, view.id, room.id, view.agentId);
+    }
+    await broadcastRoomEvent(room.orgId, room.id, room.visibility, 'dispatch', view, { orgSlug: room.org.slug, roomName: room.name });
+    return view;
 }
 
 // ---- Daemon Dispatch Endpoints (WS-woken + lightweight preflight fallback) ----

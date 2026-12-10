@@ -4,7 +4,6 @@ import { agentStatusSignal, codingAgentLabel, type AgentExecution } from '@/sync
 import { sessionTurnFailure } from '@/sync/turnFailure';
 import { showsUnreadDot } from '@/sync/unreadTransition';
 import type { RecentMachinePath } from '@/utils/quickChat';
-import { BrandIcon, BrandEnvBadge } from '@/ui/BrandMark';
 import { memo, useMemo, useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { shallow } from 'zustand/shallow';
 import { isAppChord } from '@/app/appChord';
@@ -105,7 +104,10 @@ import { SidebarOrderHint } from './SidebarOrderHint';
 import { DeferredMajorUpdateEntry } from '@/app/DeferredMajorUpdateEntry';
 import { ChangelogHintSlot } from '@/app/ChangelogHintSlot';
 import { sidebarNavEntries, orderCreateMenu, sidebarTopModel, NEW_TEAM_PATH, type SidebarNavKey } from './sidebarNavEntries';
-import { apiOrgs, getOrgUnreadTotal, setOrgUnreadTotal, subscribeOrgUnreadTotal } from '@/sync/apiOrgs';
+import { getOrgUnreadTotal, subscribeOrgUnreadTotal } from '@/sync/apiOrgs';
+import { useWorkspaceStore } from '@/sync/workspaceStore';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+import { OrgSidebarBody } from './OrgSidebarBody';
 import { NEW_PROJECT_EVENT } from './sidebarEvents';
 import { SidebarActionRows, SidebarChipRow, SidebarFooter } from './SidebarTop';
 import {
@@ -136,7 +138,6 @@ import { useSessionShares } from '@/sync/sessionSharesStore';
 import { Modal } from '@/modal';
 import '../session/shared.css';
 import { dismissFeatureTip, useFeatureTipAnchor } from '@/components/featureTips/FeatureTips';
-import { BRAND } from '@/app/brand';
 import { machineCliVersion, staleWrapperNotice } from '@/app/staleWrapperPolicy';
 import { AsciiField } from '@/ui/asciiField/AsciiField';
 
@@ -258,19 +259,21 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
   // B-994: 产物 shows only once `/v2/artifacts` answered (an old server 404s → no entry).
   const artifactsVisible = useAgentArtifactsSupported();
   useEffect(() => { void ensureAgentArtifactsSupport().catch(() => { /* stays hidden */ }); }, []);
-  // B-1034: 组织 shows only once `/v1/orgs` answered (an old server 404s → no entry).
-  const [orgsVisible, setOrgsVisible] = useState(false);
+  // B-1036: Workspace Switcher + dual-mode sidebar (Personal vs Organization).
+  const activeWorkspace = useWorkspaceStore((s) => s.activeWorkspace);
+  const wsOrgs = useWorkspaceStore((s) => s.orgs);
+  const orgsVisible = useWorkspaceStore((s) => s.orgsSupported);
+  const wsCanCreateOrg = useWorkspaceStore((s) => s.canCreateOrg);
+  const wsRoomsByOrgId = useWorkspaceStore((s) => s.roomsByOrgId);
+  const wsAgentsByOrgId = useWorkspaceStore((s) => s.agentsByOrgId);
+  const wsLoadingOrgId = useWorkspaceStore((s) => s.loadingOrgId);
+  const loadWsOrgs = useWorkspaceStore((s) => s.loadOrgs);
+  const selectPersonalWs = useWorkspaceStore((s) => s.selectPersonal);
+  const selectOrgWs = useWorkspaceStore((s) => s.selectOrg);
+  const syncWsFromPath = useWorkspaceStore((s) => s.syncFromPath);
   const [orgAttention, setOrgAttention] = useState(() => getOrgUnreadTotal());
   useEffect(() => subscribeOrgUnreadTotal(() => setOrgAttention(getOrgUnreadTotal())), []);
-  useEffect(() => {
-    let alive = true;
-    void apiOrgs.listOrgs().then((res) => {
-      if (!alive) return;
-      setOrgsVisible(true);
-      if (typeof res.unreadTotal === 'number') setOrgUnreadTotal(res.unreadTotal);
-    }).catch(() => { /* stays hidden on old server */ });
-    return () => { alive = false; };
-  }, []);
+  useEffect(() => { void loadWsOrgs(); }, [loadWsOrgs]);
   const automationAttentionRuns = useAutomations((s) => s.attention);
   const automationAttention = automationAttentionRuns.length;
   // B-508: sessions some flagged run is about (its own or payload-named) get a marker on their row.
@@ -283,6 +286,14 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
   // A phone conversation has no selected list row. Keep the list's last
   // route so hidden navigation doesn't open groups or scroll the scroller.
   const location = listLocation.current;
+  useEffect(() => {
+    syncWsFromPath(routedLocation.pathname);
+  }, [routedLocation.pathname, syncWsFromPath]);
+  const activeOrg = activeWorkspace.kind === 'org'
+    ? wsOrgs.find((o) => o.slug === activeWorkspace.slug) ?? null
+    : null;
+  const activeOrgRooms = activeOrg ? (wsRoomsByOrgId[activeOrg.id] ?? []) : [];
+  const activeOrgAgents = activeOrg ? (wsAgentsByOrgId[activeOrg.id] ?? []) : [];
   const currentSessionId = /^\/session\/([^/]+)/.exec(location.pathname)?.[1];
   const currentTeamId = currentSessionId ? teamSessionMembership(teams).get(decodeURIComponent(currentSessionId))?.team.id : undefined;
   // B-762: the team page counts as being inside the team (its tree node opens).
@@ -1571,12 +1582,13 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
     issues: issuesCopy.title,
     board: issuesCopy.sidebarRunning,
     projects: lang.startsWith('zh') ? '项目' : 'Projects',
-    teams: teamCopy.title,
+    teams: lang.startsWith('zh') ? 'Agent 团队' : 'Agent Teams',
     automations: t('automations.sidebarEntry'),
     todos: t('todos.title'),
     people: t('people.title'),
     orgs: lang.startsWith('zh') ? '组织' : 'Orgs',
     artifacts: lang.startsWith('zh') ? '产物' : 'Artifacts',
+    context: lang.startsWith('zh') ? '全局上下文' : 'Global Context',
     // B-926: a visible row label, so the short word (the page keeps 发送反馈 / Send feedback)
     feedback: lang.startsWith('zh') ? '反馈' : 'Feedback',
   };
@@ -1621,10 +1633,24 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
           stacking context (inline modals here keep their z-index). */}
       <div className="sb-ascii"><AsciiField preset="sidebar" pace={hidden ? 0 : null} /></div>
       <header className="sb-header">
-
-        <button className="sb-brand sb-brand--button" type="button" onClick={() => navigate('/help')} title={t('sidebar.openHelp')} aria-label={t('sidebar.openHelp')}>
-          <BrandIcon size={18} /><span>{BRAND.name}</span><BrandEnvBadge />
-        </button>
+        <WorkspaceSwitcher
+          activeWorkspace={activeWorkspace}
+          orgs={wsOrgs}
+          orgsSupported={orgsVisible}
+          canCreateOrg={wsCanCreateOrg}
+          orgAttention={orgAttention}
+          onSelectPersonal={() => {
+            selectPersonalWs();
+            if (location.pathname.startsWith('/org/')) navigate('/');
+          }}
+          onSelectOrg={(orgSlug) => {
+            selectOrgWs(orgSlug);
+            navigate(`/org/${encodeURIComponent(orgSlug)}`);
+          }}
+          onOpenOrgsList={() => navigate('/orgs')}
+          onCreateOrg={() => navigate('/orgs?new=1')}
+          onOpenHelp={() => navigate('/help')}
+        />
         <div className="sb-header-right">
           {/* B-650: 🔍 opens the session search (spec 2026-10-projects §7); ⌘K stays the quick jump. */}
           {top.header.includes('search') && <button className="sb-icon-btn" aria-label={t("sessionSearch.title")} title={`${t("sessionSearch.title")} · ${SESSION_SEARCH_HINT}`} onClick={openSessionSearch}><Search size={17}/></button>}
@@ -1654,6 +1680,18 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
       {/* B-935: the nav rows scroll away with the list (one scroller); the 列表/状态/归档 bar sticks at its top. */}
       <div className="sb-scroll vh-scroll-fade" ref={scrollRef}>
       <PullReconnect surfaceRef={scrollRef} scrollable disabled={hidden} />
+      {activeOrg ? (
+        <OrgSidebarBody
+          org={activeOrg}
+          rooms={activeOrgRooms}
+          agents={activeOrgAgents}
+          loading={wsLoadingOrgId === activeOrg.id}
+          pathname={location.pathname}
+          search={location.search}
+          onNavigate={navigate}
+        />
+      ) : (
+      <>
       {/* B-916a: the main agent, always first under the header (desktop + phone) */}
       <MainAgentEntry />
 
@@ -2105,6 +2143,8 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
           </div>
         )}
       </div>
+      </>
+      )}
       </div>
 
       {/* B-992: 多选 → hand the picked sessions to the main agent */}

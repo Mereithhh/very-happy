@@ -41,7 +41,7 @@
 
 **Very Happy** 是面向多台电脑与主流编程 Agent 的开源 Web / PWA 统一工作台。每台开发机、笔记本或远程服务器只需配对一次，即可在同一套响应式控制台中运行与管理 **Claude Code、Codex、Antigravity（`agy`）、Gemini CLI、pi、DeepSeek Harness（`dsh`）、OpenClaw 以及持久化 `tmux` 终端**，无论在桌面浏览器还是手机主屏 PWA 上都能流畅接续。
 
-它既不是某一家 CLI 的网页套壳，也不只是一个远程 SSH 窗口。Very Happy 替你承接了围绕编码工作的全部协作与上下文开销：**跨机器共享记忆的「项目（Projects）」、在隔离 Git worktree 中并行推进的「Agent Teams」、帮你统筹全局的「主 Agent 与决策汇报板」、实时沙箱预览与分享的「Artifacts v2」，以及全程留痕的「实时分享与终端接手」。**
+它既不是某一家 CLI 的网页套壳，也不只是一个远程 SSH 窗口。Very Happy 替你承接了围绕编码工作的全部协作与上下文开销：**带顶部空间切换器的「组织协作与人 × Agent 混合群聊」、跨机跨 Harness 自动注入的「三层全局上下文」、跨机器共享记忆的「项目（Projects）」、在隔离 Git worktree 中并行推进的「Agent Teams」、帮你统筹全局的「主 Agent 与决策汇报板」、实时沙箱预览与分享的「Artifacts v2」，以及全程留痕的「实时分享与终端接手」。**
 
 > [!TIP]
 > **把 Web 或可安装 PWA 作为日常主力工作台。** 在每台电脑上安装一次轻量 CLI 并启动后台 daemon 后，日常无需再守着本地终端窗口。你可以在 [Very Happy Cloud](https://veryhappy.dev/welcome) 上 60 秒即刻开用，也可以用官方 Docker 镜像在自己的服务器上自托管完全相同的 MIT 开源栈。
@@ -77,6 +77,12 @@
     <td width="50%" valign="top">
       <h3>06 · 持久 <code>tmux</code> 终端、自动化与插件</h3>
       随时切入真实 <code>xterm-256color</code> 浏览器终端，支持粘贴/拖放文件直传目标机（8 MB 上限，不自动回车）；内置带零成本前置检查（Precheck）的定时/事件 <strong>Automations</strong>，以及逐权限人工审批的本地 <strong>Web Plugins v1</strong>。
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <h3>07 · 组织协作、人 × Agent 混合群聊与三层全局上下文</h3>
+      通过 <code>/join/&lt;slug&gt;</code> 原地认领加入组织（私人会话、机器与私有项目完全隔离），在左上角<strong>空间切换器</strong>一键切换个人与组织工作台；将多台机器按主备池绑定为 <code>@agent</code> 拉入群聊协同干活；一次编写<strong>组织 → 个人 → 项目</strong>三层全局上下文，跨所有机器与 Harness 自动生效。详见 <a href="docs/org-collaboration.md">组织协作指南</a>。
     </td>
   </tr>
 </table>

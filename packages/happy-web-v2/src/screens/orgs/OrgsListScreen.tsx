@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Bot, Building2, Copy, MessageSquare, Plus, Users } from 'lucide-react';
 import type { OrgSummaryView } from '@slopus/happy-wire';
 import { BackButton } from '@/app/BackButton';
 import { useTranslation } from '@/i18n/useTranslation';
 import { apiOrgs, OrgApiError, setOrgUnreadTotal } from '@/sync/apiOrgs';
+import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { Button, EmptyState, Input, Spinner, toast } from '@/ui';
 import { orgCopy } from './orgCopy';
 import './orgs.css';
 
 export function OrgsListScreen() {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
     const { lang } = useTranslation();
     const c = orgCopy(lang);
 
@@ -19,7 +21,7 @@ export function OrgsListScreen() {
     const [loading, setLoading] = useState(true);
     const [unsupported, setUnsupported] = useState(false);
 
-    const [showCreate, setShowCreate] = useState(false);
+    const [showCreate, setShowCreate] = useState(() => searchParams.get('new') === '1');
     const [name, setName] = useState('');
     const [slug, setSlug] = useState('');
     const [domain, setDomain] = useState('');
@@ -67,6 +69,8 @@ export function OrgsListScreen() {
             setSlug('');
             setDomain('');
             setDescription('');
+            void useWorkspaceStore.getState().loadOrgs();
+            useWorkspaceStore.getState().selectOrg(org.slug);
             navigate(`/org/${encodeURIComponent(org.slug)}`);
         } catch (err) {
             if (err instanceof OrgApiError && err.code === 'public_email_domain_not_allowed') {

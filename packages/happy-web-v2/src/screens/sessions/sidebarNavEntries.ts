@@ -8,7 +8,7 @@
  * computed here once. B-756: 项目 (the /projects list) leads once the projects
  * API answered — same gate as 新建项目.
  */
-export type SidebarNavKey = 'issues' | 'board' | 'projects' | 'teams' | 'automations' | 'todos' | 'people' | 'orgs' | 'artifacts' | 'feedback';
+export type SidebarNavKey = 'issues' | 'board' | 'projects' | 'teams' | 'automations' | 'todos' | 'people' | 'orgs' | 'artifacts' | 'context' | 'feedback';
 
 export interface SidebarNavEntry {
   key: SidebarNavKey;
@@ -41,20 +41,23 @@ export function sidebarNavEntries(input: {
   orgAttention?: number;
 }): SidebarNavEntry[] {
   const entries: SidebarNavEntry[] = [];
-  // B-873: Issues leads, 运行中 (/board) right after it; 待办 is folded into Issues (/todos redirects).
+  // B-1036: slim personal sidebar — top 3 daily destinations lead (Projects / Issues / Automations,
+  // or Projects / Automations / Todos without Issues). Running (Board), Agent Teams, People,
+  // Artifacts, Global Context, and Feedback fold cleanly into 「更多 ▾」; Organizations live in
+  // the top Workspace Switcher.
+  if (input.projectsVisible) entries.push({ key: 'projects', path: '/projects', attention: Math.max(0, input.projectAttention ?? 0), tone: 'warn' });
   if (input.issuesVisible) {
     entries.push({ key: 'issues', path: '/issues', attention: Math.max(0, input.issueAttention ?? 0), tone: 'warn' });
-    entries.push({ key: 'board', path: '/board', attention: 0 });
   }
-  if (input.projectsVisible) entries.push({ key: 'projects', path: '/projects', attention: Math.max(0, input.projectAttention ?? 0), tone: 'warn' });
-  if (input.teamsVisible) entries.push({ key: 'teams', path: '/teams', attention: 0 });
   if (input.automationsVisible) entries.push({ key: 'automations', path: '/automations', attention: Math.max(0, input.automationAttention) });
   if (!input.issuesVisible) entries.push({ key: 'todos', path: '/todos', attention: 0 });
+  if (input.issuesVisible) {
+    entries.push({ key: 'board', path: '/board', attention: 0 });
+  }
+  if (input.teamsVisible) entries.push({ key: 'teams', path: '/teams', attention: 0 });
   entries.push({ key: 'people', path: '/people', attention: Math.max(0, input.incomingPeople) });
-  // B-1034: organizations & mixed human x agent rooms.
-  if (input.orgsVisible) entries.push({ key: 'orgs', path: '/orgs', attention: Math.max(0, input.orgAttention ?? 0) });
-  // B-994: after the daily rows, so the default pinned four do not change; the user can pin it.
   if (input.artifactsVisible) entries.push({ key: 'artifacts', path: '/artifacts', attention: 0 });
+  if (input.orgsVisible) entries.push({ key: 'context', path: '/settings/context', attention: 0, foldedByDefault: true });
   entries.push({ key: 'feedback', path: '/settings/feedback', attention: 0, foldedByDefault: true });
   return entries;
 }
@@ -94,9 +97,8 @@ export function sidebarTopModel(input: { isDesktop: boolean; projectsReady: bool
     if (input.teamsVisible) chips.push('teams');
     return { header: ['search', 'create-menu'], actions: [], chips: [...chips, 'more'] };
   }
+  // B-1036: desktop keeps a single 「+ 新建会话 ▾」 split row; 新建项目 / 新建 Agent 团队 live in ▾.
   const actions: SidebarActionRow[] = ['new-session'];
-  if (input.projectsReady && input.projectCount === 0) actions.push('new-project');
-  if (input.teamsVisible && input.teamCount === 0) actions.push('new-team');
   return { header: ['search', 'collapse'], actions, chips: [] };
 }
 
@@ -135,13 +137,10 @@ export function orderCreateMenu<T extends { key: string }>(items: readonly T[]):
 }
 
 /**
- * B-926: how many entry rows the desktop sidebar keeps by default. Four 28px
- * rows + 「更多」 keep the session list at 86% of its B-896 height at 1080p
- * (81% at 1440×900); the
- * default four (Issues · 运行中 · 项目 · 团队, or 项目 · 团队 · 自动化 · 待办
- * without Issues) are the daily destinations, the rest are setup-like pages.
+ * B-1036: default pinned count in the slim personal sidebar is 3 (Projects · Issues · Automations,
+ * or Projects · Automations · Todos without Issues), leaving maximum room for the Chats list.
  */
-export const DEFAULT_PINNED_COUNT = 4;
+export const DEFAULT_PINNED_COUNT = 3;
 
 /**
  * B-926: split the desktop entries into the pinned rows and the 「更多 ▾」

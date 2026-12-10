@@ -1,0 +1,220 @@
+import { create } from 'zustand';
+import type { OrgAgentView, OrgRoomSummaryView, OrgSummaryView } from '@slopus/happy-wire';
+import {
+    apiOrgs,
+    OrgApiError,
+    setOrgUnreadTotal,
+    subscribeOrgRoomEvents,
+    type OrgRoomRealtimeEvent,
+} from './apiOrgs';
+
+export type ActiveWorkspace =
+    | { kind: 'personal' }
+    | { kind: 'org'; slug: string };
+
+const STORAGE_KEY = 'vh.activeWorkspace.v1';
+
+function loadPersistedWorkspace(): ActiveWorkspace {
+    try {
+        const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
+        if (!raw) return { kind: 'personal' };
+        const parsed = JSON.parse(raw) as unknown;
+        if (parsed && typeof parsed === 'object' && (parsed as { kind?: unknown }).kind === 'org') {
+            const slug = (parsed as { slug?: unknown }).slug;
+            if (typeof slug === 'string' && slug.length > 0 && slug.length <= 64) {
+                return { kind: 'org', slug };
+            }
+        }
+    } catch { /* ignore storage errors */ }
+    return { kind: 'personal' };
+}
+
+function persistWorkspace(ws: ActiveWorkspace) {
+    try {
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(ws));
+        }
+    } catch { /* ignore */ }
+}
+
+/** Extract org slug from `/org/:slug` or `/org/:slug/rooms/:roomId`. */
+export function orgSlugFromPath(pathname: string): string | null {
+    const m = /^\/org\/([^/?#]+)/.exec(pathname);
+    return m ? decodeURIComponent(m[1]) : null;
+}
+
+interface WorkspaceState {
+    activeWorkspace: ActiveWorkspace;
+    orgs: OrgSummaryView[];
+    orgsSupported: boolean;
+    canCreateOrg: boolean;
+    loaded: boolean;
+    roomsByOrgId: Record<string, OrgRoomSummaryView[]>;
+    agentsByOrgId: Record<string, OrgAgentView[]>;
+    loadingOrgId: string | null;
+
+    loadOrgs: () => Promise<void>;
+    loadOrgSidebar: (orgId: string) => Promise<void>;
+    selectPersonal: () => void;
+    selectOrg: (slug: string) => void;
+    syncFromPath: (pathname: string) => void;
+    setOrgRooms: (orgId: string, rooms: OrgRoomSummaryView[]) => void;
+    setOrgAgents: (orgId: string, agents: OrgAgentView[]) => void;
+    markRoomReadLocal: (orgId: string, roomId: string) => void;
+    applyRoomEvent: (evt: OrgRoomRealtimeEvent) => void;
+}
+
+let roomSubInitialized = false;
+
+export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
+    activeWorkspace: loadPersistedWorkspace(),
+    orgs: [],
+    orgsSupported: false,
+    canCreateOrg: false,
+    loaded: false,
+    roomsByOrgId: {},
+    agentsByOrgId: {},
+    loadingOrgId: null,
+
+    loadOrgs: async () => {
+        if (!roomSubInitialized) {
+            roomSubInitialized = true;
+            subscribeOrgRoomEvents((evt) => {
+                get().applyRoomEvent(evt);
+            });
+        }
+        try {
+            const res = await apiOrgs.listOrgs();
+            const orgs = res.orgs ?? [];
+            const current = get().activeWorkspace;
+            let nextWs = current;
+            if (current.kind === 'org' && !orgs.some((o) => o.slug === current.slug)) {
+                nextWs = { kind: 'personal' };
+                persistWorkspace(nextWs);
+            }
+            const unreadTotal = typeof res.unreadTotal === 'number'
+                ? res.unreadTotal
+                : orgs.reduce((sum, o) => sum + (o.unreadCount ?? 0), 0);
+            setOrgUnreadTotal(unreadTotal);
+            set({
+                orgs,
+                orgsSupported: true,
+                canCreateOrg: res.canCreateOrg === true,
+                loaded: true,
+                activeWorkspace: nextWs,
+            });
+            if (nextWs.kind === 'org') {
+                const activeOrg = orgs.find((o) => o.slug === nextWs.slug);
+                if (activeOrg) void get().loadOrgSidebar(activeOrg.id);
+            }
+        } catch (err) {
+            if (err instanceof OrgApiError && err.status === 404) {
+                set({ orgsSupported: false, loaded: true, activeWorkspace: { kind: 'personal' } });
+            } else {
+                set({ loaded: true });
+            }
+        }
+    },
+
+    loadOrgSidebar: async (orgId: string) => {
+        set({ loadingOrgId: orgId });
+        try {
+            const [rRes, aRes] = await Promise.all([
+                apiOrgs.listRooms(orgId),
+                apiOrgs.listAgents(orgId),
+            ]);
+            set((s) => ({
+                roomsByOrgId: { ...s.roomsByOrgId, [orgId]: rRes.rooms },
+                agentsByOrgId: { ...s.agentsByOrgId, [orgId]: aRes.agents },
+                loadingOrgId: s.loadingOrgId === orgId ? null : s.loadingOrgId,
+            }));
+        } catch {
+            set((s) => ({ loadingOrgId: s.loadingOrgId === orgId ? null : s.loadingOrgId }));
+        }
+    },
+
+    selectPersonal: () => {
+        const next: ActiveWorkspace = { kind: 'personal' };
+        persistWorkspace(next);
+        set({ activeWorkspace: next });
+    },
+
+    selectOrg: (slug: string) => {
+        const next: ActiveWorkspace = { kind: 'org', slug };
+        persistWorkspace(next);
+        set({ activeWorkspace: next });
+        const org = get().orgs.find((o) => o.slug === slug);
+        if (org) void get().loadOrgSidebar(org.id);
+    },
+
+    syncFromPath: (pathname: string) => {
+        const slug = orgSlugFromPath(pathname);
+        if (slug) {
+            const cur = get().activeWorkspace;
+            if (cur.kind !== 'org' || cur.slug !== slug) {
+                const next: ActiveWorkspace = { kind: 'org', slug };
+                persistWorkspace(next);
+                set({ activeWorkspace: next });
+            }
+            const org = get().orgs.find((o) => o.slug === slug);
+            if (org && !get().roomsByOrgId[org.id]) {
+                void get().loadOrgSidebar(org.id);
+            }
+        }
+    },
+
+    setOrgRooms: (orgId: string, rooms: OrgRoomSummaryView[]) => {
+        const orgUnread = rooms.reduce((sum, r) => sum + (r.unreadCount ?? 0), 0);
+        set((s) => ({
+            roomsByOrgId: { ...s.roomsByOrgId, [orgId]: rooms },
+            orgs: s.orgs.map((o) => o.id === orgId ? { ...o, roomCount: rooms.length, unreadCount: orgUnread } : o),
+        }));
+    },
+
+    setOrgAgents: (orgId: string, agents: OrgAgentView[]) => {
+        set((s) => ({
+            agentsByOrgId: { ...s.agentsByOrgId, [orgId]: agents },
+            orgs: s.orgs.map((o) => o.id === orgId ? { ...o, agentCount: agents.filter((a) => a.enabled).length } : o),
+        }));
+    },
+
+    markRoomReadLocal: (orgId: string, roomId: string) => {
+        set((s) => {
+            const list = s.roomsByOrgId[orgId];
+            const prevRoom = list?.find((r) => r.id === roomId);
+            const cleared = prevRoom?.unreadCount ?? 0;
+            const nextRooms = list
+                ? list.map((r) => r.id === roomId ? { ...r, unreadCount: 0 } : r)
+                : list;
+            const nextOrgs = cleared > 0
+                ? s.orgs.map((o) => o.id === orgId ? { ...o, unreadCount: Math.max(0, (o.unreadCount ?? 0) - cleared) } : o)
+                : s.orgs;
+            return {
+                ...(nextRooms ? { roomsByOrgId: { ...s.roomsByOrgId, [orgId]: nextRooms } } : {}),
+                orgs: nextOrgs,
+            };
+        });
+    },
+
+    applyRoomEvent: (evt: OrgRoomRealtimeEvent) => {
+        if (evt.kind !== 'message') return;
+        set((s) => {
+            const list = s.roomsByOrgId[evt.orgId];
+            if (!list) return s;
+            const nextRooms = list.map((r) =>
+                r.id === evt.roomId
+                    ? { ...r, unreadCount: (r.unreadCount ?? 0) + 1 }
+                    : r,
+            );
+            const nextOrgs = s.orgs.map((o) =>
+                o.id === evt.orgId
+                    ? { ...o, unreadCount: (o.unreadCount ?? 0) + 1 }
+                    : o,
+            );
+            return {
+                roomsByOrgId: { ...s.roomsByOrgId, [evt.orgId]: nextRooms },
+                orgs: nextOrgs,
+            };
+        });
+    },
+}));
