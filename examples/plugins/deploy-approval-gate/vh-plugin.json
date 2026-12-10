@@ -1,0 +1,16 @@
+{
+  "schema": "vh-plugin/v1",
+  "id": "deploy-approval-gate",
+  "name": "Deploy Approval Gate",
+  "version": "0.1.0",
+  "description": "Human-in-the-loop release and high-risk action approval gate: scripts submit requests and block until you tap Approve or Reject on mobile or web.",
+  "publisher": { "name": "Very Happy" },
+  "icon": "shield",
+  "minApi": 1,
+  "permissions": ["sidebar", "panel", "decisions"],
+  "sidebar": { "title": "Approvals", "panel": "main" },
+  "panels": [
+    { "id": "main", "title": "Approval Gate", "upstream": "http://127.0.0.1:4313", "entry": "/" }
+  ],
+  "callback": { "url": "http://127.0.0.1:4313/vh/callback" }
+}

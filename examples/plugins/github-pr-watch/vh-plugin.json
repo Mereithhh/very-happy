@@ -1,0 +1,17 @@
+{
+  "schema": "vh-plugin/v1",
+  "id": "github-pr-watch",
+  "name": "GitHub PR Watch",
+  "version": "0.1.0",
+  "description": "Watch open pull requests and CI checks for a local Git repo, show live status in a session widget, and push failing-check decision cards.",
+  "publisher": { "name": "Very Happy" },
+  "icon": "code",
+  "minApi": 1,
+  "permissions": ["sidebar", "panel", "decisions", "session.widget"],
+  "sidebar": { "title": "PR Watch", "panel": "main" },
+  "panels": [
+    { "id": "main", "title": "Pull Requests", "upstream": "http://127.0.0.1:4311", "entry": "/" }
+  ],
+  "callback": { "url": "http://127.0.0.1:4311/vh/callback" },
+  "sessionWidget": true
+}

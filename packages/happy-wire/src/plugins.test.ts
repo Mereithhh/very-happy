@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
     ATTENTION_ITEM_KINDS,
@@ -632,5 +635,46 @@ describe('B-974f install review card payload', () => {
         expect(parsePluginReviewPayload({ v: 1, type: 'plugin-review', pluginName: '' })).toBeNull();
         expect(parsePluginReviewPayload(null)).toBeNull();
         expect(parsePluginPayload(p)).toBeNull();
+    });
+});
+
+describe('official example plugins and AI Skill contracts', () => {
+    const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+    const pluginsRoot = join(repoRoot, 'examples', 'plugins');
+    const pluginDirs = readdirSync(pluginsRoot)
+        .filter((name) => statSync(join(pluginsRoot, name)).isDirectory())
+        .sort();
+
+    it('validates every examples/plugins/*/vh-plugin.json with unique IDs and loopback ports', () => {
+        expect(pluginDirs).toEqual(expect.arrayContaining(['deploy-approval-gate', 'github-pr-watch', 'gpu-job-monitor', 'hello-board']));
+        const ids = new Set<string>();
+        const ports = new Set<string>();
+        for (const dir of pluginDirs) {
+            const raw = JSON.parse(readFileSync(join(pluginsRoot, dir, 'vh-plugin.json'), 'utf8'));
+            const parsed = parsePluginManifest(raw);
+            expect(parsed.ok, `${dir}/vh-plugin.json invalid`).toBe(true);
+            if (!parsed.ok) continue;
+            expect(parsed.manifest.id).toBe(dir);
+            expect(ids.has(parsed.manifest.id)).toBe(false);
+            ids.add(parsed.manifest.id);
+            for (const panel of parsed.manifest.panels ?? []) {
+                const port = new URL(panel.upstream).port;
+                expect(ports.has(port), `duplicate port ${port} on ${dir}`).toBe(false);
+                ports.add(port);
+            }
+        }
+    });
+
+    it('keeps verify.mjs copies and skills/very-happy-plugins references aligned with hello-board', () => {
+        const canonical = readFileSync(join(pluginsRoot, 'hello-board', 'verify.mjs'), 'utf8');
+        const skillVerify = readFileSync(join(repoRoot, 'skills', 'very-happy-plugins', 'references', 'verify.mjs'), 'utf8');
+        expect(skillVerify).toBe(canonical);
+        for (const dir of pluginDirs) {
+            expect(readFileSync(join(pluginsRoot, dir, 'verify.mjs'), 'utf8')).toBe(canonical);
+        }
+        const skillDoc = readFileSync(join(repoRoot, 'skills', 'very-happy-plugins', 'SKILL.md'), 'utf8');
+        expect(skillDoc).toMatch(/^---\nname: very-happy-plugins\ndescription:/);
+        expect(skillDoc).toContain('references/verify.mjs');
+        expect(skillDoc).toContain('references/protocol-cheatsheet.md');
     });
 });

@@ -29,7 +29,8 @@ Artifacts, and decide on background work from one Briefing inbox.
 - [Web plugins](plugins.md): let a local program on your machine add a sidebar
   badge, sandboxed full-page panel, decision cards, and session widgets — each
   approved per permission ([API v1](plugin-api-v1.md),
-  [Hello Board example](../examples/plugins/hello-board/)).
+  [AI builder Skill](../skills/very-happy-plugins/SKILL.md),
+  [Featured plugins gallery](../examples/plugins/README.md)).
 - [Keyboard and touch](keyboard-shortcuts.md): the unified `⌘K` / `Ctrl+K`
   command and full-text search palette, `@` file mentions, native terminal
   shortcut preservation, PWA chords, and mobile gestures (including pull-to-reconnect).

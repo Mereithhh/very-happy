@@ -216,6 +216,30 @@ because `plugin remove` ran after the new sign-in and could not reach it),
 remove it from **Settings → Plugins**. The old machine entry stays in the
 machine list as offline; its sessions and history are kept.
 
+## Featured plugins & AI builder skill
+
+Four zero-dependency official plugins live in [`examples/plugins/`](../examples/plugins/README.md):
+
+| Plugin | Port | Highlights |
+|---|---|---|
+| [`hello-board`](../examples/plugins/hello-board/) | `4310` | Minimal counter covering all four extension points and signature test vectors. |
+| [`github-pr-watch`](../examples/plugins/github-pr-watch/) | `4311` | Watches open PRs & CI checks via `gh`, adds a session header status widget, and pushes failing-check decision cards (`PR_WATCH_DEMO=1` previews without `gh`). |
+| [`gpu-job-monitor`](../examples/plugins/gpu-job-monitor/) | `4312` | Live `nvidia-smi` / host CPU & RAM telemetry panel with SVG utilization sparklines and VRAM/temperature/PID-exit alerts (`GPU_MONITOR_DEMO=1` simulates 2× H100s). |
+| [`deploy-approval-gate`](../examples/plugins/deploy-approval-gate/) | `4313` | Authenticated human-in-the-loop release gate (`request-approval.mjs`) that blocks CI/deploy scripts until you tap Approve or Reject on mobile or web. |
+
+**Build a custom plugin with your coding agent:** point Claude Code, Codex,
+Antigravity, Gemini CLI, or pi at
+[`skills/very-happy-plugins/SKILL.md`](../skills/very-happy-plugins/SKILL.md)
+(it bundles the protocol cheatsheet and reference `verify.mjs` HMAC verifier).
+Ask for the local dashboard, monitor, or approval gate you need—the agent writes
+the server, tests it with `node --test`, and runs `very-happy plugin add`; you
+review the manifest and approve it on the web.
+
+Very Happy curates plugins as a transparent, source-first directory rather than
+a one-click remote binary store because every plugin runs with its OS user's
+local rights. Community PRs adding audited plugins are welcome in
+[`examples/plugins/README.md`](../examples/plugins/README.md).
+
 ## Compatibility
 
 | Combination | Behaviour |

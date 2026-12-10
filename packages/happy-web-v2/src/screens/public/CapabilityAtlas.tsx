@@ -123,7 +123,7 @@ const CAPABILITIES_EN: readonly CapabilityEntry[] = [
     highlights: [
       'Precheck scripts skip no-op ticks (any non-zero exit) before waking an LLM; consecutive skips fold into one ×N row',
       'Sticky keys continue the same conversation across triggers instead of cluttering your sidebar',
-      'Local programs register sidebar badges, sandboxed *.p.<host> panels, decision cards, and session widgets—each human-approved per permission',
+      'Local programs register sidebar badges, sandboxed *.p.<host> panels, decision cards, and session widgets—start from 4 official plugins or build your own with skills/very-happy-plugins',
     ],
     command: 'very-happy auto create --name triage --cron "*/15 * * * *" --tz UTC --precheck-shell "./has-new.sh" --send-main-agent',
     docHref: '/docs/automations',
@@ -228,7 +228,7 @@ const CAPABILITIES_ZH: readonly CapabilityEntry[] = [
     highlights: [
       '前置检查（Precheck）非零退出时绝不唤醒大模型，连续跳过自动折叠为一行 ×N 记录',
       'Sticky Key 让多次触发自动续接同一个长会话，不把侧栏刷满碎片对话',
-      'Web Plugins v1 支持侧栏徽标、独立子域沙箱面板、决策卡与会话小组件，每项权限均须人工登录确认',
+      'Web Plugins v1 支持侧栏徽标、独立子域沙箱面板、决策卡与会话小组件——内置 4 个官方插件并附带 skills/very-happy-plugins 让 Agent 几分钟现写插件',
     ],
     command: 'very-happy auto create --name triage --cron "*/15 * * * *" --tz UTC --precheck-shell "./has-new.sh" --send-main-agent',
     docHref: '/docs/automations',

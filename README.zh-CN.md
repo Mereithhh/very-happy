@@ -237,7 +237,7 @@ macOS 上应用级快捷键统一使用 `Command`，把 `Ctrl+K/J/N/R` 完整留
 ## 自动化、Web 插件与外部集成
 
 - **[Automations 自动化](docs/automations.md)**：按 Cron / 间隔或本机 `very-happy auto fire <name>` 触发新建会话、续接 Sticky 会话或执行脚本。配置 `--precheck-shell` 后，退出码 `0` 才真正触发，任何非零退出均不唤醒大模型并静默折叠为 `×N`；失败或需拍板事项进入「需要我决策」。
-- **[Web Plugins v1](docs/plugins.md)**：让运行在你电脑上的程序（`very-happy plugin add ./vh-plugin.json`）向工作台注册侧栏徽标、独立子域沙箱面板（`*.p.<host>`）、决策卡与会话小组件，每项权限均须人工登录逐条批准（[API v1 规范](docs/plugin-api-v1.md)、[Hello Board 零依赖示例](examples/plugins/hello-board/)）。
+- **[Web Plugins v1 与 AI 造插件 Skill](docs/plugins.md)**：让运行在你电脑上的程序（`very-happy plugin add ./vh-plugin.json`）向工作台注册侧栏徽标、独立子域沙箱面板（`*.p.<host>`）、手机决策卡与会话小组件，每项权限均须人工登录逐条批准（[API v1 规范](docs/plugin-api-v1.md)）。让编程 Agent 加载 [`skills/very-happy-plugins/SKILL.md`](skills/very-happy-plugins/SKILL.md) 几分钟现写专属插件，或直接运行 [官方精选插件画廊](examples/plugins/README.md) 中的 4 个零依赖插件：[Hello Board](examples/plugins/hello-board/)、[GitHub PR Watch](examples/plugins/github-pr-watch/)、[GPU & Job Monitor](examples/plugins/gpu-job-monitor/) 与 [Deploy Approval Gate](examples/plugins/deploy-approval-gate/)。
 - **[CLI、MCP 与 Webhook](docs/channels.md)**：Claude Code、Codex、Antigravity、Gemini CLI 与 pi 受管会话默认注入内置工作区 MCP 工具（`artifact_publish/get/list`、`copy_to_clipboard`、`open_preview` 以及项目/会话工具）；支持配置出站 HTTPS Webhook、外部 `todoProvider` 待办脚本，以及跨机器 CLI 代理编排（`very-happy spawn`、`send --resume`、`sessions list/read --machine`）。
 
 ## 面向研发团队与模型实验室（自托管能力）
