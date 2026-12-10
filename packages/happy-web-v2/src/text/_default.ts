@@ -3802,6 +3802,10 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec10: {
+                title: 'Keep Pi RPC turns active until settled',
+                summary: 'CLI 0.2.251 waits for Pi `agent_settled` plus a `get_state` check before marking a turn idle, prevents 60-second quiet timeouts from prematurely completing long tools or extension continuations, and holds queued prompts until Pi is idle (requires Pi >= 0.80.4 for native RPC).',
+            },
             dec09: {
                 title: 'Report per-turn durationMs on ACP and Pi sessions',
                 summary: 'CLI 0.2.250 records monotonic elapsed milliseconds on prompt turns for Pi and other ACP sessions and reports `durationMs` on completed, failed, and cancelled `turn-end` events, while omitting it on synthetic out-of-turn output.',
