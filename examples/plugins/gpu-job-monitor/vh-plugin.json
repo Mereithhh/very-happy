@@ -1,0 +1,16 @@
+{
+  "schema": "vh-plugin/v1",
+  "id": "gpu-job-monitor",
+  "name": "GPU & Job Monitor",
+  "version": "0.1.0",
+  "description": "Live GPU utilization, VRAM, temperature, and compute-process telemetry panel with mobile Needs-you alerts on high VRAM, heat, or watched job exit.",
+  "publisher": { "name": "Very Happy" },
+  "icon": "server",
+  "minApi": 1,
+  "permissions": ["sidebar", "panel", "decisions"],
+  "sidebar": { "title": "GPU Monitor", "panel": "main" },
+  "panels": [
+    { "id": "main", "title": "GPU & Jobs", "upstream": "http://127.0.0.1:4312", "entry": "/" }
+  ],
+  "callback": { "url": "http://127.0.0.1:4312/vh/callback" }
+}

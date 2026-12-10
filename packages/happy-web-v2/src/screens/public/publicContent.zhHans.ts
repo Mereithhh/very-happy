@@ -242,7 +242,24 @@ export const PUBLIC_DOCS_ZH_HANS: Record<string, PublicDocTranslation> = {
       { heading: '权限与隔离', blocks: [['sidebar、panel、decisions、session.widget 对应四个扩展点，每次调用都按当前授权检查。', 'sessions.list（标题、目录、agent、状态）和 sessions.read（对话正文）是敏感权限：默认不勾选，要单独确认，只限那台电脑上的会话，每次读取都有审计记录。', '插件拿不到你的账号 token、机器密钥和其他插件的数据，不能往 Very Happy 页面注入脚本、样式或 HTML，也不能通过插件 API 发消息或开会话。', '每个面板都有独立的 origin，放在沙箱 iframe 里，请求只转发到你批准过的 loopback 地址。'], '面板页面由服务端中转，服务端看得到内容。插件进程还拥有运行它的 OS 用户的权限：这里的权限只限制它通过 Very Happy 能做什么，管不到它在电脑上做什么。不信任的插件请用单独的 OS 用户或容器运行。'] },
       { heading: '停用插件', blocks: [['在网页上：设置 → 插件 → 停用、移除，或撤销某一项权限，立即生效；卡片和挂件会隐藏，重新启用后恢复。「静音」会保留插件，只是不推送通知、不计入 App 角标。', '在电脑上：very-happy plugin disable <id> 立即生效，离线也可以。very-happy plugin enable <id> 只能解除这台电脑自己设的停用；你在账号里停用的，要到「设置 → 插件」里启用。', '服务端运营方可以停掉全部或指定的插件，只有运营方能解除。'], null, '如果面板提示这台电脑是用旧方式登录的，按页面上的步骤操作：移除插件、重新登录、启动 daemon，再重新添加并批准插件。'] },
       { heading: '自托管怎么开', blocks: [null, ['VH_PLUGINS_ENABLED=1 对所有账号打开；只给部分账号开，改用 VH_PLUGINS_ENABLED_ACCOUNTS 列出账号 id。默认关闭。', '面板需要 VH_PLUGIN_HOST：为 *.p.example.com 配好泛域名 DNS 和 TLS，并与 Web 放在同一个可注册域名下。不配时，角标、卡片和挂件照常可用。', '要看到并回答决策卡，需要 VH_OWNER_BOARD_ENABLED=true。', 'VH_PLUGINS_DISABLED=1 停掉全部插件；VH_PLUGIN_DENYLIST 停掉列出的插件 id 或清单 hash。'], '打开插件自托管指南 ↗'] },
-      { heading: '写一个插件', blocks: ['从 Hello Board 开始：零依赖的 Node 示例，四个扩展点都用到了，并带参考的签名校验。回调和转发来的请求都要校验 X-VH-Signature，因为本机任何程序都能访问你的端口。', null, '打开 Hello Board 示例 ↗', '阅读插件指南 ↗', '阅读插件 API v1 契约 ↗'] },
+      { heading: '写一个插件', blocks: [
+        '可以从四个零依赖官方 Node 示例起步，也可以让你的编程 Agent 加载官方 very-happy-plugins Skill，几分钟内生成合规的本地插件。回调和转发来的请求都必须校验 X-VH-Signature，因为本机任何程序都能访问你的端口。',
+        null,
+        '浏览官方精选插件画廊 ↗',
+        '使用 AI 造插件 Skill ↗',
+        '阅读插件指南 ↗',
+        '阅读插件 API v1 契约 ↗',
+      ] },
+      { heading: '官方精选插件', blocks: [
+        '因为插件进程以本机 OS 用户权限运行，Very Happy 采用透明、源码优先的精选目录，而不是闭源托管二进制商店。所有官方样板均可直接在 GitHub 审计或复用：',
+        [
+          'Hello Board（端口 4310）：覆盖四个扩展点与 HMAC 验签测试向量的极简计数器参考实现。',
+          'GitHub PR Watch（端口 4311）：通过 gh 监控仓库开放 PR 与 CI 检查，在会话页头挂出状态芯片，CI 失败时推送决策卡。',
+          'GPU & Job Monitor（端口 4312）：实时采集 nvidia-smi 或宿主机 CPU/内存指标，带 SVG 曲线图以及显存、温度与任务进程退出告警。',
+          'Deploy Approval Gate（端口 4313）：面向发布脚本与 CI 流水线的真人审批闸门，提交后阻塞等待你在手机或网页点批准/拒绝。',
+        ],
+        '想让编程 Agent 替你现写专属看板或审批流？把它指向 skills/very-happy-plugins/SKILL.md——内置清单规范、HMAC 验签模板与协议限制。',
+      ] },
     ],
   },
   security: {
