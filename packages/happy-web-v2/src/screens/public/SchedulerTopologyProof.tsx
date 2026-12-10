@@ -30,7 +30,7 @@ const ENVIRONMENTS = [
 const AGENTS = [
   { id: 'claude' as const, label: 'Claude Code', detail: 'SDK + real TTY', Icon: Bot },
   { id: 'codex' as const, label: 'Codex', detail: 'native runner', Icon: Command },
-  { id: 'gemini' as const, label: 'Gemini', detail: 'ACP beta', Icon: Braces },
+  { id: 'gemini' as const, label: 'Gemini', detail: 'ACP + agy / pi', Icon: Braces },
   { id: 'terminal' as const, label: 'Any text TUI', detail: 'tmux terminal', Icon: TerminalSquare },
 ];
 

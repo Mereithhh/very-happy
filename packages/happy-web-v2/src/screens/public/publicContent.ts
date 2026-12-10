@@ -31,6 +31,9 @@ export type DocBlock =
   | { type: 'image'; src: string; alt: string; caption: string }
   | { type: 'note'; text: string };
 
+export type DocGroup = 'start' | 'work' | 'extend' | 'operate' | 'understand';
+export const DOC_GROUP_ORDER: readonly DocGroup[] = ['start', 'work', 'extend', 'operate', 'understand'];
+
 export type DocSection = { heading: string; blocks: DocBlock[] };
 export type PublicDoc = {
   slug: string;
@@ -46,9 +49,9 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
   "summary": "One goal, parallel coding agents, and results you can review.",
   "sections": [
     { heading: 'One goal. A team of coding agents.', blocks: [
-      { type: 'p', text: 'Give a goal to a lead, let it delegate independent work to Claude Code, Codex, or pi teammates, and follow the results in one workspace. Members can organize child tasks within their own assignments. Open any member conversation when you want the detail.' },
+      { type: 'p', text: 'Give a goal to a lead, let it delegate up to 32 parallel tasks to Claude Code, Codex, Antigravity (agy), or pi teammates in isolated Git worktrees, and follow the results in one workspace. Open "Just me & the lead" for a clean summary, or step into any member conversation when you want the detail.' },
       { type: 'image', src: agentTeamsDiagram, alt: 'Very Happy Teams: a goal reaches the lead, teammates work in parallel, and submitted results return for review', caption: 'SET A GOAL · DELEGATE · WORK IN PARALLEL · REVIEW RESULTS' },
-      { type: 'list', items: ['Set the goal and choose a computer and Git project. The app prepares the lead with official collaboration instructions.', 'The lead can delegate independent assignments; the team view keeps tasks, member conversations, and results together.', 'Inspect the submitted work, accept it or return it for changes. Cleanup preserves unmerged code.'] },
+      { type: 'list', items: ['Set the goal and choose a computer and Git project. The app prepares the lead with official collaboration instructions.', 'The lead can delegate independent assignments; the team view keeps tasks, member conversations, and results together—and if a host computer goes offline, you can move the team to another online machine.', 'Inspect the submitted work, accept it or return it for changes. Cleanup preserves unmerged code.'] },
     ] },
     {
       "heading": "Availability",
@@ -60,7 +63,7 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
         {
           "type": "list",
           "items": [
-            "Use managed Claude Code, Codex, or pi sessions with each agent’s normal credentials. Teams does not include provider access.",
+            "Use managed Claude Code, Codex, Antigravity (agy), or pi sessions with each agent’s normal credentials. Teams does not include provider access.",
             "Choose the default agent, model, and concurrent work limit for new assignments. Existing members retain their current configuration.",
             "A teammate can delegate within its assignment. Automatic cross-machine routing and a guarantee of long-term unattended completion are not provided."
           ]
@@ -265,10 +268,10 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
     ],
   },
   {
-    slug: 'sessions', label: 'Claude conversations', summary: 'Start, import, steer, and recover structured Claude sessions from any device.',
+    slug: 'sessions', label: 'Agent conversations', summary: 'Start, import, steer, fork, and recover structured conversations across Claude Code, Codex, Antigravity, Gemini, pi, and DeepSeek Harness.',
     sections: [
       { heading: 'Start or import a conversation', blocks: [
-        { type: 'p', text: 'New chat spawns a structured Claude session on a connected machine through the bundled Agent SDK: pick the machine, the working directory, and the agent; the quick + path reuses the last machine and directory, and New chat (choose options) opens the full dialog. Sessions are ordinary Claude Code conversations on that machine, so their transcripts live under ~/.claude/projects exactly like a terminal session would.' },
+        { type: 'p', text: 'New session spawns a structured conversation on a connected machine: pick the machine, working directory (or an isolated Git worktree), and agent — Claude Code (bundled Agent SDK), Codex (native app-server), Antigravity (agy native ACP), Gemini CLI (--acp), pi (managed RPC/ACP runner), DeepSeek Harness (dsh), or OpenClaw. If Claude Code, Codex, Gemini CLI, or pi is missing on that machine, you can install or update it in one click from the Web dialog or machine page (user-level npm, never sudo). Claude sessions remain ordinary Claude Code transcripts under ~/.claude/projects.' },
         { type: 'p', text: 'Conversations that were not started here can be imported. Choose Import a Claude Code conversation from the + menu, the command palette, or the machine page: the daemon lists the transcripts stored on the machine by the claude CLI, the Claude Code desktop app, claude.ai remote sessions, or SDK runs, newest first, hiding the ones Very Happy already tracks. Clicking one copies the transcript and opens a new chat that continues from its full history in the same directory.' },
         { type: 'list', items: ['Import is a copy, not a move: the original file stays untouched for the tool that wrote it, and the two conversations diverge from that point.', 'The list shows the title Claude Code recorded (or the first prompt), the directory, the git branch, where the conversation came from, its size, and how long ago it was last active. Search narrows the listed rows; only the most recent transcripts are scanned.', 'Importing needs the current Very Happy CLI on that machine. An older daemon shows an upgrade hint instead of a list.'] },
         { type: 'note', text: 'Claude Code stores transcripts per working directory. If that directory is gone — a checkout that moved, a temporary workspace — the import asks before recreating it, and the agent still will not find the files that used to be there.' },
@@ -300,7 +303,7 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
         { type: 'p', text: 'Fork from here, in the actions under one of your messages, starts a new session with everything before that message and puts the message itself in the new message box, so you can change it and send it again.' },
         { type: 'p', text: 'You can fork while the agent is still working. Fork session then takes the turns that have finished: the turn in progress stays out of the new session, its message is put in the new message box, and a notice says so. Fork from here works as usual. The original session keeps running and is not interrupted.' },
         { type: 'p', text: 'A forked session shows “Forked from” and the original session’s title under its header; the title opens the original.' },
-        { type: 'note', text: 'Claude and Codex sessions can be forked; other agents show no fork action. Forking runs on the machine that owns the session, so it must be online. Forking a session while it works needs the current very-happy CLI on that machine. Fork from here does not work on messages with attachments yet. With Codex 0.154 or newer on the machine, Fork from here needs the current very-happy CLI; when a machine’s CLI is too old the app says so instead of failing silently.' },
+        { type: 'note', text: 'Claude, Codex, and Antigravity (agy) sessions can be forked; other agents show no fork action. Forking runs on the machine that owns the session, so it must be online. Forking a session while it works needs the current very-happy CLI on that machine. Fork from here does not work on messages with attachments yet. With Codex 0.154 or newer on the machine, Fork from here needs the current very-happy CLI; when a machine’s CLI is too old the app says so instead of failing silently.' },
       ] },
       { heading: 'Mention files with @', blocks: [
         { type: 'p', text: 'Type @ in the message box to search the session’s files — the same list as the Command/Ctrl P file finder, with the same ranking and recent files. Enter or Tab inserts @path, and Claude reads the mentioned file automatically.' },
@@ -434,6 +437,16 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
         { type: 'p', text: 'Back up persistent volumes, pin versions, health-check the server, and rehearse rollback before upgrades. Configure only the login providers you operate; never disable password login until a real email-code or Google login has passed.' },
         { type: 'p', text: 'Plugins are off by default. VH_PLUGINS_ENABLED, VH_PLUGIN_HOST and VH_OWNER_BOARD_ENABLED turn them on.' },
         { type: 'link', href: '/docs/plugins', label: 'Turn on Plugins' },
+      ] },
+      { heading: 'Teams & AI labs', blocks: [
+        { type: 'p', text: 'Self-hosted deployments include built-in governance and model-evaluation hooks configured through environment variables and hot-reloaded VH_INSTANCE_CONFIG_FILE.' },
+        { type: 'list', items: [
+          'OIDC single sign-on: configure OIDC_* (PKCE, JWKS verification, and email-domain allowlists) alongside or instead of email codes.',
+          'Global model channels: distribute read-only gateway channels to member daemons via globalModelChannels so gateway API keys stay on the host and never reach the browser.',
+          'Request-tagged feedback flywheel: stamp model requests routed through your internal gateway with unforgeable session and request ID headers, collect per-turn thumbs up/down ratings, forward via webhooks, and export JSONL/CSV for admins.',
+          'Audit sink & guarded handover: stream stored messages, login attempts, archive/delete operations, and operator sharing events asynchronously to your own collector; Can operate terminal handover enforces expiration, server-side permission ceilings, and audit logs.',
+        ] },
+        { type: 'link', href: `${GITHUB_URL}/blob/main/specs/2026-11-model-feedback.md`, label: 'Read the request tagging and global channels spec ↗' },
       ] },
     ],
   },
@@ -714,12 +727,110 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
       ] },
     ],
   },
+  {
+    slug: 'main-agent', label: 'Main agent & briefing', summary: 'Hand off work to one workspace-wide meta-agent and review only what needs your decision.',
+    sections: [
+      { heading: 'One coordinator across your workspace', blocks: [
+        { type: 'p', text: 'The Main agent (/main-agent) is a dedicated high-context conversation configured on one of your machines under Settings → Main agent. Instead of patrolling dozens of open sessions by hand, hand tasks or active threads to the Main agent and let it inspect progress, delegate to Teams, or track follow-ups.' },
+        { type: 'list', items: ['Use "Hand to Main agent" from six places: Briefing board cards, failed automation runs, Issue details, Team page headers, notification landing bars, and file previews (plus multi-select batch summarize/wrap-up).', 'The Main agent can list, read, spawn, message, restart, wrap up, or archive sessions, inspect Web terminals, manage Projects and project notes, coordinate Teams, and create or update built-in Issues and Todos.', 'Hold-to-talk voice input lives directly inside the Main agent composer (/assistant redirects to /main-agent).'] },
+      ] },
+      { heading: 'The Briefing board and Waiting on you', blocks: [
+        { type: 'p', text: 'The Briefing board collects decision cards from your Main agent, Automations, Teams, and approved Web Plugins into one inbox so background work stays quiet until human judgment is required.' },
+        { type: 'list', items: ['Select the waiting badge in the sidebar (or Waiting in the Main agent header on narrow screens) to jump straight to items awaiting your reply or approval.', 'Pick an option, reply inline, jump to the source session, or mark a card handled.', 'Routine background wake-ups that only read status without acting fold into a single quiet line instead of flooding your transcript.'] },
+        { type: 'note', text: 'The Main agent holds elevated workspace tools across your account. Review its target machine and permission mode in Settings → Main agent before enabling autonomous dispatch.' },
+      ] },
+    ],
+  },
+  {
+    slug: 'artifacts', label: 'Artifacts', summary: 'Preview, version, and share sandboxed HTML pages, diagrams, SVGs, and reports published by your agents.',
+    sections: [
+      { heading: 'Publish from any agent or script', blocks: [
+        { type: 'p', text: 'An artifact is a durable, encrypted deliverable stored in your account — an interactive HTML dashboard, architecture diagram, Markdown report, SVG, or image — readable on any device even when the machine that generated it is offline.' },
+        { type: 'code', code: 'very-happy artifact publish report.html --title "Release benchmark"\nvery-happy artifact publish report.html --id <artifactId>   # add a new version\nvery-happy artifact list --all' },
+        { type: 'list', items: ['Managed sessions (Claude Code, Codex, Antigravity, Gemini, pi) receive artifact_publish, artifact_get, and artifact_list MCP tools automatically.', 'Terminal agents, DeepSeek Harness, and scripts use very-happy artifact publish; the Web renders the resulting chat card identically.', 'Each artifact keeps up to 20 versions (up to 6 MB per version) so you can compare iterations in the right-hand session panel or the full-screen /artifacts library.'] },
+      ] },
+      { heading: 'Sandboxed rendering and public links', blocks: [
+        { type: 'p', text: 'Every artifact is private to your account by default. Agents cannot create public links on their own; only you can share an artifact from the Web UI.' },
+        { type: 'list', items: ['HTML artifacts execute inside /artifact-frame.html, an isolated sandboxed frame with an opaque origin and strict CSP — scripts cannot read your Very Happy credentials, storage, or other sessions.', 'Public share links (/a/<linkId>#<secret>) can pin one version or follow the latest version, expire after 1, 7, or 30 days (or never), and keep the secret fragment out of server logs.', 'Revoke any link from the Share dialog or Settings → Shared; open viewer tabs clear themselves within 10 seconds.'] },
+        { type: 'link', href: `${GITHUB_URL}/blob/main/docs/artifacts.md`, label: 'Open the full Artifacts reference ↗' },
+      ] },
+    ],
+  },
+  {
+    slug: 'sharing', label: 'Live sharing & handover', summary: 'Share a read-only link, co-chat under real names, or grant a time-limited, audited terminal handover.',
+    sections: [
+      { heading: 'Four ways to share work', blocks: [
+        { type: 'p', text: 'Very Happy separates lightweight external viewing from authenticated team collaboration on the same server, all managed under Settings → Shared.' },
+        { type: 'list', items: ['Read-only web link (/s/<linkId>#<secret>): snapshot ("Up to now") or live transcript for anyone with the link, no account needed. Thinking traces, attachments, terminals, and common secret patterns are stripped server-side before delivery.', 'People · View only or Can send: invite another account on your server to watch live or send messages into the conversation under their own recorded name.', 'People · Can operate: a time-limited (1, 7, or 30 days), double-confirmed handover that lets a trusted teammate use the session’s terminal, folder files, /btw, and approvals on your machine — with a live red "is operating" indicator, activity log, and instant End their operation button.', 'Shared terminals and whole projects: share a single Web terminal (view-only or operate) or an entire Project (its sessions, teams, terminals, instructions, and log, including future additions).'] },
+        { type: 'note', text: 'Can operate grants shell access as your OS user on that machine: the operator can read files you can read and start processes that outlive revocation. Grant it only to people you would hand your unlocked keyboard to, and review transcripts before creating public links.' },
+        { type: 'link', href: `${GITHUB_URL}/blob/main/docs/session-sharing.md`, label: 'Open the full Session & Project Sharing guide ↗' },
+      ] },
+    ],
+  },
 ];
 
-const DOC_PRIORITY: Record<string, number> = { architecture: 0, quickstart: 1, 'agent-teams': 2 };
+const DOC_GROUP_BY_SLUG: Record<string, DocGroup> = {
+  quickstart: 'start',
+  'projects-teams-sessions': 'start',
+  sessions: 'work',
+  projects: 'work',
+  'agent-teams': 'work',
+  'main-agent': 'work',
+  artifacts: 'work',
+  sharing: 'work',
+  terminals: 'work',
+  keyboard: 'work',
+  automations: 'extend',
+  plugins: 'extend',
+  integrations: 'extend',
+  cli: 'extend',
+  cloud: 'operate',
+  'self-hosting': 'operate',
+  configuration: 'operate',
+  'accounts-and-quotas': 'operate',
+  upgrades: 'operate',
+  troubleshooting: 'operate',
+  architecture: 'understand',
+  security: 'understand',
+  contributing: 'understand',
+};
+
+const DOC_ORDER: readonly string[] = [
+  'quickstart',
+  'projects-teams-sessions',
+  'sessions',
+  'projects',
+  'agent-teams',
+  'main-agent',
+  'artifacts',
+  'sharing',
+  'terminals',
+  'keyboard',
+  'automations',
+  'plugins',
+  'integrations',
+  'cli',
+  'cloud',
+  'self-hosting',
+  'configuration',
+  'accounts-and-quotas',
+  'upgrades',
+  'troubleshooting',
+  'architecture',
+  'security',
+  'contributing',
+];
+
+const DOC_PRIORITY: Record<string, number> = Object.fromEntries(
+  DOC_ORDER.map((slug, index) => [slug, index]),
+);
+
+export function getDocGroup(slug: string): DocGroup {
+  return DOC_GROUP_BY_SLUG[slug] ?? 'work';
+}
 
 export const PUBLIC_DOCS: PublicDoc[] = [...PUBLIC_DOCS_SOURCE].sort(
-  (left, right) => (DOC_PRIORITY[left.slug] ?? 3) - (DOC_PRIORITY[right.slug] ?? 3),
+  (left, right) => (DOC_PRIORITY[left.slug] ?? 999) - (DOC_PRIORITY[right.slug] ?? 999),
 );
 
 export function getPublicDoc(slug: string | undefined): PublicDoc | undefined {

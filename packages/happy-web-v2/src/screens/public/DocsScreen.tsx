@@ -1,19 +1,80 @@
-import { ArrowLeft, ArrowRight, Check, Copy, Menu, TerminalSquare, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, Copy, Menu, Search, TerminalSquare, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, useLocation, useParams } from 'react-router-dom';
 import { PublicFooter, PublicHeader } from './PublicShell';
 import { KeyboardWorkflowProof } from './KeyboardWorkflowProof';
 import { MobileContinuityProof } from './MobileContinuityProof';
 import { ProductWorkspacePreview } from './ProductWorkspacePreview';
-import { getPublicDocs, type PublicDoc } from './publicContent';
+import { DOC_GROUP_ORDER, getDocGroup, getPublicDocs, type DocGroup, type PublicDoc } from './publicContent';
 import { usePublicI18n } from '@/i18n/publicI18n';
 import { AsciiField } from '@/ui/asciiField/AsciiField';
 import './public.css';
 import { docFragmentId, docSectionIds } from './docSectionIds';
 import { SkillDocumentLink } from '@/ui/SkillDocumentLink';
 
-function DocNav({ docs, label, onNavigate }: { docs: PublicDoc[]; label: string; onNavigate?: () => void }) {
-  return <nav className="docs-nav" aria-label={label}>{docs.map((doc) => <NavLink key={doc.slug} to={`/docs/${doc.slug}`} onClick={onNavigate}>{doc.label}</NavLink>)}</nav>;
+function DocNav({
+  docs,
+  label,
+  groups,
+  filterPlaceholder,
+  filterLabel,
+  filterEmpty,
+  onNavigate,
+}: {
+  docs: PublicDoc[];
+  label: string;
+  groups: Record<DocGroup, string>;
+  filterPlaceholder: string;
+  filterLabel: string;
+  filterEmpty: string;
+  onNavigate?: () => void;
+}) {
+  const [query, setQuery] = useState('');
+  const normalized = query.trim().toLowerCase();
+  const filtered = useMemo(() => {
+    if (!normalized) return docs;
+    return docs.filter((doc) =>
+      doc.label.toLowerCase().includes(normalized)
+      || doc.summary.toLowerCase().includes(normalized)
+      || doc.sections.some((section) => section.heading.toLowerCase().includes(normalized)),
+    );
+  }, [docs, normalized]);
+
+  return (
+    <div className="docs-nav-wrap">
+      <div className="docs-filter">
+        <Search size={14} aria-hidden="true" />
+        <input
+          type="search"
+          className="docs-filter-input"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={filterPlaceholder}
+          aria-label={filterLabel}
+        />
+      </div>
+      <nav className="docs-nav" aria-label={label}>
+        {filtered.length === 0 ? (
+          <p className="docs-filter-empty">{filterEmpty}</p>
+        ) : (
+          DOC_GROUP_ORDER.map((group) => {
+            const groupDocs = filtered.filter((doc) => getDocGroup(doc.slug) === group);
+            if (groupDocs.length === 0) return null;
+            return (
+              <div key={group} className="docs-nav-group">
+                <div className="docs-nav-heading mono">{groups[group]}</div>
+                {groupDocs.map((doc) => (
+                  <NavLink key={doc.slug} to={`/docs/${doc.slug}`} onClick={onNavigate}>
+                    {doc.label}
+                  </NavLink>
+                ))}
+              </div>
+            );
+          })
+        )}
+      </nav>
+    </div>
+  );
 }
 
 export function DocsScreen() {
@@ -48,15 +109,27 @@ export function DocsScreen() {
     return <div className="pub-page"><PublicHeader /><main id="main-content" className="docs-missing"><div className="eyebrow">{copy.docs.missingEyebrow}</div><h1>{copy.docs.missingTitle}</h1><p>{copy.docs.missingBody}</p><Link className="pub-button" to="/docs"><ArrowLeft size={15} /> {copy.docs.home}</Link></main><PublicFooter /></div>;
   }
 
-  if (!slug) return <Navigate replace to="/docs/architecture" />;
+  if (!slug) return <Navigate replace to="/docs/quickstart" />;
 
   return (
     <div className="pub-page docs-page">
       <div className="docs-ascii-band"><AsciiField preset="band" /></div>
       <PublicHeader />
-      <div className="docs-mobile-bar"><strong>{copy.docs.mobileTitle}</strong><button ref={menuButtonRef} type="button" aria-expanded={menuOpen} aria-controls="docs-navigation" onClick={() => setMenuOpen((v) => !v)}>{menuOpen ? <X /> : <Menu />}<span className="sr-only">{copy.docs.toggle}</span></button></div>
+      <div className="docs-mobile-bar"><strong>{doc ? doc.label : copy.docs.mobileTitle}</strong><button ref={menuButtonRef} type="button" aria-expanded={menuOpen} aria-controls="docs-navigation" onClick={() => setMenuOpen((v) => !v)}>{menuOpen ? <X /> : <Menu />}<span className="sr-only">{copy.docs.toggle}</span></button></div>
       <main id="main-content" className="docs-layout">
-        <aside id="docs-navigation" className={menuOpen ? 'is-open' : ''}><div className="eyebrow">{copy.docs.eyebrow}</div><DocNav docs={docs} label={copy.docs.chaptersLabel} onNavigate={() => setMenuOpen(false)} /><div className="docs-aside-note">{copy.docs.aside} <Link to="/docs/security">{copy.docs.asideLink}</Link></div></aside>
+        <aside id="docs-navigation" className={menuOpen ? 'is-open' : ''}>
+          <div className="eyebrow">{copy.docs.eyebrow}</div>
+          <DocNav
+            docs={docs}
+            label={copy.docs.chaptersLabel}
+            groups={copy.docs.groups}
+            filterPlaceholder={copy.docs.filterPlaceholder}
+            filterLabel={copy.docs.filterLabel}
+            filterEmpty={copy.docs.filterEmpty}
+            onNavigate={() => setMenuOpen(false)}
+          />
+          <div className="docs-aside-note">{copy.docs.aside} <Link to="/docs/security">{copy.docs.asideLink}</Link></div>
+        </aside>
         {doc ? <><DocArticle doc={doc} docs={docs} fieldGuideLabel={copy.docs.fieldGuide} adjacentLabel={copy.docs.adjacent} endLabel={copy.docs.end} copyCodeLabel={copy.docs.copyCode} copiedLabel={copy.docs.copied} /><nav className="docs-toc" aria-label={copy.docs.onThisPage}><span>{copy.docs.onThisPage}</span>{doc.sections.map((section, index) => <a key={index} href={`#${docSectionIds(doc.sections)[index]}`}>{section.heading}</a>)}</nav></> : null}
       </main>
       <PublicFooter />

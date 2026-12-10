@@ -20,7 +20,7 @@ describe('public i18n', () => {
     ];
     const componentSources = [
       'WhyVeryHappy.tsx', 'MobileContinuityProof.tsx', 'CoreFeatureProofs.tsx',
-      'KeyboardWorkflowProof.tsx', 'RuntimeArchitectureProof.tsx',
+      'KeyboardWorkflowProof.tsx', 'RuntimeArchitectureProof.tsx', 'CapabilityAtlas.tsx',
     ].map((file) => readFileSync(new URL(`../screens/public/${file}`, import.meta.url), 'utf8'));
 
     expect(translatedHeadlines.every((headline) => !/[。！？]$/.test(headline))).toBe(true);
