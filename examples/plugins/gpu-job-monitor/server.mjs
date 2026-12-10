@@ -5,10 +5,10 @@
 // Run: node server.mjs   (Node 20+). See README.md.
 
 import { execFile } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { cpus, freemem, homedir, hostname, loadavg, totalmem } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { decodeSecret, verifyEvent, verifyRequest } from './verify.mjs';
@@ -326,6 +326,7 @@ export function createApp(options = {}) {
         tick: 0,
     };
     const seenEvents = new Map();
+    const inFlightEvents = new Map();
     const pruneSeen = (now) => { for (const [k, t] of seenEvents) if (now - t > DEDUPE_TTL_MS) seenEvents.delete(k); };
     const hasSeen = (id) => { const now = Date.now(); pruneSeen(now); return seenEvents.has(id); };
     const markSeen = (id) => { const now = Date.now(); pruneSeen(now); seenEvents.set(id, now); };
@@ -523,9 +524,18 @@ export function createApp(options = {}) {
                 let event;
                 try { event = JSON.parse(raw.toString('utf8')); } catch { return send(res, 400, { error: 'invalid_json' }); }
                 if (!isPlainObject(event)) return send(res, 400, { error: 'invalid_json' });
-                if (event.id && !hasSeen(event.id)) {
-                    await handleEvent(event);
-                    markSeen(event.id);
+                const eventId = String(req.headers['x-vh-event-id'] || event.id || '');
+                if (eventId && !hasSeen(eventId)) {
+                    let pending = inFlightEvents.get(eventId);
+                    if (!pending) {
+                        pending = (async () => {
+                            await handleEvent(event);
+                            markSeen(eventId);
+                        })();
+                        inFlightEvents.set(eventId, pending);
+                        pending.finally(() => { inFlightEvents.delete(eventId); }).catch(() => {});
+                    }
+                    await pending;
                 }
                 return send(res, 200, { ok: true });
             }
@@ -560,7 +570,12 @@ export function createApp(options = {}) {
     return { server, sample, publicState, handleEvent };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+function isDirectEntry(argv1) {
+    if (!argv1) return false;
+    try { return import.meta.url === pathToFileURL(realpathSync(argv1)).href; } catch { return import.meta.url === pathToFileURL(resolve(argv1)).href; }
+}
+
+if (isDirectEntry(process.argv[1])) {
     const rawPort = Number(process.env.GPU_MONITOR_PORT ?? 4312);
     const port = Number.isInteger(rawPort) && rawPort >= 1024 && rawPort <= 65535 ? rawPort : 4312;
     const rawInterval = Number(process.env.GPU_MONITOR_INTERVAL_MS ?? 15_000);

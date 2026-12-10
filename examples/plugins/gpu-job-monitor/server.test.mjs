@@ -111,6 +111,19 @@ test('gpu-job-monitor pushes VRAM/PID alerts after approval, clears attention on
             body: nullBuf,
         })).status, 400);
 
+        // Header-based dedupe blocks concurrent duplicate callbacks even without body.id
+        const beforeDeletes = daemon.calls.filter((c) => c.method === 'DELETE').length;
+        const bodyNoId = JSON.stringify({ type: 'decision.responded', data: { key: 'gpu-vram:0', action: 'choose', choice: 'ack' } });
+        const sigNoId = signEvent(KEY, ts, 'evt_gpu_hdr_1', bodyNoId);
+        const hdrOnly = { 'content-type': 'application/json', 'x-vh-timestamp': String(ts), 'x-vh-event-id': 'evt_gpu_hdr_1', 'x-vh-signature': sigNoId };
+        const [rA, rB] = await Promise.all([
+            fetch(`${base}/vh/callback`, { method: 'POST', headers: hdrOnly, body: bodyNoId }),
+            fetch(`${base}/vh/callback`, { method: 'POST', headers: hdrOnly, body: bodyNoId }),
+        ]);
+        assert.equal(rA.status, 200);
+        assert.equal(rB.status, 200);
+        assert.equal(daemon.calls.filter((c) => c.method === 'DELETE').length, beforeDeletes + 1);
+
         const htmlRes = await fetch(`${base}/`);
         assert.equal(htmlRes.status, 200);
         assert.match(htmlRes.headers.get('content-security-policy') ?? '', /default-src 'self'/);

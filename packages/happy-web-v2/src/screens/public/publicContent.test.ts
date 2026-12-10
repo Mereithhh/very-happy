@@ -206,8 +206,8 @@ describe('public documentation registry', () => {
     const html = readFileSync(new URL('../../../index.html', import.meta.url), 'utf8');
     expect(landingCopy).toContain('Claude Code');
     expect(landingCopy).toContain('Codex');
-    expect(landingCopy).toContain('Gemini available from Web through a compatible ACP stdio endpoint');
-    expect(landingCopy).toContain('OpenCode through the CLI ACP beta');
+    expect(landingCopy).toContain('First-class support for Claude Code, Codex, Antigravity (agy), Gemini CLI, and pi');
+    expect(landingCopy).toContain('OpenCode and custom commands through the CLI ACP beta');
     expect(landingCopy).not.toContain('ACP extensible');
     expect(landingCopy).toContain('REAL PRODUCT // SANITIZED DATA');
     expect(landingCopy).toContain('FIRST CONNECTION // THREE MOVES');
@@ -359,7 +359,7 @@ describe('public documentation registry', () => {
     expect(acpConfig).toContain("opencode: { command: 'opencode'");
     expect(openClawBackend).toContain('Unlike ACP-based backends, OpenClaw uses its own protocol');
     expect(landingCopy).toContain('compatible ACP stdio endpoint');
-    expect(landingCopy).toContain('BETA · IMPLEMENTED');
+    expect(landingCopy).toContain('CLI ACP beta');
     expect(protocolDoc).toContain('**not** the Agent Client');
     expect(protocolDoc).toContain('share the acronym “ACP.”');
   });

@@ -14,24 +14,24 @@
 @media (hover: hover) and (pointer: fine) { .pub-theme-toggle:hover { border-color: var(--line); background: var(--bg-2); color: var(--text); } }
 .pub-header .pub-nav-cta { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line-2); border-radius: var(--r-sm); color: var(--text); background: var(--bg-2); box-shadow: inset 0 1px color-mix(in srgb, var(--text) 8%, transparent); }
 .eyebrow { color: var(--text-faint); font: 500 var(--fs-11) var(--font-mono); letter-spacing: .11em; }
-.pub-hero { position: relative; width: min(1360px, calc(100% - 2 * var(--sp-8))); min-height: 520px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, .82fr) minmax(600px, 1.18fr); align-items: center; gap: clamp(var(--sp-6), 3.5vw, 52px); padding: clamp(44px, 5vh, 64px) 0 72px; perspective: 1600px; }
+.pub-hero { position: relative; width: min(1360px, calc(100% - 2 * var(--sp-8))); min-height: 520px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, .82fr) minmax(600px, 1.18fr); align-items: center; gap: clamp(var(--sp-6), 3.5vw, 52px); padding: clamp(20px, 2.6vh, 36px) 0 48px; perspective: 1600px; }
 .pub-hero::before { position: absolute; width: min(620px, 48vw); aspect-ratio: 1; top: -22%; right: -9%; z-index: -1; border: 1px solid color-mix(in srgb, var(--line) 58%, transparent); border-radius: var(--r-pill); box-shadow: 0 0 0 96px color-mix(in srgb, var(--line) 12%, transparent), 0 0 0 192px color-mix(in srgb, var(--line) 7%, transparent); opacity: .72; animation: pub-orbit-breathe 14s ease-in-out infinite; content: ''; }
 .pub-hero::after { position: absolute; inset: -18% -12% -8% 22%; z-index: -2; pointer-events: none; background: repeating-radial-gradient(ellipse at 72% 42%, transparent 0 7%, color-mix(in srgb, var(--line-2) 24%, transparent) 7.15%, transparent 7.4% 13%), conic-gradient(from 210deg at 72% 42%, transparent 0 34%, color-mix(in srgb, var(--bd-glow) 78%, transparent) 41%, transparent 48% 72%, color-mix(in srgb, var(--text-faint) 8%, transparent) 79%, transparent 88%); filter: blur(.2px); mask-image: radial-gradient(ellipse at 72% 42%, var(--text) 0, transparent 68%); opacity: .8; transform-origin: 72% 42%; animation: pub-hero-tunnel 22s linear infinite; content: ''; }
 .pub-hero-copy { position: relative; z-index: 2; }
-.pub-hero-copy h1 { max-width: 760px; margin: var(--sp-5) 0 var(--sp-6); font-size: clamp(56px, 7.3vw, 96px); line-height: .88; letter-spacing: -.06em; text-wrap: balance; }
-.pub-hero-copy h1.pub-fleet-title { font-size: clamp(48px, 6.1vw, 82px); }
+.pub-hero-copy h1 { max-width: 760px; margin: var(--sp-4) 0 var(--sp-5); font-size: clamp(52px, 6.8vw, 90px); line-height: .88; letter-spacing: -.06em; text-wrap: balance; }
+.pub-hero-copy h1.pub-fleet-title { font-size: clamp(44px, 5.4vw, 76px); }
 .pub-hero-copy h1.pub-fleet-title.is-zh { line-height: .98; }
 .pub-hero-copy h1 span { background: linear-gradient(104deg, var(--text-faint) 0 18%, var(--text-dim) 34%, var(--text) 46%, var(--text-dim) 58%, var(--text-faint) 76% 100%); background-size: 260% 100%; background-clip: text; color: transparent; animation: pub-title-sheen 5.6s cubic-bezier(.45, 0, .2, 1) infinite; }
 .pub-hero-copy > p { max-width: 680px; margin: 0; color: var(--text-dim); font-size: clamp(var(--fs-16), 1.8vw, var(--fs-20)); line-height: 1.6; }
-.pub-hero-thesis { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-5); font-size: var(--fs-11); letter-spacing: .07em; }
+.pub-hero-thesis { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-4); font-size: var(--fs-11); letter-spacing: .07em; }
 .pub-hero-thesis span { color: var(--text-faint); }
 .pub-hero-thesis strong { color: var(--text-dim); font-weight: 500; }
-.pub-actions { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-6); }
+.pub-actions { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-5); }
 .pub-button { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border: 1px solid var(--line-2); border-radius: var(--r-sm); color: var(--text); background: var(--bg-1); font-size: var(--fs-13); font-weight: 500; transition: background var(--motion-fast), border-color var(--motion-fast), transform var(--motion-fast); }
 @media (hover: hover) and (pointer: fine) { .pub-button:hover { background: var(--bg-2); border-color: var(--text-faint); transform: translateY(-1px); } }
 .pub-button.is-primary { background: var(--text); border-color: var(--text); color: var(--bg-0); box-shadow: 0 12px 32px -20px color-mix(in srgb, var(--text) 70%, transparent); }
 @media (hover: hover) and (pointer: fine) { .pub-button.is-primary:hover { background: var(--text-dim); } }
-.pub-meta { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-5); color: var(--text-faint); font-size: var(--fs-11); text-transform: uppercase; letter-spacing: .08em; }
+.pub-meta { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-4); color: var(--text-faint); font-size: var(--fs-11); text-transform: uppercase; letter-spacing: .08em; }
 .pub-meta span { padding-right: var(--sp-2); border-right: 1px solid var(--line); }
 .pub-meta span:last-child { border: 0; }
 .pub-hero-stage { --stage-rx: 0deg; --stage-ry: 0deg; position: relative; z-index: 2; min-width: 0; perspective: 1500px; transform-style: preserve-3d; }

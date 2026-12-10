@@ -174,7 +174,10 @@ function DocArticle({ doc, docs, fieldGuideLabel, adjacentLabel, endLabel, copyC
     if (block.type === 'p') return <p key={blockIndex}>{block.text}</p>;
     if (block.type === 'code') return <CopyableCode key={blockIndex} code={block.code} copyLabel={copyCodeLabel} copiedLabel={copiedLabel} />;
     if (block.type === 'list') return <ul key={blockIndex}>{block.items.map((item) => <li key={item}>{item}</li>)}</ul>;
-    if (block.type === 'link') return <p key={blockIndex}><SkillDocumentLink href={block.href} target="_blank" rel="noreferrer">{block.label}</SkillDocumentLink></p>;
+    if (block.type === 'link') {
+      const isInternalDoc = block.href.startsWith('/docs/');
+      return <p key={blockIndex}>{isInternalDoc ? <Link to={block.href}>{block.label}</Link> : <SkillDocumentLink href={block.href} target="_blank" rel="noreferrer">{block.label}</SkillDocumentLink>}</p>;
+    }
     if (block.type === 'image') return <figure className="docs-diagram" key={blockIndex}><img src={block.src} alt={block.alt} loading="lazy" /><figcaption className="mono">{block.caption}</figcaption></figure>;
     return <div className="docs-note" key={blockIndex}>{block.text}</div>;
   })}</section>)}<nav className="docs-pager" aria-label={adjacentLabel}>{previous ? <Link to={`/docs/${previous.slug}`}><ArrowLeft size={14} />{previous.label}</Link> : <span />}{next && <Link to={`/docs/${next.slug}`}>{next.label}<ArrowRight size={14} /></Link>}</nav><div className="docs-end-mark"><TerminalSquare size={15} aria-hidden="true" /> {endLabel}</div></article>;

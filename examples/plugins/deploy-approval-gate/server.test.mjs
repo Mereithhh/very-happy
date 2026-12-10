@@ -63,6 +63,30 @@ test('appendAudit works inside /tmp (symlinked parent on macOS) without touching
     }
 });
 
+test('deploy-approval-gate fails closed without mutating state when audit log write fails', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'vh-gate-failclosed-'));
+    const realFile = join(dir, 'real.jsonl');
+    const symAudit = join(dir, 'symlink.jsonl');
+    writeFileSync(realFile, '', { mode: 0o600 });
+    symlinkSync(realFile, symAudit);
+    try {
+        const app = createApp({ callerToken: CALLER_TOKEN, auditLogPath: symAudit });
+        await assert.rejects(() => app.submitRequest({ id: 'fc_1', title: 'Should fail closed' }), /Refusing symlink/);
+        assert.equal(app.listRequests().length, 0);
+
+        // Now start with valid audit log, submit a request, then replace audit log with symlink before deciding
+        const switchAudit = join(dir, 'switch.jsonl');
+        const app2 = createApp({ callerToken: CALLER_TOKEN, auditLogPath: switchAudit });
+        await app2.submitRequest({ id: 'fc_2', title: 'Pending request' });
+        rmSync(switchAudit);
+        symlinkSync(realFile, switchAudit);
+        await assert.rejects(() => app2.decideRequest('fc_2', 'approve', { source: 'panel' }), /Refusing symlink/);
+        assert.equal(app2.listRequests()[0].status, 'pending');
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 test('deploy-approval-gate gates reads & writes, handles malformed URIs/413/null/unknown cards, and writes JSONL audit', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'vh-gate-test-'));
     const auditLog = join(dir, 'audit.jsonl');
@@ -167,6 +191,19 @@ test('deploy-approval-gate gates reads & writes, handles malformed URIs/413/null
             body: staleEv,
         })).status, 200);
         assert.ok(daemon.calls.some((c) => c.method === 'DELETE' && c.url === '/plugin/v1/decisions/gate%3Agone_99'));
+
+        // Header-based dedupe blocks concurrent duplicate callbacks even without body.id
+        const beforeDeletes = daemon.calls.filter((c) => c.method === 'DELETE').length;
+        const bodyNoId = JSON.stringify({ type: 'decision.responded', data: { key: 'gate:gone_100', action: 'choose', choice: 'approve' } });
+        const sigNoId = signEvent(KEY, ts, 'evt_gate_hdr_1', bodyNoId);
+        const hdrOnly = { 'content-type': 'application/json', 'x-vh-timestamp': String(ts), 'x-vh-event-id': 'evt_gate_hdr_1', 'x-vh-signature': sigNoId };
+        const [rA, rB] = await Promise.all([
+            fetch(`${base}/vh/callback`, { method: 'POST', headers: hdrOnly, body: bodyNoId }),
+            fetch(`${base}/vh/callback`, { method: 'POST', headers: hdrOnly, body: bodyNoId }),
+        ]);
+        assert.equal(rA.status, 200);
+        assert.equal(rB.status, 200);
+        assert.equal(daemon.calls.filter((c) => c.method === 'DELETE').length, beforeDeletes + 1);
 
         // Second request expires after TTL
         await fetch(`${base}/api/requests`, {
