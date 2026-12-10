@@ -543,9 +543,15 @@ export function getHardcodedModelModes(flavor: AgentFlavor, _translate: Translat
     if (flavor === 'openclaw') {
         return getOpenClawModelModes();
     }
-    // B-978: dsh and agy models come from their own ACP catalogs; without one
-    // they leave the model to the CLI's default rather than offering Claude ids.
-    if (isPiAgent(flavor) || flavor === 'dsh' || flavor === 'agy') {
+    if (flavor === 'agy') {
+        return [
+            { key: 'default', name: 'default model', description: null },
+            { key: 'gemini-4-neon', name: 'Gemini 4 Neon', description: null },
+        ];
+    }
+    // B-978: dsh models come from its own ACP catalog; without one
+    // leave the model to the CLI's default rather than offering Claude ids.
+    if (isPiAgent(flavor) || flavor === 'dsh') {
         return getPiModelModes();
     }
     return withLatestTableModels('claude', getClaudeModelModes(), table);
@@ -668,7 +674,7 @@ export function getCodexEffortLevels(): EffortLevel[] {
 
 export function getHardcodedEffortLevels(flavor: AgentFlavor): EffortLevel[] {
     if (flavor === 'claude') return getClaudeEffortLevels();
-    if (flavor === 'codex') return getCodexEffortLevels();
+    if (flavor === 'codex' || flavor === 'agy') return getCodexEffortLevels();
     return [];
 }
 
@@ -708,7 +714,7 @@ export function getEffortLevelsForModel(
     if (modelKey !== 'default' && metadata?.currentModelCode && modelKey !== metadata.currentModelCode) return [];
     if (metadata?.thoughtLevels) return mapMetadataOptions(metadata.thoughtLevels);
     if (isPiAgent(flavor)) return mapMetadataOptions(metadata?.operatingModes);
-    if (flavor === 'claude') return getClaudeEffortLevels();
+    if (flavor === 'claude' || flavor === 'agy') return getHardcodedEffortLevels(flavor);
     return [];
 }
 

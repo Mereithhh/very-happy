@@ -97,10 +97,22 @@ export function resolveFirstMessageMeta(input: {
     } else if (key === 'claude') {
         meta.model = wanted === 'default' ? null : wanted
         meta.modelIntent = wanted
+    } else if (key === 'agy' && wanted !== 'default') {
+        const hasCatalog = (input.catalog?.length ?? 0) > 0
+        if (!hasCatalog || input.catalog!.some((entry) => entry.code === wanted)) {
+            meta.model = wanted
+            meta.modelIntent = wanted
+        }
     }
     if (key === 'claude') {
         meta.effort = null
         meta.effortIntent = EFFORT_INTENT_AUTO
+    } else if (key === 'agy') {
+        const defaultEffort = getAgentCodeDefaults(key).effortLevel
+        if (defaultEffort) {
+            meta.effort = defaultEffort
+            meta.effortIntent = defaultEffort
+        }
     }
     return meta
 }

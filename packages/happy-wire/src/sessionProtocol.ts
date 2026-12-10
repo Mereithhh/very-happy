@@ -63,6 +63,13 @@ export const CODEX_LIVE_PERMISSION_CAPABILITY = 'codex-live-permission-v1';
  */
 export const PI_STEER_CAPABILITY = 'pi-steer-v1';
 
+/**
+ * B-1035: the Antigravity CLI (`agy`) wrapper handles `meta.delivery === 'steer'`
+ * during an active turn by prioritising the steered prompt and cancelling the
+ * in-flight ACP turn so the steered prompt starts immediately in the same session.
+ */
+export const AGY_STEER_CAPABILITY = 'agy-steer-v1';
+
 export const sessionRoleSchema = z.enum(['user', 'agent']);
 export type SessionRole = z.infer<typeof sessionRoleSchema>;
 

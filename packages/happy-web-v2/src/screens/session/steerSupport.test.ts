@@ -23,6 +23,12 @@ describe('wrapperSupportsSteer (B-628)', () => {
         expect(wrapperSupportsSteer('acp', ['codex-steer-v1'])).toBe(false);
     });
 
+    it('B-1035 agy: only when its wrapper advertises agy-steer-v1', () => {
+        expect(wrapperSupportsSteer('agy', ['prompt-queue-v1', 'agy-steer-v1'])).toBe(true);
+        expect(wrapperSupportsSteer('agy', ['prompt-queue-v1'])).toBe(false);
+        expect(wrapperSupportsSteer('agy', ['codex-steer-v1', 'claude-steer-v1'])).toBe(false);
+    });
+
     it('other agents never steer', () => {
         expect(wrapperSupportsSteer('gemini', ['codex-steer-v1', 'claude-steer-v1'])).toBe(false);
         expect(wrapperSupportsSteer('acp', ['claude-steer-v1'])).toBe(false);

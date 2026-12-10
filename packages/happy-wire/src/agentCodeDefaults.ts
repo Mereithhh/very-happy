@@ -103,10 +103,10 @@ export const AGENT_CODE_DEFAULTS: Readonly<Record<AgentKey, AgentDefaultConfig>>
     // config options; 'default' = whatever dsh is configured with.
     dsh: { permissionMode: 'default', modelMode: 'default', effortLevel: null },
     // Antigravity CLI (`agy acp --process-per-session`): ACP session config options
-    // expose model + thinking level natively; 'default' leaves model selection to agy
-    // (Google account or custom API account). Permission mode asks by default unless
-    // yolo (`bypassPermissions`) is selected.
-    agy: { permissionMode: 'default', modelMode: 'default', effortLevel: null },
+    // expose model + thinking level natively. Default to `gemini-4-neon` + `high`
+    // thinking (matches personal Google account default and keeps custom API-key
+    // sessions out of `gemini-3.1-pro` + `low` thinking unless overridden).
+    agy: { permissionMode: 'default', modelMode: 'gemini-4-neon', effortLevel: 'high' },
 };
 
 /**

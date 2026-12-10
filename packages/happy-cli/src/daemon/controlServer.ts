@@ -538,7 +538,20 @@ export function startDaemonControlServer({
       }
 
       logger.debug(`[CONTROL SERVER] Spawn session request: dir=${directory}, sessionId=${sessionId || 'new'}, agent=${agent || 'default'}, variant=${variant || 'none'}, forceNew=${forceNew === true}, spawnedBy=${spawnedBy || 'unset'}`);
+      let callerDisconnected = false;
+      const onCallerClose = () => {
+        if (!reply.sent && !reply.raw.writableEnded) callerDisconnected = true;
+      };
+      reply.raw.once('close', onCallerClose);
       const result = await spawnSession({ directory, sessionId, agent, environmentVariables, variant, forceNew, permissionMode, spawnedBy, resumeClaudeSessionId, resumeCodexThreadId, resumeAgySessionId, parentSessionId, ...(agentProfileId !== undefined ? { agentProfileId } : {}), ...(importTitle !== undefined ? { importTitle } : {}) });
+      reply.raw.removeListener('close', onCallerClose);
+      if ((callerDisconnected || reply.raw.destroyed) && result.type === 'success' && result.sessionId && !sessionId) {
+        logger.debug(`[CONTROL SERVER] Caller disconnected before /spawn-session completed; stopping orphaned session ${result.sessionId}`);
+        await Promise.resolve(stopSession(result.sessionId)).catch(() => false);
+        reply.hijack();
+        if (!reply.raw.writableEnded) reply.raw.destroy();
+        return;
+      }
       const resumed = Boolean(resumeClaudeSessionId || resumeCodexThreadId || resumeAgySessionId);
 
       switch (result.type) {

@@ -78,9 +78,12 @@ export function resolveMessageModeMeta(
     // B-848: a session that picked 「跟随最新」 itself follows latest whatever the account default pins.
     const sessionFollowsLatest = isLatestModelMode(session.modelMode);
     const followsLatest = sessionFollowsLatest || isLatestModelMode(agentOverrides.modelMode ?? getCodeAgentDefaults(session.metadata?.flavor).modelMode);
+    const isAgy = normalizeAgentKey(session.metadata?.flavor) === 'agy';
     const resolvedDefault = isClaude || followsLatest
         ? resolveDefaultModelMode(sessionFollowsLatest ? undefined : settings?.agentDefaultOverrides, session.metadata?.flavor, session.metadata ?? {}, { table: latestTable, longContextOptOut: settings?.claudeLongContextOptOut === true })
-        : agentOverrides.modelMode;
+        : agentOverrides.modelMode ?? (isAgy && !session.metadata?.currentModelCode && (!session.metadata?.models?.length || session.metadata.models.some((m) => m.code === getCodeAgentDefaults('agy').modelMode))
+            ? getCodeAgentDefaults('agy').modelMode
+            : undefined);
     const modelMode = session.modelMode && !isLatestModelMode(session.modelMode)
         ? session.modelMode
         : (!isClaude && followsLatest && resolvedDefault === 'default'
@@ -104,7 +107,10 @@ export function resolveMessageModeMeta(
     // B-849b: an explicit 「自动」 pick is stored as `default` = no effort sent.
     // B-975: a recorded Codex level the (changed) model refuses is settled here and said,
     // rather than omitted and settled silently by the wrapper.
-    const effort = session.effortLevel === EFFORT_PICK_AUTO ? null : (session.effortLevel ?? agentOverrides.effortLevel ?? refusedIntent(session.metadata));
+    const agyDefaultEffort = isAgy && !session.metadata?.currentThoughtLevelCode && !session.metadata?.effortIntent
+        ? getCodeAgentDefaults('agy').effortLevel
+        : undefined;
+    const effort = session.effortLevel === EFFORT_PICK_AUTO ? null : (session.effortLevel ?? agentOverrides.effortLevel ?? refusedIntent(session.metadata) ?? agyDefaultEffort);
     if (effort !== undefined) {
         const flavor = session.metadata?.flavor ?? 'claude';
         const modelKey = modelMode ?? session.metadata?.currentModelCode ?? 'default';

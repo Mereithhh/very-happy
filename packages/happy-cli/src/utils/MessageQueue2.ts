@@ -20,6 +20,8 @@ interface QueueItem<T> {
     enqueuedAt?: number;
     /** B-940: another session's message — a prompt of its own, never joined with the owner's text. */
     nonUser?: boolean;
+    /** B-1035: owner steer message — isolated and prioritized ahead of queued non-steer items. */
+    steer?: boolean;
 }
 
 /**
@@ -289,6 +291,42 @@ export class MessageQueue2<T> {
         }
 
         logger.debug(`[MessageQueue2] pushIsolate() completed. Queue size: ${this.queue.length}`);
+    }
+
+    /**
+     * B-1035: push an owner steer message ahead of queued non-steer items (preserving FIFO among
+     * queued steers) so it runs immediately after an active turn is interrupted.
+     */
+    pushSteer(message: string, mode: T, attachments?: PendingAttachment[], sourceId?: string): void {
+        if (this.closed) {
+            throw new Error('Cannot push to closed queue');
+        }
+
+        const item: QueueItem<T> = {
+            message,
+            mode,
+            modeHash: this.modeHasher(mode),
+            isolate: true,
+            steer: true,
+            attachments,
+            sourceId,
+            enqueuedAt: Date.now(),
+        };
+        let at = 0;
+        while (at < this.queue.length && this.queue[at].steer) at += 1;
+        this.queue.splice(at, 0, item);
+
+        if (this.onMessageHandler) {
+            this.onMessageHandler(message, mode);
+        }
+
+        if (this.waiter) {
+            const waiter = this.waiter;
+            this.waiter = null;
+            waiter(true);
+        }
+
+        logger.debug(`[MessageQueue2] pushSteer() completed. Queue size: ${this.queue.length}`);
     }
 
     /**

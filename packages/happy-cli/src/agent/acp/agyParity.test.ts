@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { AGY_NATIVE_PARITY_CAPABILITY } from '@slopus/happy-wire';
+import { AGY_NATIVE_PARITY_CAPABILITY, AGY_STEER_CAPABILITY } from '@slopus/happy-wire';
 import {
+    AGY_DEFAULT_EFFORT,
+    AGY_DEFAULT_MODEL,
     AGY_LIVE_PERMISSION_CAPABILITY,
     agyAcpModeFor,
     agySubagentLabel,
@@ -9,7 +11,11 @@ import {
     agyToolNameFromUpdate,
     agyToolPresentation,
     normalizeAgyPermissionMode,
+    resolveAgyStartupEffort,
+    resolveAgyStartupModel,
+    shouldSteerAgyTurn,
 } from './agyRunner';
+import { MessageQueue2 } from '@/utils/MessageQueue2';
 import { createSessionMetadata } from '@/utils/createSessionMetadata';
 import { deriveAcpToolArgs } from './acpToolArgs';
 import { AcpSessionManager } from './AcpSessionManager';
@@ -192,5 +198,37 @@ describe('B-1030 Antigravity CLI (agy) native parity', () => {
             summary: { text: '【自测】固定标题', updatedAt: 12345 },
         });
         expect(metadata.summary).toEqual({ text: '【自测】固定标题', updatedAt: 12345 });
+    });
+
+    it('defaults agy startup model/effort to gemini-4-neon + high and wires mid-turn steer (B-1035)', async () => {
+        expect(AGY_STEER_CAPABILITY).toBe('agy-steer-v1');
+        expect(resolveAgyStartupModel({ availableModelCodes: ['gemini-3.1-pro', AGY_DEFAULT_MODEL] })).toBe(AGY_DEFAULT_MODEL);
+        expect(resolveAgyStartupModel({ requestedModel: 'gemini-4-carbon', accountDefaultModel: AGY_DEFAULT_MODEL })).toBe('gemini-4-carbon');
+        expect(resolveAgyStartupModel({ accountDefaultModel: 'gemini-4-carbon' })).toBe('gemini-4-carbon');
+        expect(resolveAgyStartupModel({ availableModelCodes: ['custom-only'] })).toBeNull();
+
+        expect(resolveAgyStartupEffort({ availableThoughtCodes: ['low', 'high'] })).toBe(AGY_DEFAULT_EFFORT);
+        expect(resolveAgyStartupEffort({ currentEffort: 'xhigh', availableThoughtCodes: ['low', 'high', 'xhigh'] })).toBe('xhigh');
+        expect(resolveAgyStartupEffort({ availableThoughtCodes: ['low', 'medium'] })).toBeNull();
+
+        expect(shouldSteerAgyTurn({ agentName: 'agy', delivery: 'steer', fromPeer: false, thinking: true })).toBe(true);
+        expect(shouldSteerAgyTurn({ agentName: 'agy', delivery: 'steer', fromPeer: true, thinking: true })).toBe(false);
+        expect(shouldSteerAgyTurn({ agentName: 'agy', delivery: 'queue', fromPeer: false, thinking: true })).toBe(false);
+        expect(shouldSteerAgyTurn({ agentName: 'agy', delivery: 'steer', fromPeer: false, thinking: false })).toBe(false);
+
+        const q = new MessageQueue2<{ tag: string }>((m) => m.tag);
+        q.push('queued-1', { tag: 'a' });
+        q.pushSteer('steer-1', { tag: 'a' });
+        q.pushSteer('steer-2', { tag: 'a' });
+        const b1 = await q.waitForMessagesAndGetAsString();
+        const b2 = await q.waitForMessagesAndGetAsString();
+        const b3 = await q.waitForMessagesAndGetAsString();
+        expect([b1?.message, b2?.message, b3?.message]).toEqual(['steer-1', 'steer-2', 'queued-1']);
+
+        const runAcpSrc = read('./runAcp.ts');
+        expect(runAcpSrc).toContain('AGY_STEER_CAPABILITY');
+        expect(runAcpSrc).toContain('resolveAgyStartupModel');
+        expect(runAcpSrc).toContain('resolveAgyStartupEffort');
+        expect(runAcpSrc).toContain('messageQueue.pushSteer(');
     });
 });
