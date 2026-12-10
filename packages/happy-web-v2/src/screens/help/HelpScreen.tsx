@@ -71,8 +71,8 @@ export function HelpScreen() {
 
         <MachineWorkflowGuide />
         <TeamGettingStarted />
-        <OrgGettingStarted />
         <AutomationsGettingStarted />
+        <OrgGettingStarted />
         <AgentSkillsGuide />
 
         <section className="help-screen__topics" aria-labelledby="help-topics-title">
