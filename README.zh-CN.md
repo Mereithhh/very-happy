@@ -180,13 +180,24 @@ very-happy daemon start
 在你的 HTTPS 反向代理后启动完整的 Server + Web 镜像，再将机器侧 daemon 指向它即可：
 
 ```bash
-# 1. 启动自托管 Server + Web UI（请将 /data 挂载到持久卷并配置 HTTPS 反代）
-docker run -d --name very-happy \
-  -p 3005:3005 \
+# 1. 生成并妥善保存持久化主密钥（务必随 /data 一并备份）
+export HANDY_MASTER_SECRET="$(openssl rand -hex 32)"
+
+# 2. 在本机回环端口启动预构建 Server + Web UI（外部访问请经由 HTTPS 反向代理）
+docker run -d --name very-happy-server --restart unless-stopped \
+  -p 127.0.0.1:3005:3005 \
+  -e HANDY_MASTER_SECRET="$HANDY_MASTER_SECRET" \
+  -e SIGNUP_MODE=invite \
+  -e SIGNUP_INVITE_CODES='<bootstrap-code>' \
+  -e SIGNUP_MAX_ACCOUNTS=10 \
   -v very-happy-data:/data \
   ghcr.io/mereithhh/very-happy-server:latest
+curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:3005/health
 
-# 2. 将机器配对到你的自托管实例
+# 3. 用邀请码注册完首个管理员账号后，保留相同的 HANDY_MASTER_SECRET 与数据卷，
+#    删除 SIGNUP_INVITE_CODES 并以 SIGNUP_MODE=closed 重建容器。
+
+# 4. 将机器配对到你的自托管实例
 export HAPPY_HOME_DIR="$HOME/.very-happy-selfhosted"
 export HAPPY_SERVER_URL=https://vh.example.com
 export HAPPY_WEBAPP_URL=https://vh.example.com
@@ -238,7 +249,7 @@ macOS 上应用级快捷键统一使用 `Command`，把 `Ctrl+K/J/N/R` 完整留
 
 - **[Automations 自动化](docs/automations.md)**：按 Cron / 间隔或本机 `very-happy auto fire <name>` 触发新建会话、续接 Sticky 会话或执行脚本。配置 `--precheck-shell` 后，退出码 `0` 才真正触发，任何非零退出均不唤醒大模型并静默折叠为 `×N`；失败或需拍板事项进入「需要我决策」。
 - **[Web Plugins v1 与 AI 造插件 Skill](docs/plugins.md)**：让运行在你电脑上的程序（`very-happy plugin add ./vh-plugin.json`）向工作台注册侧栏徽标、独立子域沙箱面板（`*.p.<host>`）、手机决策卡与会话小组件，每项权限均须人工登录逐条批准（[API v1 规范](docs/plugin-api-v1.md)）。让编程 Agent 加载 [`skills/very-happy-plugins/SKILL.md`](skills/very-happy-plugins/SKILL.md) 几分钟现写专属插件，或直接运行 [官方精选插件画廊](examples/plugins/README.md) 中的 4 个零依赖插件：[Hello Board](examples/plugins/hello-board/)、[GitHub PR Watch](examples/plugins/github-pr-watch/)、[GPU & Job Monitor](examples/plugins/gpu-job-monitor/) 与 [Deploy Approval Gate](examples/plugins/deploy-approval-gate/)。
-- **[CLI、MCP 与 Webhook](docs/channels.md)**：Claude Code、Codex、Antigravity、Gemini CLI 与 pi 受管会话默认注入内置工作区 MCP 工具（`artifact_publish/get/list`、`copy_to_clipboard`、`open_preview` 以及项目/会话工具）；支持配置出站 HTTPS Webhook、外部 `todoProvider` 待办脚本，以及跨机器 CLI 代理编排（`very-happy spawn`、`send --resume`、`sessions list/read --machine`）。
+- **[CLI、MCP 与 Webhook](docs/channels.md)**：Claude Code、Codex、Antigravity、Gemini CLI 与 pi 受管会话默认注入内置工作区 MCP 工具（`artifact_publish/get/list`、`copy_to_clipboard`、`open_preview` 以及项目/会话工具）；支持配置出站 HTTPS Webhook、外部 `todoProvider` 待办脚本、本机 daemon 派生（`very-happy spawn`），以及跨机器 CLI 查读与发信（`very-happy sessions list/read --machine`、`very-happy send --resume`）。
 
 ## 面向研发团队与模型实验室（自托管能力）
 

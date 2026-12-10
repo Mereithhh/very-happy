@@ -4,7 +4,7 @@
 // Run: node server.mjs   (Node 20+). See README.md.
 
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { chmodSync, closeSync, constants as fsConstants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, writeFileSync, writeSync } from 'node:fs';
+import { chmodSync, closeSync, constants as fsConstants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -308,6 +308,7 @@ export function createApp(options = {}) {
     /** @type {Map<string, any>} */
     const requests = new Map();
     const seenEvents = new Map();
+    const inFlightEvents = new Map();
     const pruneSeen = (now) => { for (const [k, t] of seenEvents) if (now - t > DEDUPE_TTL_MS) seenEvents.delete(k); };
     const hasSeen = (id) => { const now = Date.now(); pruneSeen(now); return seenEvents.has(id); };
     const markSeen = (id) => { const now = Date.now(); pruneSeen(now); seenEvents.set(id, now); };
@@ -362,10 +363,9 @@ export function createApp(options = {}) {
         let changed = false;
         for (const rec of requests.values()) {
             if (rec.status === 'pending' && now >= rec.expiresAt) {
-                rec.status = 'expired';
-                rec.decidedAt = now;
-                rec.source = 'timeout';
-                appendAudit(rec);
+                const next = { ...rec, status: 'expired', decidedAt: now, source: 'timeout' };
+                appendAudit(next);
+                Object.assign(rec, next);
                 changed = true;
                 await vh('DELETE', `/decisions/${encodeURIComponent(`gate:${rec.id}`)}`, { outcome: 'superseded', note: 'Approval request expired.' });
             }
@@ -415,9 +415,9 @@ export function createApp(options = {}) {
             source: null,
             eventId: null,
         };
+        appendAudit(record);
         requests.set(id, record);
         pruneHistory();
-        appendAudit(record);
 
         const bodyMd = trimUtf8Bytes([
             `**Risk:** \`${risk}\` · **Request:** \`${id}\`${actor ? ` · **By:** ${actor}` : ''}`,
@@ -448,12 +448,16 @@ export function createApp(options = {}) {
         if (!rec) return { error: 'not_found', status: 404 };
         if (rec.status !== 'pending') return { error: 'already_decided', status: 409, record: rec };
         if (decision !== 'approve' && decision !== 'reject') return { error: 'invalid_decision', status: 400 };
-        rec.status = decision === 'approve' ? 'approved' : 'rejected';
-        rec.decidedAt = nowImpl();
-        rec.decidedBy = 'owner';
-        rec.source = source;
-        rec.eventId = eventId;
-        appendAudit(rec);
+        const next = {
+            ...rec,
+            status: decision === 'approve' ? 'approved' : 'rejected',
+            decidedAt: nowImpl(),
+            decidedBy: 'owner',
+            source,
+            eventId,
+        };
+        appendAudit(next);
+        Object.assign(rec, next);
         pruneHistory();
         await vh('DELETE', `/decisions/${encodeURIComponent(`gate:${id}`)}`, { outcome: 'done', note: `${rec.status} via ${source}` });
         await publishBadge();
@@ -507,9 +511,18 @@ export function createApp(options = {}) {
                 let event;
                 try { event = JSON.parse(raw.toString('utf8')); } catch { return send(res, 400, { error: 'invalid_json' }); }
                 if (!isPlainObject(event)) return send(res, 400, { error: 'invalid_json' });
-                if (event.id && !hasSeen(event.id)) {
-                    await handleEvent(event);
-                    markSeen(event.id);
+                const eventId = String(req.headers['x-vh-event-id'] || event.id || '');
+                if (eventId && !hasSeen(eventId)) {
+                    let pending = inFlightEvents.get(eventId);
+                    if (!pending) {
+                        pending = (async () => {
+                            await handleEvent({ ...event, id: event.id || eventId });
+                            markSeen(eventId);
+                        })();
+                        inFlightEvents.set(eventId, pending);
+                        pending.finally(() => { inFlightEvents.delete(eventId); }).catch(() => {});
+                    }
+                    await pending;
                 }
                 return send(res, 200, { ok: true });
             }
@@ -570,7 +583,12 @@ export function createApp(options = {}) {
     return { server, submitRequest, decideRequest, expireStale, listRequests, callerToken, handleEvent };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+function isDirectEntry(argv1) {
+    if (!argv1) return false;
+    try { return import.meta.url === pathToFileURL(realpathSync(argv1)).href; } catch { return import.meta.url === pathToFileURL(resolve(argv1)).href; }
+}
+
+if (isDirectEntry(process.argv[1])) {
     const rawPort = Number(process.env.GATE_PORT ?? 4313);
     const port = Number.isInteger(rawPort) && rawPort >= 1024 && rawPort <= 65535 ? rawPort : 4313;
     const app = createApp();

@@ -180,13 +180,24 @@ Approve the pairing request you just initiated, then open [veryhappy.dev](https:
 Run the complete server + Web image on your own HTTPS host, then point your CLI daemon at it:
 
 ```bash
-# 1. Start the self-hosted server + Web UI (persist /data behind your TLS reverse proxy)
-docker run -d --name very-happy \
-  -p 3005:3005 \
+# 1. Generate and save a durable master secret (back it up alongside /data)
+export HANDY_MASTER_SECRET="$(openssl rand -hex 32)"
+
+# 2. Start the prebuilt server + Web UI on loopback (put behind your HTTPS reverse proxy)
+docker run -d --name very-happy-server --restart unless-stopped \
+  -p 127.0.0.1:3005:3005 \
+  -e HANDY_MASTER_SECRET="$HANDY_MASTER_SECRET" \
+  -e SIGNUP_MODE=invite \
+  -e SIGNUP_INVITE_CODES='<bootstrap-code>' \
+  -e SIGNUP_MAX_ACCOUNTS=10 \
   -v very-happy-data:/data \
   ghcr.io/mereithhh/very-happy-server:latest
+curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:3005/health
 
-# 2. Pair a machine against your self-hosted relay
+# 3. After creating your first operator account, recreate the container with the SAME
+#    HANDY_MASTER_SECRET, SIGNUP_MODE=closed, and without SIGNUP_INVITE_CODES.
+
+# 4. Pair a machine against your self-hosted relay
 export HAPPY_HOME_DIR="$HOME/.very-happy-selfhosted"
 export HAPPY_SERVER_URL=https://vh.example.com
 export HAPPY_WEBAPP_URL=https://vh.example.com
@@ -238,7 +249,7 @@ On macOS, application chords use `Command` so `Ctrl+K/J/N/R` stay untouched insi
 
 - **[Automations](docs/automations.md)**: Schedule cron/interval jobs or fire local events (`very-happy auto fire <name>`) to spawn sessions, message sticky threads, or run scripts. Add `--precheck-shell` so exit `0` runs while any non-zero skip folds quietly into `×N` without waking an LLM; failures surface in **Needs my decision**.
 - **[Web Plugins v1 & AI Builder Skill](docs/plugins.md)**: Register local programs (`very-happy plugin add ./vh-plugin.json`) that add sidebar badges, origin-isolated `*.p.<host>` panels, mobile decision cards, and session widgets—each human-approved per permission ([API v1](docs/plugin-api-v1.md)). Point your coding agent at [`skills/very-happy-plugins/SKILL.md`](skills/very-happy-plugins/SKILL.md) to build custom local plugins in minutes, or run our four zero-dependency official plugins in the [Featured Plugins Gallery](examples/plugins/README.md): [Hello Board](examples/plugins/hello-board/), [GitHub PR Watch](examples/plugins/github-pr-watch/), [GPU & Job Monitor](examples/plugins/gpu-job-monitor/), and [Deploy Approval Gate](examples/plugins/deploy-approval-gate/).
-- **[CLI, MCP & Webhooks](docs/channels.md)**: Managed Claude Code, Codex, Antigravity, Gemini CLI, and pi sessions receive built-in workspace MCP tools (`artifact_publish/get/list`, `copy_to_clipboard`, `open_preview`, and project/session tools). Configure outbound HTTPS webhooks, external `todoProvider` scripts, or cross-machine CLI orchestration (`very-happy spawn`, `send --resume`, `sessions list/read --machine`).
+- **[CLI, MCP & Webhooks](docs/channels.md)**: Managed Claude Code, Codex, Antigravity, Gemini CLI, and pi sessions receive built-in workspace MCP tools (`artifact_publish/get/list`, `copy_to_clipboard`, `open_preview`, and project/session tools). Configure outbound HTTPS webhooks, external `todoProvider` scripts, local daemon spawning (`very-happy spawn`), or cross-machine CLI inspection and messaging (`very-happy sessions list/read --machine`, `very-happy send --resume`).
 
 ## For teams & AI labs (self-hosted)
 

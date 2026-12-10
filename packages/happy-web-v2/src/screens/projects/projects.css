@@ -142,7 +142,7 @@
 .pj-filter > button { padding: 0 8px; }
 .pj-note-form { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; margin-bottom: 10px; }
 .pj-note-form textarea { grid-column: 1 / -1; resize: vertical; }
-.pj-note-kind { align-self: center; }
+.pj-note-kind { align-self: center; width: 224px; max-width: 100%; }
 .pj-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .pj-log li { padding: 8px 0; border-top: var(--hairline) solid var(--line); }
 .pj-log li.is-inactive { opacity: 0.55; }

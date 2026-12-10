@@ -121,6 +121,18 @@ test('github-pr-watch enforces HMAC on reads/writes/callbacks, returns 413 clean
         assert.equal(daemon.calls.filter((c) => c.method === 'DELETE').length, 1);
         assert.ok(app.publicState().mutedShas.includes('1088:a91f0c3e8b12'));
 
+        // Header-based dedupe handles concurrent replays even when JSON body omits id
+        const bodyNoId = JSON.stringify({ type: 'decision.responded', data: { key: 'pr-fail:1088:a91f0c3e8b12', action: 'choose', choice: 'ack' } });
+        const sigNoId = signEvent(KEY, ts, 'evt_hdr_only_1', bodyNoId);
+        const hdrOnly = { 'content-type': 'application/json', 'x-vh-timestamp': String(ts), 'x-vh-event-id': 'evt_hdr_only_1', 'x-vh-signature': sigNoId };
+        const [rA, rB] = await Promise.all([
+            fetch(`${base}/vh/callback`, { method: 'POST', headers: hdrOnly, body: bodyNoId }),
+            fetch(`${base}/vh/callback`, { method: 'POST', headers: hdrOnly, body: bodyNoId }),
+        ]);
+        assert.equal(rA.status, 200);
+        assert.equal(rB.status, 200);
+        assert.equal(daemon.calls.filter((c) => c.method === 'DELETE').length, 2);
+
         // Panel HTML renders cleanly with CSP & nosniff
         const htmlRes = await fetch(`${base}/`);
         assert.equal(htmlRes.status, 200);

@@ -27,7 +27,7 @@ function validateFallback(m) {
     assert.match(m.id, /^[a-z0-9][a-z0-9-]{1,31}$/);
     assert.ok(typeof m.name === 'string' && m.name.length >= 1 && m.name.length <= 40);
     assert.ok(typeof m.version === 'string' && m.version.length >= 1 && m.version.length <= 32);
-    if (m.icon) assert.ok(ALLOWED_ICONS.has(m.icon), `invalid icon ${m.icon}`);
+    if (m.icon) assert.ok(ALLOWED_ICONS.has(m.icon) || /\p{Extended_Pictographic}/u.test(m.icon), `invalid icon ${m.icon}`);
     assert.ok(Array.isArray(m.permissions) && m.permissions.length > 0);
     const perms = new Set(m.permissions);
     assert.equal(perms.size, m.permissions.length, 'duplicate permissions');
