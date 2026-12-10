@@ -3802,6 +3802,13 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec11b: {
+                title: 'Organizations, 3-layer Global Context, and Mixed Human×Agent Rooms',
+                summary: 'Claim personal accounts into an organization in place, sync global context across every machine and harness, and collaborate with colleagues and multi-machine named agents in shared rooms.',
+                orgs: 'Organizations & in-place claiming: join via /join/<slug> or invite link without sharing private sessions, machines, or projects; supports multiple verified company email domains and admin-controlled org creation.',
+                context: '3-layer Global Context (Org → Personal → Project): maintain Markdown index rules and sub-documents once in Web and inject them automatically across Claude, Codex, Gemini, pi, and Antigravity on every machine.',
+                rooms: 'Multi-machine Named Org Agents & Mixed Rooms: bind ordered primary/backup hosts to @handle agents, collaborate in human-agent rooms with @mention autocomplete, inspect read-only agent sessions, and track unread badges & push alerts.',
+            },
             dec11: {
                 title: 'Antigravity (agy): Gemini 4 Neon + High thinking defaults, mid-turn Steer, and spawn orphan guard',
                 summary: 'CLI 0.2.252 and Web now match the native Antigravity client defaults, let you steer a running agy turn directly, and prevent timed-out /spawn-session calls from leaving 0-message orphan sessions.',

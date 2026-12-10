@@ -3951,6 +3951,13 @@ export const zhHans: TranslationStructure = {
                 title: '下拉重连',
                 summary: '从会话列表顶部或会话页头下拉即可重连并补同步，无需刷新页面。',
             },
+            dec11b: {
+                title: '组织协作、跨机跨 Harness 全局上下文与人 × Agent 混合群聊',
+                summary: '支持个人账号原地认领加入组织、跨机器/跨 Harness 自动注入三层全局上下文，并在组织群聊中与同事及多机命名 Agent 实时协作。',
+                orgs: '组织与原地认领：通过 `/join/<slug>` 或邀请链接原地加入组织，私人会话、机器与私有项目完全隔离不自动共享；支持绑定多个企业邮箱域名，默认仅实例管理员可创建组织。',
+                context: '三层全局上下文（组织 → 个人 → 项目）：在 Web 维护主索引规则与按需子文档，跨所有机器自动注入 Claude / Codex / Gemini / pi / Antigravity 会话，告别手抄本地配置文件。',
+                rooms: '多机命名 Agent 与人 × Agent 混合群：将多台机器按主备优先级绑定为 `@handle`，群内 `@` 即可自动路由在线机器执行、随时点开只读工作会话，并支持侧栏红点、通知中心与推送闭环。',
+            },
             dec11: {
                 title: 'Antigravity（agy）：默认 Gemini 4 Neon + 高思考、运行中插队与启动防孤儿',
                 summary: 'CLI 0.2.252 与 Web 对齐 Antigravity 客户端默认模型/思考档位，支持运行中直接插队「调整方向」，并修复慢启动时 `/spawn-session` 超时留下 0 消息孤儿会话的问题。',
