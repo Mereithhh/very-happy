@@ -16,8 +16,10 @@ import {
 } from '@/sync/agentProfiles';
 import { canOfferRestore, restoreEligibility } from '@/app/sessionRestoreRules';
 import { AGY_LIVE_PERMISSION_CAPABILITY, shouldApplyPermissionModeLive } from '@/screens/session/livePermissionMode';
+import { AGY_STEER_CAPABILITY, wrapperSupportsSteer } from '@/screens/session/steerSupport';
 import { AGY_NATIVE_PARITY_CAPABILITY } from '@slopus/happy-wire';
-import { getAvailableModels, getAvailablePermissionModes, getHardcodedPermissionModes } from '@/components/modelModeOptions';
+import { getAvailableModels, getAvailablePermissionModes, getEffortLevelsForModel, getHardcodedEffortLevels, getHardcodedModelModes, getHardcodedPermissionModes } from '@/components/modelModeOptions';
+import { resolveMessageModeMeta } from '@/sync/messageMeta';
 import { sessionDshContext } from '@/sync/dshContext';
 import { teamAssistantAgent, teamAssistantHarness, teamHarnessChoices } from '@/screens/teams/teamHarnessModel';
 import { agentKindLabel, agentKindOf } from '@/screens/session/agentIdentity';
@@ -112,7 +114,7 @@ describe('Antigravity CLI (agy) & Gemini CLI first-class Web v2 support', () => 
         expect(geminiModels).toContain('gemini-4-carbon');
         expect(geminiModels).not.toContain('gemini-2.5-pro');
 
-        expect(getAvailableModels('agy', { models: [] } as any, t).map((m) => m.key)).toEqual(['default']);
+        expect(getAvailableModels('agy', { models: [] } as any, t).map((m) => m.key)).toEqual(['default', 'gemini-4-neon']);
         expect(getHardcodedPermissionModes('agy', t).map((m) => m.key)).toEqual(['default', 'bypassPermissions']);
         expect(getHardcodedPermissionModes('agy', t, [AGY_NATIVE_PARITY_CAPABILITY]).map((m) => m.key)).toEqual([
             'default', 'plan', 'acceptEdits', 'auto', 'bypassPermissions',
@@ -142,5 +144,17 @@ describe('Antigravity CLI (agy) & Gemini CLI first-class Web v2 support', () => 
         expect(teamAssistantHarness('agy')).toBeNull();
         expect(teamHarnessChoices({ cliAvailability: { ...baseAvail, agy: true } } as any, 'claude').map((c) => c.value)).toContain('agy');
         expect(teamHarnessChoices({ cliAvailability: { ...baseAvail, agy: false } } as any, 'claude').map((c) => c.value)).not.toContain('agy');
+    });
+
+    it('B-1035: defaults agy to gemini-4-neon + high thinking and enables Steer when agy-steer-v1 is advertised', () => {
+        expect(getHardcodedModelModes('agy', t).map((m) => m.key)).toContain('gemini-4-neon');
+        expect(getHardcodedEffortLevels('agy').map((e) => e.key)).toContain('high');
+        expect(getEffortLevelsForModel('agy', 'gemini-4-neon', undefined).map((e) => e.key)).toContain('high');
+        expect(resolveMessageModeMeta({ permissionMode: null, modelMode: null, effortLevel: null, metadata: { flavor: 'agy' } as any })).toMatchObject({
+            model: 'gemini-4-neon',
+            effort: 'high',
+        });
+        expect(wrapperSupportsSteer('agy', [AGY_STEER_CAPABILITY])).toBe(true);
+        expect(wrapperSupportsSteer('agy', ['prompt-queue-v1'])).toBe(false);
     });
 });

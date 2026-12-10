@@ -11,8 +11,8 @@ describe('Antigravity CLI (agy) & Gemini API wire contracts', () => {
         expect(normalizeAgentKey('acp')).toBe('pi');
     });
 
-    it('asks before tools by default and leaves model selection to agy', () => {
-        expect(getAgentCodeDefaults('agy')).toEqual({ permissionMode: 'default', modelMode: 'default', effortLevel: null });
+    it('asks before tools by default and defaults to gemini-4-neon + high thinking', () => {
+        expect(getAgentCodeDefaults('agy')).toEqual({ permissionMode: 'default', modelMode: 'gemini-4-neon', effortLevel: 'high' });
     });
 
     it('has an agy version source without an npm package', () => {

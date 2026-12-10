@@ -186,7 +186,7 @@ async function preflightNewBundle(bundlePath: string): Promise<HandoverPreflight
 
 const HANDOVER_PREFLIGHT_TIMEOUT_MS = 30_000;
 /** How long a spawned wrapper has to report its session (POST /session-started). */
-const SPAWN_WEBHOOK_TIMEOUT_MS = 15_000;
+const SPAWN_WEBHOOK_TIMEOUT_MS = 25_000;
 export async function startDaemon(): Promise<void> {
   // B-512: computed here (not at module load) so importing this module is free
   // of the CLI availability `execSync` probes.

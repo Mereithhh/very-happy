@@ -158,6 +158,19 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-11-agy-defaults-steer-spawn',
+    date: '2026-12-11',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.252',
+    titleKey: 'changelog.releases.dec11.title',
+    summaryKey: 'changelog.releases.dec11.summary',
+    itemKeys: [
+      'changelog.releases.dec11.defaults',
+      'changelog.releases.dec11.steer',
+      'changelog.releases.dec11.spawn',
+    ],
+  },
+  {
     id: '2026-12-10-pi-rpc-settled',
     date: '2026-12-10',
     buildVersion: __APP_VERSION__,

@@ -1349,7 +1349,7 @@ function AgentDefaults() {
           const reviewFirstApplies = reviewFirst && getAgentDefaultOverrideValue(overrides, agent, 'permissionMode') === undefined && newSessionPermission !== codeDefaults.permissionMode;
           // The Codex wrapper starts every thread at medium; Claude Code's default
           // depends on the model and the machine's settings (see AgentInput).
-          const autoEffort = autoEffortName(agent === 'codex' ? 'medium' : null, t);
+          const autoEffort = autoEffortName(agent === 'codex' ? 'medium' : agent === 'agy' ? 'high' : null, t);
           return (
             <ItemGroup key={agent} settingId={`agents.${agent}`} title={agent}>
               <AgentField

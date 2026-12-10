@@ -23,6 +23,65 @@ export const AGY_AUTH_METHOD_API_KEY = 'gemini-api-key';
  */
 export const AGY_LIVE_PERMISSION_CAPABILITY = 'agy-live-permission-v1';
 
+/** Default Antigravity model and thinking level when neither CLI/account nor user specifies otherwise. */
+export const AGY_DEFAULT_MODEL = 'gemini-4-neon';
+export const AGY_DEFAULT_EFFORT = 'high';
+
+/** Resolve the startup ACP model id for `agy`: explicit request > bound API account model > loaded session > `gemini-4-neon` (when available). */
+export function resolveAgyStartupModel(input: {
+    requestedModel?: string | null;
+    accountDefaultModel?: string | null;
+    availableModelCodes?: readonly string[];
+    preserveLoadedConfig?: boolean;
+}): string | null {
+    const requested = input.requestedModel?.trim();
+    if (requested && requested !== 'default' && requested !== 'latest') {
+        return requested;
+    }
+    const account = input.accountDefaultModel?.trim();
+    if (account) {
+        return account;
+    }
+    if (input.preserveLoadedConfig) {
+        return null;
+    }
+    const available = input.availableModelCodes ?? [];
+    if (available.length === 0 || available.includes(AGY_DEFAULT_MODEL)) {
+        return AGY_DEFAULT_MODEL;
+    }
+    return null;
+}
+
+/** Resolve the startup ACP `thought_level` for `agy`: explicit request > loaded session > `high` (when supported by current model). */
+export function resolveAgyStartupEffort(input: {
+    currentEffort?: string | null;
+    availableThoughtCodes?: readonly string[];
+    preserveLoadedConfig?: boolean;
+}): string | null {
+    const available = input.availableThoughtCodes ?? [];
+    const requested = input.currentEffort?.trim();
+    if (requested) {
+        return available.length === 0 || available.includes(requested) ? requested : null;
+    }
+    if (input.preserveLoadedConfig) {
+        return null;
+    }
+    if (available.includes(AGY_DEFAULT_EFFORT)) {
+        return AGY_DEFAULT_EFFORT;
+    }
+    return null;
+}
+
+/** B-1035: whether a live `agy` turn should be steered immediately by prioritising the message and cancelling the active ACP prompt. */
+export function shouldSteerAgyTurn(input: {
+    agentName: string;
+    delivery?: string;
+    fromPeer: boolean;
+    thinking: boolean;
+}): boolean {
+    return input.agentName === 'agy' && input.delivery === 'steer' && !input.fromPeer && input.thinking;
+}
+
 /** Kept as the reason of an ask approved by switching an `agy` session to Auto-run. */
 export const AGY_AUTO_APPROVED_REASON = 'Auto-approved: the session switched to Auto-run';
 

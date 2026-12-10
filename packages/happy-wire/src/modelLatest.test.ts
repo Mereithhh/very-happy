@@ -35,6 +35,7 @@ describe('code defaults follow latest', () => {
         expect(AGENT_CODE_DEFAULTS.codex.modelMode).toBe(LATEST_MODEL_MODE);
         expect(AGENT_CODE_DEFAULTS.gemini.modelMode).toBe(LATEST_MODEL_MODE);
         expect(AGENT_CODE_DEFAULTS.pi.modelMode).toBe('default');
+        expect(AGENT_CODE_DEFAULTS.agy).toEqual({ permissionMode: 'default', modelMode: 'gemini-4-neon', effortLevel: 'high' });
     });
 });
 

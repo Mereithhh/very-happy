@@ -3802,6 +3802,13 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec11: {
+                title: 'Antigravity (agy): Gemini 4 Neon + High thinking defaults, mid-turn Steer, and spawn orphan guard',
+                summary: 'CLI 0.2.252 and Web now match the native Antigravity client defaults, let you steer a running agy turn directly, and prevent timed-out /spawn-session calls from leaving 0-message orphan sessions.',
+                defaults: 'New Antigravity (agy) sessions default to Gemini 4 Neon with High thinking across wire defaults, Settings -> Agents, composer pickers, CLI spawn, and ACP startup without overriding explicit picks or custom API accounts.',
+                steer: 'Running Antigravity sessions support mid-turn Steer ("Steer" / 调整方向): queued steer prompts jump ahead of ordinary queued turns and cancel the active ACP prompt so the new instruction runs immediately.',
+                spawn: 'Daemon lifecycle routes (/spawn-session, /resume-session, /restart-session) wait up to 45 seconds instead of 10 seconds, and /spawn-session automatically stops newly spawned sessions if the caller disconnects mid-spawn.',
+            },
             dec10: {
                 title: 'Keep Pi RPC turns active until settled',
                 summary: 'CLI 0.2.251 waits for Pi `agent_settled` plus a `get_state` check before marking a turn idle, prevents 60-second quiet timeouts from prematurely completing long tools or extension continuations, and holds queued prompts until Pi is idle (requires Pi >= 0.80.4 for native RPC).',

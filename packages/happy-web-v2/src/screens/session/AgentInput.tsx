@@ -625,6 +625,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
             normalizeAgentKey(flavor) === 'codex' ? undefined : backendDefaultEffort,
             codexDraftAuto ? EFFORT_DEFAULT_KEY : undefined,
             isCodex && !session ? CODEX_WRAPPER_START_EFFORT : undefined,
+            normalizeAgentKey(flavor) === 'agy' ? agentDefaults.effortLevel : undefined,
         ]);
     // B-977: Codex 「上下文」 — only for a model the wrapper reports as able to run larger.
     // B-977d: a run pick like model / effort — a local pick is pending (and sent with

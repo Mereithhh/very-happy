@@ -21,6 +21,24 @@ function daemonControlHeaders(controlToken?: string): Record<string, string> {
   };
 }
 
+const DEFAULT_DAEMON_HTTP_TIMEOUT_MS = 10_000;
+const LIFECYCLE_DAEMON_HTTP_TIMEOUT_MS = 45_000;
+const LIFECYCLE_DAEMON_ROUTES = new Set([
+  '/spawn-session',
+  '/resume-session',
+  '/restart-session',
+  '/team-exit-session',
+]);
+
+/** B-1035: spawn/resume/restart wait longer than SPAWN_WEBHOOK_TIMEOUT_MS + kill grace so the caller gets the sessionId or terminal error instead of timing out mid-spawn. */
+export function daemonPostTimeoutMs(path: string, env: NodeJS.ProcessEnv = process.env): number {
+  const configured = env.HAPPY_DAEMON_HTTP_TIMEOUT ? Number.parseInt(env.HAPPY_DAEMON_HTTP_TIMEOUT, 10) : Number.NaN;
+  if (Number.isFinite(configured) && configured > 0) {
+    return configured;
+  }
+  return LIFECYCLE_DAEMON_ROUTES.has(path) ? LIFECYCLE_DAEMON_HTTP_TIMEOUT_MS : DEFAULT_DAEMON_HTTP_TIMEOUT_MS;
+}
+
 async function daemonPost(path: string, body?: any): Promise<{ error?: string } | any> {
   const state = await readDaemonState();
   if (!state?.httpPort) {
@@ -42,7 +60,7 @@ async function daemonPost(path: string, body?: any): Promise<{ error?: string } 
   }
 
   try {
-    const timeout = process.env.HAPPY_DAEMON_HTTP_TIMEOUT ? parseInt(process.env.HAPPY_DAEMON_HTTP_TIMEOUT) : 10_000;
+    const timeout = daemonPostTimeoutMs(path);
     const response = await fetch(`http://127.0.0.1:${state.httpPort}${path}`, {
       method: 'POST',
       // A state written by an old daemon has no token and must remain callable;
