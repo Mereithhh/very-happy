@@ -88,6 +88,7 @@ const PeopleScreen = lazy(() => import('@/screens/people/PeopleScreen').then((m)
 const OrgJoinScreen = lazy(() => import('@/screens/orgs/OrgJoinScreen').then((m) => ({ default: m.OrgJoinScreen })));
 const OrgsListScreen = lazy(() => import('@/screens/orgs/OrgsListScreen').then((m) => ({ default: m.OrgsListScreen })));
 const OrgHubScreen = lazy(() => import('@/screens/orgs/OrgHubScreen').then((m) => ({ default: m.OrgHubScreen })));
+const ProfileScreen = lazy(() => import('@/screens/profile/ProfileScreen').then((m) => ({ default: m.ProfileScreen })));
 const ChangelogScreen = lazy(() => import('@/screens/changelog/ChangelogScreen').then((m) => ({ default: m.ChangelogScreen })));
 const WhatsNewScreen = lazy(() => import('@/screens/whatsnew/WhatsNewScreen').then((m) => ({ default: m.WhatsNewScreen })));
 // B-599: iOS standalone viewport diagnostics — no auth, reached from 设置 → 诊断.
@@ -541,6 +542,7 @@ export const appRoutes: RouteObject[] = [{ errorElement: <RouteError />, childre
             { path: 'org/:slug', element: <Lazy><OrgHubScreen /></Lazy> },
             { path: 'org/:slug/rooms/:roomId', element: <Lazy><OrgHubScreen /></Lazy> },
             { path: 'join/:slug', element: <Lazy><OrgJoinScreen /></Lazy> },
+            { path: 'profile', element: <Lazy><ProfileScreen /></Lazy> },
             { path: 'session/:id', element: <Lazy><SessionDetailScreen /></Lazy> },
             { path: 'terminal', element: <Lazy><TerminalPickerScreen /></Lazy> },
             { path: 'terminal/:machineId', element: <Lazy fullViewport={false} centered><WebTerminalRoute /></Lazy> },

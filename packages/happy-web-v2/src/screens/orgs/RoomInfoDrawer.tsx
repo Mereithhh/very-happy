@@ -14,6 +14,7 @@ interface RoomInfoDrawerProps {
     onCopyJoinLink: () => void;
     onUpdateRoom: (input: { name?: string; description?: string | null }) => Promise<void>;
     onMentionParticipant: (p: OrgRoomParticipantView) => void;
+    onInspectParticipant?: (p: OrgRoomParticipantView) => void;
     onRemoveParticipant: (participantId: string) => Promise<void>;
 }
 
@@ -40,6 +41,7 @@ export function RoomInfoDrawer({
     onCopyJoinLink,
     onUpdateRoom,
     onMentionParticipant,
+    onInspectParticipant,
     onRemoveParticipant,
 }: RoomInfoDrawerProps) {
     const [search, setSearch] = useState('');
@@ -208,16 +210,22 @@ export function RoomInfoDrawer({
                         <div className="org-drawer-list">
                             {agents.map((p) => (
                                 <div key={p.id} className="org-drawer-member-row">
-                                    <span className="org-avatar org-avatar--sm org-avatar--bot"><Bot size={13} /></span>
-                                    <div className="org-drawer-member-info">
-                                        <div className="org-drawer-member-name">
-                                            <span>@{p.handle}</span>
-                                            <span className={`org-dot ${p.online ? 'org-dot--live' : ''}`} />
-                                        </div>
-                                        <div className="org-drawer-member-sub">
-                                            {p.displayName}{p.harness ? ` · ${p.harness}` : ''}
-                                        </div>
-                                    </div>
+                                    <button
+                                        type="button"
+                                        className="org-drawer-member-hit"
+                                        onClick={() => onInspectParticipant?.(p)}
+                                    >
+                                        <span className="org-avatar org-avatar--sm org-avatar--bot"><Bot size={13} /></span>
+                                        <span className="org-drawer-member-info">
+                                            <span className="org-drawer-member-name">
+                                                <span>@{p.handle}</span>
+                                                <span className={`org-dot ${p.online ? 'org-dot--live' : ''}`} />
+                                            </span>
+                                            <span className="org-drawer-member-sub">
+                                                {p.displayName}{p.harness ? ` · ${p.harness}` : ''}
+                                            </span>
+                                        </span>
+                                    </button>
                                     <div className="org-drawer-member-actions">
                                         <button
                                             type="button"
@@ -267,14 +275,20 @@ export function RoomInfoDrawer({
                             const canRemove = isAdmin && !isMe;
                             return (
                                 <div key={p.id} className="org-drawer-member-row">
-                                    <span className="org-avatar org-avatar--sm">{initialsOf(p.displayName)}</span>
-                                    <div className="org-drawer-member-info">
-                                        <div className="org-drawer-member-name">
-                                            <span>{p.displayName}</span>
-                                            {isMe && <span className="org-badge">{zh ? '我' : 'You'}</span>}
-                                        </div>
-                                        {p.handle && <div className="org-drawer-member-sub">@{p.handle}</div>}
-                                    </div>
+                                    <button
+                                        type="button"
+                                        className="org-drawer-member-hit"
+                                        onClick={() => onInspectParticipant?.(p)}
+                                    >
+                                        <span className="org-avatar org-avatar--sm">{initialsOf(p.displayName)}</span>
+                                        <span className="org-drawer-member-info">
+                                            <span className="org-drawer-member-name">
+                                                <span>{p.displayName}</span>
+                                                {isMe && <span className="org-badge">{zh ? '我' : 'You'}</span>}
+                                            </span>
+                                            {p.handle && <span className="org-drawer-member-sub">@{p.handle}</span>}
+                                        </span>
+                                    </button>
                                     <div className="org-drawer-member-actions">
                                         {!isMe && (
                                             <button

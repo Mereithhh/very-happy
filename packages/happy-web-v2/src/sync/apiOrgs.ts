@@ -173,6 +173,14 @@ export const apiOrgs = {
         }),
     recallRoomMessage: (roomId: string, messageId: string) =>
         req<{ message: OrgRoomMessageView }>(`/v1/orgs/rooms/${enc(roomId)}/messages/${enc(messageId)}`, 'DELETE'),
+    pinRoomMessage: (roomId: string, messageId: string | null) =>
+        req<{ pinnedMessage: OrgRoomMessageView | null }>(`/v1/orgs/rooms/${enc(roomId)}/pin`, 'POST', { messageId }),
+    saveRoomMessageToContext: (roomId: string, messageId: string, input?: { slug?: string; note?: string }) =>
+        req<{ slug: string; title: string; version: number }>(
+            `/v1/orgs/rooms/${enc(roomId)}/messages/${enc(messageId)}/save-context`,
+            'POST',
+            input ?? {},
+        ),
     toggleRoomMessageReaction: (roomId: string, messageId: string, emoji: string) =>
         req<{ messageId: string; reactions: OrgRoomMessageReactionView[] }>(
             `/v1/orgs/rooms/${enc(roomId)}/messages/${enc(messageId)}/reactions`,

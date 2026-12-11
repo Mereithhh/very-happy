@@ -3802,6 +3802,14 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec11f: {
+                title: 'Unified CDS design, distinct Org vs Personal workspaces, /profile hub, and AI-native room collaboration',
+                summary: 'Aligns Org IM controls with Very Happy CDS tokens, clearly differentiates Organization Space from Personal Space, introduces a full /profile page with sidebar status bar and Human/Agent profile cards, and adds pinned room banners, Save to Org Context, Thread drawers, and AI unread catch-up.',
+                cdsAndSpaces: 'Unified all room topbar buttons, elevated 20px composer, pill send button, and segmented org nav with CDS tokens and the 1-Border Rule; separated Organization Space (org banner, rooms, org shared sessions, collapsible "My sessions" live bar) from Personal Workbench.',
+                profileSystem: 'Added a full /profile page (avatar upload & color tints, title, bio, live presence status, timezone, organizations, machines & owned agents), a left-bottom Sidebar Me Bar with quick status switching, and clickable Human & Agent profile cards inside rooms.',
+                pinAndContext: 'Added Feishu-style pinned room message banners (pin/unpin synced in real time) and one-click "Save to Org Context" (appends key room conclusions straight into the org 3-Layer Global Context).',
+                threadAndSummary: 'Added a docked Feishu Thread drawer for reply chains (with inline reply-count pills) and an AI unread catch-up button on the unread divider to summon an online agent for a 3-bullet summary.',
+            },
             dec11e: {
                 title: 'Feishu-grade Org IM: read receipts, in-room search, image paste, sidebar sessions, and @bot timeout fix',
                 summary: 'Fixes false @agent turn timeouts on long-running sessions (CLI v0.2.254), keeps your live Session List visible directly below rooms in Organization workspace, and brings Feishu-grade read receipts, message search, pin/mute, dual-pane room creation, and clipboard image paste with lightbox.',

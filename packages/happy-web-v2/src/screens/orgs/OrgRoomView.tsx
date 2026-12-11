@@ -4,6 +4,7 @@ import {
     ArrowDown,
     ArrowLeft,
     AtSign,
+    BookmarkPlus,
     Bot,
     CheckCircle2,
     Circle,
@@ -16,6 +17,7 @@ import {
     Lock,
     MessageSquare,
     PanelRight,
+    Pin,
     RotateCw,
     Search,
     Send,
@@ -43,11 +45,14 @@ import {
     OrgApiError,
 } from '@/sync/apiOrgs';
 import { Button, EmptyState, Spinner, toast } from '@/ui';
+import { UserAvatar } from '@/ui/UserAvatar';
+import { MemberProfileCard, type ProfileCardTarget } from './MemberProfileCard';
 import { QUICK_REACTIONS, RoomEmojiPicker } from './RoomEmojiPicker';
 import { RoomInfoDrawer } from './RoomInfoDrawer';
 import { RoomMemberPickerModal } from './RoomMemberPickerModal';
 import { RoomMessageBody } from './RoomMessageBody';
 import { RoomSearchDrawer } from './RoomSearchDrawer';
+import { RoomThreadDrawer } from './RoomThreadDrawer';
 import type { orgCopy } from './orgCopy';
 
 interface MentionCandidate {
@@ -63,6 +68,7 @@ interface MentionCandidate {
 
 interface OrgRoomViewProps {
     c: ReturnType<typeof orgCopy>;
+    orgSlug: string;
     orgName: string;
     roomDetail: OrgRoomDetailView | null;
     roomLoading: boolean;
@@ -84,10 +90,14 @@ interface OrgRoomViewProps {
     onSendMessage: (body: string, replyToMessageId?: string, mentionTargets?: OrgRoomMentionTarget[]) => Promise<void>;
     onToggleReaction: (messageId: string, emoji: string) => Promise<void>;
     onRecallMessage: (messageId: string) => Promise<void>;
+    onPinMessage: (messageId: string | null) => Promise<void>;
+    onSaveToContext: (messageId: string) => Promise<void>;
     onBatchInvite: (selection: { accountIds: string[]; agentIds: string[] }) => Promise<void>;
     onRemoveParticipant: (participantId: string) => Promise<void>;
     onUpdateRoom: (input: { name?: string; description?: string | null }) => Promise<void>;
     onRetryDispatch: (dispatchId: string, handle: string) => Promise<void>;
+    onOpenMyProfile: () => void;
+    onOpenOrgAgents: () => void;
     retryingDispatchId: string | null;
 }
 
@@ -147,6 +157,7 @@ function isSameSender(a: OrgRoomMessageView, b: OrgRoomMessageView): boolean {
 
 export function OrgRoomView({
     c,
+    orgSlug,
     orgName,
     roomDetail,
     roomLoading,
@@ -168,10 +179,14 @@ export function OrgRoomView({
     onSendMessage,
     onToggleReaction,
     onRecallMessage,
+    onPinMessage,
+    onSaveToContext,
     onBatchInvite,
     onRemoveParticipant,
     onUpdateRoom,
     onRetryDispatch,
+    onOpenMyProfile,
+    onOpenOrgAgents,
     retryingDispatchId,
 }: OrgRoomViewProps) {
     const zh = c.zh;
@@ -182,7 +197,9 @@ export function OrgRoomView({
     const [replyToMsg, setReplyToMsg] = useState<OrgRoomMessageView | null>(null);
     const [sending, setSending] = useState(false);
 
-    const [rightDrawer, setRightDrawer] = useState<'info' | 'search' | null>(null);
+    const [rightDrawer, setRightDrawer] = useState<'info' | 'search' | 'thread' | null>(null);
+    const [threadRootId, setThreadRootId] = useState<string | null>(null);
+    const [profileTarget, setProfileTarget] = useState<ProfileCardTarget | null>(null);
     const [showBatchPicker, setShowBatchPicker] = useState(false);
     const [batchSubmitting, setBatchSubmitting] = useState(false);
     const [showComposerEmoji, setShowComposerEmoji] = useState(false);
@@ -220,6 +237,9 @@ export function OrgRoomView({
         setShowComposerEmoji(false);
         setReactionPickerMsgId(null);
         setReadPopoverMsgId(null);
+        setThreadRootId(null);
+        setRightDrawer((cur) => (cur === 'thread' ? null : cur));
+        setProfileTarget(null);
         setPickedMentions([]);
         setPendingImages((prev) => {
             for (const img of prev) URL.revokeObjectURL(img.previewUrl);
@@ -550,6 +570,58 @@ export function OrgRoomView({
         [roomDetail?.messages],
     );
 
+    const repliesByRootId = useMemo(() => {
+        const map = new Map<string, OrgRoomMessageView[]>();
+        for (const m of roomDetail?.messages ?? []) {
+            if (!m.replyToMessageId || m.deletedAt) continue;
+            const list = map.get(m.replyToMessageId) ?? [];
+            list.push(m);
+            map.set(m.replyToMessageId, list);
+        }
+        return map;
+    }, [roomDetail?.messages]);
+
+    const profileMetaByAccountId = useMemo(() => {
+        const map = new Map<string, OrgMemberView['profileMeta']>();
+        for (const m of members) {
+            if (m.profileMeta) map.set(m.accountId, m.profileMeta);
+        }
+        for (const p of roomDetail?.participants ?? []) {
+            if (p.kind === 'human' && p.accountId && p.profileMeta) {
+                map.set(p.accountId, p.profileMeta);
+            }
+        }
+        return map;
+    }, [members, roomDetail?.participants]);
+
+    const firstOnlineAgent = useMemo(() => {
+        const roomOnline = roomAgents.find((p) => p.online && p.handle && p.agentId);
+        if (roomOnline) return { id: roomOnline.agentId!, handle: roomOnline.handle!, displayName: roomOnline.displayName };
+        const orgOnline = agents.find((a) => a.enabled && a.online);
+        if (orgOnline) return { id: orgOnline.id, handle: orgOnline.handle, displayName: orgOnline.displayName };
+        return null;
+    }, [roomAgents, agents]);
+
+    const handleAiCatchUpSummary = async () => {
+        if (!firstOnlineAgent || sending) return;
+        const prompt = zh
+            ? `@${firstOnlineAgent.handle} 请用 3 条简洁要点总结本群刚才的未读消息、关键结论与待办。`
+            : `@${firstOnlineAgent.handle} Please summarize the recent unread messages in 3 concise bullet points (key takeaways & action items).`;
+        setSending(true);
+        try {
+            await onSendMessage(prompt, undefined, [{
+                kind: 'agent',
+                id: firstOnlineAgent.id,
+                handle: firstOnlineAgent.handle,
+                displayName: firstOnlineAgent.displayName,
+            }]);
+        } finally {
+            setSending(false);
+        }
+    };
+
+    const threadRootMsg = threadRootId ? messagesById.get(threadRootId) ?? null : null;
+
     // Group mention candidates for clean section headers in popover
     const agentCands = mentionCandidates.filter((x) => x.group === 'agent');
     const humanCands = mentionCandidates.filter((x) => x.group === 'human');
@@ -634,9 +706,10 @@ export function OrgRoomView({
                     </Button>
                     <button
                         type="button"
-                        className={`org-icon-btn org-icon-btn--bordered ${rightDrawer === 'search' ? 'is-active' : ''}`}
+                        className={`org-icon-btn ${rightDrawer === 'search' ? 'is-active' : ''}`}
                         data-room-search-toggle
                         title={zh ? '搜索群消息' : 'Search room messages'}
+                        aria-label={zh ? '搜索群消息' : 'Search room messages'}
                         aria-pressed={rightDrawer === 'search'}
                         onClick={() => setRightDrawer((v) => (v === 'search' ? null : 'search'))}
                     >
@@ -644,9 +717,10 @@ export function OrgRoomView({
                     </button>
                     <button
                         type="button"
-                        className={`org-icon-btn org-icon-btn--bordered ${rightDrawer === 'info' ? 'is-active' : ''}`}
+                        className={`org-icon-btn ${rightDrawer === 'info' ? 'is-active' : ''}`}
                         data-room-drawer-toggle
                         title={zh ? '群聊设置与成员' : 'Room info & members'}
+                        aria-label={zh ? '群聊设置与成员' : 'Room info & members'}
                         aria-pressed={rightDrawer === 'info'}
                         onClick={() => setRightDrawer((v) => (v === 'info' ? null : 'info'))}
                     >
@@ -654,6 +728,38 @@ export function OrgRoomView({
                     </button>
                 </div>
             </header>
+
+            {/* B-1039: Feishu Pinned Message Banner */}
+            {roomDetail.pinnedMessage && (
+                <div className="org-im-pinned-banner" data-room-pinned-banner>
+                    <button
+                        type="button"
+                        className="org-im-pinned-main"
+                        onClick={() => jumpToMessage(roomDetail.pinnedMessage!.id)}
+                    >
+                        <Pin size={12} className="org-im-pinned-icon" aria-hidden />
+                        <span className="org-im-pinned-tag">{zh ? '置顶' : 'Pinned'}</span>
+                        <span className="org-im-pinned-sender">
+                            {roomDetail.pinnedMessage.senderKind === 'agent'
+                                ? `@${roomDetail.pinnedMessage.senderHandle ?? 'agent'}`
+                                : roomDetail.pinnedMessage.senderName}:
+                        </span>
+                        <span className="org-im-pinned-text">
+                            {roomDetail.pinnedMessage.body.replace(/\s+/g, ' ').trim()}
+                        </span>
+                    </button>
+                    <button
+                        type="button"
+                        className="org-icon-btn org-im-pinned-close"
+                        data-unpin-banner-btn
+                        aria-label={zh ? '取消置顶' : 'Unpin message'}
+                        title={zh ? '取消置顶' : 'Unpin message'}
+                        onClick={() => void onPinMessage(null)}
+                    >
+                        <X size={13} />
+                    </button>
+                </div>
+            )}
 
             {showQuickAgentBanner && (
                 <div className="org-im-quick-strip" data-quick-agent-banner>
@@ -737,6 +843,18 @@ export function OrgRoomView({
                                             {showUnreadLine && (
                                                 <div className="org-im-unread-divider" data-unread-divider>
                                                     <span>{zh ? '以下为新消息' : 'New messages'}</span>
+                                                    {firstOnlineAgent && (
+                                                        <button
+                                                            type="button"
+                                                            className="org-im-ai-catchup-btn"
+                                                            data-ai-catchup-btn
+                                                            disabled={sending}
+                                                            onClick={() => void handleAiCatchUpSummary()}
+                                                        >
+                                                            <Sparkles size={11} />
+                                                            <span>{zh ? `请 @${firstOnlineAgent.handle} 总结未读` : `Summarize with @${firstOnlineAgent.handle}`}</span>
+                                                        </button>
+                                                    )}
                                                 </div>
                                             )}
 
@@ -755,18 +873,47 @@ export function OrgRoomView({
                                                     data-room-msg-id={m.id}
                                                     className={`org-im-msg ${grouped ? 'org-im-msg--grouped' : ''} ${m.senderKind === 'agent' ? 'org-im-msg--agent' : ''} ${highlightedMsgId === m.id ? 'org-im-msg--flash' : ''} ${reactionPickerMsgId === m.id ? 'is-menu-open' : ''}`}
                                                 >
-                                                    {/* Left gutter: Avatar or subtle grouped timestamp */}
+                                                    {/* Left gutter: Clickable Avatar -> Human/Agent Profile Card, or grouped timestamp */}
                                                     <div className="org-im-msg-gutter">
                                                         {grouped ? (
                                                             <span className="org-im-gutter-time mono">{formatClock(m.createdAt)}</span>
                                                         ) : m.senderKind === 'agent' ? (
-                                                            <span className="org-avatar org-avatar--bot" title={`@${m.senderHandle ?? 'agent'}`}>
-                                                                <Bot size={16} />
-                                                            </span>
+                                                            <button
+                                                                type="button"
+                                                                className="org-avatar-btn"
+                                                                data-open-profile-agent={m.senderAgentId ?? ''}
+                                                                aria-label={zh ? `查看 @${m.senderHandle ?? 'agent'} 资料` : `View @${m.senderHandle ?? 'agent'} profile`}
+                                                                onClick={() => m.senderAgentId && setProfileTarget({
+                                                                    kind: 'agent',
+                                                                    agentId: m.senderAgentId,
+                                                                    displayName: m.senderName,
+                                                                    handle: m.senderHandle,
+                                                                })}
+                                                            >
+                                                                <span className="org-avatar org-avatar--bot">
+                                                                    <Bot size={16} />
+                                                                </span>
+                                                            </button>
                                                         ) : (
-                                                            <span className={`org-avatar ${isMine ? 'org-avatar--mine' : ''}`}>
-                                                                {initialsOf(m.senderName)}
-                                                            </span>
+                                                            <button
+                                                                type="button"
+                                                                className="org-avatar-btn"
+                                                                data-open-profile-human={m.senderAccountId ?? ''}
+                                                                aria-label={zh ? `查看 ${m.senderName} 资料` : `View ${m.senderName} profile`}
+                                                                onClick={() => m.senderAccountId && setProfileTarget({
+                                                                    kind: 'human',
+                                                                    accountId: m.senderAccountId,
+                                                                    displayName: m.senderName,
+                                                                    handle: m.senderHandle,
+                                                                })}
+                                                            >
+                                                                <UserAvatar
+                                                                    name={m.senderName}
+                                                                    avatarUrl={m.senderAccountId ? profileMetaByAccountId.get(m.senderAccountId)?.avatarUrl : null}
+                                                                    color={m.senderAccountId ? profileMetaByAccountId.get(m.senderAccountId)?.avatarColor : null}
+                                                                    size="md"
+                                                                />
+                                                            </button>
                                                         )}
                                                     </div>
 
@@ -774,9 +921,19 @@ export function OrgRoomView({
                                                     <div className="org-im-msg-content">
                                                         {!grouped && (
                                                             <div className="org-im-msg-head">
-                                                                <span className="org-im-msg-author">
-                                                                    {m.senderKind === 'agent' ? m.senderName : m.senderName}
-                                                                </span>
+                                                                <button
+                                                                    type="button"
+                                                                    className="org-im-msg-author org-im-msg-author-btn"
+                                                                    onClick={() => {
+                                                                        if (m.senderKind === 'agent' && m.senderAgentId) {
+                                                                            setProfileTarget({ kind: 'agent', agentId: m.senderAgentId, displayName: m.senderName, handle: m.senderHandle });
+                                                                        } else if (m.senderAccountId) {
+                                                                            setProfileTarget({ kind: 'human', accountId: m.senderAccountId, displayName: m.senderName, handle: m.senderHandle });
+                                                                        }
+                                                                    }}
+                                                                >
+                                                                    {m.senderName}
+                                                                </button>
                                                                 {m.senderKind === 'agent' && (
                                                                     <span className="org-im-bot-tag">
                                                                         BOT{m.senderHandle ? ` · @${m.senderHandle}` : ''}
@@ -882,6 +1039,31 @@ export function OrgRoomView({
                                                             </div>
                                                         )}
 
+                                                        {/* B-1039: Feishu Thread Pill when message has replies */}
+                                                        {(repliesByRootId.get(m.id)?.length ?? 0) > 0 && (() => {
+                                                            const threadReplies = repliesByRootId.get(m.id)!;
+                                                            const lastReply = threadReplies[threadReplies.length - 1]!;
+                                                            return (
+                                                                <button
+                                                                    type="button"
+                                                                    className="org-im-thread-pill"
+                                                                    data-thread-pill={m.id}
+                                                                    onClick={() => {
+                                                                        setThreadRootId(m.id);
+                                                                        setRightDrawer('thread');
+                                                                    }}
+                                                                >
+                                                                    <MessageSquare size={12} />
+                                                                    <span>
+                                                                        {zh ? `${threadReplies.length} 条回复` : `${threadReplies.length} repl${threadReplies.length === 1 ? 'y' : 'ies'}`}
+                                                                    </span>
+                                                                    <span className="org-im-thread-pill-last">
+                                                                        {zh ? `最新 ${formatClock(lastReply.createdAt)}` : `Last ${formatClock(lastReply.createdAt)}`}
+                                                                    </span>
+                                                                </button>
+                                                            );
+                                                        })()}
+
                                                         {/* Aggregated Reaction Pills */}
                                                         {reactions.length > 0 && (
                                                             <div className="org-im-reactions" data-msg-reactions={m.id}>
@@ -954,6 +1136,36 @@ export function OrgRoomView({
                                                             }}
                                                         >
                                                             <CornerUpLeft size={13} />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="org-im-hover-btn"
+                                                            data-thread-msg={m.id}
+                                                            title={zh ? '在话题抽屉回复' : 'Reply in thread'}
+                                                            onClick={() => {
+                                                                setThreadRootId(m.id);
+                                                                setRightDrawer('thread');
+                                                            }}
+                                                        >
+                                                            <MessageSquare size={13} />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className={`org-im-hover-btn ${roomDetail.pinnedMessage?.id === m.id ? 'is-active' : ''}`}
+                                                            data-pin-msg={m.id}
+                                                            title={roomDetail.pinnedMessage?.id === m.id ? (zh ? '取消置顶' : 'Unpin') : (zh ? '置顶到群顶' : 'Pin to room')}
+                                                            onClick={() => void onPinMessage(roomDetail.pinnedMessage?.id === m.id ? null : m.id)}
+                                                        >
+                                                            <Pin size={13} />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="org-im-hover-btn"
+                                                            data-save-context-msg={m.id}
+                                                            title={zh ? '沉淀到组织上下文' : 'Save to Org Context'}
+                                                            onClick={() => void onSaveToContext(m.id)}
+                                                        >
+                                                            <BookmarkPlus size={13} />
                                                         </button>
                                                         <button
                                                             type="button"
@@ -1331,7 +1543,20 @@ export function OrgRoomView({
                     </div>
                 </div>
 
-                {/* Feishu Right-side Group Info or Message Search Drawer */}
+                {/* Feishu Right-side Group Info, Message Search, or Thread Drawer */}
+                {rightDrawer === 'thread' && threadRootMsg && (
+                    <RoomThreadDrawer
+                        zh={zh}
+                        rootMessage={threadRootMsg}
+                        replies={repliesByRootId.get(threadRootMsg.id) ?? []}
+                        participants={roomDetail.participants}
+                        myAccountId={myAccountId}
+                        onClose={() => setRightDrawer(null)}
+                        onSendReply={async (body, rootId) => {
+                            await onSendMessage(body, rootId, []);
+                        }}
+                    />
+                )}
                 {rightDrawer === 'search' && (
                     <RoomSearchDrawer
                         zh={zh}
@@ -1352,6 +1577,13 @@ export function OrgRoomView({
                         onCopyJoinLink={onCopyJoinLink}
                         onUpdateRoom={onUpdateRoom}
                         onRemoveParticipant={onRemoveParticipant}
+                        onInspectParticipant={(p: OrgRoomParticipantView) => {
+                            if (p.kind === 'agent' && p.agentId) {
+                                setProfileTarget({ kind: 'agent', agentId: p.agentId, displayName: p.displayName, handle: p.handle });
+                            } else if (p.accountId) {
+                                setProfileTarget({ kind: 'human', accountId: p.accountId, displayName: p.displayName, handle: p.handle });
+                            }
+                        }}
                         onMentionParticipant={(p: OrgRoomParticipantView) => {
                             if (p.kind === 'agent') {
                                 insertAtDirect(
@@ -1368,6 +1600,35 @@ export function OrgRoomView({
                     />
                 )}
             </div>
+
+            {/* B-1039: Unified Human & Agent Profile Card */}
+            {profileTarget && (
+                <MemberProfileCard
+                    zh={zh}
+                    orgSlug={orgSlug}
+                    target={profileTarget}
+                    myAccountId={myAccountId}
+                    isAdmin={isAdmin}
+                    members={members}
+                    agents={agents}
+                    participants={roomDetail.participants}
+                    onClose={() => setProfileTarget(null)}
+                    onMentionHuman={(accountId, displayName, handle) => {
+                        insertAtDirect(
+                            { kind: 'human', id: accountId, ...(handle ? { handle } : {}), displayName },
+                            displayName,
+                        );
+                    }}
+                    onMentionAgent={(agentId, handle, displayName) => {
+                        insertAtDirect(
+                            { kind: 'agent', id: agentId, handle, displayName },
+                            handle,
+                        );
+                    }}
+                    onEditMyProfile={onOpenMyProfile}
+                    onManageAgents={onOpenOrgAgents}
+                />
+            )}
 
             {/* Feishu Dual-Pane Batch Member & Agent Invite Modal */}
             {showBatchPicker && (

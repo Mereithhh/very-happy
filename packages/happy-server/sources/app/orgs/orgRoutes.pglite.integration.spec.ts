@@ -54,8 +54,10 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
         const typed = app.withTypeProvider<ZodTypeProvider>();
         const { orgRoutes } = await import('@/app/api/routes/orgRoutes');
         const { contextRoutes } = await import('@/app/api/routes/contextRoutes');
+        const { accountRoutes } = await import('@/app/api/routes/accountRoutes');
         orgRoutes(typed as any);
         contextRoutes(typed as any);
+        accountRoutes(typed as any);
         await app.ready();
     }, 30_000);
 
@@ -350,6 +352,47 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
         expect(imgFetch.statusCode).toBe(200);
         expect(imgFetch.headers['content-type']).toBe('image/png');
 
+        // B-1039: Pin message & save message to org context
+        const msgList = (await app.inject({ method: 'GET', url: `/v1/orgs/rooms/${roomId}`, headers: asAdmin })).json().messages as any[];
+        const targetMsgId = msgList.find((m) => m.senderKind === 'human' && !m.deletedAt)?.id as string;
+        expect(targetMsgId).toBeTruthy();
+
+        const pinRes = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/pin`,
+            headers: asAdmin,
+            payload: { messageId: targetMsgId },
+        });
+        expect(pinRes.statusCode).toBe(200);
+        expect(pinRes.json().pinnedMessage?.id).toBe(targetMsgId);
+
+        const roomAfterPin = await app.inject({ method: 'GET', url: `/v1/orgs/rooms/${roomId}`, headers: asMember2 });
+        expect(roomAfterPin.statusCode).toBe(200);
+        expect(roomAfterPin.json().pinnedMessage?.id).toBe(targetMsgId);
+
+        const saveCtxRes = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/messages/${targetMsgId}/save-context`,
+            headers: asMember2,
+            payload: {},
+        });
+        expect(saveCtxRes.statusCode).toBe(200);
+        expect(saveCtxRes.json().slug).toBe('room-notes');
+        expect(saveCtxRes.json().version).toBe(1);
+
+        const savedDoc = await app.inject({ method: 'GET', url: `/v1/context/orgs/${orgId}/room-notes`, headers: asAdmin });
+        expect(savedDoc.statusCode).toBe(200);
+        expect(savedDoc.json().doc.content).toContain('#');
+
+        const unpinRes = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/pin`,
+            headers: asAdmin,
+            payload: { messageId: null },
+        });
+        expect(unpinRes.statusCode).toBe(200);
+        expect(unpinRes.json().pinnedMessage).toBeNull();
+
         // Context exact paths used by apiOrgs & happy-cli context/client.ts
         const putPersonal = await app.inject({
             method: 'PUT',
@@ -375,5 +418,51 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
         expect(effCtx.statusCode).toBe(200);
         expect(effCtx.json().personal.indexContent).toContain('Be concise.');
         expect(effCtx.json().orgs[0].indexContent).toContain('Always verify CI.');
+
+        // B-1039: Rich profileMeta update + avatar upload/download + member profile visibility
+        const patchProfile = await app.inject({
+            method: 'PATCH',
+            url: '/v1/account/profile',
+            headers: asAdmin,
+            payload: {
+                firstName: 'Alex',
+                profileMeta: {
+                    title: 'Principal Engineer',
+                    bio: 'Building collaborative agent workspaces',
+                    statusKind: 'focus',
+                    statusText: 'Shipping B-1039',
+                    timezone: 'Asia/Singapore',
+                    avatarColor: 'violet',
+                },
+            },
+        });
+        expect(patchProfile.statusCode).toBe(200);
+        expect(patchProfile.json().profileMeta?.title).toBe('Principal Engineer');
+        expect(patchProfile.json().profileMeta?.statusKind).toBe('focus');
+
+        const uploadAvatar = await app.inject({
+            method: 'POST',
+            url: '/v1/account/avatar',
+            headers: asAdmin,
+            payload: { dataBase64: `data:image/png;base64,${png1x1}` },
+        });
+        expect(uploadAvatar.statusCode).toBe(200);
+        const avatarUrl = uploadAvatar.json().url as string;
+        expect(avatarUrl).toContain('/v1/account/avatar/');
+
+        const getAvatar = await app.inject({ method: 'GET', url: avatarUrl, headers: asMember });
+        expect(getAvatar.statusCode).toBe(200);
+        expect(getAvatar.headers['content-type']).toBe('image/png');
+
+        const getMyProfile = await app.inject({ method: 'GET', url: '/v1/account/profile', headers: asAdmin });
+        expect(getMyProfile.statusCode).toBe(200);
+        expect(getMyProfile.json().profileMeta?.avatarUrl).toBe(avatarUrl);
+        expect(getMyProfile.json().profileMeta?.title).toBe('Principal Engineer');
+
+        const membersAfter = await app.inject({ method: 'GET', url: `/v1/orgs/${orgId}/members`, headers: asMember });
+        expect(membersAfter.statusCode).toBe(200);
+        const adminRow = (membersAfter.json().members as any[]).find((m) => m.accountId === adminId);
+        expect(adminRow?.profileMeta?.title).toBe('Principal Engineer');
+        expect(adminRow?.profileMeta?.avatarUrl).toBe(avatarUrl);
     });
 });

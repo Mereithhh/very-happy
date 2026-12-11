@@ -173,7 +173,12 @@ export class ProfileUsernameTakenError extends Error {
     constructor() { super('username_taken'); }
 }
 
-export type ProfileUpdate = { firstName?: string | null; lastName?: string | null; username?: string | null };
+export type ProfileUpdate = {
+    firstName?: string | null;
+    lastName?: string | null;
+    username?: string | null;
+    profileMeta?: Record<string, unknown> | null;
+};
 
 /** Update the editable profile fields. `username: null` clears the handle. Throws ProfileUsernameTakenError. */
 export async function updateAccountProfile(accountId: string, patch: ProfileUpdate): Promise<ProfileAccount> {
@@ -189,6 +194,14 @@ export async function updateAccountProfile(accountId: string, patch: ProfileUpda
                 if (!(await isProfileUsernameFree(username, accountId, tx))) throw new ProfileUsernameTakenError();
                 data.username = username;
             }
+        }
+        if (patch.profileMeta !== undefined) {
+            const cur = await tx.account.findUnique({ where: { id: accountId }, select: { profileMeta: true } });
+            const prev = (cur?.profileMeta && typeof cur.profileMeta === 'object' && !Array.isArray(cur.profileMeta))
+                ? (cur.profileMeta as Record<string, unknown>)
+                : {};
+            const merged = patch.profileMeta === null ? {} : { ...prev, ...patch.profileMeta };
+            data.profileMeta = merged as Prisma.InputJsonValue;
         }
         return tx.account.update({ where: { id: accountId }, data, include: profileInclude });
     });

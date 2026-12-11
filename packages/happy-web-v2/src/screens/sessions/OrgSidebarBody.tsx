@@ -1,5 +1,5 @@
-import { BellOff, BookOpen, Copy, Hash, Lock, Pin, Plus, Share2, Users } from 'lucide-react';
-import type { OrgAgentView, OrgRoomSummaryView, OrgSummaryView } from '@slopus/happy-wire';
+import { BellOff, BookOpen, Bot, Copy, Hash, Lock, Pin, Plus, Share2, Users } from 'lucide-react';
+import type { OrgAgentView, OrgRoomSummaryView, OrgSessionShareView, OrgSummaryView } from '@slopus/happy-wire';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useRoomPrefsStore } from '@/sync/roomPrefsStore';
 import { Spinner, toast } from '@/ui';
@@ -7,8 +7,8 @@ import { Spinner, toast } from '@/ui';
 interface OrgSidebarBodyProps {
     org: OrgSummaryView;
     rooms: readonly OrgRoomSummaryView[];
-    /** Kept optional for call-site compatibility; agents are now managed inside Rooms & Members/Agents pool. */
     agents?: readonly OrgAgentView[];
+    sharedSessions?: readonly OrgSessionShareView[];
     loading: boolean;
     pathname: string;
     search: string;
@@ -37,13 +37,15 @@ function formatShortTime(ts: number | null | undefined, zh: boolean): string {
 }
 
 /**
- * B-1037 / B-1038: Feishu-style Organization Workspace sidebar body.
- * Sorts pinned rooms first, shows muted/pin badges, unread counts & [有人@你],
- * and keeps Org Space links compact so the live Session List fits comfortably below.
+ * B-1039: Distinct Team Collaboration Sidebar for Organization Workspace.
+ * Clearly separates Organization Space (team banner, borderless segmented org nav,
+ * pinned/muted Rooms, and org-shared live sessions) from Personal Workbench.
  */
 export function OrgSidebarBody({
     org,
     rooms,
+    agents = [],
+    sharedSessions = [],
     loading,
     pathname,
     search,
@@ -59,6 +61,10 @@ export function OrgSidebarBody({
     const activeTab = params.get('tab') ?? 'rooms';
     const roomMatch = /^\/org\/[^/]+\/rooms\/([^/?#]+)/.exec(pathname);
     const activeRoomId = roomMatch ? decodeURIComponent(roomMatch[1]) : null;
+    const activeSessionMatch = /^\/session\/([^/?#]+)/.exec(pathname);
+    const activeSessionId = activeSessionMatch ? decodeURIComponent(activeSessionMatch[1]) : null;
+
+    const onlineAgentCount = agents.filter((a) => a.enabled && a.online).length;
 
     const copyJoinLink = () => {
         const url = `${window.location.origin}/join/${org.slug}`;
@@ -77,28 +83,40 @@ export function OrgSidebarBody({
 
     return (
         <div className="sb-org-body" data-org-sidebar={org.slug}>
-            <div className="sb-org-actions">
-                <button
-                    type="button"
-                    className="sb-nav-btn sb-org-primary-btn"
-                    data-sb-new-room-btn
-                    onClick={() => onNavigate(`${base}?newRoom=1`)}
-                >
-                    <Plus size={15} />
-                    <span>{zh ? '新建群聊' : 'New room'}</span>
-                </button>
-                <button
-                    type="button"
-                    className="sb-nav-btn sb-org-invite-btn"
-                    onClick={copyJoinLink}
-                    title={zh ? '复制组织加入链接' : 'Copy organization join link'}
-                >
-                    <Copy size={14} />
-                    <span>{zh ? '邀请' : 'Invite'}</span>
-                </button>
+            {/* Organization Identity & Presence Banner (visually distinguishes Org Space from Personal Space) */}
+            <div className="sb-org-identity-strip" data-org-identity-strip>
+                <div className="sb-org-identity-meta">
+                    <span className="sb-org-identity-stat">
+                        <Users size={11} aria-hidden /> {zh ? `${org.memberCount} 成员` : `${org.memberCount} members`}
+                    </span>
+                    <span className="sb-org-identity-sep" aria-hidden>·</span>
+                    <span className={`sb-org-identity-stat${onlineAgentCount > 0 ? ' is-live' : ''}`}>
+                        <Bot size={11} aria-hidden /> {zh ? `${onlineAgentCount} 在线 Agent` : `${onlineAgentCount} online`}
+                    </span>
+                </div>
+                <div className="sb-org-actions">
+                    <button
+                        type="button"
+                        className="sb-org-action-btn sb-org-primary-btn"
+                        data-sb-new-room-btn
+                        onClick={() => onNavigate(`${base}?newRoom=1`)}
+                    >
+                        <Plus size={14} />
+                        <span>{zh ? '新建群聊' : 'New room'}</span>
+                    </button>
+                    <button
+                        type="button"
+                        className="sb-org-action-btn sb-org-invite-btn"
+                        onClick={copyJoinLink}
+                        title={zh ? '复制组织加入链接' : 'Copy organization join link'}
+                    >
+                        <Copy size={13} />
+                        <span>{zh ? '邀请' : 'Invite'}</span>
+                    </button>
+                </div>
             </div>
 
-            {/* Compact Org Space 3-pill strip so Sessions stay immediately visible below */}
+            {/* CDS Borderless Segmented Org Navigation (aligned with .vh-segmented) */}
             <div className="sb-org-space-pills" role="navigation" aria-label={zh ? '组织空间' : 'Organization views'}>
                 <button
                     type="button"
@@ -107,7 +125,7 @@ export function OrgSidebarBody({
                     onClick={() => onNavigate(`${base}?tab=shared`)}
                     title={zh ? '共享会话与项目' : 'Shared sessions & projects'}
                 >
-                    <Share2 size={13} aria-hidden />
+                    <Share2 size={12} aria-hidden />
                     <span>{zh ? '共享' : 'Shared'}</span>
                 </button>
                 <button
@@ -117,9 +135,8 @@ export function OrgSidebarBody({
                     onClick={() => onNavigate(`${base}?tab=people`)}
                     title={zh ? '成员与 Agent 池' : 'Members & Agents'}
                 >
-                    <Users size={13} aria-hidden />
+                    <Users size={12} aria-hidden />
                     <span>{zh ? '成员' : 'People'}</span>
-                    <span className="mono sb-org-pill-count">{org.memberCount}</span>
                 </button>
                 <button
                     type="button"
@@ -128,12 +145,12 @@ export function OrgSidebarBody({
                     onClick={() => onNavigate(`${base}?tab=context`)}
                     title={zh ? '组织上下文' : 'Organization Context'}
                 >
-                    <BookOpen size={13} aria-hidden />
+                    <BookOpen size={12} aria-hidden />
                     <span>{zh ? '上下文' : 'Context'}</span>
                 </button>
             </div>
 
-            {/* Feishu-style Room Chat List (pinned first, muted dot, [有人@你]) */}
+            {/* Section 1: Team Collaboration Rooms */}
             <div className="sb-org-section sb-org-section--rooms">
                 <div className="sb-org-section-head">
                     <span>{zh ? '协作群' : 'Rooms'}</span>
@@ -202,6 +219,33 @@ export function OrgSidebarBody({
                     );
                 })}
             </div>
+
+            {/* Section 2: Org-Scoped Shared Sessions (only shown in Organization Space) */}
+            {sharedSessions.length > 0 && (
+                <div className="sb-org-section" data-org-shared-sessions>
+                    <div className="sb-org-section-head">
+                        <span>{zh ? '组织共享会话' : 'Org shared sessions'}</span>
+                        <span className="mono">{sharedSessions.length}</span>
+                    </div>
+                    {sharedSessions.slice(0, 5).map((s) => {
+                        const isCur = activeSessionId === s.sessionId;
+                        return (
+                            <button
+                                key={s.id}
+                                type="button"
+                                className={`sb-org-shared-row${isCur ? ' is-current' : ''}`}
+                                onClick={() => onNavigate(`/session/${encodeURIComponent(s.sessionId)}`)}
+                            >
+                                <span className={`sb-org-dot${s.active ? ' is-live' : ''}`} aria-hidden />
+                                <span className="sb-org-shared-main">
+                                    <span className="sb-org-shared-title">{s.sessionId.slice(0, 14)}</span>
+                                    <span className="sb-org-shared-sub">{s.sharedByName} · {s.role}</span>
+                                </span>
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
         </div>
     );
 }

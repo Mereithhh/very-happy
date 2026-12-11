@@ -12,7 +12,7 @@ export interface OrgRoomRealtimeEvent {
     orgSlug?: string;
     roomId: string;
     roomName?: string;
-    kind: 'message' | 'message_updated' | 'dispatch' | 'participant' | 'reaction' | 'read';
+    kind: 'message' | 'message_updated' | 'dispatch' | 'participant' | 'reaction' | 'read' | 'pin';
     payload: unknown;
     timestamp?: number;
 }
@@ -103,6 +103,13 @@ export function reduceOrgRoomEvent(
                 const prevSeq = part.lastReadSeq ?? 0;
                 return seq > prevSeq ? { ...part, lastReadSeq: seq } : part;
             }),
+        };
+    }
+    if (evt.kind === 'pin' && evt.payload && typeof evt.payload === 'object') {
+        const p = evt.payload as { pinnedMessage?: OrgRoomMessageView | null };
+        return {
+            ...current,
+            pinnedMessage: p.pinnedMessage ?? null,
         };
     }
     if (evt.kind === 'dispatch' && evt.payload && typeof evt.payload === 'object') {

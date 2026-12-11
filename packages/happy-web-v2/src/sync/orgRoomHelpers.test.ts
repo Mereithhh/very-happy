@@ -78,5 +78,24 @@ describe('orgRoomHelpers (B-1038 read receipts)', () => {
             payload: { accountId: 'u2', lastReadSeq: 4 },
         });
         expect(afterStale?.participants.find((p) => p.accountId === 'u2')?.lastReadSeq).toBe(9);
+
+        // Pin & unpin real-time events
+        const pinned = reduceOrgRoomEvent(afterStale, {
+            type: 'org-room-event',
+            orgId: 'org-1',
+            roomId: 'room-1',
+            kind: 'pin',
+            payload: { pinnedMessage: { id: 'm1', body: 'Pinned note' } },
+        });
+        expect(pinned?.pinnedMessage?.id).toBe('m1');
+
+        const unpinned = reduceOrgRoomEvent(pinned, {
+            type: 'org-room-event',
+            orgId: 'org-1',
+            roomId: 'room-1',
+            kind: 'pin',
+            payload: { pinnedMessage: null },
+        });
+        expect(unpinned?.pinnedMessage).toBeNull();
     });
 });

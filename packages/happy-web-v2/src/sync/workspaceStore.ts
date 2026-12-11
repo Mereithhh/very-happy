@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { OrgAgentView, OrgRoomMessageView, OrgRoomSummaryView, OrgSummaryView } from '@slopus/happy-wire';
+import type { OrgAgentView, OrgRoomMessageView, OrgRoomSummaryView, OrgSessionShareView, OrgSummaryView } from '@slopus/happy-wire';
 import {
     apiOrgs,
     getActiveOrgRoomId,
@@ -53,6 +53,7 @@ interface WorkspaceState {
     loaded: boolean;
     roomsByOrgId: Record<string, OrgRoomSummaryView[]>;
     agentsByOrgId: Record<string, OrgAgentView[]>;
+    sharedSessionsByOrgId: Record<string, OrgSessionShareView[]>;
     loadingOrgId: string | null;
 
     loadOrgs: () => Promise<void>;
@@ -76,6 +77,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     loaded: false,
     roomsByOrgId: {},
     agentsByOrgId: {},
+    sharedSessionsByOrgId: {},
     loadingOrgId: null,
 
     loadOrgs: async () => {
@@ -121,13 +123,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     loadOrgSidebar: async (orgId: string) => {
         set({ loadingOrgId: orgId });
         try {
-            const [rRes, aRes] = await Promise.all([
+            const [rRes, aRes, sRes] = await Promise.all([
                 apiOrgs.listRooms(orgId),
                 apiOrgs.listAgents(orgId),
+                apiOrgs.listSharedSessions(orgId).catch(() => ({ shares: [] as OrgSessionShareView[] })),
             ]);
             set((s) => ({
                 roomsByOrgId: { ...s.roomsByOrgId, [orgId]: rRes.rooms },
                 agentsByOrgId: { ...s.agentsByOrgId, [orgId]: aRes.agents },
+                sharedSessionsByOrgId: { ...s.sharedSessionsByOrgId, [orgId]: sRes.shares },
                 loadingOrgId: s.loadingOrgId === orgId ? null : s.loadingOrgId,
             }));
         } catch {
