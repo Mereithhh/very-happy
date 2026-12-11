@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Download, ImageOff, X } from 'lucide-react';
 import type { OrgRoomMentionTarget } from '@slopus/happy-wire';
+import { useTranslation } from '@/i18n/useTranslation';
 import { apiOrgs } from '@/sync/apiOrgs';
 import { Markdown } from '@/screens/session/Markdown';
 
@@ -76,6 +77,8 @@ function OrgRoomInlineImage({
  * - Full Markdown rendering for messages containing code blocks, tables, lists, or links.
  */
 export function RoomMessageBody({ body, mentionTargets = [], myAccountId }: RoomMessageBodyProps) {
+    const { lang } = useTranslation();
+    const zh = lang.toLowerCase().startsWith('zh');
     const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
 
     // Close lightbox on Escape
@@ -204,7 +207,7 @@ export function RoomMessageBody({ body, mentionTargets = [], myAccountId }: Room
                             href={lightbox.src}
                             download={lightbox.alt || 'image.png'}
                             className="org-lightbox-action"
-                            aria-label="Download"
+                            aria-label={zh ? '下载图片' : 'Download'}
                         >
                             <Download size={16} />
                         </a>
@@ -212,7 +215,7 @@ export function RoomMessageBody({ body, mentionTargets = [], myAccountId }: Room
                             type="button"
                             className="org-lightbox-action"
                             data-lightbox-close
-                            aria-label="Close"
+                            aria-label={zh ? '关闭预览' : 'Close'}
                             onClick={() => setLightbox(null)}
                         >
                             <X size={18} />

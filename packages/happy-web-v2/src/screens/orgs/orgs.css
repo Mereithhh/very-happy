@@ -2617,8 +2617,8 @@
 
 .org-lightbox-toolbar {
   position: fixed;
-  top: 16px;
-  right: 16px;
+  top: calc(16px + var(--sa-t));
+  right: calc(16px + var(--sa-r));
   display: flex;
   align-items: center;
   gap: 8px;
