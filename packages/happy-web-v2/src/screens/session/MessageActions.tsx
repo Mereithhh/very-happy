@@ -1,10 +1,10 @@
 import { useReadOnlyTranscript } from './readOnlyTranscript';
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { GitFork, Info, MessageSquarePlus, Pencil, Quote, RotateCcw, TextQuote, Trash2 } from 'lucide-react';
+import { Copy, GitFork, Info, MessageSquarePlus, Pencil, Quote, RotateCcw, TextQuote, Trash2 } from 'lucide-react';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
 import type { Session } from '@/sync/storageTypes';
 import { isMirrorSession } from '@/assistant/assistantSession';
-import { Spinner, toast } from '@/ui';
+import { ActionContextMenu, Spinner, toast, type MenuItemDef } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
 import { CopyButton } from '@/ui/CopyButton';
 import { Button } from '@/ui/Button';
@@ -212,8 +212,52 @@ function EditableMessageActions({ text, sessionId, userMessage, createdAt, hasAt
         </section>;
     }
 
+    const ctxMenuItems: MenuItemDef[] = text ? [
+        {
+            key: 'copy',
+            label: t('message.copyMessage'),
+            icon: Copy,
+            onSelect: () => {
+                navigator.clipboard?.writeText(text).catch(() => {});
+                toast.success(lang.toLowerCase().startsWith('zh') ? '已复制消息' : 'Message copied');
+            },
+        },
+        ...(!send ? [{
+            key: 'quote',
+            label: copy.quote,
+            icon: Quote,
+            onSelect: () => quoteMessage(sessionId, text),
+        }] : []),
+        ...(canEdit ? [{
+            key: 'edit',
+            label: copy.edit,
+            icon: Pencil,
+            separatorBefore: true,
+            onSelect: openEditor,
+        }] : []),
+        ...(canRetry ? [{
+            key: 'retry',
+            label: copy.retry,
+            icon: RotateCcw,
+            onSelect: () => { setError(null); setMode('retry'); },
+        }] : []),
+        ...(canRewind ? [{
+            key: 'delete',
+            label: copy.delete,
+            icon: Trash2,
+            danger: true,
+            separatorBefore: true,
+            onSelect: () => { setError(null); setMode('delete'); },
+        }] : []),
+    ] : [];
+
     return <>
-        {children}
+        {ctxMenuItems.length > 0 ? (
+            /* touch-parity-allow: every action is visibly rendered in .msg-actions-items below the bubble */
+            <ActionContextMenu items={ctxMenuItems} sheetTitle={copy.actions}>
+                <div>{children}</div>
+            </ActionContextMenu>
+        ) : children}
         {(mode === 'delete' && userMessage) || (mode === 'retry' && retryTarget)
             ? <div className="msg-delete-confirm" role="group" aria-label={mode === 'retry' ? copy.retryTitle : deleteTitle} onKeyDown={event => {
                 if (event.key === 'Escape') { event.preventDefault(); close(mode); }

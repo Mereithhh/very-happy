@@ -5,13 +5,19 @@ import {
     MAX_ORG_ROOM_CHAIN_DEPTH,
     ORG_ROOM_MAX_DISPATCHES_PER_MINUTE,
     parseRoomMentions,
+    redactOrgSecrets,
     selectOrgAgentMachine,
+    type MountedContextRef,
+    type OrgAgentAcceptMode,
+    type OrgAgentCallerScope,
     type OrgAgentCreate,
     type OrgAgentHarness,
     type OrgAgentOfflinePolicy,
     type OrgAgentPermissionTier,
     type OrgAgentUpdate,
     type OrgAgentView,
+    type OrgAgentWorktreePolicy,
+    type OrgApprovalStatus,
     type OrgDaemonDispatchPayload,
     type OrgDaemonRosterEntry,
     type OrgRoomCreate,
@@ -21,6 +27,7 @@ import {
     type OrgRoomDispatchStatus,
     type OrgRoomDispatchStepView,
     type OrgRoomDispatchView,
+    type OrgRoomKind,
     type OrgRoomMentionTarget,
     type OrgRoomMessagePost,
     type OrgRoomMessageReactionView,
@@ -361,13 +368,30 @@ async function enrichAgents(rows: Array<{
     machineIds: unknown;
     offlinePolicy: string;
     permissionTier: string;
+    systemInstructions?: string;
+    instructionsVersion?: number;
+    mountedContextSlugs?: unknown;
+    allowedTools?: unknown;
+    allowedDirectories?: unknown;
+    worktreePolicy?: string;
+    callerScope?: string;
+    allowedCallerIds?: unknown;
+    acceptMode?: string;
+    trustedTeamIds?: unknown;
+    capabilities?: string[];
+    maxConcurrency?: number;
+    paused?: boolean;
+    approvalStatus?: string;
+    pendingConfig?: unknown;
+    policyConfigured?: boolean;
     enabled: boolean;
     createdAt: Date;
     updatedAt: Date;
 }>): Promise<OrgAgentView[]> {
     if (rows.length === 0) return [];
     const ownerIds = [...new Set(rows.map(r => r.ownerAccountId))];
-    const [accounts, identMap, activeMachines] = await Promise.all([
+    const agentIds = rows.map(r => r.id);
+    const [accounts, identMap, activeMachines, teamLinks] = await Promise.all([
         db.account.findMany({
             where: { id: { in: ownerIds } },
             select: { id: true, firstName: true, lastName: true, username: true },
@@ -377,6 +401,10 @@ async function enrichAgents(rows: Array<{
             where: { accountId: { in: ownerIds }, active: true },
             select: { id: true, accountId: true },
         }),
+        db.orgTeamAgent.findMany({
+            where: { agentId: { in: agentIds }, approvalStatus: 'approved' },
+            select: { agentId: true, teamId: true },
+        }),
     ]);
     const acctMap = new Map(accounts.map(a => [a.id, a]));
     const onlineByOwner = new Map<string, Set<string>>();
@@ -384,6 +412,12 @@ async function enrichAgents(rows: Array<{
         let set = onlineByOwner.get(m.accountId);
         if (!set) { set = new Set(); onlineByOwner.set(m.accountId, set); }
         set.add(m.id);
+    }
+    const teamsByAgent = new Map<string, string[]>();
+    for (const tl of teamLinks) {
+        const list = teamsByAgent.get(tl.agentId) ?? [];
+        list.push(tl.teamId);
+        teamsByAgent.set(tl.agentId, list);
     }
     return rows.map(r => {
         const machineIds = parseMachineIds(r.machineIds);
@@ -394,6 +428,8 @@ async function enrichAgents(rows: Array<{
             onlineMachineIds: onlineSet,
         });
         const acct = acctMap.get(r.ownerAccountId) ?? { firstName: null, lastName: null, username: null };
+        const strArr = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+        const mounted = Array.isArray(r.mountedContextSlugs) ? (r.mountedContextSlugs as MountedContextRef[]) : [];
         return {
             id: r.id,
             orgId: r.orgId,
@@ -408,6 +444,23 @@ async function enrichAgents(rows: Array<{
             machineIds,
             offlinePolicy: r.offlinePolicy as OrgAgentOfflinePolicy,
             permissionTier: r.permissionTier as OrgAgentPermissionTier,
+            systemInstructions: r.systemInstructions ?? '',
+            instructionsVersion: r.instructionsVersion ?? 1,
+            mountedContextSlugs: mounted,
+            allowedTools: strArr(r.allowedTools),
+            allowedDirectories: strArr(r.allowedDirectories),
+            worktreePolicy: (r.worktreePolicy as OrgAgentWorktreePolicy) ?? 'auto',
+            callerScope: (r.callerScope as OrgAgentCallerScope) ?? 'team_members',
+            allowedCallerIds: strArr(r.allowedCallerIds),
+            acceptMode: (r.acceptMode as OrgAgentAcceptMode) ?? 'team_auto_cross_approve',
+            trustedTeamIds: strArr(r.trustedTeamIds),
+            capabilities: r.capabilities ?? [],
+            maxConcurrency: r.maxConcurrency ?? 2,
+            paused: Boolean(r.paused),
+            approvalStatus: (r.approvalStatus as OrgApprovalStatus) ?? 'approved',
+            hasPendingConfig: Boolean(r.pendingConfig),
+            policyConfigured: Boolean(r.policyConfigured),
+            teamIds: teamsByAgent.get(r.id) ?? [],
             enabled: r.enabled,
             online: routing.status === 'queued' && routing.machineId !== null,
             activeMachineId: routing.status === 'queued' ? routing.machineId : null,
@@ -418,7 +471,7 @@ async function enrichAgents(rows: Array<{
 }
 
 export async function createOrgAgent(accountId: string, orgId: string, input: OrgAgentCreate): Promise<OrgAgentView> {
-    await requireActiveOrgMember(accountId, orgId);
+    const member = await requireActiveOrgMember(accountId, orgId);
     const handle = input.handle.toLowerCase();
     const dup = await db.orgAgent.findUnique({ where: { orgId_handle: { orgId, handle } }, select: { id: true } });
     requireOrg(!dup, 'agent_handle_taken', 409);
@@ -432,6 +485,11 @@ export async function createOrgAgent(accountId: string, orgId: string, input: Or
         requireOrg(owned.length === machineIds.length, 'machine_not_owned', 400);
     }
 
+    const org = await db.organization.findUnique({ where: { id: orgId }, select: { settings: true } });
+    const sec = (org?.settings as any)?.security ?? {};
+    const requestedTier = input.permissionTier ?? 'owner_gated';
+    const needsAdminApproval = Boolean(sec.requireAutonomousBotApproval) && requestedTier === 'autonomous' && !isOrgAdminRole(member.role);
+
     const created = await db.orgAgent.create({
         data: {
             orgId,
@@ -444,10 +502,37 @@ export async function createOrgAgent(accountId: string, orgId: string, input: Or
             directory: input.directory ?? null,
             machineIds,
             offlinePolicy: input.offlinePolicy ?? 'fallback',
-            permissionTier: input.permissionTier ?? 'owner_gated',
+            permissionTier: needsAdminApproval ? 'owner_gated' : requestedTier,
+            systemInstructions: input.systemInstructions ?? '',
+            mountedContextSlugs: (input.mountedContextSlugs ?? []) as any,
+            allowedTools: (input.allowedTools ?? []) as any,
+            allowedDirectories: (input.allowedDirectories ?? []) as any,
+            worktreePolicy: input.worktreePolicy ?? 'auto',
+            callerScope: input.callerScope ?? 'team_members',
+            allowedCallerIds: (input.allowedCallerIds ?? []) as any,
+            acceptMode: input.acceptMode ?? 'team_auto_cross_approve',
+            trustedTeamIds: (input.trustedTeamIds ?? []) as any,
+            capabilities: input.capabilities ?? [],
+            maxConcurrency: input.maxConcurrency ?? 2,
+            paused: input.paused ?? false,
+            approvalStatus: needsAdminApproval ? 'pending' : 'approved',
+            pendingConfig: needsAdminApproval ? ({ permissionTier: requestedTier } as any) : undefined,
+            policyConfigured: input.policyConfigured ?? false,
             enabled: true,
         },
     });
+    if (input.teamIds && input.teamIds.length > 0) {
+        for (const tid of [...new Set(input.teamIds)]) {
+            const team = await db.orgTeam.findFirst({ where: { id: tid, orgId, archivedAt: null }, select: { id: true } });
+            if (team) {
+                await db.orgTeamAgent.upsert({
+                    where: { teamId_agentId: { teamId: team.id, agentId: created.id } },
+                    create: { teamId: team.id, orgId, agentId: created.id, approvalStatus: 'approved', approvedByAccountId: accountId, addedByAccountId: accountId },
+                    update: {},
+                });
+            }
+        }
+    }
     return (await enrichAgents([created]))[0];
 }
 
@@ -477,6 +562,13 @@ export async function updateOrgAgent(accountId: string, orgId: string, agentId: 
         }
     }
 
+    const org = await db.organization.findUnique({ where: { id: orgId }, select: { settings: true } });
+    const sec = (org?.settings as any)?.security ?? {};
+    const wantsAutonomous = input.permissionTier === 'autonomous' && agent.permissionTier !== 'autonomous';
+    const holdElevation = wantsAutonomous && Boolean(sec.requireAutonomousBotApproval) && !isOrgAdminRole(member.role);
+
+    const instructionsChanged = input.systemInstructions !== undefined && input.systemInstructions !== agent.systemInstructions;
+
     const updated = await db.orgAgent.update({
         where: { id: agent.id },
         data: {
@@ -487,7 +579,22 @@ export async function updateOrgAgent(accountId: string, orgId: string, agentId: 
             ...(input.directory !== undefined ? { directory: input.directory } : {}),
             ...(input.machineIds !== undefined ? { machineIds: [...new Set(input.machineIds)] } : {}),
             ...(input.offlinePolicy !== undefined ? { offlinePolicy: input.offlinePolicy } : {}),
-            ...(input.permissionTier !== undefined ? { permissionTier: input.permissionTier } : {}),
+            ...(input.permissionTier !== undefined && !holdElevation ? { permissionTier: input.permissionTier } : {}),
+            ...(holdElevation ? { approvalStatus: 'pending', pendingConfig: { permissionTier: 'autonomous' } as any } : {}),
+            ...(input.systemInstructions !== undefined ? { systemInstructions: input.systemInstructions } : {}),
+            ...(instructionsChanged ? { instructionsVersion: { increment: 1 } } : {}),
+            ...(input.mountedContextSlugs !== undefined ? { mountedContextSlugs: input.mountedContextSlugs as any } : {}),
+            ...(input.allowedTools !== undefined ? { allowedTools: input.allowedTools as any } : {}),
+            ...(input.allowedDirectories !== undefined ? { allowedDirectories: input.allowedDirectories as any } : {}),
+            ...(input.worktreePolicy !== undefined ? { worktreePolicy: input.worktreePolicy } : {}),
+            ...(input.callerScope !== undefined ? { callerScope: input.callerScope } : {}),
+            ...(input.allowedCallerIds !== undefined ? { allowedCallerIds: input.allowedCallerIds as any } : {}),
+            ...(input.acceptMode !== undefined ? { acceptMode: input.acceptMode } : {}),
+            ...(input.trustedTeamIds !== undefined ? { trustedTeamIds: input.trustedTeamIds as any } : {}),
+            ...(input.capabilities !== undefined ? { capabilities: input.capabilities } : {}),
+            ...(input.maxConcurrency !== undefined ? { maxConcurrency: input.maxConcurrency } : {}),
+            ...(input.paused !== undefined ? { paused: input.paused } : {}),
+            ...(input.policyConfigured !== undefined ? { policyConfigured: input.policyConfigured } : {}),
             ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
         },
     });
@@ -528,6 +635,10 @@ export async function createOrgRoom(accountId: string, orgId: string, input: Org
         const created = await tx.orgRoom.create({
             data: {
                 orgId,
+                teamId: input.teamId ?? null,
+                kind: input.kind ?? 'channel',
+                linkedIssueId: input.linkedIssueId ?? null,
+                linkedHandoffId: input.linkedHandoffId ?? null,
                 slug,
                 name: input.name,
                 description: input.description ?? null,
@@ -670,6 +781,10 @@ export async function listOrgRooms(accountId: string, orgId: string): Promise<Or
         return {
             id: r.id,
             orgId: r.orgId,
+            teamId: r.teamId ?? null,
+            kind: (r.kind as OrgRoomKind) ?? 'channel',
+            linkedIssueId: r.linkedIssueId ?? null,
+            linkedHandoffId: r.linkedHandoffId ?? null,
             slug: r.slug,
             name: r.name,
             description: r.description,
@@ -1248,9 +1363,9 @@ async function enqueueMentionDispatchesTx(
 }> {
     if (mentions.length === 0) return { dispatches: [], systemNote: null };
 
-    // Resolve mentioned enabled OrgAgents in this org (excluding self-mention to prevent self-loop)
+    // Resolve mentioned enabled OrgAgents in this org (excluding self-mention and paused agents)
     const agents = await tx.orgAgent.findMany({
-        where: { orgId: room.orgId, handle: { in: mentions }, enabled: true },
+        where: { orgId: room.orgId, handle: { in: mentions }, enabled: true, paused: false },
     });
     const targets = agents.filter(a => a.id !== senderAgentId);
     if (targets.length === 0) return { dispatches: [], systemNote: null };
@@ -1794,6 +1909,12 @@ export async function claimOrgRoomDispatches(accountId: string, machineId: strin
             })),
             roomRoster,
             chainDepth: d.chainDepth,
+            delegated: trigger.senderAccountId !== d.ownerAccountId,
+            originActorId: trigger.senderAccountId ?? null,
+            systemInstructions: d.agent.systemInstructions ?? '',
+            allowedDirectories: parseMachineIds(d.agent.allowedDirectories),
+            allowedTools: parseMachineIds(d.agent.allowedTools),
+            worktreePolicy: (d.agent.worktreePolicy as OrgAgentWorktreePolicy) ?? 'auto',
         });
     }
     return payloads;
@@ -2087,7 +2208,8 @@ export async function completeOrgRoomDispatch(
         return { message: null, alreadyCompleted: false };
     }
 
-    const body = input.replyBody?.trim() ?? '';
+    const rawBody = input.replyBody?.trim() ?? '';
+    const body = rawBody ? redactOrgSecrets(rawBody).text : '';
     const mentions = parseRoomMentions(body);
     const linkedSessionId = input.linkedSessionId ?? dispatch.sessionId ?? null;
 
@@ -2276,8 +2398,9 @@ export async function postOrgRoomMessageFromSession(
         return { message: res.message };
     }
 
-    // Proactive or thread-targeted agent post into its bound room (depth 1)
-    const mentions = parseRoomMentions(input.body);
+    // Proactive or thread-targeted agent post into its bound room (depth 1), with outbound secret redaction
+    const safePostBody = redactOrgSecrets(input.body).text;
+    const mentions = parseRoomMentions(safePostBody);
     const txRes = await inTx(async (tx) => {
         const seq = await nextRoomSeq(tx, participant.roomId);
         const msg = await tx.orgRoomMessage.create({
@@ -2287,7 +2410,7 @@ export async function postOrgRoomMessageFromSession(
                 senderKind: 'agent',
                 senderAccountId: accountId,
                 senderAgentId: participant.agentId,
-                body: input.body,
+                body: safePostBody,
                 mentions,
                 ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
                 linkedSessionId: sessionId,

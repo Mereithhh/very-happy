@@ -104,6 +104,37 @@
   --danger-dim: rgba(255, 107, 107, 0.14);
   --danger-ink: #1c0606; /* text/icon on --danger fill (dark danger is light-ish red) */
 
+  /* B-1041: Semantic model/provider brand marks & deterministic soft-hue avatars */
+  --brand-claude: #e0815e;
+  --brand-claude-dim: rgba(224, 129, 94, 0.16);
+  --brand-openai: #2ec49c;
+  --brand-openai-dim: rgba(46, 196, 156, 0.16);
+  --brand-gemini: #7aa7ff;
+  --brand-gemini-dim: rgba(122, 167, 255, 0.16);
+  --brand-agy: #a594ff;
+  --brand-agy-dim: rgba(165, 148, 255, 0.16);
+  --brand-deepseek: #5e9cff;
+  --brand-deepseek-dim: rgba(94, 156, 255, 0.16);
+  --brand-kimi: #56ccf2;
+  --brand-kimi-dim: rgba(86, 204, 242, 0.16);
+  --brand-qwen: #b89aff;
+  --brand-qwen-dim: rgba(184, 154, 255, 0.16);
+  --brand-pi: #f0b35e;
+  --brand-pi-dim: rgba(240, 179, 94, 0.16);
+  --surface-highlight: rgba(255, 255, 255, 0.08);
+  --avatar-0: #75c8b9;
+  --avatar-0-bg: rgba(86, 184, 167, 0.18);
+  --avatar-1: #7aa7ff;
+  --avatar-1-bg: rgba(122, 167, 255, 0.18);
+  --avatar-2: #b9a2ff;
+  --avatar-2-bg: rgba(185, 162, 255, 0.18);
+  --avatar-3: #e8b85a;
+  --avatar-3-bg: rgba(232, 184, 90, 0.18);
+  --avatar-4: #f08a9a;
+  --avatar-4-bg: rgba(240, 138, 154, 0.18);
+  --avatar-5: #e0815e;
+  --avatar-5-bg: rgba(224, 129, 94, 0.18);
+
   /* elevation (CDS §1.4.1): near ambient occlusion + far diffusion */
   --shadow-lift: none;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 8px rgba(0, 0, 0, 0.4);
@@ -202,6 +233,37 @@
   --bd-grid: rgba(23, 23, 21, 0.04);
   --bd-vig: rgba(23, 23, 21, 0.04);
 
+  /* B-1041: Semantic model/provider brand marks & deterministic soft-hue avatars (light) */
+  --brand-claude: #c25938;
+  --brand-claude-dim: rgba(194, 89, 56, 0.12);
+  --brand-openai: #0f8a6a;
+  --brand-openai-dim: rgba(15, 138, 106, 0.12);
+  --brand-gemini: #3664d9;
+  --brand-gemini-dim: rgba(54, 100, 217, 0.12);
+  --brand-agy: #5d47d6;
+  --brand-agy-dim: rgba(93, 71, 214, 0.12);
+  --brand-deepseek: #245cd6;
+  --brand-deepseek-dim: rgba(36, 92, 214, 0.12);
+  --brand-kimi: #0377a8;
+  --brand-kimi-dim: rgba(3, 119, 168, 0.12);
+  --brand-qwen: #6d3fd4;
+  --brand-qwen-dim: rgba(109, 63, 212, 0.12);
+  --brand-pi: #a8640e;
+  --brand-pi-dim: rgba(168, 100, 14, 0.12);
+  --surface-highlight: rgba(255, 255, 255, 0.85);
+  --avatar-0: #126b61;
+  --avatar-0-bg: rgba(22, 125, 112, 0.13);
+  --avatar-1: #255bc4;
+  --avatar-1-bg: rgba(37, 91, 196, 0.13);
+  --avatar-2: #5d43c7;
+  --avatar-2-bg: rgba(93, 67, 199, 0.13);
+  --avatar-3: #8c5c08;
+  --avatar-3-bg: rgba(140, 92, 8, 0.13);
+  --avatar-4: #b53554;
+  --avatar-4-bg: rgba(181, 53, 84, 0.13);
+  --avatar-5: #b54d2b;
+  --avatar-5-bg: rgba(181, 77, 43, 0.13);
+
   color-scheme: light;
 }
 
@@ -252,6 +314,36 @@
     --major-dim: rgba(109, 79, 214, 0.1);
     --danger-dim: rgba(181, 47, 53, 0.1);
     --danger-ink: #ffffff; /* light danger fill is dark red — white reads ≥7:1 */
+
+    --brand-claude: #c25938;
+    --brand-claude-dim: rgba(194, 89, 56, 0.12);
+    --brand-openai: #0f8a6a;
+    --brand-openai-dim: rgba(15, 138, 106, 0.12);
+    --brand-gemini: #3664d9;
+    --brand-gemini-dim: rgba(54, 100, 217, 0.12);
+    --brand-agy: #5d47d6;
+    --brand-agy-dim: rgba(93, 71, 214, 0.12);
+    --brand-deepseek: #245cd6;
+    --brand-deepseek-dim: rgba(36, 92, 214, 0.12);
+    --brand-kimi: #0377a8;
+    --brand-kimi-dim: rgba(3, 119, 168, 0.12);
+    --brand-qwen: #6d3fd4;
+    --brand-qwen-dim: rgba(109, 63, 212, 0.12);
+    --brand-pi: #a8640e;
+    --brand-pi-dim: rgba(168, 100, 14, 0.12);
+    --surface-highlight: rgba(255, 255, 255, 0.85);
+    --avatar-0: #126b61;
+    --avatar-0-bg: rgba(22, 125, 112, 0.13);
+    --avatar-1: #255bc4;
+    --avatar-1-bg: rgba(37, 91, 196, 0.13);
+    --avatar-2: #5d43c7;
+    --avatar-2-bg: rgba(93, 67, 199, 0.13);
+    --avatar-3: #8c5c08;
+    --avatar-3-bg: rgba(140, 92, 8, 0.13);
+    --avatar-4: #b53554;
+    --avatar-4-bg: rgba(181, 53, 84, 0.13);
+    --avatar-5: #b54d2b;
+    --avatar-5-bg: rgba(181, 77, 43, 0.13);
 
     /* slate-tinted shadows (same hue family as --text), never pure black */
     --shadow-lift: 0 1px 2px rgba(23, 23, 21, 0.05), 0 8px 24px -18px rgba(23, 23, 21, 0.26);

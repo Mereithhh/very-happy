@@ -8,7 +8,7 @@ import { memo, useMemo, useState, useEffect, useLayoutEffect, useRef, useCallbac
 import { shallow } from 'zustand/shallow';
 import { isAppChord } from '@/app/appChord';
 import { useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
-import { Search, Plus, CircleHelp, TerminalSquare, HardDrive, MoreHorizontal, MessageSquare, MessagesSquare, PanelLeftClose, LayoutGrid, SlidersHorizontal, ChevronRight, X, UsersRound, ArrowDownWideNarrow, ListOrdered, FolderOpen, Clock3, Crown, Bot, RotateCcw, Cable, Trash2, History, CircleAlert, CircleHelp as UnknownStatus, Unplug, CodeXml, Asterisk, Pi, Zap, LocateFixed, FolderX, Eye, Moon, FolderKanban, FolderPlus, Tags, TriangleAlert, ListChecks, Check, RefreshCw } from 'lucide-react';
+import { Search, Plus, CircleHelp, TerminalSquare, HardDrive, MoreHorizontal, MessageSquare, MessagesSquare, PanelLeftClose, LayoutGrid, SlidersHorizontal, ChevronRight, X, UsersRound, ArrowDownWideNarrow, ListOrdered, FolderOpen, Clock3, Crown, Bot, RotateCcw, Cable, Trash2, History, CircleAlert, CircleHelp as UnknownStatus, Unplug, Zap, LocateFixed, FolderX, Eye, Moon, FolderKanban, FolderPlus, Tags, TriangleAlert, ListChecks, Check, RefreshCw } from 'lucide-react';
 import { useSessions, useSetting, useLocalSetting, useLocalSettingMutable, useAllMachines, storage } from '@/sync/storage';
 import { sync } from '@/sync/sync';
 import { createTerminalAt, createTerminalHere } from '@/app/newTerminal';
@@ -41,6 +41,7 @@ import type { Machine, Session } from '@/sync/storageTypes';
 // aliased: keeps the name apart from lucide's `Settings` gear icon
 import type { Settings as SyncedSettings } from '@/sync/settings';
 import { TagChip, TagOverflowChip, ActionDropdownMenu, ActionContextMenu, Spinner, type MenuItemDef } from '@/ui';
+import { ProviderLogo } from '@/ui/ProviderLogo';
 import { useSidebarPrefs } from '@/app/useSidebarPrefs';
 import { useIsDesktop } from '@/app/useMediaQuery';
 import { t, useTranslation } from '@/i18n/useTranslation';
@@ -2615,7 +2616,21 @@ const SidebarRow = memo(function SidebarRow({
       >
         {selecting ? <span className="sb-row-icon sb-row-check" data-checked={picked || undefined} aria-hidden>{picked && <Check size={12} strokeWidth={3} />}</span> : (
         <span className="sb-row-icon sb-row-icon--neutral" title={`${agentLabel} · ${isTerminal ? t('sidebar.kindTerminal') : t('sidebar.kindChat')}`} aria-label={`${agentLabel} · ${isTerminal ? t('sidebar.kindTerminal') : t('sidebar.kindChat')}`}>
-          {row.teamRole === 'lead' ? <Crown size={14} /> : row.teamRole === 'member' ? <Bot size={14} /> : !isTerminal ? <MessageSquare size={15} /> : terminalAgent === 'claude' ? <Asterisk size={16} /> : terminalAgent === 'codex' ? <CodeXml size={16} /> : terminalAgent === 'pi' ? <Pi size={16} /> : <TerminalSquare size={16} />}
+          {row.teamRole === 'lead'
+            ? <Crown size={14} />
+            : row.teamRole === 'member'
+              ? <Bot size={14} />
+              : !isTerminal
+                ? ((s?.metadata?.flavor || s?.modelMode)
+                    ? <ProviderLogo flavor={s?.metadata?.flavor} model={s?.modelMode} size={15} />
+                    : <MessageSquare size={15} />)
+                : terminalAgent === 'claude'
+                  ? <ProviderLogo harness="claude" size={15} />
+                  : terminalAgent === 'codex'
+                    ? <ProviderLogo harness="codex" size={15} />
+                    : terminalAgent === 'pi'
+                      ? <ProviderLogo harness="pi" size={15} />
+                      : <TerminalSquare size={16} />}
         </span>)}
         <span className="sb-row-text">
           <span className={`sb-row-title-line${row.teamRole ? ' sb-row-title-line--team' : ''}`}>

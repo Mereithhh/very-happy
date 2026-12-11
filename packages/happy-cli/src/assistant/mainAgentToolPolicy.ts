@@ -126,6 +126,8 @@ export const MAIN_AGENT_TOOL_POLICY = {
     org_room_post: ['allow', 'B-1034: posts to the org room bound to this session (no-op outside room sessions)'],
     org_room_status: ['allow', 'B-1040: updates live work-card progress in the bound org room'],
     org_room_handoff: ['allow', 'B-1040: hands off a follow-up task to a peer agent in the bound org room'],
+    team_agents_discover: ['allow', 'B-1041: read-only discovery of org/team peer agents'],
+    agent_handoff: ['allow', 'B-1041: structured cross-session handoff to a peer org/team agent (owner-approval gated)'],
 } as const satisfies Record<string, Entry>
 
 export type MainAgentToolName = keyof typeof MAIN_AGENT_TOOL_POLICY

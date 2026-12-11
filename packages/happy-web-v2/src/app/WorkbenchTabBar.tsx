@@ -3,14 +3,19 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
     Building2,
     Columns2,
+    Copy,
     FolderKanban,
     Hash,
     LayoutGrid,
     MessageSquare,
     Pin,
+    PinOff,
     TerminalSquare,
     X,
 } from 'lucide-react';
+import { ActionContextMenu, type MenuItemDef } from '@/ui/Menu';
+import { ProviderLogo } from '@/ui/ProviderLogo';
+import { toast } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useSessions } from '@/sync/storage';
 import type { Session } from '@/sync/storageTypes';
@@ -26,10 +31,17 @@ import {
 } from '@/sync/workbenchTabsStore';
 import './workbenchTabs.css';
 
-function tabIcon(tab: WorkbenchTab) {
+function tabIcon(tab: WorkbenchTab, session?: Session) {
     switch (tab.kind) {
         case 'room': return <Hash size={12} aria-hidden />;
-        case 'session': return <MessageSquare size={12} aria-hidden />;
+        case 'session': {
+            const flavor = session?.metadata?.flavor;
+            const model = session?.modelMode;
+            if (flavor || model) {
+                return <ProviderLogo flavor={flavor} model={model} size={13} />;
+            }
+            return <MessageSquare size={12} aria-hidden />;
+        }
         case 'terminal': return <TerminalSquare size={12} aria-hidden />;
         case 'project': return <FolderKanban size={12} aria-hidden />;
         case 'board': return <LayoutGrid size={12} aria-hidden />;
@@ -54,7 +66,10 @@ export function WorkbenchTabBar() {
     const roomLiveState = useWorkbenchTabsStore((s) => s.roomLiveState);
     const touchRoute = useWorkbenchTabsStore((s) => s.touchRoute);
     const closeTab = useWorkbenchTabsStore((s) => s.closeTab);
+    const closeOtherTabs = useWorkbenchTabsStore((s) => s.closeOtherTabs);
+    const closeTabsToRight = useWorkbenchTabsStore((s) => s.closeTabsToRight);
     const togglePinTab = useWorkbenchTabsStore((s) => s.togglePinTab);
+    const openSplitPeek = useWorkbenchTabsStore((s) => s.openSplitPeek);
     const closeSplitPeek = useWorkbenchTabsStore((s) => s.closeSplitPeek);
 
     const sessions = useSessions();
@@ -194,53 +209,107 @@ export function WorkbenchTabBar() {
                     const isActive = tab.id === activeTabId;
                     const title = resolveTitle(tab);
                     const sig = resolveSignal(tab);
+                    const tabSession = tab.sessionId ? sessionMap.get(tab.sessionId) : undefined;
+                    const hasRightTabs = tabs.slice(index + 1).some((t) => !t.pinned);
+                    const hasOtherTabs = tabs.some((t) => t.id !== tab.id && !t.pinned);
+                    const menuItems: MenuItemDef[] = [
+                        {
+                            key: 'pin',
+                            label: tab.pinned ? (zh ? '取消固定' : 'Unpin tab') : (zh ? '固定标签页' : 'Pin tab'),
+                            icon: tab.pinned ? PinOff : Pin,
+                            onSelect: () => togglePinTab(tab.id),
+                        },
+                        ...(tab.kind === 'session' && tab.sessionId ? [{
+                            key: 'split-peek',
+                            label: zh ? '在右侧分屏打开' : 'Open in Split Peek',
+                            icon: Columns2,
+                            onSelect: () => openSplitPeek({ sessionId: tab.sessionId!, title }),
+                        }] : []),
+                        {
+                            key: 'copy-link',
+                            label: zh ? '复制页面链接' : 'Copy link',
+                            icon: Copy,
+                            onSelect: () => {
+                                const url = `${window.location.origin}${tab.path}`;
+                                navigator.clipboard?.writeText(url).catch(() => {});
+                                toast.success(zh ? '已复制链接' : 'Link copied');
+                            },
+                        },
+                        ...(!tab.pinned ? [{
+                            key: 'close',
+                            label: zh ? '关闭标签页' : 'Close tab',
+                            icon: X,
+                            separatorBefore: true,
+                            onSelect: () => {
+                                const fallback = closeTab(tab.id);
+                                if (activeTabId === tab.id) navigate(fallback ? fallback.path : '/');
+                            },
+                        }] : []),
+                        ...(hasOtherTabs ? [{
+                            key: 'close-others',
+                            label: zh ? '关闭其他标签页' : 'Close other tabs',
+                            icon: X,
+                            onSelect: () => {
+                                closeOtherTabs(tab.id);
+                                if (activeTabId !== tab.id) navigate(tab.path);
+                            },
+                        }] : []),
+                        ...(hasRightTabs ? [{
+                            key: 'close-right',
+                            label: zh ? '关闭右侧标签页' : 'Close tabs to the right',
+                            icon: X,
+                            onSelect: () => closeTabsToRight(tab.id),
+                        }] : []),
+                    ];
                     return (
-                        <div
-                            key={tab.id}
-                            role="tab"
-                            aria-selected={isActive}
-                            tabIndex={0}
-                            className={`wb-tab${isActive ? ' is-active' : ''}${tab.pinned ? ' is-pinned' : ''}`}
-                            data-workbench-tab={tab.id}
-                            title={`${title}${index < 9 ? ` (⌥${index + 1})` : ''} · ${zh ? '双击固定 / 中键关闭' : 'Double-click to pin / Middle-click to close'}`}
-                            onClick={() => handleSelectTab(tab)}
-                            onDoubleClick={() => togglePinTab(tab.id)}
-                            onAuxClick={(e) => {
-                                if (e.button === 1 && !tab.pinned) handleCloseTab(e, tab);
-                            }}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    handleSelectTab(tab);
-                                }
-                            }}
-                        >
-                            {tab.pinned && <Pin size={10} className="wb-tab-pin" aria-hidden />}
-                            <span className="wb-tab-icon">{tabIcon(tab)}</span>
-                            <span className="wb-tab-title">{title}</span>
-                            {sig.kind === 'working' && (
-                                <span className="wb-tab-dot wb-tab-dot--working" title={zh ? '运行中' : 'Working'} aria-label={zh ? '运行中' : 'Working'} />
-                            )}
-                            {sig.kind === 'needs_you' && (
-                                <span className="wb-tab-needs" title={zh ? '等待你确认' : 'Needs your input'} aria-label={zh ? '等待你确认' : 'Needs you'}>?</span>
-                            )}
-                            {sig.kind === 'failed' && (
-                                <span className="wb-tab-dot wb-tab-dot--failed" title={zh ? '执行失败' : 'Failed'} />
-                            )}
-                            {sig.kind === 'unread' && sig.count && !isActive && (
-                                <span className="wb-tab-unread mono">{sig.count > 99 ? '99+' : sig.count}</span>
-                            )}
-                            {!tab.pinned && (
-                                <button
-                                    type="button"
-                                    className="wb-tab-close"
-                                    aria-label={zh ? `关闭 ${title}` : `Close ${title}`}
-                                    onClick={(e) => handleCloseTab(e, tab)}
-                                >
-                                    <X size={11} />
-                                </button>
-                            )}
-                        </div>
+                        /* touch-parity-allow: desktop-only workbench tab bar with visible close button */
+                        <ActionContextMenu key={tab.id} items={menuItems} sheetTitle={title}>
+                            <div
+                                role="tab"
+                                aria-selected={isActive}
+                                tabIndex={0}
+                                className={`wb-tab${isActive ? ' is-active' : ''}${tab.pinned ? ' is-pinned' : ''}`}
+                                data-workbench-tab={tab.id}
+                                title={`${title}${index < 9 ? ` (⌥${index + 1})` : ''} · ${zh ? '右键更多操作 / 双击固定 / 中键关闭' : 'Right-click for menu / Double-click to pin / Middle-click to close'}`}
+                                onClick={() => handleSelectTab(tab)}
+                                onDoubleClick={() => togglePinTab(tab.id)}
+                                onAuxClick={(e) => {
+                                    if (e.button === 1 && !tab.pinned) handleCloseTab(e, tab);
+                                }}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        handleSelectTab(tab);
+                                    }
+                                }}
+                            >
+                                {tab.pinned && <Pin size={10} className="wb-tab-pin" aria-hidden />}
+                                <span className="wb-tab-icon">{tabIcon(tab, tabSession)}</span>
+                                <span className="wb-tab-title">{title}</span>
+                                {sig.kind === 'working' && (
+                                    <span className="wb-tab-dot wb-tab-dot--working" title={zh ? '运行中' : 'Working'} aria-label={zh ? '运行中' : 'Working'} />
+                                )}
+                                {sig.kind === 'needs_you' && (
+                                    <span className="wb-tab-needs" title={zh ? '等待你确认' : 'Needs your input'} aria-label={zh ? '等待你确认' : 'Needs you'}>?</span>
+                                )}
+                                {sig.kind === 'failed' && (
+                                    <span className="wb-tab-dot wb-tab-dot--failed" title={zh ? '执行失败' : 'Failed'} />
+                                )}
+                                {sig.kind === 'unread' && sig.count && !isActive && (
+                                    <span className="wb-tab-unread mono">{sig.count > 99 ? '99+' : sig.count}</span>
+                                )}
+                                {!tab.pinned && (
+                                    <button
+                                        type="button"
+                                        className="wb-tab-close"
+                                        aria-label={zh ? `关闭 ${title}` : `Close ${title}`}
+                                        onClick={(e) => handleCloseTab(e, tab)}
+                                    >
+                                        <X size={11} />
+                                    </button>
+                                )}
+                            </div>
+                        </ActionContextMenu>
                     );
                 })}
             </div>

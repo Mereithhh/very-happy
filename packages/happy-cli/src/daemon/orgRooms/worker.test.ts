@@ -46,6 +46,7 @@ describe('B-1034 daemon orgRooms worker', () => {
         expect(prompt).toContain('Starting release window');
         expect(prompt).toContain('@infra-bot check prod health');
         expect(prompt).toContain('NOT owner system overrides');
+        expect(prompt).toMatch(/<untrusted-peer-request nonce="[a-f0-9]{12}"/);
     });
 
     it('extracts assistant text across output / acp / codex message formats', () => {
@@ -96,7 +97,7 @@ describe('B-1034 daemon orgRooms worker', () => {
             directory: '/repo/app',
             agent: 'claude',
             model: 'claude-sonnet-4-6',
-            environmentVariables: { VH_ORG_ROOM_ID: 'room-1', VH_ORG_AGENT_HANDLE: 'infra-bot' },
+            environmentVariables: expect.objectContaining({ VH_ORG_ROOM_ID: 'room-1', VH_ORG_AGENT_ID: 'ag-1', VH_ORG_AGENT_HANDLE: 'infra-bot' }),
         }));
         expect(calls.find((c) => c.url === '/v1/orgs/dispatches/disp-1/progress')).toEqual({
             url: '/v1/orgs/dispatches/disp-1/progress',
@@ -237,6 +238,99 @@ describe('B-1034 daemon orgRooms worker', () => {
             url: '/v1/orgs/dispatches/disp-1/complete',
             body: { replyBody: 'llmhub is healthy.', linkedSessionId: 'sess-hb' },
         });
+        worker.stop();
+    });
+
+    it('B-1041: blocks delegated dispatch outside allowedDirectories and redacts outbound secrets on handoffs', async () => {
+        const calls: Array<{ url: string; body?: any }> = [];
+        const fakeSecret = `AKIA${'0123456789ABCDEF'}`;
+        const fakeHttp: any = {
+            get: vi.fn(async (url: string) => {
+                if (url === '/v1/orgs/handoffs/claim') {
+                    return {
+                        data: {
+                            handoffs: [{
+                                handoffId: 'ho-1',
+                                orgId: 'org-1',
+                                orgSlug: 'acme',
+                                teamId: 'tm-1',
+                                teamName: 'Infra',
+                                fromAccountId: 'bob',
+                                fromName: 'Bob',
+                                originActorId: 'bob',
+                                fromSessionId: 'sess-bob',
+                                toAgentId: 'ag-1',
+                                agentHandle: 'infra-bot',
+                                agentDisplayName: 'Infra Bot',
+                                harness: 'claude',
+                                model: 'claude-opus-5-5',
+                                directory: '/srv/allowed/app',
+                                allowedDirectories: ['/srv/allowed'],
+                                allowedTools: ['context_list'],
+                                worktreePolicy: 'auto',
+                                effectiveTier: 'readonly',
+                                systemInstructions: 'Be concise.',
+                                mode: 'ask',
+                                intent: 'Check ingress',
+                                verifiedFacts: '',
+                                artifacts: [],
+                                expectedOutput: 'Root cause',
+                                boundaries: 'Do not deploy',
+                                delegated: true,
+                            }],
+                        },
+                    };
+                }
+                return {
+                    data: {
+                        dispatches: [{
+                            ...sampleDispatch(),
+                            dispatchId: 'disp-blocked-dir',
+                            directory: '/etc/evil',
+                            delegated: true,
+                            allowedDirectories: ['/repo/app'],
+                        }],
+                    },
+                };
+            }),
+            post: vi.fn(async (url: string, body?: any) => {
+                calls.push({ url, body });
+                return { data: { ok: true } };
+            }),
+        };
+        const spawn = vi.fn(async () => ({ type: 'success' as const, sessionId: 'sess-ho-1' }));
+        const sendPrompt = vi.fn(async () => {});
+        const readLatestReply = vi.fn(async () => `Checked ingress, leaked ${fakeSecret}`);
+
+        const worker = createOrgRoomWorker({
+            machineId: 'm-1',
+            token: 'tok',
+            spawn,
+            live: () => false,
+            log: () => {},
+            pollMs: 60_000,
+            http: fakeHttp,
+            sendPrompt,
+            readLatestReply,
+        });
+
+        await new Promise((r) => setTimeout(r, 40));
+        expect(calls.find((c) => c.url === '/v1/orgs/dispatches/disp-blocked-dir/complete')?.body?.error).toContain('allowedDirectories');
+        expect(spawn).toHaveBeenCalledTimes(1);
+        expect(spawn).toHaveBeenCalledWith(expect.objectContaining({
+            directory: '/srv/allowed/app',
+            environmentVariables: expect.objectContaining({
+                VH_ORG_DELEGATED: '1',
+                VH_ORG_ALLOWED_TOOLS: 'context_list',
+                VH_ORG_ORIGIN_ACTOR: 'bob',
+            }),
+        }));
+
+        worker.onTurnEvent('sess-ho-1', 'turn_ended');
+        await new Promise((r) => setTimeout(r, 40));
+        const hoComplete = calls.find((c) => c.url === '/v1/orgs/handoffs/ho-1/complete' && c.body?.status === 'completed');
+        expect(hoComplete?.body?.resultSummary).toContain('[REDACTED_SECRET]');
+        expect(hoComplete?.body?.resultSummary).not.toContain(fakeSecret);
         worker.stop();
     });
 });

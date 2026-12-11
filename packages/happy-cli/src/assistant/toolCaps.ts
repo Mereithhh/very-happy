@@ -154,8 +154,8 @@ export const MAIN_AGENT_CAP_RULES: Record<string, CapRule> = {
     project_list: 'list', project_context: 'body',
     // B-924
     boards_read: 'list', sessions_search: 'list', wrapup_suggest: 'receipt', wrapup_selected: 'receipt',
-    // B-1034 / B-1040
-    context_list: 'list', context_read: 'body', context_write: 'receipt', org_room_post: 'receipt', org_room_status: 'receipt', org_room_handoff: 'receipt',
+    // B-1034 / B-1040 / B-1041
+    context_list: 'list', context_read: 'body', context_write: 'receipt', org_room_post: 'receipt', org_room_status: 'receipt', org_room_handoff: 'receipt', team_agents_discover: 'list', agent_handoff: 'receipt',
 }
 
 export function capClassFor(name: string, args: Record<string, unknown>, readOnly: boolean): CapClass {
