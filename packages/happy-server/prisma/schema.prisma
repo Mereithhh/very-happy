@@ -1769,23 +1769,38 @@ model OrgRoomParticipant {
 }
 
 model OrgRoomMessage {
-    id               String   @id @default(cuid())
+    id               String                   @id @default(cuid())
     roomId           String
-    room             OrgRoom  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+    room             OrgRoom                  @relation(fields: [roomId], references: [id], onDelete: Cascade)
     seq              Int
     /// human | agent | system
     senderKind       String
     senderAccountId  String?
     senderAgentId    String?
     body             String
-    mentions         Json     @default("[]")
+    mentions         Json                     @default("[]")
+    mentionTargets   Json                     @default("[]")
     replyToMessageId String?
     linkedSessionId  String?
-    chainDepth       Int      @default(0)
-    createdAt        DateTime @default(now())
+    chainDepth       Int                      @default(0)
+    deletedAt        DateTime?
+    createdAt        DateTime                 @default(now())
+    reactions        OrgRoomMessageReaction[]
 
     @@unique([roomId, seq])
     @@index([roomId, createdAt])
+}
+
+model OrgRoomMessageReaction {
+    id        String         @id @default(cuid())
+    messageId String
+    message   OrgRoomMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+    accountId String
+    emoji     String
+    createdAt DateTime       @default(now())
+
+    @@unique([messageId, accountId, emoji])
+    @@index([messageId])
 }
 
 model OrgRoomDispatch {

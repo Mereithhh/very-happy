@@ -10,7 +10,10 @@ import {
     OrgRoomCreateSchema,
     OrgRoomMessagePostSchema,
     OrgRoomParticipantAddSchema,
+    OrgRoomParticipantsBatchAddSchema,
+    OrgRoomReactionToggleSchema,
     OrgRoomReadSchema,
+    OrgRoomUpdateSchema,
     OrgServiceMemberAddSchema,
     OrgSessionShareCreateSchema,
 } from '@slopus/happy-wire';
@@ -40,6 +43,7 @@ import {
 } from '@/app/orgs/orgStore';
 import {
     addOrgRoomParticipant,
+    addOrgRoomParticipantsBatch,
     bindOrgRoomDispatchSession,
     claimOrgRoomDispatches,
     completeOrgRoomDispatch,
@@ -52,9 +56,12 @@ import {
     markOrgRoomRead,
     postOrgRoomMessage,
     postOrgRoomMessageFromSession,
+    recallOrgRoomMessage,
     removeOrgRoomParticipant,
     retryOrgRoomDispatch,
+    toggleOrgRoomMessageReaction,
     updateOrgAgent,
+    updateOrgRoom,
 } from '@/app/orgs/roomStore';
 
 const idParam = z.object({ id: z.string().min(1).max(128) });
@@ -145,10 +152,30 @@ export function orgRoutes(app: Fastify) {
         },
     }, async (request, reply) => handle(reply, () => getOrgRoomDetail(request.userId, request.params.id, request.query?.limit, request.query?.afterSeq)));
 
+    app.patch('/v1/orgs/rooms/:id', {
+        ...auth,
+        schema: { params: idParam, body: OrgRoomUpdateSchema },
+    }, async (request, reply) => handle(reply, async () => ({
+        room: await updateOrgRoom(request.userId, request.params.id, request.body),
+    })));
+
     app.post('/v1/orgs/rooms/:id/messages', {
         ...auth,
         schema: { params: idParam, body: OrgRoomMessagePostSchema },
     }, async (request, reply) => handle(reply, () => postOrgRoomMessage(request.userId, request.params.id, request.body)));
+
+    app.delete('/v1/orgs/rooms/:id/messages/:messageId', {
+        ...auth,
+        schema: { params: z.object({ id: z.string().min(1).max(128), messageId: z.string().min(1).max(128) }) },
+    }, async (request, reply) => handle(reply, () => recallOrgRoomMessage(request.userId, request.params.id, request.params.messageId)));
+
+    app.post('/v1/orgs/rooms/:id/messages/:messageId/reactions', {
+        ...auth,
+        schema: {
+            params: z.object({ id: z.string().min(1).max(128), messageId: z.string().min(1).max(128) }),
+            body: OrgRoomReactionToggleSchema,
+        },
+    }, async (request, reply) => handle(reply, () => toggleOrgRoomMessageReaction(request.userId, request.params.id, request.params.messageId, request.body.emoji)));
 
     app.post('/v1/orgs/rooms/:id/read', {
         ...auth,
@@ -162,6 +189,11 @@ export function orgRoutes(app: Fastify) {
         await addOrgRoomParticipant(request.userId, request.params.id, request.body);
         return { ok: true };
     }));
+
+    app.post('/v1/orgs/rooms/:id/participants/batch', {
+        ...auth,
+        schema: { params: idParam, body: OrgRoomParticipantsBatchAddSchema },
+    }, async (request, reply) => handle(reply, () => addOrgRoomParticipantsBatch(request.userId, request.params.id, request.body)));
 
     app.delete('/v1/orgs/rooms/:id/participants/:participantId', {
         ...auth,

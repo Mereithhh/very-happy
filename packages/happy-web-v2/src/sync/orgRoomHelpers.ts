@@ -1,4 +1,9 @@
-import type { OrgRoomDetailView, OrgRoomDispatchView, OrgRoomMessageView } from '@slopus/happy-wire';
+import type {
+    OrgRoomDetailView,
+    OrgRoomDispatchView,
+    OrgRoomMessageReactionView,
+    OrgRoomMessageView,
+} from '@slopus/happy-wire';
 
 export interface OrgRoomRealtimeEvent {
     type: 'org-room-event';
@@ -6,7 +11,7 @@ export interface OrgRoomRealtimeEvent {
     orgSlug?: string;
     roomId: string;
     roomName?: string;
-    kind: 'message' | 'dispatch' | 'participant';
+    kind: 'message' | 'message_updated' | 'dispatch' | 'participant' | 'reaction';
     payload: unknown;
     timestamp?: number;
 }
@@ -71,6 +76,21 @@ export function reduceOrgRoomEvent(
             messages: [...current.messages, msg].sort((a, b) => a.seq - b.seq),
         };
     }
+    if (evt.kind === 'message_updated' && evt.payload && typeof evt.payload === 'object') {
+        const msg = evt.payload as OrgRoomMessageView;
+        return {
+            ...current,
+            messages: current.messages.map((m) => (m.id === msg.id ? msg : m)),
+        };
+    }
+    if (evt.kind === 'reaction' && evt.payload && typeof evt.payload === 'object') {
+        const p = evt.payload as { messageId?: string; reactions?: OrgRoomMessageReactionView[] };
+        if (!p.messageId || !Array.isArray(p.reactions)) return current;
+        return {
+            ...current,
+            messages: current.messages.map((m) => (m.id === p.messageId ? { ...m, reactions: p.reactions } : m)),
+        };
+    }
     if (evt.kind === 'dispatch' && evt.payload && typeof evt.payload === 'object') {
         const d = evt.payload as OrgRoomDispatchView;
         const others = current.activeDispatches.filter(x => x.id !== d.id);
@@ -83,10 +103,10 @@ export function reduceOrgRoomEvent(
     return current;
 }
 
-/** Extract an in-progress `@query` token right before the composer cursor for autocomplete. */
+/** Extract an in-progress `@query` token right before the composer cursor for autocomplete (supports Unicode/Chinese names). */
 export function extractActiveMentionQuery(text: string, cursorPos: number): { start: number; query: string } | null {
     const before = text.slice(0, cursorPos);
-    const match = /(^|[\s(（[【])@([a-zA-Z0-9_-]{0,32})$/.exec(before);
+    const match = /(^|[\s(（[【])@([^\s@]{0,32})$/.exec(before);
     if (!match) return null;
     const query = match[2] ?? '';
     const start = cursorPos - query.length - 1;

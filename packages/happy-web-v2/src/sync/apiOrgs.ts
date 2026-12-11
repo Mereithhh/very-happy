@@ -16,8 +16,12 @@ import type {
     OrgRoomCreate,
     OrgRoomDetailView,
     OrgRoomDispatchView,
+    OrgRoomMentionTarget,
+    OrgRoomMessageReactionView,
     OrgRoomMessageView,
+    OrgRoomParticipantsBatchAdd,
     OrgRoomSummaryView,
+    OrgRoomUpdate,
     OrgServiceMemberAdd,
     OrgSessionShareView,
     OrgSummaryView,
@@ -148,15 +152,37 @@ export const apiOrgs = {
         req<{ room: OrgRoomSummaryView }>(`/v1/orgs/${enc(orgId)}/rooms`, 'POST', input),
     getRoom: (roomId: string, limit = 80) =>
         req<OrgRoomDetailView>(`/v1/orgs/rooms/${enc(roomId)}?limit=${limit}`),
+    updateRoom: (roomId: string, input: OrgRoomUpdate) =>
+        req<{ room: { id: string; name: string; description: string | null } }>(`/v1/orgs/rooms/${enc(roomId)}`, 'PATCH', input),
     markRoomRead: (roomId: string, seq?: number) =>
         req<{ ok: true; lastReadSeq: number }>(`/v1/orgs/rooms/${enc(roomId)}/read`, 'POST', seq !== undefined ? { seq } : {}),
-    postRoomMessage: (roomId: string, body: string, replyToMessageId?: string) =>
+    postRoomMessage: (
+        roomId: string,
+        body: string,
+        replyToMessageId?: string,
+        mentionTargets?: OrgRoomMentionTarget[],
+    ) =>
         req<{ message: OrgRoomMessageView; dispatches: OrgRoomDispatchView[] }>(`/v1/orgs/rooms/${enc(roomId)}/messages`, 'POST', {
             body,
             ...(replyToMessageId ? { replyToMessageId } : {}),
+            ...(mentionTargets && mentionTargets.length > 0 ? { mentionTargets } : {}),
         }),
+    recallRoomMessage: (roomId: string, messageId: string) =>
+        req<{ message: OrgRoomMessageView }>(`/v1/orgs/rooms/${enc(roomId)}/messages/${enc(messageId)}`, 'DELETE'),
+    toggleRoomMessageReaction: (roomId: string, messageId: string, emoji: string) =>
+        req<{ messageId: string; reactions: OrgRoomMessageReactionView[] }>(
+            `/v1/orgs/rooms/${enc(roomId)}/messages/${enc(messageId)}/reactions`,
+            'POST',
+            { emoji },
+        ),
     addRoomParticipant: (roomId: string, input: { kind: 'human' | 'agent'; accountId?: string; agentId?: string }) =>
         req<{ ok: true }>(`/v1/orgs/rooms/${enc(roomId)}/participants`, 'POST', input),
+    addRoomParticipantsBatch: (roomId: string, input: OrgRoomParticipantsBatchAdd) =>
+        req<{ addedHumans: number; addedAgents: number; systemMessage: OrgRoomMessageView | null }>(
+            `/v1/orgs/rooms/${enc(roomId)}/participants/batch`,
+            'POST',
+            input,
+        ),
     removeRoomParticipant: (roomId: string, participantId: string) =>
         req<{ ok: true }>(`/v1/orgs/rooms/${enc(roomId)}/participants/${enc(participantId)}`, 'DELETE'),
     retryRoomDispatch: (roomId: string, dispatchId: string) =>

@@ -1,12 +1,14 @@
 import { create } from 'zustand';
-import type { OrgAgentView, OrgRoomSummaryView, OrgSummaryView } from '@slopus/happy-wire';
+import type { OrgAgentView, OrgRoomMessageView, OrgRoomSummaryView, OrgSummaryView } from '@slopus/happy-wire';
 import {
     apiOrgs,
+    getActiveOrgRoomId,
     OrgApiError,
     setOrgUnreadTotal,
     subscribeOrgRoomEvents,
     type OrgRoomRealtimeEvent,
 } from './apiOrgs';
+import { storage } from './storage';
 
 export type ActiveWorkspace =
     | { kind: 'personal' }
@@ -184,7 +186,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             const prevRoom = list?.find((r) => r.id === roomId);
             const cleared = prevRoom?.unreadCount ?? 0;
             const nextRooms = list
-                ? list.map((r) => r.id === roomId ? { ...r, unreadCount: 0 } : r)
+                ? list.map((r) => r.id === roomId ? { ...r, unreadCount: 0, hasUnreadMention: false } : r)
                 : list;
             const nextOrgs = cleared > 0
                 ? s.orgs.map((o) => o.id === orgId ? { ...o, unreadCount: Math.max(0, (o.unreadCount ?? 0) - cleared) } : o)
@@ -198,19 +200,34 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     applyRoomEvent: (evt: OrgRoomRealtimeEvent) => {
         if (evt.kind !== 'message') return;
+        const msg = (evt.payload && typeof evt.payload === 'object') ? (evt.payload as OrgRoomMessageView) : null;
+        const myAccountId = storage.getState().profile?.id ?? null;
+        const isCurrentActive = getActiveOrgRoomId() === evt.roomId;
+        const isFromMe = !!(myAccountId && msg?.senderAccountId === myAccountId && msg?.senderKind === 'human');
+        const mentionsMe = !isCurrentActive && !isFromMe && !!(msg?.mentionTargets ?? []).some(
+            (t) => t.kind === 'all' || (t.kind === 'human' && myAccountId && t.id === myAccountId),
+        );
+        const shouldBumpUnread = !isCurrentActive && !isFromMe;
         set((s) => {
             const list = s.roomsByOrgId[evt.orgId];
             if (!list) return s;
-            const nextRooms = list.map((r) =>
-                r.id === evt.roomId
-                    ? { ...r, unreadCount: (r.unreadCount ?? 0) + 1 }
-                    : r,
-            );
-            const nextOrgs = s.orgs.map((o) =>
-                o.id === evt.orgId
-                    ? { ...o, unreadCount: (o.unreadCount ?? 0) + 1 }
-                    : o,
-            );
+            const nextRooms = list.map((r) => {
+                if (r.id !== evt.roomId) return r;
+                return {
+                    ...r,
+                    unreadCount: shouldBumpUnread ? (r.unreadCount ?? 0) + 1 : (r.unreadCount ?? 0),
+                    hasUnreadMention: r.hasUnreadMention || mentionsMe,
+                    lastMessageAt: msg?.createdAt ?? evt.timestamp ?? Date.now(),
+                    lastMessagePreview: msg?.body ? msg.body.slice(0, 120) : r.lastMessagePreview,
+                    lastMessageSenderName: msg
+                        ? (msg.senderKind === 'agent' ? `@${msg.senderHandle ?? 'agent'}` : msg.senderKind === 'system' ? null : msg.senderName)
+                        : r.lastMessageSenderName,
+                };
+            });
+            nextRooms.sort((a, b) => (b.lastMessageAt ?? b.createdAt) - (a.lastMessageAt ?? a.createdAt));
+            const nextOrgs = shouldBumpUnread
+                ? s.orgs.map((o) => o.id === evt.orgId ? { ...o, unreadCount: (o.unreadCount ?? 0) + 1 } : o)
+                : s.orgs;
             return {
                 roomsByOrgId: { ...s.roomsByOrgId, [evt.orgId]: nextRooms },
                 orgs: nextOrgs,
