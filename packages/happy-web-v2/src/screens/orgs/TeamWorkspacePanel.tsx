@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
     AlertTriangle,
     ArrowRightLeft,
@@ -15,6 +15,8 @@ import {
     Settings2,
     ShieldAlert,
     Sparkles,
+    Trash2,
+    Users,
     X,
 } from 'lucide-react';
 import type {
@@ -23,17 +25,23 @@ import type {
     OrgAgentView,
     OrgAuditEventView,
     OrgDiscoverableAgentView,
+    OrgMemberView,
     OrgProjectView,
     OrgSecuritySettings,
+    OrgTeamAgentView,
     OrgTeamIssueCommentView,
     OrgTeamIssuePriority,
+    OrgTeamIssueStatus,
     OrgTeamIssueView,
+    OrgTeamMemberView,
     OrgTeamSummaryView,
 } from '@slopus/happy-wire';
-import { apiOrgs } from '@/sync/apiOrgs';
+import { apiOrgs, subscribeOrgHandoffEvents } from '@/sync/apiOrgs';
 import { useProjects } from '@/sync/projects';
 import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
-import { Button, Checkbox, EmptyState, Input, SelectMenu, Spinner, toast } from '@/ui';
+import { useWorkspaceStore } from '@/sync/workspaceStore';
+import { useIsDesktop } from '@/app/useMediaQuery';
+import { Button, Checkbox, EmptyState, Input, Segmented, SelectMenu, Spinner, toast } from '@/ui';
 import { ProviderLogo } from '@/ui/ProviderLogo';
 
 interface TeamWorkspacePanelProps {
@@ -43,6 +51,8 @@ interface TeamWorkspacePanelProps {
     zh: boolean;
     isAdmin: boolean;
     myAccountId: string | null;
+    initialTeamId?: string | null;
+    members?: readonly OrgMemberView[];
     agents: readonly OrgAgentView[];
     myMachines: ReadonlyArray<{ id: string; active?: boolean; metadata?: { displayName?: string; host?: string } | null }>;
     onRefreshOrg: () => Promise<void>;
@@ -59,6 +69,28 @@ const ISSUE_STATUS_LABELS: Record<string, { zh: string; en: string }> = {
     cancelled: { zh: '已取消', en: 'Cancelled' },
 };
 
+const ISSUE_PRIORITY_LABELS: Record<string, { zh: string; en: string }> = {
+    urgent: { zh: 'P0 紧急', en: 'P0 Urgent' },
+    high: { zh: 'P1 高', en: 'P1 High' },
+    medium: { zh: 'P2 中', en: 'P2 Med' },
+    low: { zh: 'P3 低', en: 'P3 Low' },
+};
+
+const HANDOFF_STATUS_LABELS: Record<string, { zh: string; en: string }> = {
+    pending_approval: { zh: '待主人审批', en: 'Pending Approval' },
+    queued: { zh: '排队派发', en: 'Queued' },
+    running: { zh: '执行中', en: 'Running' },
+    completed: { zh: '已完成', en: 'Completed' },
+    rejected: { zh: '已拒绝', en: 'Rejected' },
+    failed: { zh: '失败', en: 'Failed' },
+};
+
+const TIER_LABELS: Record<string, { zh: string; en: string }> = {
+    readonly: { zh: '只读', en: 'Read-only' },
+    owner_gated: { zh: '主人确认', en: 'Owner-gated' },
+    autonomous: { zh: '全自动', en: 'Autonomous' },
+};
+
 /**
  * B-1041: Unified Org Team Governance, Team Issues Closed Loop, Cross-Session Handoffs,
  * Team Projects + Per-Machine Local Mappings, and Security Kill Switch / Audit Panel.
@@ -70,17 +102,30 @@ export function TeamWorkspacePanel({
     zh,
     isAdmin,
     myAccountId,
+    initialTeamId,
+    members = [],
     agents,
     myMachines,
     onRefreshOrg,
 }: TeamWorkspacePanelProps) {
     const navigate = useNavigate();
+    const isDesktop = useIsDesktop();
     const openSplitPeek = useWorkbenchTabsStore((s) => s.openSplitPeek);
+    const setOrgTeamsWs = useWorkspaceStore((s) => s.setOrgTeams);
+    const setOrgFreezeLocal = useWorkspaceStore((s) => s.setOrgFreezeLocal);
     const personalProjects = useProjects().projects.filter((p) => !p.archivedAt);
 
     const [loading, setLoading] = useState(true);
     const [teams, setTeams] = useState<OrgTeamSummaryView[]>([]);
-    const [selectedTeamId, setSelectedTeamId] = useState<string>('');
+    const [selectedTeamId, setSelectedTeamId] = useState<string>(initialTeamId ?? '');
+    const [teamSubTab, setTeamSubTab] = useState<'issues' | 'roster'>('issues');
+    const [issueFilter, setIssueFilter] = useState<'active' | 'all' | 'done'>('active');
+    const [teamMembers, setTeamMembers] = useState<OrgTeamMemberView[]>([]);
+    const [teamAgents, setTeamAgents] = useState<OrgTeamAgentView[]>([]);
+    const [addMemberId, setAddMemberId] = useState('');
+    const [addBotId, setAddBotId] = useState('');
+    const [promoteTargetTeamId, setPromoteTargetTeamId] = useState('');
+    const [auditTeamFilter, setAuditTeamFilter] = useState('');
     const [issues, setIssues] = useState<OrgTeamIssueView[]>([]);
     const [handoffs, setHandoffs] = useState<OrgAgentHandoffView[]>([]);
     const [discoverable, setDiscoverable] = useState<OrgDiscoverableAgentView[]>([]);
@@ -140,24 +185,59 @@ export function TeamWorkspacePanel({
                 apiOrgs.listAuditEvents(orgId, { limit: 60 }).catch(() => ({ events: [] })),
             ]);
             setTeams(tRes.teams);
+            setOrgTeamsWs(orgId, tRes.teams);
             setIssues(iRes.issues);
             setHandoffs(hRes.handoffs);
             setDiscoverable(dRes.agents);
             setOrgProjects(pRes.projects);
-            if (sRes.security) setSecurity(sRes.security);
+            if (sRes.security) {
+                setSecurity(sRes.security);
+                setOrgFreezeLocal(orgId, Boolean(sRes.security.freezeExternalHandoffs));
+            }
             setAuditEvents(aRes.events);
             setSelectedTeamId((cur) => {
+                if (initialTeamId && tRes.teams.some((t) => t.id === initialTeamId)) return initialTeamId;
                 if (cur && tRes.teams.some((t) => t.id === cur)) return cur;
                 return tRes.teams[0]?.id ?? '';
             });
         } finally {
             setLoading(false);
         }
-    }, [orgId]);
+    }, [orgId, initialTeamId, setOrgTeamsWs, setOrgFreezeLocal]);
 
     useEffect(() => {
         void loadAll();
     }, [loadAll]);
+
+    useEffect(() => {
+        if (initialTeamId && teams.some((t) => t.id === initialTeamId)) {
+            setSelectedTeamId(initialTeamId);
+        }
+    }, [initialTeamId, teams]);
+
+    useEffect(() => {
+        return subscribeOrgHandoffEvents((evt) => {
+            if (evt.orgId === orgId) void loadAll();
+        });
+    }, [orgId, loadAll]);
+
+    const loadTeamRoster = useCallback(async (tid: string) => {
+        if (!tid) return;
+        try {
+            const detail = await apiOrgs.getTeamDetail(orgId, tid);
+            setTeamMembers(detail.members ?? []);
+            setTeamAgents(detail.agents ?? []);
+        } catch {
+            setTeamMembers([]);
+            setTeamAgents([]);
+        }
+    }, [orgId]);
+
+    useEffect(() => {
+        if (mode === 'teams' && selectedTeamId && teamSubTab === 'roster') {
+            void loadTeamRoster(selectedTeamId);
+        }
+    }, [mode, selectedTeamId, teamSubTab, loadTeamRoster]);
 
     const selectedTeam = useMemo(() => teams.find((t) => t.id === selectedTeamId) ?? null, [teams, selectedTeamId]);
 
@@ -185,10 +265,11 @@ export function TeamWorkspacePanel({
 
     const handleCreateTeam = async () => {
         const name = newTeamName.trim();
-        const slug = (newTeamSlug.trim() || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')).slice(0, 32);
-        const keyPrefix = (newTeamPrefix.trim() || slug.replace(/[^a-z0-9]/g, '').slice(0, 3) || 'TM').toUpperCase();
-        if (!name || slug.length < 3) {
-            toast.error(zh ? '请填写团队名称（slug 至少 3 位小写字母/数字）' : 'Enter team name (slug ≥3 chars)');
+        const rawAsciiSlug = (newTeamSlug.trim() || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')).slice(0, 32);
+        const slug = rawAsciiSlug.length >= 3 ? rawAsciiSlug : `team-${Date.now().toString(36).slice(-4)}`;
+        const keyPrefix = (newTeamPrefix.trim() || rawAsciiSlug.replace(/[^a-z0-9]/g, '').slice(0, 3) || 'TM').toUpperCase();
+        if (!name) {
+            toast.error(zh ? '请填写团队名称' : 'Enter team name');
             return;
         }
         try {
@@ -423,10 +504,11 @@ export function TeamWorkspacePanel({
     };
 
     const handlePromotePersonalProject = async (projectId: string) => {
+        const targetTid = promoteTargetTeamId || null;
         try {
             await apiOrgs.promoteProjectToOrg(orgId, projectId, {
-                teamId: selectedTeamId || null,
-                visibility: selectedTeamId ? 'team' : 'org',
+                teamId: targetTid,
+                visibility: targetTid ? 'team' : 'org',
             });
             toast.success(zh ? '已升级为团队项目（原有私密会话保持私有）' : 'Promoted to Team Project (private sessions stayed private)');
             await loadAll();
@@ -435,15 +517,36 @@ export function TeamWorkspacePanel({
         }
     };
 
+    const handleDeleteLocalMapping = async (projectId: string, machineId: string) => {
+        try {
+            await apiOrgs.deleteProjectLocalMapping(orgId, projectId, machineId);
+            toast.success(zh ? '已移除本机目录映射' : 'Removed local directory mapping');
+            await loadAll();
+        } catch (err: any) {
+            toast.error(err?.message || 'Failed to delete mapping');
+        }
+    };
+
     const handleToggleSecurity = async (key: keyof OrgSecuritySettings, val: boolean) => {
+        if (key === 'freezeExternalHandoffs' && val) {
+            const ok = window.confirm(
+                zh
+                    ? '确认开启组织级应急熔断？开启后将立即阻断全组织所有跨人外部 Bot Handoff。'
+                    : 'Enable emergency Kill Switch? All cross-member external Bot handoffs will be frozen immediately.',
+            );
+            if (!ok) return;
+        }
         setSecurity((prev) => (prev ? { ...prev, [key]: val } : prev));
+        if (key === 'freezeExternalHandoffs') setOrgFreezeLocal(orgId, val);
         try {
             const { security: next } = await apiOrgs.updateSecuritySettings(orgId, { [key]: val });
             setSecurity(next);
+            setOrgFreezeLocal(orgId, Boolean(next.freezeExternalHandoffs));
             toast.success(zh ? '组织安全护栏已更新' : 'Org security guardrails updated');
             await loadAll();
         } catch (err: any) {
             setSecurity((prev) => (prev ? { ...prev, [key]: !val } : prev));
+            if (key === 'freezeExternalHandoffs') setOrgFreezeLocal(orgId, !val);
             toast.error(err?.message || 'Failed to update security settings');
         }
     };
@@ -454,7 +557,14 @@ export function TeamWorkspacePanel({
 
     // ---- MODE 1: TEAMS & TEAM ISSUES CLOSED LOOP ----
     if (mode === 'teams') {
-        const myOwnedAgents = agents.filter((a) => a.enabled && !a.paused);
+        const myOwnedAgents = agents.filter((a) => a.enabled && !a.paused && (!myAccountId || a.ownerAccountId === myAccountId));
+        const filteredIssues = visibleIssues.filter((i) => {
+            if (issueFilter === 'active') return i.status !== 'done' && i.status !== 'cancelled';
+            if (issueFilter === 'done') return i.status === 'done' || i.status === 'cancelled';
+            return true;
+        });
+        const availableOrgMembersToAdd = members.filter((m) => !teamMembers.some((tm) => tm.accountId === m.accountId));
+        const availableOrgAgentsToAdd = agents.filter((a) => a.enabled && !teamAgents.some((ta) => ta.agentId === a.id));
         return (
             <div className="org-b1041-panel" data-team-workspace-panel>
                 <div className="org-b1041-bar">
@@ -478,16 +588,27 @@ export function TeamWorkspacePanel({
                     </div>
                     <div className="org-b1041-bar-actions">
                         {selectedTeam && (
+                            <Segmented<'issues' | 'roster'>
+                                label={zh ? '团队视图' : 'Team view'}
+                                value={teamSubTab}
+                                onChange={(v) => setTeamSubTab(v)}
+                                options={[
+                                    { value: 'issues', label: 'Issues' },
+                                    { value: 'roster', label: zh ? '成员 & Bot' : 'Members & Bots' },
+                                ]}
+                            />
+                        )}
+                        {selectedTeam && (
                             <Button size="sm" onClick={() => setShowTeamSettings((v) => !v)} data-team-settings-btn>
-                                <Settings2 size={13} /> {zh ? '团队策略 & 上下文' : 'Team Settings'}
+                                <Settings2 size={13} /> {zh ? '策略 & 上下文' : 'Settings'}
                             </Button>
                         )}
                         <Button size="sm" onClick={() => setShowCreateTeam((v) => !v)} data-new-team-btn>
                             <Plus size={13} /> {zh ? '新建 Team' : 'New Team'}
                         </Button>
-                        {selectedTeam && (
+                        {selectedTeam && teamSubTab === 'issues' && (
                             <Button size="sm" variant="primary" onClick={() => setShowCreateIssue((v) => !v)} data-new-issue-btn>
-                                <Plus size={13} /> {zh ? '新建需求 Issue' : 'New Issue'}
+                                <Plus size={13} /> {zh ? '新建 Issue' : 'New Issue'}
                             </Button>
                         )}
                     </div>
@@ -646,6 +767,21 @@ export function TeamWorkspacePanel({
                                                     <Button size="sm" onClick={() => void handleDecideClaim(i.id, 'reject')}>{zh ? '拒绝' : 'Reject'}</Button>
                                                 </div>
                                             )}
+                                            {i.status === 'awaiting_input' && (
+                                                <div className="org-inline-btns">
+                                                    {i.linkedRoomId && (
+                                                        <Button size="sm" variant="primary" onClick={() => navigate(`/org/${encodeURIComponent(orgSlug)}/rooms/${encodeURIComponent(i.linkedRoomId!)}`)}>
+                                                            <MessageSquare size={12} /> {zh ? '去作战群回复' : 'Reply in War Room'}
+                                                        </Button>
+                                                    )}
+                                                    <Button size="sm" onClick={async () => {
+                                                        await apiOrgs.updateTeamIssue(orgId, i.id, { status: 'in_progress' });
+                                                        await loadAll();
+                                                    }}>
+                                                        {zh ? '标记继续进行' : 'Resume'}
+                                                    </Button>
+                                                </div>
+                                            )}
                                             {i.status === 'in_review' && (
                                                 <div className="org-inline-btns">
                                                     <Button size="sm" variant="primary" data-approve-review={i.id} onClick={() => void handleReviewIssue(i.id, 'approve', true)}>
@@ -660,57 +796,225 @@ export function TeamWorkspacePanel({
                             </div>
                         )}
 
-                        {/* Team Issues List */}
-                        <div className="org-issue-list" data-team-issues-list>
-                            {visibleIssues.length === 0 ? (
-                                <EmptyState
-                                    title={zh ? '暂无团队需求' : 'No team issues yet'}
-                                    description={zh ? '提一个 Issue 放进池子，让团队里的 Bot 认领、自动拉作战群并持续跟进。' : 'Create an issue and let a team bot claim it, open a War Room, and drive it to review.'}
-                                />
-                            ) : visibleIssues.map((issue) => (
-                                <div key={issue.id} className="org-issue-row" data-team-issue-key={issue.issueKey}>
-                                    <div className="org-issue-main" onClick={() => void openIssueDetail(issue.id)}>
-                                        <span className="org-issue-key mono">{issue.issueKey}</span>
-                                        <span className={`org-status-pill is-${issue.status}`}>
-                                            {zh ? ISSUE_STATUS_LABELS[issue.status]?.zh ?? issue.status : ISSUE_STATUS_LABELS[issue.status]?.en ?? issue.status}
-                                        </span>
-                                        <strong className="org-issue-title">{issue.title}</strong>
-                                        {issue.projectName && <span className="org-chip">{issue.projectName}</span>}
-                                        {issue.assigneeAgentHandle && (
-                                            <span className="org-chip is-agent">
-                                                <ProviderLogo harness={issue.assigneeAgentHarness ?? undefined} size={12} />
-                                                @{issue.assigneeAgentHandle}
-                                            </span>
-                                        )}
-                                    </div>
-                                    <div className="org-issue-actions">
-                                        {!issue.assigneeAgentId && issue.claimStatus !== 'pending_approval' && myOwnedAgents.length > 0 && (
-                                            <div data-claim-select={issue.issueKey}>
+                        {teamSubTab === 'roster' && selectedTeam ? (
+                            <div className="org-b1041-panel" data-team-roster-panel>
+                                <div className="org-b1041-card">
+                                    <div className="org-card-head">
+                                        <div className="org-wizard-title-row">
+                                            <Users size={14} />
+                                            <strong>{zh ? `团队成员 (${teamMembers.length})` : `Team Members (${teamMembers.length})`}</strong>
+                                        </div>
+                                        {availableOrgMembersToAdd.length > 0 && (
+                                            <div className="org-inline-btns">
                                                 <SelectMenu
                                                     size="sm"
-                                                    label={zh ? 'Bot 认领' : 'Bot Claim'}
-                                                    value=""
-                                                    placeholder={selectedTeam?.settings.autoClaimIssues ? (zh ? '派 Bot 立即抢单…' : 'Auto-claim with Bot…') : (zh ? '让 Bot 申请认领…' : 'Propose Bot claim…')}
-                                                    onChange={(agentId) => {
-                                                        if (agentId) void handleClaimIssue(issue.id, agentId);
-                                                    }}
-                                                    options={myOwnedAgents.map((a) => ({ value: a.id, label: `@${a.handle}` }))}
+                                                    label={zh ? '添加成员' : 'Add Member'}
+                                                    value={addMemberId}
+                                                    placeholder={zh ? '选择组织成员…' : 'Pick org member…'}
+                                                    onChange={(v) => setAddMemberId(v)}
+                                                    options={availableOrgMembersToAdd.map((m) => ({ value: m.accountId, label: m.displayName }))}
                                                 />
+                                                <Button
+                                                    size="sm"
+                                                    variant="primary"
+                                                    disabled={!addMemberId}
+                                                    onClick={async () => {
+                                                        if (!addMemberId) return;
+                                                        await apiOrgs.upsertTeamMember(orgId, selectedTeam.id, { accountId: addMemberId, role: 'member' });
+                                                        setAddMemberId('');
+                                                        toast.success(zh ? '已加入团队' : 'Added to team');
+                                                        await loadTeamRoster(selectedTeam.id);
+                                                        await loadAll();
+                                                    }}
+                                                >
+                                                    <Plus size={12} /> {zh ? '加入' : 'Add'}
+                                                </Button>
                                             </div>
                                         )}
-                                        {issue.linkedRoomId && (
-                                            <Button
-                                                size="sm"
-                                                data-open-war-room={issue.issueKey}
-                                                onClick={() => navigate(`/org/${encodeURIComponent(orgSlug)}/rooms/${encodeURIComponent(issue.linkedRoomId!)}`)}
-                                            >
-                                                <MessageSquare size={12} /> {zh ? '进入作战群' : 'War Room'}
-                                            </Button>
+                                    </div>
+                                    {teamMembers.length === 0 ? (
+                                        <p className="org-faint">{zh ? '暂无团队成员，请从上方添加。' : 'No team members yet.'}</p>
+                                    ) : (
+                                        <div className="org-issue-list">
+                                            {teamMembers.map((m) => (
+                                                <div key={m.accountId} className="org-issue-row">
+                                                    <div className="org-wizard-title-row">
+                                                        <strong>{m.displayName}</strong>
+                                                        <span className="org-chip">{m.role === 'lead' ? (zh ? 'Team Lead' : 'Lead') : (zh ? '成员' : 'Member')}</span>
+                                                    </div>
+                                                    <div className="org-inline-btns">
+                                                        {(isAdmin || selectedTeam.myRole === 'lead') && (
+                                                            <>
+                                                                <Button
+                                                                    size="sm"
+                                                                    onClick={async () => {
+                                                                        await apiOrgs.upsertTeamMember(orgId, selectedTeam.id, { accountId: m.accountId, role: m.role === 'lead' ? 'member' : 'lead' });
+                                                                        await loadTeamRoster(selectedTeam.id);
+                                                                    }}
+                                                                >
+                                                                    {m.role === 'lead' ? (zh ? '设为成员' : 'Set Member') : (zh ? '设为 Lead' : 'Make Lead')}
+                                                                </Button>
+                                                                <Button
+                                                                    size="sm"
+                                                                    onClick={async () => {
+                                                                        await apiOrgs.removeTeamMember(orgId, selectedTeam.id, m.accountId);
+                                                                        await loadTeamRoster(selectedTeam.id);
+                                                                        await loadAll();
+                                                                    }}
+                                                                >
+                                                                    <Trash2 size={12} />
+                                                                </Button>
+                                                            </>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="org-b1041-card">
+                                    <div className="org-card-head">
+                                        <strong>{zh ? `团队 Bot (${teamAgents.length})` : `Team Bots (${teamAgents.length})`}</strong>
+                                        {availableOrgAgentsToAdd.length > 0 && (
+                                            <div className="org-inline-btns">
+                                                <SelectMenu
+                                                    size="sm"
+                                                    label={zh ? '接入 Bot' : 'Add Bot'}
+                                                    value={addBotId}
+                                                    placeholder={zh ? '选择组织 Bot…' : 'Pick org @bot…'}
+                                                    onChange={(v) => setAddBotId(v)}
+                                                    options={availableOrgAgentsToAdd.map((a) => ({ value: a.id, label: `@${a.handle} (${a.displayName})` }))}
+                                                />
+                                                <Button
+                                                    size="sm"
+                                                    variant="primary"
+                                                    disabled={!addBotId}
+                                                    onClick={async () => {
+                                                        if (!addBotId) return;
+                                                        await apiOrgs.addTeamAgent(orgId, selectedTeam.id, addBotId);
+                                                        setAddBotId('');
+                                                        toast.success(zh ? '已接入团队' : 'Added bot to team');
+                                                        await loadTeamRoster(selectedTeam.id);
+                                                        await loadAll();
+                                                    }}
+                                                >
+                                                    <Plus size={12} /> {zh ? '接入' : 'Add'}
+                                                </Button>
+                                            </div>
                                         )}
                                     </div>
+                                    {teamAgents.length === 0 ? (
+                                        <p className="org-faint">{zh ? '暂无接入本团队的 Bot。' : 'No bots assigned to this team yet.'}</p>
+                                    ) : (
+                                        <div className="org-issue-list">
+                                            {teamAgents.map((ta) => (
+                                                <div key={ta.agentId} className="org-issue-row">
+                                                    <div className="org-wizard-title-row">
+                                                        <ProviderLogo harness={ta.harness} size={14} framed tone="brand" />
+                                                        <strong>@{ta.handle}</strong>
+                                                        <span className="org-agent-spec-line">{ta.displayName} · {ta.permissionTier}</span>
+                                                        {ta.approvalStatus === 'pending' && <span className="org-chip is-warn">{zh ? '待审批' : 'Pending'}</span>}
+                                                    </div>
+                                                    <div className="org-inline-btns">
+                                                        {ta.approvalStatus === 'pending' && (isAdmin || selectedTeam.myRole === 'lead') && (
+                                                            <>
+                                                                <Button size="sm" variant="primary" onClick={async () => {
+                                                                    await apiOrgs.decideTeamAgentApproval(orgId, selectedTeam.id, ta.agentId, 'approve');
+                                                                    await loadTeamRoster(selectedTeam.id);
+                                                                }}>{zh ? '批准入队' : 'Approve'}</Button>
+                                                                <Button size="sm" onClick={async () => {
+                                                                    await apiOrgs.decideTeamAgentApproval(orgId, selectedTeam.id, ta.agentId, 'reject');
+                                                                    await loadTeamRoster(selectedTeam.id);
+                                                                }}>{zh ? '拒绝' : 'Reject'}</Button>
+                                                            </>
+                                                        )}
+                                                        <Button size="sm" onClick={async () => {
+                                                            await apiOrgs.removeTeamAgent(orgId, selectedTeam.id, ta.agentId);
+                                                            await loadTeamRoster(selectedTeam.id);
+                                                            await loadAll();
+                                                        }}>
+                                                            <Trash2 size={12} />
+                                                        </Button>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
-                            ))}
-                        </div>
+                            </div>
+                        ) : (
+                            <>
+                                {/* Issue Status Filter */}
+                                <div className="org-inline-btns" style={{ justifyContent: 'space-between' }}>
+                                    <Segmented<'active' | 'all' | 'done'>
+                                        label={zh ? '筛选 Issue 状态' : 'Filter issues'}
+                                        value={issueFilter}
+                                        onChange={(v) => setIssueFilter(v)}
+                                        options={[
+                                            { value: 'active', label: zh ? '进行中' : 'Active' },
+                                            { value: 'all', label: zh ? `全部 (${visibleIssues.length})` : `All (${visibleIssues.length})` },
+                                            { value: 'done', label: zh ? '已完结' : 'Done' },
+                                        ]}
+                                    />
+                                </div>
+
+                                {/* Team Issues List */}
+                                <div className="org-issue-list" data-team-issues-list>
+                                    {filteredIssues.length === 0 ? (
+                                        <EmptyState
+                                            title={zh ? '暂无匹配的团队需求' : 'No matching team issues'}
+                                            description={zh ? '提一个 Issue 放进池子，让团队里的 Bot 认领、自动拉作战群并持续跟进。' : 'Create an issue and let a team bot claim it, open a War Room, and drive it to review.'}
+                                        />
+                                    ) : filteredIssues.map((issue) => (
+                                        <div key={issue.id} className="org-issue-row" data-team-issue-key={issue.issueKey}>
+                                            <div className="org-issue-main" onClick={() => void openIssueDetail(issue.id)}>
+                                                <span className="org-issue-key mono">{issue.issueKey}</span>
+                                                <span className={`org-chip${issue.priority === 'urgent' ? ' is-warn' : ''}`}>
+                                                    {zh ? ISSUE_PRIORITY_LABELS[issue.priority]?.zh ?? issue.priority : ISSUE_PRIORITY_LABELS[issue.priority]?.en ?? issue.priority}
+                                                </span>
+                                                <span className={`org-status-pill is-${issue.status}`}>
+                                                    {zh ? ISSUE_STATUS_LABELS[issue.status]?.zh ?? issue.status : ISSUE_STATUS_LABELS[issue.status]?.en ?? issue.status}
+                                                </span>
+                                                <strong className="org-issue-title">{issue.title}</strong>
+                                                {issue.projectName && <span className="org-chip">{issue.projectName}</span>}
+                                                {issue.assigneeAgentHandle && (
+                                                    <span className="org-chip is-agent">
+                                                        <ProviderLogo harness={issue.assigneeAgentHarness ?? undefined} size={12} />
+                                                        @{issue.assigneeAgentHandle}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="org-issue-actions">
+                                                {!issue.assigneeAgentId && issue.claimStatus !== 'pending_approval' && myOwnedAgents.length > 0 && (
+                                                    <div data-claim-select={issue.issueKey}>
+                                                        <SelectMenu
+                                                            size="sm"
+                                                            label={zh ? 'Bot 认领' : 'Bot Claim'}
+                                                            value=""
+                                                            placeholder={selectedTeam?.settings.autoClaimIssues ? (zh ? '派 Bot 立即抢单…' : 'Auto-claim with Bot…') : (zh ? '让 Bot 申请认领…' : 'Propose Bot claim…')}
+                                                            onChange={(agentId) => {
+                                                                if (agentId) void handleClaimIssue(issue.id, agentId);
+                                                            }}
+                                                            options={myOwnedAgents.map((a) => ({ value: a.id, label: `@${a.handle}` }))}
+                                                        />
+                                                    </div>
+                                                )}
+                                                {issue.linkedRoomId && (
+                                                    <Button
+                                                        size="sm"
+                                                        data-open-war-room={issue.issueKey}
+                                                        onClick={() => navigate(`/org/${encodeURIComponent(orgSlug)}/rooms/${encodeURIComponent(issue.linkedRoomId!)}`)}
+                                                    >
+                                                        <MessageSquare size={12} /> {zh ? '进入作战群' : 'War Room'}
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </>
+                        )}
                     </>
                 )}
 
@@ -727,15 +1031,20 @@ export function TeamWorkspacePanel({
                             <div className="org-wizard-body">
                                 <p className="org-issue-desc">{activeIssueDetail.issue.description || (zh ? '暂无描述' : 'No description')}</p>
                                 <div className="org-inline-btns">
-                                    {activeIssueDetail.issue.status === 'in_progress' && (
-                                        <Button size="sm" variant="primary" onClick={async () => {
-                                            await apiOrgs.updateTeamIssue(orgId, activeIssueDetail.issue.id, { status: 'in_review' });
+                                    <SelectMenu<OrgTeamIssueStatus>
+                                        size="sm"
+                                        label={zh ? '状态' : 'Status'}
+                                        value={activeIssueDetail.issue.status}
+                                        onChange={async (nextStatus) => {
+                                            await apiOrgs.updateTeamIssue(orgId, activeIssueDetail.issue.id, { status: nextStatus });
                                             await openIssueDetail(activeIssueDetail.issue.id);
                                             await loadAll();
-                                        }}>
-                                            {zh ? '提交人类验收 (In Review)' : 'Submit for Review'}
-                                        </Button>
-                                    )}
+                                        }}
+                                        options={(['open', 'in_progress', 'awaiting_input', 'in_review', 'done', 'cancelled'] as const).map((st) => ({
+                                            value: st,
+                                            label: zh ? ISSUE_STATUS_LABELS[st].zh : ISSUE_STATUS_LABELS[st].en,
+                                        }))}
+                                    />
                                     {activeIssueDetail.issue.status === 'in_review' && (
                                         <Button size="sm" variant="primary" onClick={() => void handleReviewIssue(activeIssueDetail.issue.id, 'approve', true)}>
                                             <CheckCircle2 size={13} /> {zh ? '验收通过 & 完成' : 'Approve & Complete'}
@@ -863,15 +1172,28 @@ export function TeamWorkspacePanel({
                         <div key={h.id} className="org-b1041-card" data-handoff-row={h.id}>
                             <div className="org-card-head">
                                 <div className="org-wizard-title-row">
-                                    <ProviderLogo harness={h.toAgentHarness} size={14} framed />
+                                    <ProviderLogo harness={h.toAgentHarness} size={14} framed tone="brand" />
                                     <strong>{h.fromName} → @{h.toAgentHandle}</strong>
-                                    <span className={`org-status-pill is-${h.status}`}>{h.status}</span>
-                                    <span className="org-chip">{h.effectiveTier}</span>
+                                    <span className={`org-status-pill is-${h.status}`}>
+                                        {zh ? HANDOFF_STATUS_LABELS[h.status]?.zh ?? h.status : HANDOFF_STATUS_LABELS[h.status]?.en ?? h.status}
+                                    </span>
+                                    <span className="org-chip">
+                                        {zh ? TIER_LABELS[h.effectiveTier]?.zh ?? h.effectiveTier : TIER_LABELS[h.effectiveTier]?.en ?? h.effectiveTier}
+                                    </span>
                                 </div>
                                 <div className="org-inline-btns">
                                     {h.resultSessionId && (
-                                        <Button size="sm" onClick={() => openSplitPeek({ sessionId: h.resultSessionId!, agentHandle: h.toAgentHandle })}>
-                                            <Columns2 size={12} /> {zh ? '分屏旁观' : 'Split Peek'}
+                                        <Button
+                                            size="sm"
+                                            onClick={() => {
+                                                if (isDesktop) {
+                                                    openSplitPeek({ sessionId: h.resultSessionId!, agentHandle: h.toAgentHandle });
+                                                } else {
+                                                    navigate(`/session/${encodeURIComponent(h.resultSessionId!)}`);
+                                                }
+                                            }}
+                                        >
+                                            <Columns2 size={12} /> {isDesktop ? (zh ? '分屏旁观' : 'Split Peek') : (zh ? '查看会话' : 'Open Session')}
                                         </Button>
                                     )}
                                     {h.linkedRoomId ? (
@@ -942,7 +1264,9 @@ export function TeamWorkspacePanel({
                             <div className="org-card-head">
                                 <div className="org-wizard-title-row">
                                     <FolderGit2 size={15} />
-                                    <strong>{p.name}</strong>
+                                    <Link to={`/project/${encodeURIComponent(p.id)}`} style={{ color: 'var(--text)', textDecoration: 'none', fontWeight: 600 }}>
+                                        {p.name}
+                                    </Link>
                                     {p.teamName && <span className="org-chip">{p.teamName}</span>}
                                     <span className="org-chip">{p.issueCount} Issues</span>
                                 </div>
@@ -961,7 +1285,15 @@ export function TeamWorkspacePanel({
                                         const mLabel = myMachines.find((x) => x.id === m.machineId)?.metadata?.displayName || m.machineId.slice(0, 10);
                                         return (
                                             <span key={m.id} className="org-chip mono">
-                                                {mLabel}: {m.localPath}
+                                                <span>{mLabel}: {m.localPath}</span>
+                                                <button
+                                                    type="button"
+                                                    className="org-mapping-chip-del"
+                                                    aria-label={zh ? '删除目录映射' : 'Remove mapping'}
+                                                    onClick={() => void handleDeleteLocalMapping(p.id, m.machineId)}
+                                                >
+                                                    <X size={11} />
+                                                </button>
                                             </span>
                                         );
                                     })}
@@ -979,7 +1311,10 @@ export function TeamWorkspacePanel({
                                         }))}
                                     />
                                     <Input value={mappingPath} onChange={(e) => setMappingPath(e.target.value)} placeholder="/home/ubuntu/code/repo" />
-                                    <Button size="sm" variant="primary" onClick={() => void handleSaveLocalMapping()}>{zh ? '保存映射' : 'Save'}</Button>
+                                    <div className="org-inline-btns">
+                                        <Button size="sm" onClick={() => { setMappingProjId(null); setMappingPath(''); }}>{zh ? '取消' : 'Cancel'}</Button>
+                                        <Button size="sm" variant="primary" onClick={() => void handleSaveLocalMapping()}>{zh ? '保存映射' : 'Save'}</Button>
+                                    </div>
                                 </div>
                             )}
                         </div>
@@ -988,7 +1323,19 @@ export function TeamWorkspacePanel({
 
                 {personalOnly.length > 0 && (
                     <div className="org-b1041-card">
-                        <h4>{zh ? '将个人项目升级为团队项目（个人历史会话仍保持私有）' : 'Promote a Personal Project to Team (private sessions stay private)'}</h4>
+                        <div className="org-card-head">
+                            <strong>{zh ? '将个人项目升级为组织/团队项目（原有私密会话保持私有）' : 'Promote a Personal Project (private sessions stay private)'}</strong>
+                            <SelectMenu
+                                size="sm"
+                                label={zh ? '目标可见范围' : 'Target Scope'}
+                                value={promoteTargetTeamId}
+                                onChange={(v) => setPromoteTargetTeamId(v)}
+                                options={[
+                                    { value: '', label: zh ? '全组织可见 (Org)' : 'Whole Org' },
+                                    ...teams.map((t) => ({ value: t.id, label: zh ? `归属 Team：${t.name}` : `Team: ${t.name}` })),
+                                ]}
+                            />
+                        </div>
                         <div className="org-chip-picker">
                             {personalOnly.slice(0, 10).map((p) => (
                                 <Button key={p.id} size="sm" onClick={() => void handlePromotePersonalProject(p.id)}>
@@ -1037,13 +1384,25 @@ export function TeamWorkspacePanel({
 
             <div className="org-b1041-card">
                 <div className="org-card-head">
-                    <strong>{zh ? `安全与治理审计日志 (${auditEvents.length})` : `Security & Governance Audit Trail (${auditEvents.length})`}</strong>
+                    <strong>{zh ? `安全与治理审计日志 (${auditEvents.filter((e) => !auditTeamFilter || e.teamId === auditTeamFilter).length})` : `Security & Governance Audit Trail (${auditEvents.filter((e) => !auditTeamFilter || e.teamId === auditTeamFilter).length})`}</strong>
+                    {teams.length > 0 && (
+                        <SelectMenu
+                            size="sm"
+                            label={zh ? '按团队筛选' : 'Filter by Team'}
+                            value={auditTeamFilter}
+                            onChange={(v) => setAuditTeamFilter(v)}
+                            options={[
+                                { value: '', label: zh ? '全部团队' : 'All Teams' },
+                                ...teams.map((t) => ({ value: t.id, label: `${t.keyPrefix} · ${t.name}` })),
+                            ]}
+                        />
+                    )}
                 </div>
-                {auditEvents.length === 0 ? (
+                {auditEvents.filter((e) => !auditTeamFilter || e.teamId === auditTeamFilter).length === 0 ? (
                     <p className="org-faint">{zh ? '暂无审计记录。' : 'No audit events recorded yet.'}</p>
                 ) : (
                     <div className="org-audit-list">
-                        {auditEvents.map((ev) => (
+                        {auditEvents.filter((e) => !auditTeamFilter || e.teamId === auditTeamFilter).map((ev) => (
                             <div key={ev.id} className="org-audit-row">
                                 <span className={`org-chip mono${ev.action.includes('secret') || ev.action.includes('kill_switch') ? ' is-warn' : ''}`}>{ev.action}</span>
                                 <span className="org-audit-summary">{ev.summary}</span>

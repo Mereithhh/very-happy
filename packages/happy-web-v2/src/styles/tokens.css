@@ -107,8 +107,8 @@
   /* B-1041: Semantic model/provider brand marks & deterministic soft-hue avatars */
   --brand-claude: #e0815e;
   --brand-claude-dim: rgba(224, 129, 94, 0.16);
-  --brand-openai: #2ec49c;
-  --brand-openai-dim: rgba(46, 196, 156, 0.16);
+  --brand-openai: #ecede8;
+  --brand-openai-dim: rgba(236, 237, 232, 0.12);
   --brand-gemini: #7aa7ff;
   --brand-gemini-dim: rgba(122, 167, 255, 0.16);
   --brand-agy: #a594ff;
@@ -236,8 +236,8 @@
   /* B-1041: Semantic model/provider brand marks & deterministic soft-hue avatars (light) */
   --brand-claude: #c25938;
   --brand-claude-dim: rgba(194, 89, 56, 0.12);
-  --brand-openai: #0f8a6a;
-  --brand-openai-dim: rgba(15, 138, 106, 0.12);
+  --brand-openai: #171715;
+  --brand-openai-dim: rgba(23, 23, 21, 0.08);
   --brand-gemini: #3664d9;
   --brand-gemini-dim: rgba(54, 100, 217, 0.12);
   --brand-agy: #5d47d6;
@@ -317,8 +317,8 @@
 
     --brand-claude: #c25938;
     --brand-claude-dim: rgba(194, 89, 56, 0.12);
-    --brand-openai: #0f8a6a;
-    --brand-openai-dim: rgba(15, 138, 106, 0.12);
+    --brand-openai: #171715;
+    --brand-openai-dim: rgba(23, 23, 21, 0.08);
     --brand-gemini: #3664d9;
     --brand-gemini-dim: rgba(54, 100, 217, 0.12);
     --brand-agy: #5d47d6;
@@ -374,8 +374,6 @@
   /* third-party identity marks — only for verified model/vendor logos */
   --brand-anthropic: #d97757;
   --brand-meta: #0467df;
-  --brand-deepseek: #5786fe;
-  --brand-qwen: #6950ef;
   --brand-mistral: #fa520f;
 
   /* Very Happy logo (B-724): identity colours of the static icons, NOT live state.

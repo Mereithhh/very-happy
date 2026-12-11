@@ -120,7 +120,7 @@ export function ModelEffortMenu({ label, modelLabel, options, layout, value, onC
     const trigger = (
         <button type="button" className="mm-trigger me-trigger" aria-label={label} aria-haspopup="dialog" aria-expanded={open}
             onClick={sheet ? () => setOpenAndNotify(!open) : undefined}>
-            <ProviderLogo model={current?.key ?? value} label={triggerLabel ?? current?.name} size={14} />
+            <ProviderLogo model={current?.key ?? value} label={triggerLabel ?? current?.name} size={14} tone="brand" />
             <span className="mm-v">{triggerPrefix ? `${triggerPrefix} · ` : ''}{triggerLabel ?? current?.name}</span>
             {strength && <span className={`me-strength${atMax ? ' me-strength--max' : ''}`}><span>{strength}</span>{atMax && <EffortEnergy />}</span>}
             <ChevronDown size={12} className="mm-caret" aria-hidden="true" />
@@ -182,7 +182,7 @@ function ModelEffortBody({ modelLabel, layout, selectedKey, onChoose, subtitle, 
         const disabled = !!option.disabled && !selected;
         const button = <button key={option.key} type="button" role="radio" aria-checked={selected} aria-disabled={disabled || undefined}
             className={`me-model${selected ? ' me-model--on' : ''}${disabled ? ' me-model--off' : ''}`} onClick={disabled ? undefined : () => onChoose(option.key)}>
-            <ProviderLogo model={option.key} label={option.name} size={14} />
+            <ProviderLogo model={option.key} label={option.name} size={14} tone="brand" />
             <span className="me-model-text">
                 <span className="me-model-name">{option.name}</span>
                 {option.description && <span className="me-model-desc">{option.description}</span>}

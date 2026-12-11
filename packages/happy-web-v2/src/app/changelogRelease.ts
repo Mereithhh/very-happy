@@ -158,9 +158,20 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-12-cds-polish-org-ux-mobile',
+    date: '2026-12-12',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec12polish.title',
+    summaryKey: 'changelog.releases.dec12polish.summary',
+    itemKeys: [
+      'changelog.releases.dec12polish.chromeAndLogos',
+      'changelog.releases.dec12polish.orgSidebarAndFlows',
+      'changelog.releases.dec12polish.mobileOrgShell',
+    ],
+  },
+  {
     id: '2026-12-11b-teams-issues-handoff-security-ui',
     date: '2026-12-11',
-    buildVersion: __APP_VERSION__,
     cliVersion: '0.2.256',
     featured: true,
     major: true,

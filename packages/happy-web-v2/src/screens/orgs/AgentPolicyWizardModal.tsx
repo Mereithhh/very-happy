@@ -7,6 +7,7 @@ import type {
     OrgAgentCallerScope,
     OrgAgentCreate,
     OrgAgentHarness,
+    OrgAgentOfflinePolicy,
     OrgAgentPermissionTier,
     OrgAgentUpdate,
     OrgAgentView,
@@ -74,6 +75,8 @@ export function AgentPolicyWizardModal({
     const [machineIds, setMachineIds] = useState<string[]>(
         editingAgent?.machineIds ?? (myMachines.find((m) => m.active)?.id ? [myMachines.find((m) => m.active)!.id] : []),
     );
+    const [offlinePolicy, setOfflinePolicy] = useState<OrgAgentOfflinePolicy>(editingAgent?.offlinePolicy ?? 'fallback');
+    const [enabled, setEnabled] = useState<boolean>(editingAgent?.enabled ?? true);
     const [directory, setDirectory] = useState(editingAgent?.directory ?? '');
     const [allowedDirsText, setAllowedDirsText] = useState((editingAgent?.allowedDirectories ?? []).join('\n'));
     const [allowedToolsText, setAllowedToolsText] = useState((editingAgent?.allowedTools ?? []).join(', '));
@@ -109,6 +112,11 @@ export function AgentPolicyWizardModal({
             setStep(1);
             return;
         }
+        if (machineIds.length === 0) {
+            toast.error(zh ? '请至少绑定一台宿主机' : 'Select at least one host machine');
+            setStep(3);
+            return;
+        }
         setSaving(true);
         try {
             const capabilities = capabilitiesText.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean);
@@ -123,6 +131,8 @@ export function AgentPolicyWizardModal({
                     model: model.trim() || null,
                     directory: directory.trim() || null,
                     machineIds,
+                    offlinePolicy,
+                    enabled,
                     permissionTier,
                     systemInstructions,
                     mountedContextSlugs,
@@ -137,6 +147,15 @@ export function AgentPolicyWizardModal({
                     policyConfigured: true,
                 };
                 await apiOrgs.updateAgent(orgId, editingAgent.id, payload);
+                // Sync team assignments when edited
+                const prevTeams = new Set(editingAgent.teamIds ?? []);
+                const nextTeams = new Set(selectedTeamIds);
+                const toAdd = [...nextTeams].filter((tid) => !prevTeams.has(tid));
+                const toRemove = [...prevTeams].filter((tid) => !nextTeams.has(tid));
+                await Promise.all([
+                    ...toAdd.map((tid) => apiOrgs.addTeamAgent(orgId, tid, editingAgent.id).catch(() => {})),
+                    ...toRemove.map((tid) => apiOrgs.removeTeamAgent(orgId, tid, editingAgent.id).catch(() => {})),
+                ]);
                 toast.success(zh ? `已保存 @${editingAgent.handle} 的人设与安全策略` : `Saved persona & security policy for @${editingAgent.handle}`);
             } else {
                 const payload: OrgAgentCreate = {
@@ -147,6 +166,7 @@ export function AgentPolicyWizardModal({
                     model: model.trim() || null,
                     directory: directory.trim() || null,
                     machineIds,
+                    offlinePolicy,
                     permissionTier,
                     systemInstructions,
                     mountedContextSlugs,
@@ -239,7 +259,7 @@ export function AgentPolicyWizardModal({
                                             className={`org-harness-card${harness === opt.id ? ' is-selected' : ''}`}
                                             onClick={() => setHarness(opt.id)}
                                         >
-                                            <ProviderLogo harness={opt.id} size={18} framed />
+                                            <ProviderLogo harness={opt.id} size={18} framed tone="brand" />
                                             <div className="org-harness-card-text">
                                                 <strong>{opt.label}</strong>
                                                 <span>{zh ? opt.descZh : opt.descEn}</span>
@@ -364,9 +384,9 @@ export function AgentPolicyWizardModal({
                                 </div>
                             </div>
 
-                            {!editingAgent && teams.length > 0 && (
+                            {teams.length > 0 && (
                                 <div className="org-field">
-                                    <span>{zh ? '加入哪些 Team？' : 'Assign to Teams'}</span>
+                                    <span>{zh ? '所属 Team（可随时调整）' : 'Assigned Teams'}</span>
                                     <div className="org-chip-picker">
                                         {teams.map((t) => {
                                             const active = selectedTeamIds.includes(t.id);
@@ -393,7 +413,8 @@ export function AgentPolicyWizardModal({
                                 <span>{zh ? '绑定运行机器（按优先级）' : 'Host Machine Pool'}</span>
                                 <div className="org-chip-picker">
                                     {myMachines.map((m) => {
-                                        const active = machineIds.includes(m.id);
+                                        const idx = machineIds.indexOf(m.id);
+                                        const active = idx >= 0;
                                         const label = m.metadata?.displayName || m.metadata?.host || m.id.slice(0, 10);
                                         return (
                                             <button
@@ -402,10 +423,30 @@ export function AgentPolicyWizardModal({
                                                 className={`org-pick-chip${active ? ' is-selected' : ''}`}
                                                 onClick={() => setMachineIds((cur) => cur.includes(m.id) ? cur.filter((x) => x !== m.id) : [...cur, m.id])}
                                             >
-                                                <span>{label}{m.active ? ' ●' : ''}</span>
+                                                <span>{active ? `#${idx + 1} ` : ''}{label}{m.active ? ' ●' : ''}</span>
                                             </button>
                                         );
                                     })}
+                                </div>
+                            </div>
+
+                            <div className="org-field">
+                                <span>{zh ? '离线策略' : 'Offline Policy'}</span>
+                                <div className="vh-segmented">
+                                    <button
+                                        type="button"
+                                        className={`vh-seg-btn${offlinePolicy === 'fallback' ? ' is-active' : ''}`}
+                                        onClick={() => setOfflinePolicy('fallback')}
+                                    >
+                                        {zh ? '故障转移到下一台在线机器 (fallback)' : 'Fallback to next online machine'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={`vh-seg-btn${offlinePolicy === 'queue' ? ' is-active' : ''}`}
+                                        onClick={() => setOfflinePolicy('queue')}
+                                    >
+                                        {zh ? '主机器离线时排队等待 (queue)' : 'Queue until primary reconnects'}
+                                    </button>
                                 </div>
                             </div>
 
@@ -444,6 +485,15 @@ export function AgentPolicyWizardModal({
                                 >
                                     {zh ? '自动使用独立 Git Worktree 隔离外部派单（不踩主工作区）' : 'Auto-isolate delegated runs in dedicated Git Worktree'}
                                 </Checkbox>
+                                {editingAgent && (
+                                    <Checkbox
+                                        className="org-check-row"
+                                        checked={enabled}
+                                        onCheckedChange={(checked) => setEnabled(checked)}
+                                    >
+                                        {zh ? '启用该 Bot（关闭后不再响应群聊 @ 提及与交接）' : 'Enable this Bot (disable to stop all mentions & handoffs)'}
+                                    </Checkbox>
+                                )}
                                 <Checkbox
                                     className="org-check-row"
                                     checked={paused}
@@ -465,8 +515,13 @@ export function AgentPolicyWizardModal({
                         <Button onClick={onClose}>{zh ? '取消' : 'Cancel'}</Button>
                     )}
                     <div className="org-modal-foot-right">
+                        {editingAgent && step < 3 && (
+                            <Button variant="primary" loading={saving} onClick={() => void handleSubmit()}>
+                                {zh ? '保存策略' : 'Save Policy'}
+                            </Button>
+                        )}
                         {step < 3 ? (
-                            <Button variant="primary" onClick={() => setStep((s) => (s === 1 ? 2 : 3))}>
+                            <Button variant={editingAgent ? 'secondary' : 'primary'} onClick={() => setStep((s) => (s === 1 ? 2 : 3))}>
                                 {zh ? '下一步' : 'Next'} <ChevronRight size={14} />
                             </Button>
                         ) : (

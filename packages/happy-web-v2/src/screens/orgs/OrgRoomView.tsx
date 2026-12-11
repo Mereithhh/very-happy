@@ -18,6 +18,7 @@ import {
     ImagePlus,
     Lock,
     MessageSquare,
+    MoreHorizontal,
     PanelRight,
     Pin,
     Search,
@@ -37,6 +38,7 @@ import type {
     OrgRoomMentionTarget,
     OrgRoomMessageView,
     OrgRoomParticipantView,
+    OrgTeamIssueView,
 } from '@slopus/happy-wire';
 import {
     apiOrgs,
@@ -47,7 +49,7 @@ import {
 } from '@/sync/apiOrgs';
 import { useIsDesktop } from '@/app/useMediaQuery';
 import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
-import { ActionContextMenu, Button, EmptyState, Spinner, toast, type MenuItemDef } from '@/ui';
+import { ActionContextMenu, ActionDropdownMenu, Button, EmptyState, Spinner, toast, type MenuItemDef } from '@/ui';
 import { ProviderLogo } from '@/ui/ProviderLogo';
 import { UserAvatar } from '@/ui/UserAvatar';
 import { AgentWorkCard } from './AgentWorkCard';
@@ -97,7 +99,10 @@ interface OrgRoomViewProps {
     onRecallMessage: (messageId: string) => Promise<void>;
     onPinMessage: (messageId: string | null) => Promise<void>;
     onSaveToContext: (messageId: string) => Promise<void>;
-    onConvertToIssue?: (messageId: string) => Promise<void>;
+    onConvertToIssue?: (messageId: string, body: string) => void;
+    linkedIssue?: OrgTeamIssueView | null;
+    onReviewLinkedIssue?: (decision: 'approve' | 'request_changes') => Promise<void>;
+    onOpenLinkedIssue?: () => void;
     onBatchInvite: (selection: { accountIds: string[]; agentIds: string[] }) => Promise<void>;
     onRemoveParticipant: (participantId: string) => Promise<void>;
     onUpdateRoom: (input: { name?: string; description?: string | null }) => Promise<void>;
@@ -190,6 +195,9 @@ export function OrgRoomView({
     onPinMessage,
     onSaveToContext,
     onConvertToIssue,
+    linkedIssue,
+    onReviewLinkedIssue,
+    onOpenLinkedIssue,
     onBatchInvite,
     onRemoveParticipant,
     onUpdateRoom,
@@ -683,6 +691,21 @@ export function OrgRoomView({
                     <div className="org-im-title-wrap">
                         <div className="org-im-title-row">
                             <h1 className="org-im-title">{roomDetail.room.name}</h1>
+                            {linkedIssue && (
+                                <span className="org-warroom-issue-meta" data-warroom-issue-badge={linkedIssue.issueKey}>
+                                    <span className="org-issue-key">{linkedIssue.issueKey}</span>
+                                    <span className={`org-status-pill is-${linkedIssue.status}`}>
+                                        {linkedIssue.status === 'in_review' ? (zh ? '待验收' : 'Review')
+                                            : linkedIssue.status === 'awaiting_input' ? (zh ? '待拍板' : 'Needs input')
+                                                : linkedIssue.status === 'in_progress' ? (zh ? '执行中' : 'In progress')
+                                                    : linkedIssue.status === 'done' ? (zh ? '已完成' : 'Done')
+                                                        : linkedIssue.status === 'cancelled' ? (zh ? '已取消' : 'Cancelled')
+                                                            : linkedIssue.status === 'triage' ? (zh ? '待分拣' : 'Triage')
+                                                                : linkedIssue.status === 'open' ? (zh ? '待认领' : 'Open')
+                                                                    : (zh ? '已认领' : 'Claimed')}
+                                    </span>
+                                </span>
+                            )}
                             <span className="org-im-count-chip" title={zh ? '群参与者总数' : 'Participants'}>
                                 <Users size={11} /> {roomDetail.participants.length}
                             </span>
@@ -694,6 +717,32 @@ export function OrgRoomView({
                 </div>
 
                 <div className="org-im-topbar-right">
+                    {linkedIssue && (
+                        <>
+                            {onOpenLinkedIssue && (
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    data-warroom-open-issue
+                                    onClick={onOpenLinkedIssue}
+                                >
+                                    <span className="org-hide-xs">{zh ? 'Issue 详情' : 'Issue'}</span>
+                                    <ExternalLink size={13} />
+                                </Button>
+                            )}
+                            {onReviewLinkedIssue && linkedIssue.status !== 'done' && linkedIssue.status !== 'cancelled' && (
+                                <Button
+                                    variant={linkedIssue.status === 'in_review' ? 'primary' : 'secondary'}
+                                    size="sm"
+                                    data-warroom-approve-issue
+                                    onClick={() => void onReviewLinkedIssue('approve')}
+                                >
+                                    <CheckCircle2 size={13} />
+                                    <span className="org-hide-xs">{zh ? '验收通过' : 'Approve'}</span>
+                                </Button>
+                            )}
+                        </>
+                    )}
                     {/* Always-on Agent pills in room header: @mention + live status + persistent Watch / Split Peek */}
                     {!hasSplitPeek && (
                     <div className="org-im-agent-pills">
@@ -975,7 +1024,7 @@ export function OrgRoomView({
                                                         key: 'to-issue',
                                                         label: zh ? '转为团队 Issue' : 'Convert to Team Issue',
                                                         icon: Sparkles,
-                                                        onSelect: () => void onConvertToIssue(m.id),
+                                                        onSelect: () => onConvertToIssue(m.id, m.body),
                                                     }] : []),
                                                     ...(canRecall ? [{
                                                         key: 'recall',
@@ -1312,7 +1361,7 @@ export function OrgRoomView({
                                                                 className="org-im-hover-btn"
                                                                 data-convert-issue-msg={m.id}
                                                                 title={zh ? '转为团队 Issue' : 'Convert to Team Issue'}
-                                                                onClick={() => void onConvertToIssue(m.id)}
+                                                                onClick={() => onConvertToIssue(m.id, m.body)}
                                                             >
                                                                 <Sparkles size={13} />
                                                             </button>
@@ -1340,6 +1389,22 @@ export function OrgRoomView({
                                                             </button>
                                                         )}
                                                     </div>
+
+                                                    {/* B-1042: 44x44 touch overflow trigger (shown only on coarse pointers, replaces overflowing hover bar) */}
+                                                    <ActionDropdownMenu
+                                                        items={msgCtxMenu}
+                                                        sheetTitle={m.senderName}
+                                                        align="end"
+                                                    >
+                                                        <button
+                                                            type="button"
+                                                            className="org-im-touch-more"
+                                                            data-msg-touch-more={m.id}
+                                                            aria-label={zh ? '更多消息操作' : 'More message actions'}
+                                                        >
+                                                            <MoreHorizontal size={16} />
+                                                        </button>
+                                                    </ActionDropdownMenu>
 
                                                     {/* Anchored More-Reaction Emoji Popover */}
                                                     {reactionPickerMsgId === m.id && (
@@ -1672,6 +1737,16 @@ export function OrgRoomView({
                         </div>
                     </div>
                 </div>
+
+                {/* Mobile scrim behind right drawer */}
+                {rightDrawer !== null && (
+                    <div
+                        className="org-room-drawer-scrim"
+                        data-room-drawer-scrim
+                        aria-hidden
+                        onClick={() => setRightDrawer(null)}
+                    />
+                )}
 
                 {/* Feishu Right-side Group Info, Message Search, or Thread Drawer */}
                 {rightDrawer === 'thread' && threadRootMsg && (

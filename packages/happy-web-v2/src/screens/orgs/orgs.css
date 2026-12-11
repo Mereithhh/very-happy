@@ -260,17 +260,22 @@
 }
 
 .org-textarea {
+  width: 100%;
   background: var(--bg-2);
   color: var(--text);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--r-btn);
   padding: 8px 10px;
   font: inherit;
   font-size: 13px;
   resize: vertical;
+  min-height: 76px;
+  line-height: 1.5;
+}
+
+.org-ctx-layout .org-textarea {
   min-height: 240px;
   font-family: var(--font-mono, monospace);
-  line-height: 1.5;
 }
 
 .org-textarea:focus-visible {
@@ -350,7 +355,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-@media (min-width: 781px) {
+@media (min-width: 980px) {
   .org-rooms-layout--single .org-rooms-sidebar {
     display: none;
   }
@@ -538,9 +543,13 @@
 }
 
 /* Mobile master-detail switch: list OR active room, never stacked double-scroll */
-@media (max-width: 780px) {
+@media (max-width: 979px) {
+  .org-page {
+    overflow: hidden;
+  }
+
   .org-page-inner--wide {
-    padding: 12px 12px 12px;
+    padding: 12px 12px 24px;
   }
 
   .org-rooms-layout {
@@ -858,13 +867,12 @@
   padding: 32px;
 }
 
-/* Slim 52px IM Top Bar (replaces stacked Org Header + Tabs + Room Header) */
+/* Slim IM Top Bar (B-1042: seamlessly sits on --bg-0 canvas with safe-area top) */
 .org-im-topbar {
-  height: 52px;
-  min-height: 52px;
-  padding: 0 16px;
+  min-height: calc(50px + var(--sa-t));
+  padding: var(--sa-t) 16px 0;
   border-bottom: 1px solid var(--line);
-  background: var(--bg-1);
+  background: var(--bg-0);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1454,16 +1462,34 @@
 }
 
 @media (pointer: coarse) {
-  .org-im-msg {
-    flex-wrap: wrap;
+  /* B-1042: Hide the wide 14-button hover bar on touch so messages never overflow 390px;
+     touch users use the 44px overflow trigger or long-press ActionContextMenu Bottom Sheet. */
+  .org-im-hover-bar {
+    display: none;
   }
 
-  .org-im-hover-bar {
-    position: static;
-    margin-left: 45px;
-    margin-top: 4px;
-    box-shadow: none;
-    background: var(--bg-2);
+  .org-im-touch-more {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: var(--r-btn);
+    background: transparent;
+    color: var(--text-faint);
+    flex-shrink: 0;
+  }
+
+  .org-icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .org-im-touch-more {
+    display: none;
   }
 }
 
@@ -3053,13 +3079,23 @@
   border-top: 1px solid var(--line);
 }
 
+.org-room-drawer-scrim {
+  display: none;
+}
+
 /* Mobile Responsive Overrides */
-@media (max-width: 780px) {
+@media (max-width: 979px) {
   .org-tabs--mobile-only {
     display: flex;
   }
 
   .org-im-agent-pills {
+    display: none;
+  }
+
+  .org-im-count-chip,
+  .org-warroom-issue-meta,
+  [data-warroom-open-issue] {
     display: none;
   }
 
@@ -3072,7 +3108,15 @@
   }
 
   .org-im-composer-wrap {
-    padding: 8px 10px 10px;
+    padding: 8px 10px max(10px, var(--sa-b));
+  }
+
+  .org-room-drawer-scrim {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 35;
+    background: var(--scrim);
   }
 
   .org-room-drawer {
@@ -3541,8 +3585,7 @@
   padding: var(--sp-4);
   border-radius: var(--r-md);
   background: var(--bg-1);
-  border: 1px solid var(--line);
-  box-shadow: inset 0 1px 0 var(--surface-highlight);
+  box-shadow: var(--panel-shadow);
 }
 
 .org-card-head {
@@ -3592,25 +3635,14 @@
   font-size: 12px;
 }
 
-.org-textarea {
-  width: 100%;
-  padding: 10px 12px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--line);
-  background: var(--bg-2);
-  color: var(--text);
-  font-size: 13px;
-  resize: vertical;
-}
-
 .org-attention-banner {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
   padding: var(--sp-3) var(--sp-4);
   border-radius: var(--r-md);
-  background: var(--warn-dim);
-  border: 1px solid var(--warn);
+  background: var(--bg-1);
+  box-shadow: 0 0 0 1px var(--warn), var(--shadow-sm);
 }
 
 .org-attention-head {
@@ -3624,7 +3656,7 @@
 .org-attention-list {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: 0;
 }
 
 .org-attention-row,
@@ -3633,11 +3665,14 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-3);
-  padding: var(--sp-2) var(--sp-3);
-  border-radius: var(--r-sm);
-  background: var(--bg-1);
-  border: 1px solid var(--line);
+  padding: 10px 0;
+  border-top: var(--hairline) solid var(--line);
+  background: transparent;
   flex-wrap: wrap;
+}
+.org-attention-row:first-child,
+.org-approval-card:first-child {
+  border-top: 0;
 }
 
 .org-approval-card-main {
@@ -3657,7 +3692,15 @@
 .org-issue-list {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  border-radius: var(--r-md);
+  background: var(--bg-1);
+  box-shadow: var(--panel-shadow);
+  overflow: hidden;
+}
+
+.org-issue-list:has(.empty-state) {
+  background: transparent;
+  box-shadow: none;
 }
 
 .org-issue-row {
@@ -3666,16 +3709,17 @@
   justify-content: space-between;
   gap: var(--sp-3);
   padding: 10px 14px;
-  border-radius: var(--r-md);
-  background: var(--bg-1);
-  border: 1px solid var(--line);
+  border-bottom: var(--hairline) solid var(--line);
+  background: transparent;
   flex-wrap: wrap;
+}
+.org-issue-row:last-child {
+  border-bottom: 0;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .org-issue-row:hover {
-    border-color: var(--line-2);
-    background: var(--bg-2);
+    background: var(--fill-hover);
   }
 }
 
@@ -3743,8 +3787,8 @@
 
 .org-status-pill.is-done,
 .org-status-pill.is-completed {
-  background: var(--brand-openai-dim);
-  color: var(--brand-openai);
+  background: var(--fill-soft);
+  color: var(--text-dim);
 }
 
 .org-status-pill.is-rejected,
@@ -3790,15 +3834,14 @@
   color: var(--text);
 }
 
-/* Policy Onboarding Wizard Modal */
+/* Policy Onboarding Wizard Modal — B-1042: strict 1-Border Rule, fill-step tiles inside */
 .org-wizard-modal,
 .org-issue-drawer {
   width: min(680px, 94vw);
-  max-height: 88vh;
+  max-height: min(88dvh, var(--app-h, 88vh));
   display: flex;
   flex-direction: column;
   background: var(--bg-1);
-  border: 1px solid var(--line-2);
   border-radius: var(--r-lg);
   box-shadow: var(--shadow-modal);
   overflow: hidden;
@@ -3891,8 +3934,8 @@
   gap: 10px;
   padding: 10px;
   border-radius: var(--r-md);
-  border: 1px solid var(--line);
-  background: var(--bg-0);
+  border: 0;
+  background: var(--bg-2);
   text-align: left;
   cursor: pointer;
 }
@@ -3928,8 +3971,8 @@
 
 .org-harness-card.is-selected,
 .org-policy-card.is-selected {
-  border-color: var(--accent-2);
-  background: var(--accent-dim);
+  box-shadow: inset 0 0 0 1.5px var(--text);
+  background: var(--bg-0);
 }
 
 .org-privacy-label {
@@ -3951,9 +3994,9 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 10px;
+  padding: 5px 10px;
   border-radius: var(--r-pill);
-  border: 1px solid var(--line);
+  border: 0;
   background: var(--bg-2);
   color: var(--text-dim);
   font-size: 12px;
@@ -3961,10 +4004,176 @@
 }
 
 .org-pick-chip.is-selected {
-  border-color: var(--accent-2);
-  background: var(--accent-dim);
+  box-shadow: inset 0 0 0 1.5px var(--text);
+  background: var(--bg-0);
   color: var(--text);
   font-weight: 600;
+}
+
+/* B-1042: Global Org Freeze Banner, Single-Line War Room Issue Controls & Mobile 4-Tab Bar */
+.org-freeze-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: 8px 16px;
+  background: var(--danger-dim);
+  color: var(--danger);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.org-warroom-issue-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.org-agent-spec-line {
+  font-size: 12px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.org-mobile-org-bar {
+  display: none;
+}
+
+@media (max-width: 979px) {
+  .org-warroom-issue-meta,
+  .org-im-count-chip,
+  [data-warroom-open-issue] {
+    display: none;
+  }
+
+  .org-mobile-org-bar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 4px 8px max(8px, var(--sa-b));
+    background: var(--surface-sidebar);
+    border-top: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+
+  .org-mobile-org-tab {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 46px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-faint);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .org-mobile-org-tab.is-active {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .org-mobile-org-badge {
+    position: absolute;
+    top: 2px;
+    right: calc(50% - 20px);
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: var(--r-pill);
+    background: var(--danger);
+    color: var(--danger-ink);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 16px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .org-mobile-top-ws {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: calc(48px + var(--sa-t));
+    padding: var(--sa-t) 12px 0;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg-0);
+    flex-shrink: 0;
+  }
+
+  .org-mobile-more-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    background: var(--scrim);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+  }
+
+  .org-mobile-more-sheet {
+    width: 100%;
+    max-width: 520px;
+    background: var(--bg-1);
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    padding: 14px 14px max(16px, var(--sa-b));
+    box-shadow: var(--shadow-modal);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .org-mobile-more-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: var(--bg-2);
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .org-mobile-more-item.is-active {
+    background: var(--fill-selected);
+    font-weight: 600;
+  }
+}
+
+.org-mapping-chip-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .org-mapping-chip-del:hover {
+    color: var(--danger);
+    background: var(--danger-dim);
+  }
 }
 
 .org-timeline {

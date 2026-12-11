@@ -267,8 +267,11 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
   const orgsVisible = useWorkspaceStore((s) => s.orgsSupported);
   const wsCanCreateOrg = useWorkspaceStore((s) => s.canCreateOrg);
   const wsRoomsByOrgId = useWorkspaceStore((s) => s.roomsByOrgId);
+  const wsTeamsByOrgId = useWorkspaceStore((s) => s.teamsByOrgId);
   const wsAgentsByOrgId = useWorkspaceStore((s) => s.agentsByOrgId);
   const wsSharedSessionsByOrgId = useWorkspaceStore((s) => s.sharedSessionsByOrgId);
+  const wsPendingAttentionByOrgId = useWorkspaceStore((s) => s.pendingAttentionByOrgId);
+  const wsFreezeByOrgId = useWorkspaceStore((s) => s.freezeByOrgId);
   const wsLoadingOrgId = useWorkspaceStore((s) => s.loadingOrgId);
   // B-1040: Clean space separation — Organization Space never dumps Personal sessions into the Org sidebar;
   // users keep personal sessions accessible via the top Workbench Tab Bar or 1-click switch to Personal Space.
@@ -298,8 +301,11 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
     ? wsOrgs.find((o) => o.slug === activeWorkspace.slug) ?? null
     : null;
   const activeOrgRooms = activeOrg ? (wsRoomsByOrgId[activeOrg.id] ?? []) : [];
+  const activeOrgTeams = activeOrg ? (wsTeamsByOrgId[activeOrg.id] ?? []) : [];
   const activeOrgAgents = activeOrg ? (wsAgentsByOrgId[activeOrg.id] ?? []) : [];
   const activeOrgSharedSessions = activeOrg ? (wsSharedSessionsByOrgId[activeOrg.id] ?? []) : [];
+  const activeOrgAttention = activeOrg ? (wsPendingAttentionByOrgId[activeOrg.id] ?? 0) : 0;
+  const activeOrgFrozen = activeOrg ? Boolean(wsFreezeByOrgId[activeOrg.id]) : false;
   const currentSessionId = /^\/session\/([^/]+)/.exec(location.pathname)?.[1];
   const currentTeamId = currentSessionId ? teamSessionMembership(teams).get(decodeURIComponent(currentSessionId))?.team.id : undefined;
   // B-762: the team page counts as being inside the team (its tree node opens).
@@ -1690,8 +1696,11 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
         <OrgSidebarBody
           org={activeOrg}
           rooms={activeOrgRooms}
+          teams={activeOrgTeams}
           agents={activeOrgAgents}
           sharedSessions={activeOrgSharedSessions}
+          pendingAttentionCount={activeOrgAttention}
+          frozen={activeOrgFrozen}
           loading={wsLoadingOrgId === activeOrg.id}
           pathname={location.pathname}
           search={location.search}

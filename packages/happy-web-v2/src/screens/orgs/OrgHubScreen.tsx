@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
+    AlertTriangle,
     ArrowRightLeft,
     BookOpen,
     Building2,
+    CheckCircle2,
     Copy,
     ExternalLink,
-    FolderKanban,
     Layers,
     MessageSquare,
+    MoreHorizontal,
     PauseCircle,
     Pencil,
     PlayCircle,
@@ -16,14 +18,13 @@ import {
     RefreshCw,
     Share2,
     Shield,
+    ShieldAlert,
     Trash2,
     UserPlus,
     Users,
+    X,
 } from 'lucide-react';
 import type {
-    OrgAgentHarness,
-    OrgAgentOfflinePolicy,
-    OrgAgentPermissionTier,
     OrgAgentView,
     OrgInviteView,
     OrgMemberRole,
@@ -33,13 +34,17 @@ import type {
     OrgRoomSummaryView,
     OrgSessionShareView,
     OrgSummaryView,
+    OrgTeamIssuePriority,
+    OrgTeamIssueView,
     OrgTeamSummaryView,
 } from '@slopus/happy-wire';
 import { BackButton } from '@/app/BackButton';
+import { useIsDesktop } from '@/app/useMediaQuery';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useAllMachines, storage } from '@/sync/storage';
 import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
+import { getSessionName } from '@/utils/sessionUtils';
 import {
     apiOrgs,
     bumpOrgUnreadTotal,
@@ -51,6 +56,7 @@ import {
 import { ActionContextMenu, Button, Input, Spinner, toast, type MenuItemDef } from '@/ui';
 import { ProviderLogo } from '@/ui/ProviderLogo';
 import { SelectMenu } from '@/ui/SelectMenu';
+import { WorkspaceSwitcher } from '../sessions/WorkspaceSwitcher';
 import { AgentPolicyWizardModal } from './AgentPolicyWizardModal';
 import { ContextDocsEditor } from './ContextDocsEditor';
 import { CreateRoomModal } from './CreateRoomModal';
@@ -59,23 +65,38 @@ import { TeamWorkspacePanel } from './TeamWorkspacePanel';
 import { orgCopy } from './orgCopy';
 import './orgs.css';
 
-type HubTab = 'rooms' | 'teams' | 'handoffs' | 'people' | 'shared' | 'context';
+type HubTab = 'rooms' | 'teams' | 'handoffs' | 'people' | 'shared' | 'context' | 'security';
+
+function isHubTab(v: string | null): v is HubTab {
+    return v === 'rooms' || v === 'teams' || v === 'handoffs' || v === 'people' || v === 'shared' || v === 'context' || v === 'security';
+}
 
 export function OrgHubScreen() {
     const { slug = '', roomId: routeRoomId } = useParams();
     const [searchParams, setSearchParams] = useSearchParams();
     const navigate = useNavigate();
+    const isDesktop = useIsDesktop();
     const { lang } = useTranslation();
     const c = orgCopy(lang);
     const myMachines = useAllMachines({ includeOffline: true });
+    const sessionsById = storage((s) => s.sessions);
     const myAccountId = storage((s) => s.profile?.id ?? null);
     const myProfile = storage((s) => s.profile);
+
+    const activeWorkspace = useWorkspaceStore((s) => s.activeWorkspace);
+    const allOrgs = useWorkspaceStore((s) => s.orgs);
+    const orgsSupported = useWorkspaceStore((s) => s.orgsSupported);
+    const canCreateOrg = useWorkspaceStore((s) => s.canCreateOrg);
+    const freezeByOrgId = useWorkspaceStore((s) => s.freezeByOrgId);
+    const pendingAttentionByOrgId = useWorkspaceStore((s) => s.pendingAttentionByOrgId);
+    const selectPersonal = useWorkspaceStore((s) => s.selectPersonal);
+    const selectOrg = useWorkspaceStore((s) => s.selectOrg);
 
     const [org, setOrg] = useState<OrgSummaryView | null>(null);
     const [loading, setLoading] = useState(true);
     const [tab, setTab] = useState<HubTab>(() => {
         const t = searchParams.get('tab');
-        return (t === 'teams' || t === 'handoffs' || t === 'people' || t === 'shared' || t === 'context') ? t : 'rooms';
+        return isHubTab(t) ? t : 'rooms';
     });
 
     const [members, setMembers] = useState<OrgMemberView[]>([]);
@@ -85,14 +106,15 @@ export function OrgHubScreen() {
     const [wizardAgent, setWizardAgent] = useState<OrgAgentView | null>(null);
     const [rooms, setRooms] = useState<OrgRoomSummaryView[]>([]);
     const [shares, setShares] = useState<OrgSessionShareView[]>([]);
-    const [projects, setProjects] = useState<Array<{ id: string; name: string; goal: string | null; updatedAt: number }>>([]);
     const [invites, setInvites] = useState<OrgInviteView[]>([]);
 
     const [selectedRoomId, setSelectedRoomId] = useState<string | null>(routeRoomId ?? null);
     const [mobileRoomOpen, setMobileRoomOpen] = useState(Boolean(routeRoomId));
+    const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
     const [roomDetail, setRoomDetail] = useState<OrgRoomDetailView | null>(null);
     const [roomLoading, setRoomLoading] = useState(false);
     const [initialUnreadSeq, setInitialUnreadSeq] = useState<number | null>(null);
+    const [linkedIssue, setLinkedIssue] = useState<OrgTeamIssueView | null>(null);
 
     const [retryingDispatchId, setRetryingDispatchId] = useState<string | null>(null);
     const [cancellingDispatchId, setCancellingDispatchId] = useState<string | null>(null);
@@ -105,18 +127,14 @@ export function OrgHubScreen() {
     const [showNewRoom, setShowNewRoom] = useState(false);
     const [creatingRoom, setCreatingRoom] = useState(false);
 
-    // Register / Edit OrgAgent form
-    const [showAgentForm, setShowAgentForm] = useState(false);
-    const [editingAgentId, setEditingAgentId] = useState<string | null>(null);
-    const [agentHandle, setAgentHandle] = useState('');
-    const [agentName, setAgentName] = useState('');
-    const [agentHarness, setAgentHarness] = useState<OrgAgentHarness>('claude');
-    const [agentModel, setAgentModel] = useState('');
-    const [agentDir, setAgentDir] = useState('');
-    const [agentMachineIds, setAgentMachineIds] = useState<string[]>([]);
-    const [agentOfflinePolicy, setAgentOfflinePolicy] = useState<OrgAgentOfflinePolicy>('fallback');
-    const [agentPermTier, setAgentPermTier] = useState<OrgAgentPermissionTier>('readonly');
-    const [agentEnabled, setAgentEnabled] = useState(true);
+    // B-1042: 1-step Convert Message to Issue dialog
+    const [convertMsg, setConvertMsg] = useState<{ id: string; body: string } | null>(null);
+    const [convertTitle, setConvertTitle] = useState('');
+    const [convertTeamId, setConvertTeamId] = useState('');
+    const [convertPriority, setConvertPriority] = useState<OrgTeamIssuePriority>('medium');
+    const [convertNewTeamName, setConvertNewTeamName] = useState('');
+    const [convertNewTeamPrefix, setConvertNewTeamPrefix] = useState('ENG');
+    const [convertingIssue, setConvertingIssue] = useState(false);
 
     // Admin member actions
     const [confirmRemoveMember, setConfirmRemoveMember] = useState<string | null>(null);
@@ -127,31 +145,55 @@ export function OrgHubScreen() {
     const isAdmin = org?.role === 'owner' || org?.role === 'admin';
     const isOwner = org?.role === 'owner';
 
+    const selectTab = useCallback((nextTab: HubTab, opts?: { team?: string | null }) => {
+        setTab(nextTab);
+        setMobileMoreOpen(false);
+        if (!slug) return;
+        const params = new URLSearchParams();
+        if (nextTab !== 'rooms') params.set('tab', nextTab);
+        if (opts?.team) params.set('team', opts.team);
+        const qs = params.toString();
+        const target = `/org/${encodeURIComponent(slug)}${qs ? `?${qs}` : ''}`;
+        if (routeRoomId) {
+            navigate(target);
+        } else {
+            setSearchParams(params, { replace: true });
+        }
+    }, [slug, routeRoomId, navigate, setSearchParams]);
+
     const loadOrgData = useCallback(async () => {
         if (!slug) return;
         setLoading(true);
         try {
             const { org: loaded } = await apiOrgs.getOrg(slug);
             setOrg(loaded);
-            const [mRes, aRes, rRes, sRes, pRes, tRes] = await Promise.all([
+            const [mRes, aRes, rRes, sRes, tRes, secRes] = await Promise.all([
                 apiOrgs.listMembers(loaded.id, loaded.role === 'owner' || loaded.role === 'admin'),
                 apiOrgs.listAgents(loaded.id),
                 apiOrgs.listRooms(loaded.id),
                 apiOrgs.listSharedSessions(loaded.id),
-                apiOrgs.listOrgProjects(loaded.id),
                 apiOrgs.listTeams(loaded.id).catch(() => ({ teams: [] })),
+                apiOrgs.getSecuritySettings(loaded.id).catch(() => null),
             ]);
             setMembers(mRes.members);
             setAgents(aRes.agents);
             setRooms(rRes.rooms);
             setShares(sRes.shares);
-            setProjects(pRes.projects);
             setTeams(tRes.teams);
             useWorkspaceStore.getState().setOrgRooms(loaded.id, rRes.rooms);
             useWorkspaceStore.getState().setOrgAgents(loaded.id, aRes.agents);
-            // B-1036: Never auto-select an unread room on landing so unread badges stay trustworthy.
+            useWorkspaceStore.getState().setOrgTeams(loaded.id, tRes.teams);
+            if (secRes) {
+                useWorkspaceStore.getState().setOrgFreezeLocal(loaded.id, Boolean(secRes.security.freezeExternalHandoffs));
+            }
+            // B-1042: Always give desktop newcomers a live room instead of a blank placeholder.
+            // Prefer a 0-unread room first so existing unread badges stay accurate, then #general, then first room.
             if (!routeRoomId && rRes.rooms.length > 0) {
-                const safeDefault = rRes.rooms.find((r) => (r.unreadCount ?? 0) === 0) ?? null;
+                const safeDefault =
+                    rRes.rooms.find((r) => (r.unreadCount ?? 0) === 0)
+                    ?? rRes.rooms.find((r) => r.name.toLowerCase() === 'general')
+                    ?? rRes.rooms[0]
+                    ?? null;
                 setSelectedRoomId((prev) => prev ?? safeDefault?.id ?? null);
             }
             if (loaded.role === 'owner' || loaded.role === 'admin') {
@@ -167,7 +209,9 @@ export function OrgHubScreen() {
 
     // Reset stale room state and keep Workspace Switcher in sync (even on mobile where Sidebar is unmounted)
     useEffect(() => {
-        if (slug) useWorkspaceStore.getState().syncFromPath(`/org/${encodeURIComponent(slug)}`);
+        const ws = useWorkspaceStore.getState();
+        if (!ws.loaded) void ws.loadOrgs();
+        if (slug) ws.syncFromPath(`/org/${encodeURIComponent(slug)}`);
         setRoomDetail(null);
         setSelectedRoomId(routeRoomId ?? null);
         setMobileRoomOpen(Boolean(routeRoomId));
@@ -191,8 +235,10 @@ export function OrgHubScreen() {
     // Sync ?tab=, ?newRoom=1, ?newAgent=1 shortcuts from OrgSidebarBody
     useEffect(() => {
         const qTab = searchParams.get('tab');
-        if (qTab === 'teams' || qTab === 'handoffs' || qTab === 'people' || qTab === 'shared' || qTab === 'context' || qTab === 'rooms') {
+        if (isHubTab(qTab)) {
             setTab(qTab);
+        } else if (!routeRoomId && qTab === null) {
+            setTab('rooms');
         }
         if (searchParams.get('newRoom') === '1') {
             setTab('rooms');
@@ -203,14 +249,27 @@ export function OrgHubScreen() {
         }
         if (searchParams.get('newAgent') === '1') {
             setTab('people');
-            setEditingAgentId(null);
-            setAgentMachineIds(myMachines.filter(m => m.active).slice(0, 1).map(m => m.id));
-            setShowAgentForm(true);
+            setWizardAgent(null);
+            setWizardOpen(true);
             const next = new URLSearchParams(searchParams);
             next.delete('newAgent');
             setSearchParams(next, { replace: true });
         }
-    }, [searchParams, setSearchParams, myMachines]);
+    }, [searchParams, setSearchParams, routeRoomId]);
+
+    // Load linked Issue metadata when opening an Issue War Room
+    useEffect(() => {
+        const issueId = roomDetail?.room.linkedIssueId ?? null;
+        if (!org?.id || !issueId) {
+            setLinkedIssue(null);
+            return;
+        }
+        let cancelled = false;
+        apiOrgs.getTeamIssueDetail(org.id, issueId)
+            .then((res) => { if (!cancelled) setLinkedIssue(res.issue); })
+            .catch(() => { if (!cancelled) setLinkedIssue(null); });
+        return () => { cancelled = true; };
+    }, [org?.id, roomDetail?.room.linkedIssueId]);
 
     // Track active room so live notifications suppress double-counting for the room currently open
     useEffect(() => {
@@ -583,84 +642,31 @@ export function OrgHubScreen() {
         }
     };
 
-    const openCreateAgentForm = () => {
-        setEditingAgentId(null);
-        setAgentHandle('');
-        setAgentName('');
-        setAgentHarness('claude');
-        setAgentModel('');
-        setAgentDir('');
-        setAgentMachineIds(myMachines.filter(m => m.active).slice(0, 1).map(m => m.id));
-        setAgentOfflinePolicy('fallback');
-        setAgentPermTier('readonly');
-        setAgentEnabled(true);
-        setShowAgentForm(true);
-    };
-
-    const openEditAgentForm = (a: OrgAgentView) => {
-        setEditingAgentId(a.id);
-        setAgentHandle(a.handle);
-        setAgentName(a.displayName);
-        setAgentHarness(a.harness);
-        setAgentModel(a.model ?? '');
-        setAgentDir(a.directory ?? '');
-        setAgentMachineIds(a.machineIds);
-        setAgentOfflinePolicy(a.offlinePolicy);
-        setAgentPermTier(a.permissionTier);
-        setAgentEnabled(a.enabled);
-        setShowAgentForm(true);
-    };
-
-    const handleSaveAgent = async () => {
-        if (!org || !agentName.trim() || agentMachineIds.length === 0) {
-            toast.error(c.zh ? '请填写名称并至少选择 1 台宿主机' : 'Provide a name and select at least 1 host machine');
-            return;
-        }
+    const handleDecideAgentApproval = async (agent: OrgAgentView, decision: 'approve' | 'reject') => {
+        if (!org) return;
         try {
-            if (editingAgentId) {
-                const { agent } = await apiOrgs.updateAgent(org.id, editingAgentId, {
-                    displayName: agentName.trim(),
-                    harness: agentHarness,
-                    model: agentModel.trim() || null,
-                    directory: agentDir.trim() || null,
-                    machineIds: agentMachineIds,
-                    offlinePolicy: agentOfflinePolicy,
-                    permissionTier: agentPermTier,
-                    enabled: agentEnabled,
-                });
-                const nextAgents = agents.map(x => x.id === agent.id ? agent : x);
-                setAgents(nextAgents);
-                useWorkspaceStore.getState().setOrgAgents(org.id, nextAgents);
-                toast.success(c.zh ? `已更新 @${agent.handle}` : `Updated @${agent.handle}`);
-            } else {
-                if (!agentHandle.trim()) {
-                    toast.error(c.zh ? '请填写 @handle' : 'Provide an @handle');
-                    return;
-                }
-                const { agent } = await apiOrgs.createAgent(org.id, {
-                    handle: agentHandle.trim().toLowerCase(),
-                    displayName: agentName.trim(),
-                    harness: agentHarness,
-                    model: agentModel.trim() || undefined,
-                    directory: agentDir.trim() || undefined,
-                    machineIds: agentMachineIds,
-                    offlinePolicy: agentOfflinePolicy,
-                    permissionTier: agentPermTier,
-                });
-                const nextAgents = [...agents, agent];
-                setAgents(nextAgents);
-                useWorkspaceStore.getState().setOrgAgents(org.id, nextAgents);
-                toast.success(c.zh ? `已注册 @${agent.handle}` : `Registered @${agent.handle}`);
-            }
-            setShowAgentForm(false);
-            setEditingAgentId(null);
+            await apiOrgs.decideAgentPendingConfig(org.id, agent.id, decision);
+            toast.success(decision === 'approve'
+                ? (c.zh ? `已批准 @${agent.handle} 的配置变更` : `Approved @${agent.handle}`)
+                : (c.zh ? `已驳回 @${agent.handle} 的配置变更` : `Rejected @${agent.handle}`));
+            await loadOrgData();
         } catch (err) {
-            toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '保存 Agent 失败' : 'Failed to save agent'));
+            toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '审批失败' : 'Approval failed'));
         }
     };
 
-    const toggleMachineInPool = (machineId: string) => {
-        setAgentMachineIds(prev => prev.includes(machineId) ? prev.filter(id => id !== machineId) : [...prev, machineId]);
+    const handleReviewLinkedIssue = async (decision: 'approve' | 'request_changes') => {
+        if (!org || !linkedIssue) return;
+        try {
+            const { issue } = await apiOrgs.reviewTeamIssue(org.id, linkedIssue.id, { decision });
+            setLinkedIssue(issue);
+            toast.success(decision === 'approve'
+                ? (c.zh ? `已验收通过 ${issue.issueKey}` : `Approved ${issue.issueKey}`)
+                : (c.zh ? `已退回修改 ${issue.issueKey}` : `Requested changes on ${issue.issueKey}`));
+            await loadOrgData();
+        } catch (err) {
+            toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '验收操作失败' : 'Review failed'));
+        }
     };
 
     const handleChangeMemberRole = async (targetAccountId: string, role: OrgMemberRole) => {
@@ -729,18 +735,57 @@ export function OrgHubScreen() {
         }
     };
 
-    const handleConvertMessageToIssue = async (messageId: string) => {
-        if (!selectedRoomId || !org) return;
+    const openConvertMessageToIssue = (messageId: string, body: string) => {
+        const firstLine = body.replace(/\s+/g, ' ').trim().slice(0, 100);
+        setConvertMsg({ id: messageId, body });
+        setConvertTitle(firstLine || (c.zh ? '来自群聊的需求' : 'Issue from room message'));
+        setConvertTeamId(teams[0]?.id ?? '');
+        setConvertPriority('medium');
+        setConvertNewTeamName('');
+        setConvertNewTeamPrefix('ENG');
+    };
+
+    const submitConvertMessageToIssue = async () => {
+        if (!selectedRoomId || !org || !convertMsg || convertingIssue) return;
+        setConvertingIssue(true);
         try {
-            const { issue } = await apiOrgs.convertRoomMessageToIssue(selectedRoomId, messageId);
-            toast.success(c.zh ? `已转为团队 Issue ${issue.issueKey}` : `Converted to Team Issue ${issue.issueKey}`);
-        } catch (err) {
-            const code = err instanceof OrgApiError ? err.code : '';
-            if (code === 'team_required_for_issue') {
-                toast.error(c.zh ? '请先在「团队」页创建至少一个 Team' : 'Create a Team first under Teams');
-            } else {
-                toast.error(c.zh ? '转为 Issue 失败' : 'Failed to convert to Issue');
+            let targetTeamId = convertTeamId;
+            if (!targetTeamId) {
+                const name = convertNewTeamName.trim();
+                if (!name) {
+                    toast.error(c.zh ? '请输入新 Team 名称' : 'Enter a team name');
+                    setConvertingIssue(false);
+                    return;
+                }
+                const prefix = (convertNewTeamPrefix.trim() || 'ENG').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'ENG';
+                const rawSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
+                const slugVal = rawSlug.length >= 2 ? rawSlug : `team-${Math.random().toString(36).slice(2, 6)}`;
+                const { team } = await apiOrgs.createTeam(org.id, { name, slug: slugVal, keyPrefix: prefix });
+                targetTeamId = team.id;
+                const nextTeams = [...teams, team];
+                setTeams(nextTeams);
+                useWorkspaceStore.getState().setOrgTeams(org.id, nextTeams);
             }
+            const { issue } = await apiOrgs.convertRoomMessageToIssue(selectedRoomId, convertMsg.id, {
+                teamId: targetTeamId,
+                title: convertTitle.trim() || undefined,
+                priority: convertPriority,
+            });
+            setConvertMsg(null);
+            toast.show(
+                c.zh ? `已转为团队 Issue ${issue.issueKey}` : `Converted to Team Issue ${issue.issueKey}`,
+                'success',
+                {
+                    button: {
+                        label: c.zh ? `查看 ${issue.issueKey}` : `Open ${issue.issueKey}`,
+                        onClick: () => selectTab('teams', { team: issue.teamId }),
+                    },
+                },
+            );
+        } catch (err) {
+            toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '转为 Issue 失败' : 'Failed to convert to Issue'));
+        } finally {
+            setConvertingIssue(false);
         }
     };
 
@@ -760,17 +805,70 @@ export function OrgHubScreen() {
     }
 
     const totalRoomUnread = rooms.reduce((sum, r) => sum + (r.unreadCount ?? 0), 0);
+    const pendingAttention = pendingAttentionByOrgId[org.id] ?? 0;
+    const isOrgFrozen = Boolean(freezeByOrgId[org.id]);
     const showQuickAgentBanner = !quickDismissed && firstOnlineMachine !== null && myRegisteredAgentsCount === 0;
     const quickAgentHostLabel = firstOnlineMachine?.metadata?.displayName || firstOnlineMachine?.metadata?.host || firstOnlineMachine?.id || '';
     const isRoomsTab = tab === 'rooms';
+    const isMobileInsideRoom = !isDesktop && isRoomsTab && mobileRoomOpen && Boolean(selectedRoomId);
     const myDisplayName =
         [myProfile?.firstName, myProfile?.lastName].filter(Boolean).join(' ').trim() ||
         myProfile?.username ||
         members.find((m) => m.accountId === myAccountId)?.displayName ||
         '';
+    const isMoreTab = tab === 'people' || tab === 'shared' || tab === 'context' || tab === 'security';
+    const orgAttentionTotal = allOrgs.reduce((acc, o) => acc + (o.unreadCount ?? 0), 0);
 
     return (
         <div className={`org-page ${isRoomsTab ? 'org-page--fixed org-page--im' : ''}`}>
+            {/* B-1042: Global Org Freeze Banner across ALL tabs including Rooms */}
+            {isOrgFrozen && (
+                <div className="org-freeze-banner" data-org-freeze-banner>
+                    <span className="org-row-title">
+                        <AlertTriangle size={14} />
+                        <span>
+                            {c.zh
+                                ? '组织已开启全局熔断：所有外部 Bot 派发、认领与交接已暂停。'
+                                : 'Organization Kill Switch active: all external bot triggers and handoffs are frozen.'}
+                        </span>
+                    </span>
+                    {isAdmin && tab !== 'security' && (
+                        <Button variant="secondary" size="sm" onClick={() => selectTab('security')}>
+                            {c.zh ? '前往解冻' : 'Manage'}
+                        </Button>
+                    )}
+                </div>
+            )}
+
+            {/* B-1042: Mobile Top Workspace Bar (hidden when inside an open Room so chat gets 100% height) */}
+            {!isDesktop && !isMobileInsideRoom && (
+                <div className="org-mobile-top-ws" data-org-mobile-top-ws>
+                    <WorkspaceSwitcher
+                        activeWorkspace={activeWorkspace.kind === 'org' ? activeWorkspace : { kind: 'org', slug: org.slug }}
+                        orgs={allOrgs.length > 0 ? allOrgs : [org]}
+                        orgsSupported={orgsSupported || true}
+                        canCreateOrg={canCreateOrg}
+                        orgAttention={orgAttentionTotal}
+                        onSelectPersonal={() => { selectPersonal(); navigate('/'); }}
+                        onSelectOrg={(nextSlug) => { selectOrg(nextSlug); navigate(`/org/${encodeURIComponent(nextSlug)}`); }}
+                        onOpenOrgsList={() => navigate('/orgs')}
+                        onCreateOrg={() => navigate('/orgs?create=1')}
+                        onOpenHelp={() => navigate('/help')}
+                    />
+                    <div className="org-actions">
+                        {isRoomsTab ? (
+                            <Button variant="secondary" size="sm" onClick={() => setShowNewRoom(true)}>
+                                <Plus size={14} /> {c.newRoom}
+                            </Button>
+                        ) : (
+                            <Button variant="ghost" size="sm" onClick={copyJoinLink}>
+                                <Copy size={13} /> {c.zh ? '邀请' : 'Invite'}
+                            </Button>
+                        )}
+                    </div>
+                </div>
+            )}
+
             {wizardOpen && (
                 <AgentPolicyWizardModal
                     orgId={org.id}
@@ -781,6 +879,92 @@ export function OrgHubScreen() {
                     onClose={() => { setWizardOpen(false); setWizardAgent(null); }}
                     onSaved={loadOrgData}
                 />
+            )}
+
+            {/* B-1042: 1-Step Convert Room Message to Team Issue Dialog */}
+            {convertMsg && (
+                <div className="org-modal-backdrop" onClick={() => !convertingIssue && setConvertMsg(null)}>
+                    <div className="org-modal org-wizard-modal" style={{ maxWidth: 460 }} data-convert-issue-modal onClick={(e) => e.stopPropagation()}>
+                        <div className="org-modal-head">
+                            <span className="org-wizard-title-row">
+                                <Layers size={15} />
+                                <strong>{c.zh ? '转为团队 Issue' : 'Convert to Team Issue'}</strong>
+                            </span>
+                            <button type="button" className="org-icon-btn" onClick={() => setConvertMsg(null)} aria-label={c.cancel}>
+                                <X size={15} />
+                            </button>
+                        </div>
+                        <div className="org-wizard-body">
+                            <div className="org-field">
+                                <label className="org-field-label">{c.zh ? 'Issue 标题' : 'Issue title'}</label>
+                                <Input
+                                    value={convertTitle}
+                                    onChange={(e) => setConvertTitle(e.target.value)}
+                                    placeholder={c.zh ? '一句话描述需求' : 'Short summary'}
+                                />
+                            </div>
+                            {teams.length > 0 ? (
+                                <div className="org-form-grid">
+                                    <div className="org-field">
+                                        <label className="org-field-label">{c.zh ? '归属 Team' : 'Target Team'}</label>
+                                        <SelectMenu
+                                            value={convertTeamId || teams[0]!.id}
+                                            label={c.zh ? '归属 Team' : 'Target Team'}
+                                            options={teams.map((t) => ({ value: t.id, label: `${t.keyPrefix} · ${t.name}` }))}
+                                            onChange={(v) => setConvertTeamId(v)}
+                                        />
+                                    </div>
+                                    <div className="org-field">
+                                        <label className="org-field-label">{c.zh ? '优先级' : 'Priority'}</label>
+                                        <SelectMenu<OrgTeamIssuePriority>
+                                            value={convertPriority}
+                                            label={c.zh ? '优先级' : 'Priority'}
+                                            options={[
+                                                { value: 'urgent', label: c.zh ? 'P0 紧急' : 'P0 Urgent' },
+                                                { value: 'high', label: c.zh ? 'P1 高' : 'P1 High' },
+                                                { value: 'medium', label: c.zh ? 'P2 中' : 'P2 Medium' },
+                                                { value: 'low', label: c.zh ? 'P3 低' : 'P3 Low' },
+                                            ]}
+                                            onChange={(v) => setConvertPriority(v)}
+                                        />
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="org-stack">
+                                    <div className="org-muted">
+                                        {c.zh ? '组织尚无 Team，填写下方名称将自动创建首个 Team 并转单：' : 'No team yet — create your first Team inline:'}
+                                    </div>
+                                    <div className="org-form-grid">
+                                        <div className="org-field">
+                                            <label className="org-field-label">{c.zh ? '新 Team 名称' : 'New Team name'}</label>
+                                            <Input
+                                                value={convertNewTeamName}
+                                                onChange={(e) => setConvertNewTeamName(e.target.value)}
+                                                placeholder={c.zh ? '如 基础设施组' : 'e.g. Platform'}
+                                            />
+                                        </div>
+                                        <div className="org-field">
+                                            <label className="org-field-label">{c.zh ? '编号前缀' : 'Key prefix'}</label>
+                                            <Input
+                                                value={convertNewTeamPrefix}
+                                                onChange={(e) => setConvertNewTeamPrefix(e.target.value.toUpperCase())}
+                                                placeholder="INF"
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                            <div className="org-actions" style={{ justifyContent: 'flex-end' }}>
+                                <Button variant="ghost" size="sm" onClick={() => setConvertMsg(null)} disabled={convertingIssue}>
+                                    {c.cancel}
+                                </Button>
+                                <Button variant="primary" size="sm" data-convert-issue-submit onClick={() => void submitConvertMessageToIssue()} disabled={convertingIssue}>
+                                    {convertingIssue ? c.saving : (c.zh ? '创建 Issue' : 'Create Issue')}
+                                </Button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             )}
 
             {/* B-1038: Feishu Dual-Pane Create Room Modal (smart auto-name + batch invite) */}
@@ -800,17 +984,8 @@ export function OrgHubScreen() {
             {/* TAB 1: FULL-BLEED FEISHU-STYLE MIXED HUMAN x AGENT ROOMS (NO outer org header!) */}
             {isRoomsTab ? (
                 <div className={`org-rooms-layout org-rooms-layout--single org-rooms-layout--bleed ${mobileRoomOpen && selectedRoomId ? 'org-rooms-layout--room-open' : ''}`}>
-                    {/* Mobile-only room list (<=780px); hidden on desktop where left global sidebar lists rooms */}
+                    {/* Mobile-only room list (<=979px); hidden on desktop where left global sidebar lists rooms */}
                     <div className="org-rooms-sidebar">
-                        <div className="org-mobile-rooms-head">
-                            <div className="org-header-left">
-                                <BackButton />
-                                <span style={{ fontWeight: 600, fontSize: 15 }}>{org.name}</span>
-                            </div>
-                            <Button variant="secondary" size="sm" onClick={() => setShowNewRoom(true)}>
-                                <Plus size={14} /> {c.newRoom}
-                            </Button>
-                        </div>
                         {rooms.length === 0 ? (
                             <div className="org-muted" style={{ padding: 12 }}>{c.emptyRoomList}</div>
                         ) : rooms.map((r) => (
@@ -859,76 +1034,62 @@ export function OrgHubScreen() {
                         quickRegistering={quickRegistering}
                         onQuickRegisterAgent={handleQuickRegisterAgent}
                         onDismissQuickAgent={() => setQuickDismissed(true)}
-                        onMobileBack={() => setMobileRoomOpen(false)}
+                        onMobileBack={() => {
+                            setMobileRoomOpen(false);
+                            navigate(`/org/${encodeURIComponent(org.slug)}`, { replace: true });
+                        }}
                         onCopyJoinLink={copyJoinLink}
                         onSendMessage={handleSendMessage}
                         onToggleReaction={handleToggleReaction}
                         onRecallMessage={handleRecallMessage}
                         onPinMessage={handlePinMessage}
                         onSaveToContext={handleSaveMessageToContext}
-                        onConvertToIssue={handleConvertMessageToIssue}
+                        onConvertToIssue={openConvertMessageToIssue}
+                        linkedIssue={linkedIssue}
+                        onReviewLinkedIssue={handleReviewLinkedIssue}
+                        onOpenLinkedIssue={linkedIssue ? () => selectTab('teams', { team: linkedIssue.teamId }) : undefined}
                         onBatchInvite={handleBatchInviteToRoom}
                         onRemoveParticipant={handleRemoveParticipant}
                         onUpdateRoom={handleUpdateRoom}
                         onRetryDispatch={handleRetryDispatch}
                         onCancelDispatch={handleCancelDispatch}
                         onOpenMyProfile={() => navigate('/profile')}
-                        onOpenOrgAgents={() => navigate(`/org/${encodeURIComponent(org.slug)}?tab=people`)}
+                        onOpenOrgAgents={() => selectTab('people')}
                         retryingDispatchId={retryingDispatchId}
                         cancellingDispatchId={cancellingDispatchId}
                     />
                 </div>
             ) : (
             <div className="org-page-inner org-page-inner--wide org-page-inner--scroll">
-                <div className="org-header">
-                    <div className="org-header-left">
-                        <BackButton />
-                        <div>
-                            <div className="org-row-title">
-                                <Building2 size={20} />
-                                <h1 className="org-title">{org.name}</h1>
-                                <span className="org-badge">@{org.slug}</span>
-                                <span className="org-badge">{org.role}</span>
-                            </div>
-                            <div className="org-subtitle">
-                                {c.membersCount(org.memberCount)} · {c.agentsCount(org.agentCount)} · {c.roomsCount(org.roomCount)}
-                                {(org.domains ?? []).length > 0 ? ` · ${(org.domains ?? []).map(d => `@${d}`).join(', ')}` : ''}
+                {isDesktop && (
+                    <div className="org-header">
+                        <div className="org-header-left">
+                            <BackButton />
+                            <div>
+                                <div className="org-row-title">
+                                    <Building2 size={20} />
+                                    <h1 className="org-title">{org.name}</h1>
+                                    <span className="org-badge">@{org.slug}</span>
+                                    <span className="org-badge">{org.role}</span>
+                                </div>
+                                <div className="org-subtitle">
+                                    {c.membersCount(org.memberCount)} · {c.agentsCount(org.agentCount)} · {c.roomsCount(org.roomCount)}
+                                    {(org.domains ?? []).length > 0 ? ` · ${(org.domains ?? []).map(d => `@${d}`).join(', ')}` : ''}
+                                </div>
                             </div>
                         </div>
+                        <div className="org-actions">
+                            <Button variant="secondary" size="sm" onClick={copyJoinLink}>
+                                <Copy size={13} /> {c.copyJoinLink}
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => void loadOrgData()}>
+                                <RefreshCw size={13} /> {c.refresh}
+                            </Button>
+                        </div>
                     </div>
-                    <div className="org-actions">
-                        <Button variant="secondary" size="sm" onClick={copyJoinLink}>
-                            <Copy size={13} /> {c.copyJoinLink}
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => void loadOrgData()}>
-                            <RefreshCw size={13} /> {c.refresh}
-                        </Button>
-                    </div>
-                </div>
+                )}
 
-                <div className="org-tabs">
-                    <button type="button" className="org-tab" onClick={() => setTab('rooms')}>
-                        <MessageSquare size={14} /> {c.tabRooms} ({rooms.length})
-                        {totalRoomUnread > 0 && <span className="org-badge org-badge--danger">{totalRoomUnread}</span>}
-                    </button>
-                    <button type="button" className={`org-tab ${tab === 'teams' ? 'org-tab--active' : ''}`} data-hub-tab="teams" onClick={() => setTab('teams')}>
-                        <Layers size={14} /> {c.zh ? `团队 & Issues (${teams.length})` : `Teams & Issues (${teams.length})`}
-                    </button>
-                    <button type="button" className={`org-tab ${tab === 'handoffs' ? 'org-tab--active' : ''}`} data-hub-tab="handoffs" onClick={() => setTab('handoffs')}>
-                        <ArrowRightLeft size={14} /> {c.zh ? '跨会话交接' : 'Handoffs'}
-                    </button>
-                    <button type="button" className={`org-tab ${tab === 'people' ? 'org-tab--active' : ''}`} data-hub-tab="people" onClick={() => setTab('people')}>
-                        <Users size={14} /> {c.tabPeople} ({members.length} / {agents.length})
-                    </button>
-                    <button type="button" className={`org-tab ${tab === 'shared' ? 'org-tab--active' : ''}`} data-hub-tab="shared" onClick={() => setTab('shared')}>
-                        <Share2 size={14} /> {c.zh ? '项目 & 共享' : 'Projects & Shared'} ({shares.length + projects.length})
-                    </button>
-                    <button type="button" className={`org-tab ${tab === 'context' ? 'org-tab--active' : ''}`} data-hub-tab="context" onClick={() => setTab('context')}>
-                        <BookOpen size={14} /> {c.zh ? '上下文 & 安全' : 'Context & Security'}
-                    </button>
-                </div>
-
-                {/* B-1041: TEAMS & TEAM ISSUES CLOSED LOOP */}
+                {/* B-1041/1042: TEAMS & TEAM ISSUES CLOSED LOOP */}
                 {tab === 'teams' && (
                     <TeamWorkspacePanel
                         orgId={org.id}
@@ -937,13 +1098,15 @@ export function OrgHubScreen() {
                         zh={c.zh}
                         isAdmin={isAdmin}
                         myAccountId={myAccountId}
+                        initialTeamId={searchParams.get('team')}
+                        members={members}
                         agents={agents}
                         myMachines={myMachines}
                         onRefreshOrg={loadOrgData}
                     />
                 )}
 
-                {/* B-1041: CROSS-SESSION DIRECT BOT HANDOFFS */}
+                {/* B-1041/1042: CROSS-SESSION DIRECT BOT HANDOFFS */}
                 {tab === 'handoffs' && (
                     <TeamWorkspacePanel
                         orgId={org.id}
@@ -952,6 +1115,7 @@ export function OrgHubScreen() {
                         zh={c.zh}
                         isAdmin={isAdmin}
                         myAccountId={myAccountId}
+                        members={members}
                         agents={agents}
                         myMachines={myMachines}
                         onRefreshOrg={loadOrgData}
@@ -969,141 +1133,10 @@ export function OrgHubScreen() {
                                 </div>
                                 <div className="org-actions">
                                     <Button size="sm" variant="primary" data-open-policy-wizard onClick={() => { setWizardAgent(null); setWizardOpen(true); }}>
-                                        <Shield size={14} /> {c.zh ? '向导注册 Bot' : 'Bot Policy Wizard'}
-                                    </Button>
-                                    <Button size="sm" onClick={() => showAgentForm ? setShowAgentForm(false) : openCreateAgentForm()}>
-                                        <Plus size={14} /> {c.registerAgent}
+                                        <Plus size={14} /> {c.zh ? '注册 Bot' : 'Register Bot'}
                                     </Button>
                                 </div>
                             </div>
-
-                            {showAgentForm && (
-                                <div className="org-card org-card--nested">
-                                    <div className="org-field-label">{editingAgentId ? c.editAgent : c.registerAgent}</div>
-                                    <div className="org-form-grid">
-                                        {!editingAgentId && (
-                                            <div className="org-field">
-                                                <label className="org-field-label">@handle</label>
-                                                <Input placeholder="infra-bot" value={agentHandle} onChange={(e) => setAgentHandle(e.target.value)} />
-                                            </div>
-                                        )}
-                                        <div className="org-field">
-                                            <label className="org-field-label">{c.zh ? '显示名称' : 'Display name'}</label>
-                                            <Input placeholder="Infra Bot" value={agentName} onChange={(e) => setAgentName(e.target.value)} />
-                                        </div>
-                                        <div className="org-field">
-                                            <label className="org-field-label">Harness</label>
-                                            <SelectMenu<OrgAgentHarness>
-                                                value={agentHarness}
-                                                label="Harness"
-                                                options={[
-                                                    { value: 'claude', label: 'Claude Code' },
-                                                    { value: 'codex', label: 'Codex' },
-                                                    { value: 'gemini', label: 'Gemini CLI' },
-                                                    { value: 'pi', label: 'pi' },
-                                                    { value: 'agy', label: 'Antigravity CLI' },
-                                                ]}
-                                                onChange={(v) => setAgentHarness(v)}
-                                            />
-                                        </div>
-                                        <div className="org-field">
-                                            <label className="org-field-label">{c.zh ? '权限档位' : 'Permission tier'}</label>
-                                            <SelectMenu<OrgAgentPermissionTier>
-                                                value={agentPermTier}
-                                                label={c.zh ? '权限档位' : 'Permission tier'}
-                                                options={[
-                                                    { value: 'readonly', label: c.zh ? 'readonly（只读 / plan）' : 'readonly (plan)' },
-                                                    { value: 'owner_gated', label: c.zh ? 'owner_gated（需主人审批）' : 'owner_gated (owner approval)' },
-                                                    { value: 'autonomous', label: c.zh ? 'autonomous（自主执行）' : 'autonomous' },
-                                                ]}
-                                                onChange={(v) => setAgentPermTier(v)}
-                                            />
-                                        </div>
-                                        <div className="org-field">
-                                            <label className="org-field-label">{c.zh ? '离线策略' : 'Offline policy'}</label>
-                                            <SelectMenu<OrgAgentOfflinePolicy>
-                                                value={agentOfflinePolicy}
-                                                label={c.zh ? '离线策略' : 'Offline policy'}
-                                                options={[
-                                                    { value: 'fallback', label: c.zh ? 'fallback（按顺位切备机）' : 'fallback (next online machine)' },
-                                                    { value: 'queue', label: c.zh ? 'queue（主机器离线时排队等待）' : 'queue (wait for primary)' },
-                                                ]}
-                                                onChange={(v) => setAgentOfflinePolicy(v)}
-                                            />
-                                        </div>
-                                        <div className="org-field">
-                                            <label className="org-field-label">{c.zh ? '工作目录（可选）' : 'Directory (optional)'}</label>
-                                            <Input placeholder="/path/to/repo" value={agentDir} onChange={(e) => setAgentDir(e.target.value)} />
-                                        </div>
-                                        <div className="org-field">
-                                            <label className="org-field-label">{c.zh ? '模型（可选）' : 'Model (optional)'}</label>
-                                            <Input placeholder={c.zh ? '留空使用默认' : 'Default (optional)'} value={agentModel} onChange={(e) => setAgentModel(e.target.value)} />
-                                        </div>
-                                        {editingAgentId && (
-                                            <div className="org-field">
-                                                <label className="org-field-label">{c.zh ? '状态' : 'Status'}</label>
-                                                <SelectMenu<'on' | 'off'>
-                                                    value={agentEnabled ? 'on' : 'off'}
-                                                    label={c.zh ? '状态' : 'Status'}
-                                                    options={[
-                                                        { value: 'on', label: c.zh ? '已启用' : 'Enabled' },
-                                                        { value: 'off', label: c.zh ? '已停用' : 'Disabled' },
-                                                    ]}
-                                                    onChange={(v) => setAgentEnabled(v === 'on')}
-                                                />
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    <div className="org-field">
-                                        <label className="org-field-label">
-                                            {c.zh ? '选择宿主机池（按点击先后顺序作为主/备优先级）' : 'Host machine pool (click in priority order)'}
-                                        </label>
-                                        <div className="org-machine-order">
-                                            {(() => {
-                                                const byId = new Map(myMachines.map(m => [m.id, {
-                                                    id: m.id,
-                                                    label: m.metadata?.displayName || m.metadata?.host || m.id,
-                                                    active: Boolean(m.active),
-                                                }]));
-                                                for (const boundId of agentMachineIds) {
-                                                    if (!byId.has(boundId)) {
-                                                        byId.set(boundId, { id: boundId, label: boundId, active: false });
-                                                    }
-                                                }
-                                                const poolOptions = Array.from(byId.values());
-                                                if (poolOptions.length === 0) {
-                                                    return <div className="org-muted">{c.zh ? '你当前账号下暂无已连接机器。' : 'No machines connected to your account.'}</div>;
-                                                }
-                                                return poolOptions.map((m) => {
-                                                    const idx = agentMachineIds.indexOf(m.id);
-                                                    return (
-                                                        <div key={m.id} className={`org-machine-chip ${idx >= 0 ? 'org-machine-chip--selected' : ''}`}>
-                                                            <span className="org-row-title">
-                                                                <span className={`org-dot ${m.active ? 'org-dot--live' : ''}`} />
-                                                                <span>{m.label}</span>
-                                                                {idx >= 0 && <span className="org-badge org-badge--live">#{idx + 1}</span>}
-                                                            </span>
-                                                            <Button
-                                                                variant={idx >= 0 ? 'ghost' : 'secondary'}
-                                                                size="sm"
-                                                                onClick={() => toggleMachineInPool(m.id)}
-                                                            >
-                                                                {idx >= 0 ? c.remove : (c.zh ? '加入池' : 'Add')}
-                                                            </Button>
-                                                        </div>
-                                                    );
-                                                });
-                                            })()}
-                                        </div>
-                                    </div>
-
-                                    <div className="org-actions">
-                                        <Button size="sm" onClick={handleSaveAgent}>{c.save}</Button>
-                                        <Button variant="ghost" size="sm" onClick={() => { setShowAgentForm(false); setEditingAgentId(null); }}>{c.cancel}</Button>
-                                    </div>
-                                </div>
-                            )}
 
                             {agents.length === 0 ? (
                                 <div className="org-muted">{c.zh ? '组织内尚未注册命名 Agent。' : 'No named org agents registered yet.'}</div>
@@ -1120,6 +1153,18 @@ export function OrgHubScreen() {
                                         toast.error(err instanceof OrgApiError ? err.code : 'Update failed');
                                     }
                                 };
+                                const confirmDeleteAgent = async () => {
+                                    if (!window.confirm(c.zh ? `确认删除 @${a.handle}？删除后无法恢复。` : `Delete @${a.handle}? This cannot be undone.`)) return;
+                                    try {
+                                        await apiOrgs.deleteAgent(org.id, a.id);
+                                        const nextAgents = agents.filter(x => x.id !== a.id);
+                                        setAgents(nextAgents);
+                                        useWorkspaceStore.getState().setOrgAgents(org.id, nextAgents);
+                                        toast.success(c.zh ? `已删除 @${a.handle}` : `Deleted @${a.handle}`);
+                                    } catch (err) {
+                                        toast.error(err instanceof OrgApiError ? err.code : 'Delete failed');
+                                    }
+                                };
                                 const agentMenu: MenuItemDef[] = [
                                     {
                                         key: 'copy-handle',
@@ -1132,7 +1177,7 @@ export function OrgHubScreen() {
                                     },
                                     ...(canManageAgent ? [{
                                         key: 'policy-wizard',
-                                        label: c.zh ? '配置人设与安全策略向导' : 'Persona & Security Policy Wizard',
+                                        label: c.zh ? '配置 Bot 与安全策略' : 'Edit Bot & Security Policy',
                                         icon: Shield,
                                         onSelect: () => { setWizardAgent(a); setWizardOpen(true); },
                                     }, {
@@ -1141,79 +1186,68 @@ export function OrgHubScreen() {
                                         icon: a.paused ? PlayCircle : PauseCircle,
                                         onSelect: () => void togglePause(),
                                     }, {
-                                        key: 'edit',
-                                        label: c.edit,
-                                        icon: Pencil,
-                                        onSelect: () => openEditAgentForm(a),
-                                    }, {
                                         key: 'delete',
-                                        label: c.zh ? '删除 Agent' : 'Delete Agent',
+                                        label: c.zh ? '删除 Bot' : 'Delete Bot',
                                         icon: Trash2,
                                         danger: true,
                                         separatorBefore: true,
-                                        onSelect: async () => {
-                                            try {
-                                                await apiOrgs.deleteAgent(org.id, a.id);
-                                                setAgents(prev => prev.filter(x => x.id !== a.id));
-                                                toast.success(c.zh ? `已删除 @${a.handle}` : `Deleted @${a.handle}`);
-                                            } catch (err) {
-                                                toast.error(err instanceof OrgApiError ? err.code : 'Delete failed');
-                                            }
-                                        },
+                                        onSelect: () => void confirmDeleteAgent(),
                                     }] : []),
                                 ];
+                                const nonNominalBadge = a.paused
+                                    ? (c.zh ? '已熔断暂停' : 'paused')
+                                    : a.approvalStatus === 'pending'
+                                        ? (c.zh ? '待管理员审批' : 'pending approval')
+                                        : !a.enabled
+                                            ? (c.zh ? '已停用' : 'disabled')
+                                            : null;
+                                const activeHostLabel = a.activeMachineId
+                                    ? (myMachines.find(m => m.id === a.activeMachineId)?.metadata?.displayName || myMachines.find(m => m.id === a.activeMachineId)?.metadata?.host || a.activeMachineId)
+                                    : null;
                                 return (
-                                    /* touch-parity-allow: policy, edit, pause and delete actions are rendered as inline buttons on the row */
+                                    /* touch-parity-allow: policy, approve, pause and delete actions are rendered as inline buttons on the row */
                                     <ActionContextMenu key={a.id} items={agentMenu} sheetTitle={`@${a.handle}`}>
                                     <div className="org-card-row" data-org-agent-row={a.handle}>
                                         <div>
                                             <div className="org-row-title">
                                                 <span className={`org-dot ${a.online && !a.paused ? 'org-dot--live' : ''}`} />
-                                                <ProviderLogo harness={a.harness} model={a.model} size={15} framed />
+                                                <ProviderLogo harness={a.harness} model={a.model} size={15} framed tone="brand" />
                                                 <span style={{ fontWeight: 600 }}>@{a.handle}</span>
                                                 <span>{a.displayName}</span>
-                                                <span className="org-badge">{a.harness}</span>
-                                                <span className="org-badge">{a.permissionTier}</span>
-                                                {a.acceptMode && <span className="org-badge">{a.acceptMode}</span>}
-                                                {a.paused && <span className="org-badge org-badge--warn">{c.zh ? '已熔断暂停' : 'paused'}</span>}
-                                                {a.approvalStatus === 'pending' && <span className="org-badge org-badge--warn">{c.zh ? '待管理员审批' : 'pending approval'}</span>}
-                                                {!a.enabled && <span className="org-badge org-badge--warn">{c.zh ? '已停用' : 'disabled'}</span>}
+                                                {nonNominalBadge && <span className="org-badge org-badge--warn">{nonNominalBadge}</span>}
                                             </div>
-                                            <div className="org-faint">
-                                                Owner: {a.ownerDisplayName} · {a.machineIds.length} {c.zh ? '台宿主机' : (a.machineIds.length === 1 ? 'host' : 'hosts')}
-                                                {a.activeMachineId
-                                                    ? ` · ${c.zh ? '当前在线路由' : 'active'}: ${myMachines.find(m => m.id === a.activeMachineId)?.metadata?.displayName || myMachines.find(m => m.id === a.activeMachineId)?.metadata?.host || a.activeMachineId}`
-                                                    : (c.zh ? ' · 当前离线' : ' · offline')}
+                                            <div className="org-agent-spec-line">
+                                                {a.harness} · {a.permissionTier}{a.acceptMode ? ` · ${a.acceptMode}` : ''} · {a.ownerDisplayName} · {a.machineIds.length} {c.zh ? '台宿主机' : (a.machineIds.length === 1 ? 'host' : 'hosts')}
+                                                {activeHostLabel
+                                                    ? ` · ${activeHostLabel}`
+                                                    : (c.zh ? ' · 离线' : ' · offline')}
                                             </div>
                                         </div>
-                                        {canManageAgent && (
-                                            <div className="org-actions">
-                                                <Button variant="ghost" size="sm" data-agent-policy-btn={a.handle} onClick={() => { setWizardAgent(a); setWizardOpen(true); }}>
-                                                    <Shield size={13} /> {c.zh ? '策略' : 'Policy'}
-                                                </Button>
-                                                <Button variant="ghost" size="sm" onClick={() => void togglePause()} title={a.paused ? (c.zh ? '恢复接单' : 'Resume') : (c.zh ? '暂停接单' : 'Pause')}>
-                                                    {a.paused ? <PlayCircle size={13} /> : <PauseCircle size={13} />}
-                                                </Button>
-                                                <Button variant="ghost" size="sm" onClick={() => openEditAgentForm(a)}>
-                                                    <Pencil size={13} /> {c.edit}
-                                                </Button>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    onClick={async () => {
-                                                        try {
-                                                            await apiOrgs.deleteAgent(org.id, a.id);
-                                                            setAgents(prev => prev.filter(x => x.id !== a.id));
-                                                            toast.success(c.zh ? `已删除 @${a.handle}` : `Deleted @${a.handle}`);
-                                                        } catch (err) {
-                                                            toast.error(err instanceof OrgApiError ? err.code : 'Delete failed');
-                                                        }
-                                                    }}
-                                                >
-                                                    <Trash2 size={14} />
-                                                </Button>
-                                            </div>
-                                        )}
+                                        <div className="org-actions">
+                                            {isAdmin && a.approvalStatus === 'pending' && (
+                                                <>
+                                                    <Button variant="primary" size="sm" data-agent-approve={a.handle} onClick={() => void handleDecideAgentApproval(a, 'approve')}>
+                                                        <CheckCircle2 size={13} /> {c.zh ? '批准' : 'Approve'}
+                                                    </Button>
+                                                    <Button variant="ghost" size="sm" data-agent-reject={a.handle} onClick={() => void handleDecideAgentApproval(a, 'reject')}>
+                                                        {c.zh ? '驳回' : 'Reject'}
+                                                    </Button>
+                                                </>
+                                            )}
+                                            {canManageAgent && (
+                                                <>
+                                                    <Button variant="ghost" size="sm" data-agent-policy-btn={a.handle} onClick={() => { setWizardAgent(a); setWizardOpen(true); }}>
+                                                        <Pencil size={13} /> {c.zh ? '配置' : 'Edit'}
+                                                    </Button>
+                                                    <Button variant="ghost" size="sm" onClick={() => void togglePause()} title={a.paused ? (c.zh ? '恢复接单' : 'Resume') : (c.zh ? '暂停接单' : 'Pause')}>
+                                                        {a.paused ? <PlayCircle size={13} /> : <PauseCircle size={13} />}
+                                                    </Button>
+                                                    <Button variant="ghost" size="sm" onClick={() => void confirmDeleteAgent()}>
+                                                        <Trash2 size={14} />
+                                                    </Button>
+                                                </>
+                                            )}
+                                        </div>
                                     </div>
                                     </ActionContextMenu>
                                 );
@@ -1372,11 +1406,14 @@ export function OrgHubScreen() {
                                         ? '暂无会话共享给组织。在任意会话点击「分享 → 分享到组织」即可加入此处。'
                                         : 'No sessions shared with this org yet. Use Share -> Share with org in any session.'}
                                 </div>
-                            ) : shares.map((s) => (
+                            ) : shares.map((s) => {
+                                const sess = sessionsById[s.sessionId];
+                                const title = sess ? getSessionName(sess) : (c.zh ? `会话 ${s.sessionId.slice(0, 12)}` : `Session ${s.sessionId.slice(0, 12)}`);
+                                return (
                                 <div key={s.id} className="org-card-row">
                                     <div>
                                         <Link to={`/session/${encodeURIComponent(s.sessionId)}`} className="org-link">
-                                            {c.zh ? `会话 ${s.sessionId.slice(0, 12)}` : `Session ${s.sessionId.slice(0, 12)}`}
+                                            {title}
                                         </Link>
                                         <div className="org-faint">
                                             {s.sharedByName} · {s.role} · {new Date(s.updatedAt).toLocaleString()}
@@ -1403,33 +1440,13 @@ export function OrgHubScreen() {
                                         </Button>
                                     </div>
                                 </div>
-                            ))}
-                        </div>
-
-                        <div className="org-card">
-                            <div style={{ fontWeight: 600, fontSize: 15 }}>
-                                {c.zh ? `组织可见项目 (${projects.length})` : `Org-visible projects (${projects.length})`}
-                            </div>
-                            {projects.length === 0 ? (
-                                <div className="org-muted">
-                                    {c.zh
-                                        ? '暂无项目挂到本组织下（组织无需默认项目，可按需关联）。'
-                                        : 'No projects attached to this org yet (projects are optional).'}
-                                </div>
-                            ) : projects.map((p) => (
-                                <div key={p.id} className="org-card-row">
-                                    <div className="org-row-title">
-                                        <FolderKanban size={15} />
-                                        <Link to={`/projects/${encodeURIComponent(p.id)}`} className="org-link">{p.name}</Link>
-                                    </div>
-                                    <span className="org-faint">{p.goal ?? ''}</span>
-                                </div>
-                            ))}
+                                );
+                            })}
                         </div>
                     </div>
                 )}
 
-                {/* TAB 4: ORG CONTEXT & SECURITY AUDIT */}
+                {/* TAB 4: ORG CONTEXT */}
                 {tab === 'context' && (
                     <div className="org-stack">
                         <ContextDocsEditor
@@ -1441,6 +1458,12 @@ export function OrgHubScreen() {
                                 ? '自动注入所有组织成员的跨机器、跨 Harness 会话首轮（管理员可编辑，全员只读）。'
                                 : 'Injects automatically on turn 1 across all members\' machines and harnesses (editable by org admins).'}
                         />
+                    </div>
+                )}
+
+                {/* TAB 5: SECURITY & AUDIT (Top-level, no longer buried under Context!) */}
+                {tab === 'security' && (
+                    <div className="org-stack">
                         <TeamWorkspacePanel
                             orgId={org.id}
                             orgSlug={org.slug}
@@ -1448,6 +1471,7 @@ export function OrgHubScreen() {
                             zh={c.zh}
                             isAdmin={isAdmin}
                             myAccountId={myAccountId}
+                            members={members}
                             agents={agents}
                             myMachines={myMachines}
                             onRefreshOrg={loadOrgData}
@@ -1455,6 +1479,83 @@ export function OrgHubScreen() {
                     </div>
                 )}
             </div>
+            )}
+
+            {/* B-1042: Mobile 4-Tab Org Bar (STRICTLY hidden inside an open Room!) */}
+            {!isDesktop && !isMobileInsideRoom && (
+                <nav className="org-mobile-org-bar" data-org-mobile-bar aria-label={c.zh ? '组织导航' : 'Org navigation'}>
+                    <button
+                        type="button"
+                        className={`org-mobile-org-tab ${tab === 'rooms' ? 'is-active' : ''}`}
+                        data-mobile-org-tab="rooms"
+                        onClick={() => { setMobileRoomOpen(false); selectTab('rooms'); }}
+                    >
+                        <MessageSquare size={18} />
+                        <span>{c.zh ? '群聊' : 'Rooms'}</span>
+                        {totalRoomUnread > 0 && (
+                            <span className="org-mobile-org-badge">{totalRoomUnread > 99 ? '99+' : totalRoomUnread}</span>
+                        )}
+                    </button>
+                    <button
+                        type="button"
+                        className={`org-mobile-org-tab ${tab === 'handoffs' ? 'is-active' : ''}`}
+                        data-mobile-org-tab="handoffs"
+                        onClick={() => selectTab('handoffs')}
+                    >
+                        <ArrowRightLeft size={18} />
+                        <span>{c.zh ? '待办' : 'Inbox'}</span>
+                        {pendingAttention > 0 && (
+                            <span className="org-mobile-org-badge">{pendingAttention > 99 ? '99+' : pendingAttention}</span>
+                        )}
+                    </button>
+                    <button
+                        type="button"
+                        className={`org-mobile-org-tab ${tab === 'teams' ? 'is-active' : ''}`}
+                        data-mobile-org-tab="teams"
+                        onClick={() => selectTab('teams')}
+                    >
+                        <Layers size={18} />
+                        <span>{c.zh ? '团队' : 'Teams'}</span>
+                    </button>
+                    <button
+                        type="button"
+                        className={`org-mobile-org-tab ${isMoreTab || mobileMoreOpen ? 'is-active' : ''}`}
+                        data-mobile-org-tab="more"
+                        onClick={() => setMobileMoreOpen(true)}
+                    >
+                        <MoreHorizontal size={18} />
+                        <span>{c.zh ? '更多' : 'More'}</span>
+                    </button>
+                </nav>
+            )}
+
+            {/* Mobile "More" Sheet */}
+            {!isDesktop && mobileMoreOpen && (
+                <div className="org-mobile-more-backdrop" onClick={() => setMobileMoreOpen(false)}>
+                    <div className="org-mobile-more-sheet" data-org-mobile-more-sheet onClick={(e) => e.stopPropagation()}>
+                        <div className="org-header" style={{ marginBottom: 4 }}>
+                            <strong>{org.name}</strong>
+                            <button type="button" className="org-icon-btn" onClick={() => setMobileMoreOpen(false)} aria-label={c.cancel}>
+                                <X size={15} />
+                            </button>
+                        </div>
+                        <button type="button" className={`org-mobile-more-item ${tab === 'people' ? 'is-active' : ''}`} onClick={() => selectTab('people')}>
+                            <span className="org-row-title"><Users size={15} /> {c.zh ? '成员与 Bot' : 'People & Bots'}</span>
+                            <span className="org-faint">{members.length} / {agents.length}</span>
+                        </button>
+                        <button type="button" className={`org-mobile-more-item ${tab === 'shared' ? 'is-active' : ''}`} onClick={() => selectTab('shared')}>
+                            <span className="org-row-title"><Share2 size={15} /> {c.zh ? '项目与共享' : 'Projects & Shares'}</span>
+                            <span className="org-faint">{shares.length}</span>
+                        </button>
+                        <button type="button" className={`org-mobile-more-item ${tab === 'context' ? 'is-active' : ''}`} onClick={() => selectTab('context')}>
+                            <span className="org-row-title"><BookOpen size={15} /> {c.zh ? '组织上下文' : 'Org Context'}</span>
+                        </button>
+                        <button type="button" className={`org-mobile-more-item ${tab === 'security' ? 'is-active' : ''}`} onClick={() => selectTab('security')}>
+                            <span className="org-row-title"><ShieldAlert size={15} /> {c.zh ? '安全与熔断审计' : 'Security & Audit'}</span>
+                            {isOrgFrozen && <span className="org-badge org-badge--danger">{c.zh ? '已冻结' : 'Frozen'}</span>}
+                        </button>
+                    </div>
+                </div>
             )}
         </div>
     );

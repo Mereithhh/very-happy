@@ -12,6 +12,9 @@ export interface WorkbenchTab {
     sessionId?: string;
     terminalId?: string;
     projectId?: string;
+    orgTab?: string;
+    orgTeamId?: string;
+    workspaceScope?: 'personal' | 'org';
     pinned?: boolean;
     lastActiveAt: number;
 }
@@ -92,14 +95,23 @@ export function parseTrackableRoute(pathname: string, search = ''): Omit<Workben
     if (orgMatch) {
         const orgSlug = decodeURIComponent(orgMatch[1]);
         const params = new URLSearchParams(search);
-        const tab = params.get('tab');
-        const fullPath = tab ? `${cleanPath}?tab=${encodeURIComponent(tab)}` : cleanPath;
+        const tab = params.get('tab') || 'rooms';
+        const teamId = params.get('team') || undefined;
+        const qs = new URLSearchParams();
+        if (tab && tab !== 'rooms') qs.set('tab', tab);
+        if (teamId) qs.set('team', teamId);
+        const qsStr = qs.toString();
+        const fullPath = qsStr ? `${cleanPath}?${qsStr}` : cleanPath;
+        const tabId = teamId ? `org:${orgSlug}:${tab}:${teamId}` : `org:${orgSlug}:${tab}`;
         return {
-            id: `org:${orgSlug}`,
+            id: tabId,
             kind: 'org',
             path: fullPath,
             title: orgSlug,
             orgSlug,
+            orgTab: tab,
+            orgTeamId: teamId,
+            workspaceScope: 'org',
         };
     }
 

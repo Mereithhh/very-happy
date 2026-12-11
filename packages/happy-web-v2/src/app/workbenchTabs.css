@@ -23,7 +23,7 @@
   gap: var(--sp-2);
   height: 36px;
   padding: 0 var(--sp-2);
-  background: var(--bg-1);
+  background: var(--surface-sidebar);
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
   min-width: 0;
@@ -53,7 +53,7 @@
   padding: 0 8px 0 10px;
   border-radius: var(--r-sm);
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   user-select: none;
@@ -72,11 +72,11 @@
   background: var(--bg-0);
   color: var(--text);
   font-weight: 600;
-  box-shadow: inset 0 1px 0 var(--surface-highlight), var(--shadow-sm);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .wb-tab-pin {
-  color: var(--accent);
+  color: var(--text-dim);
   flex-shrink: 0;
 }
 
@@ -87,7 +87,7 @@
   flex-shrink: 0;
 }
 .wb-tab.is-active .wb-tab-icon {
-  color: var(--accent);
+  color: var(--text);
 }
 
 .wb-tab-title {
@@ -106,7 +106,6 @@
 }
 .wb-tab-dot--working {
   background: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent);
   animation: wbPulse 1.6s ease-in-out infinite;
 }
 .wb-tab-dot--failed {
@@ -140,8 +139,8 @@
   height: 15px;
   padding: 0 4px;
   border-radius: var(--r-pill);
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--danger);
+  color: var(--danger-ink);
   font-size: 10px;
   font-weight: 600;
   flex-shrink: 0;
@@ -212,7 +211,7 @@
   gap: var(--sp-2);
   height: 36px;
   padding: 0 var(--sp-3);
-  background: var(--bg-1);
+  background: var(--bg-0);
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
 }

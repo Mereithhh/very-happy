@@ -3802,6 +3802,13 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec12polish: {
+                title: 'Refined Workbench Chrome, Authentic Provider Logos & End-to-End Team UX on Desktop & Mobile',
+                summary: 'Eliminated stark Tab Bar and sidebar divider seams, replaced provider marks with authentic official monochrome/brand SVGs, streamlined the desktop Organization sidebar and real-time handoff notifications, and introduced a native Mobile 4-Tab Organization shell.',
+                chromeAndLogos: 'Seamless workbench surfaces & authentic official logos: unified the Tab Bar and sidebar on the same chrome surface with a crisp 1px resizable divider, and updated Claude, OpenAI, Gemini, Antigravity, DeepSeek, Kimi, Qwen, and pi marks to official vector icons (quiet monochrome in dense chrome, full color in pickers).',
+                orgSidebarAndFlows: 'Complete Team & Handoff workflows: streamlined Org sidebar with live Attention & Kill Switch badges, unified Handoff Dialog to delegate directly from any personal session to a teammate bot, real-time handoff notifications, single-line War Room Issue approve controls, 1-step Convert-to-Issue dialog, Team member & bot roster management, and unified Bot Policy editing.',
+                mobileOrgShell: 'Mobile-first Organization experience: added a top Workspace Switcher bar and 4-Tab bottom bar (Rooms / Inbox / Teams / More) that hides inside open Rooms for full keyboard space, plus a 44px touch overflow menu on messages and dimmed scrim behind mobile drawers.',
+            },
             dec11teams: {
                 tagline: 'Org → Teams · Issue War Rooms · Direct Bot Handoff · 5-Layer Security · Provider Logos & Right-Click Menus',
                 title: 'Two-Level Teams, Issue Closed Loop, Cross-Session Bot Handoffs, 5-Layer Security & Richer UI',

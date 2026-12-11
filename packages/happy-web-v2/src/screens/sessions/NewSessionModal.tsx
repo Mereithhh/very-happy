@@ -435,7 +435,7 @@ export function NewSessionModal({
                     else if (a !== 'claude') setSetupAgent(showingSetup ? null : a);
                   }}
                 >
-                  <ProviderLogo harness={a} size={14} />
+                  <ProviderLogo harness={a} size={14} tone="brand" />
                   <span>{a}</span>
                   {suffix && <span className="ns-agent-status">{suffix}</span>}
                 </button>
