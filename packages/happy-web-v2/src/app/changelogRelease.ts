@@ -158,9 +158,19 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
-    id: '2026-12-12c-bot-room-replies-team-isolation',
+    id: '2026-12-12d-orgs-craft-floor-typography-grid',
     date: '2026-12-12',
     buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec12dcraft.title',
+    summaryKey: 'changelog.releases.dec12dcraft.summary',
+    itemKeys: [
+      'changelog.releases.dec12dcraft.gridAndTypeScale',
+      'changelog.releases.dec12dcraft.dividersAndHierarchy',
+    ],
+  },
+  {
+    id: '2026-12-12c-bot-room-replies-team-isolation',
+    date: '2026-12-12',
     cliVersion: '0.2.257',
     titleKey: 'changelog.releases.dec12cbotiso.title',
     summaryKey: 'changelog.releases.dec12cbotiso.summary',

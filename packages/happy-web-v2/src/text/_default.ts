@@ -3802,6 +3802,12 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec12dcraft: {
+                title: 'Organization UI Craft Floor: 4pt Grid, 4-Step Type Scale & Hairline Dividers',
+                summary: 'Tightened the Organization workspace typography, spacing, and visual hierarchy: consolidated 9 ad-hoc font sizes to a 4-step scale (12/14/16/20px) and 2 weights (400/600), snapped gaps and padding to the 4pt grid, enabled tabular-nums on all counters and timestamps, and replaced heavy static card shadows with crisp 1px dividers.',
+                gridAndTypeScale: 'Disciplined grid & typography: normalized all Org screens onto a 4pt/8pt spacing grid, 4-step type scale (12/14/16/20px), strict 400/600 weights, readable 65ch prose widths, and tabular-nums across all counters, issue keys, and timestamps.',
+                dividersAndHierarchy: 'Cleaner visual hierarchy: replaced drop shadows on static Org cards and lists with 1px hairline borders (reserving shadows for floating modals/popovers/composer) and reduced competing primary buttons inside list rows.',
+            },
             dec12cbotiso: {
                 title: 'Reliable @Bot Room Replies & Strict Team Isolation',
                 summary: 'Fixed Org Room @bot replies silently dropping when Claude/Codex sessions use the session-protocol envelope, preserved room bindings across CLI auto-restarts, and enforced strict Team-level isolation across Projects, Context, Rooms/War Rooms, WebSocket events, Issues, and Audit logs.',
