@@ -158,9 +158,20 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
-    id: '2026-12-12-cds-polish-org-ux-mobile',
+    id: '2026-12-12b-org-todos-fullscreen-context-tab-shortcuts',
     date: '2026-12-12',
     buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec12bux.title',
+    summaryKey: 'changelog.releases.dec12bux.summary',
+    itemKeys: [
+      'changelog.releases.dec12bux.orgTodosAndProjects',
+      'changelog.releases.dec12bux.fullScreenContext',
+      'changelog.releases.dec12bux.tabShortcutsAndCrossDevice',
+    ],
+  },
+  {
+    id: '2026-12-12-cds-polish-org-ux-mobile',
+    date: '2026-12-12',
     titleKey: 'changelog.releases.dec12polish.title',
     summaryKey: 'changelog.releases.dec12polish.summary',
     itemKeys: [

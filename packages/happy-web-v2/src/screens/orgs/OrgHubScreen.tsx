@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
     AlertTriangle,
-    ArrowRightLeft,
     BookOpen,
     Building2,
     CheckCircle2,
+    CheckSquare,
     Copy,
     ExternalLink,
+    FolderKanban,
     Layers,
     MessageSquare,
     MoreHorizontal,
@@ -16,7 +17,6 @@ import {
     PlayCircle,
     Plus,
     RefreshCw,
-    Share2,
     Shield,
     ShieldAlert,
     Trash2,
@@ -61,14 +61,17 @@ import { AgentPolicyWizardModal } from './AgentPolicyWizardModal';
 import { ContextDocsEditor } from './ContextDocsEditor';
 import { CreateRoomModal } from './CreateRoomModal';
 import { OrgRoomView } from './OrgRoomView';
+import { OrgTodosPanel } from './OrgTodosPanel';
 import { TeamWorkspacePanel } from './TeamWorkspacePanel';
 import { orgCopy } from './orgCopy';
 import './orgs.css';
 
-type HubTab = 'rooms' | 'teams' | 'handoffs' | 'people' | 'shared' | 'context' | 'security';
+type HubTab = 'rooms' | 'todos' | 'teams' | 'people' | 'shared' | 'context' | 'security';
 
-function isHubTab(v: string | null): v is HubTab {
-    return v === 'rooms' || v === 'teams' || v === 'handoffs' || v === 'people' || v === 'shared' || v === 'context' || v === 'security';
+function normalizeHubTab(v: string | null): HubTab | null {
+    if (v === 'handoffs' || v === 'todos') return 'todos';
+    if (v === 'rooms' || v === 'teams' || v === 'people' || v === 'shared' || v === 'context' || v === 'security') return v;
+    return null;
 }
 
 export function OrgHubScreen() {
@@ -94,10 +97,7 @@ export function OrgHubScreen() {
 
     const [org, setOrg] = useState<OrgSummaryView | null>(null);
     const [loading, setLoading] = useState(true);
-    const [tab, setTab] = useState<HubTab>(() => {
-        const t = searchParams.get('tab');
-        return isHubTab(t) ? t : 'rooms';
-    });
+    const [tab, setTab] = useState<HubTab>(() => normalizeHubTab(searchParams.get('tab')) ?? 'rooms');
 
     const [members, setMembers] = useState<OrgMemberView[]>([]);
     const [agents, setAgents] = useState<OrgAgentView[]>([]);
@@ -234,10 +234,10 @@ export function OrgHubScreen() {
 
     // Sync ?tab=, ?newRoom=1, ?newAgent=1 shortcuts from OrgSidebarBody
     useEffect(() => {
-        const qTab = searchParams.get('tab');
-        if (isHubTab(qTab)) {
+        const qTab = normalizeHubTab(searchParams.get('tab'));
+        if (qTab) {
             setTab(qTab);
-        } else if (!routeRoomId && qTab === null) {
+        } else if (!routeRoomId && searchParams.get('tab') === null) {
             setTab('rooms');
         }
         if (searchParams.get('newRoom') === '1') {
@@ -810,6 +810,7 @@ export function OrgHubScreen() {
     const showQuickAgentBanner = !quickDismissed && firstOnlineMachine !== null && myRegisteredAgentsCount === 0;
     const quickAgentHostLabel = firstOnlineMachine?.metadata?.displayName || firstOnlineMachine?.metadata?.host || firstOnlineMachine?.id || '';
     const isRoomsTab = tab === 'rooms';
+    const isContextTab = tab === 'context';
     const isMobileInsideRoom = !isDesktop && isRoomsTab && mobileRoomOpen && Boolean(selectedRoomId);
     const myDisplayName =
         [myProfile?.firstName, myProfile?.lastName].filter(Boolean).join(' ').trim() ||
@@ -820,7 +821,10 @@ export function OrgHubScreen() {
     const orgAttentionTotal = allOrgs.reduce((acc, o) => acc + (o.unreadCount ?? 0), 0);
 
     return (
-        <div className={`org-page ${isRoomsTab ? 'org-page--fixed org-page--im' : ''}`}>
+        <div
+            className={`org-page ${isRoomsTab ? 'org-page--fixed org-page--im' : isContextTab ? 'org-page--fixed' : ''}`}
+            data-org-mobile={!isDesktop ? '1' : undefined}
+        >
             {/* B-1042: Global Org Freeze Banner across ALL tabs including Rooms */}
             {isOrgFrozen && (
                 <div className="org-freeze-banner" data-org-freeze-banner>
@@ -992,7 +996,7 @@ export function OrgHubScreen() {
                             <button
                                 key={r.id}
                                 type="button"
-                                className={`org-room-item ${selectedRoomId === r.id ? 'org-room-item--active' : ''}`}
+                                className={`org-room-item ${(isDesktop || mobileRoomOpen) && selectedRoomId === r.id ? 'org-room-item--active' : ''}`}
                                 onClick={() => {
                                     setSelectedRoomId(r.id);
                                     setMobileRoomOpen(true);
@@ -1059,6 +1063,17 @@ export function OrgHubScreen() {
                         cancellingDispatchId={cancellingDispatchId}
                     />
                 </div>
+            ) : isContextTab ? (
+                <ContextDocsEditor
+                    scope="org"
+                    scopeId={org.id}
+                    canEdit={isAdmin}
+                    fullScreen
+                    heading={c.zh ? `${org.name} 组织上下文` : `${org.name} Org Context`}
+                    description={c.zh
+                        ? '自动注入所有组织成员的跨机器、跨 Harness 会话首轮（管理员可编辑，全员只读）。'
+                        : 'Injects automatically on turn 1 across all members\' machines and harnesses (editable by org admins).'}
+                />
             ) : (
             <div className="org-page-inner org-page-inner--wide org-page-inner--scroll">
                 {isDesktop && (
@@ -1106,18 +1121,17 @@ export function OrgHubScreen() {
                     />
                 )}
 
-                {/* B-1041/1042: CROSS-SESSION DIRECT BOT HANDOFFS */}
-                {tab === 'handoffs' && (
-                    <TeamWorkspacePanel
+                {/* B-1043: UNIFIED ORG TODOS & ACTION CENTER (Approvals + Issues + Handoffs closed loop) */}
+                {tab === 'todos' && (
+                    <OrgTodosPanel
                         orgId={org.id}
                         orgSlug={org.slug}
-                        mode="handoffs"
                         zh={c.zh}
                         isAdmin={isAdmin}
                         myAccountId={myAccountId}
-                        members={members}
+                        teams={teams}
                         agents={agents}
-                        myMachines={myMachines}
+                        onOpenTeam={(teamId) => selectTab('teams', { team: teamId })}
                         onRefreshOrg={loadOrgData}
                     />
                 )}
@@ -1446,21 +1460,6 @@ export function OrgHubScreen() {
                     </div>
                 )}
 
-                {/* TAB 4: ORG CONTEXT */}
-                {tab === 'context' && (
-                    <div className="org-stack">
-                        <ContextDocsEditor
-                            scope="org"
-                            scopeId={org.id}
-                            canEdit={isAdmin}
-                            heading={c.zh ? `${org.name} 组织上下文` : `${org.name} Org Context`}
-                            description={c.zh
-                                ? '自动注入所有组织成员的跨机器、跨 Harness 会话首轮（管理员可编辑，全员只读）。'
-                                : 'Injects automatically on turn 1 across all members\' machines and harnesses (editable by org admins).'}
-                        />
-                    </div>
-                )}
-
                 {/* TAB 5: SECURITY & AUDIT (Top-level, no longer buried under Context!) */}
                 {tab === 'security' && (
                     <div className="org-stack">
@@ -1498,12 +1497,12 @@ export function OrgHubScreen() {
                     </button>
                     <button
                         type="button"
-                        className={`org-mobile-org-tab ${tab === 'handoffs' ? 'is-active' : ''}`}
-                        data-mobile-org-tab="handoffs"
-                        onClick={() => selectTab('handoffs')}
+                        className={`org-mobile-org-tab ${tab === 'todos' ? 'is-active' : ''}`}
+                        data-mobile-org-tab="todos"
+                        onClick={() => selectTab('todos')}
                     >
-                        <ArrowRightLeft size={18} />
-                        <span>{c.zh ? '待办' : 'Inbox'}</span>
+                        <CheckSquare size={18} />
+                        <span>{c.zh ? '待办' : 'Todos'}</span>
                         {pendingAttention > 0 && (
                             <span className="org-mobile-org-badge">{pendingAttention > 99 ? '99+' : pendingAttention}</span>
                         )}
@@ -1544,7 +1543,7 @@ export function OrgHubScreen() {
                             <span className="org-faint">{members.length} / {agents.length}</span>
                         </button>
                         <button type="button" className={`org-mobile-more-item ${tab === 'shared' ? 'is-active' : ''}`} onClick={() => selectTab('shared')}>
-                            <span className="org-row-title"><Share2 size={15} /> {c.zh ? '项目与共享' : 'Projects & Shares'}</span>
+                            <span className="org-row-title"><FolderKanban size={15} /> {c.zh ? '组织项目与共享' : 'Org Projects & Shares'}</span>
                             <span className="org-faint">{shares.length}</span>
                         </button>
                         <button type="button" className={`org-mobile-more-item ${tab === 'context' ? 'is-active' : ''}`} onClick={() => selectTab('context')}>

@@ -118,7 +118,7 @@ export function TeamWorkspacePanel({
     const [loading, setLoading] = useState(true);
     const [teams, setTeams] = useState<OrgTeamSummaryView[]>([]);
     const [selectedTeamId, setSelectedTeamId] = useState<string>(initialTeamId ?? '');
-    const [teamSubTab, setTeamSubTab] = useState<'issues' | 'roster'>('issues');
+    const [teamSubTab, setTeamSubTab] = useState<'issues' | 'projects' | 'roster'>('issues');
     const [issueFilter, setIssueFilter] = useState<'active' | 'all' | 'done'>('active');
     const [teamMembers, setTeamMembers] = useState<OrgTeamMemberView[]>([]);
     const [teamAgents, setTeamAgents] = useState<OrgTeamAgentView[]>([]);
@@ -588,12 +588,13 @@ export function TeamWorkspacePanel({
                     </div>
                     <div className="org-b1041-bar-actions">
                         {selectedTeam && (
-                            <Segmented<'issues' | 'roster'>
+                            <Segmented<'issues' | 'projects' | 'roster'>
                                 label={zh ? '团队视图' : 'Team view'}
                                 value={teamSubTab}
                                 onChange={(v) => setTeamSubTab(v)}
                                 options={[
                                     { value: 'issues', label: 'Issues' },
+                                    { value: 'projects', label: zh ? '项目' : 'Projects' },
                                     { value: 'roster', label: zh ? '成员 & Bot' : 'Members & Bots' },
                                 ]}
                             />
@@ -796,7 +797,44 @@ export function TeamWorkspacePanel({
                             </div>
                         )}
 
-                        {teamSubTab === 'roster' && selectedTeam ? (
+                        {teamSubTab === 'projects' && selectedTeam ? (() => {
+                            const teamProjs = orgProjects.filter((p) => p.teamId === selectedTeam.id || !p.teamId);
+                            return (
+                                <div className="org-b1041-panel" data-team-projects-panel>
+                                    <div className="org-b1041-card">
+                                        <div className="org-card-head">
+                                            <div className="org-wizard-title-row">
+                                                <FolderGit2 size={14} />
+                                                <strong>{zh ? `团队与组织项目 (${teamProjs.length})` : `Team & Org Projects (${teamProjs.length})`}</strong>
+                                            </div>
+                                            <Button size="sm" variant="primary" onClick={() => navigate(`/org/${encodeURIComponent(orgSlug)}?tab=shared`)}>
+                                                <Plus size={12} /> {zh ? '管理 / 新建项目' : 'Manage Projects'}
+                                            </Button>
+                                        </div>
+                                        {teamProjs.length === 0 ? (
+                                            <p className="org-faint">{zh ? '当前团队暂无关联项目。可前往「组织项目」新建或从个人项目升级。' : 'No projects linked to this team yet. Open Org Projects to create or promote one.'}</p>
+                                        ) : (
+                                            <div className="org-issue-list">
+                                                {teamProjs.map((p) => (
+                                                    <div key={p.id} className="org-issue-row">
+                                                        <div className="org-issue-main">
+                                                            <div className="org-wizard-title-row">
+                                                                <Link to={`/project/${encodeURIComponent(p.id)}`} className="org-link" style={{ fontWeight: 600 }}>{p.name}</Link>
+                                                                <span className="org-chip">{p.teamId ? selectedTeam.keyPrefix : (zh ? '全组织' : 'Org-wide')}</span>
+                                                            </div>
+                                                            {p.goal && <div className="org-faint">{p.goal}</div>}
+                                                        </div>
+                                                        <Button size="sm" variant="ghost" onClick={() => navigate(`/project/${encodeURIComponent(p.id)}`)}>
+                                                            <ExternalLink size={12} /> {zh ? '打开' : 'Open'}
+                                                        </Button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })() : teamSubTab === 'roster' && selectedTeam ? (
                             <div className="org-b1041-panel" data-team-roster-panel>
                                 <div className="org-b1041-card">
                                     <div className="org-card-head">

@@ -18,15 +18,60 @@
 }
 
 .wb-tabbar {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--sp-1);
   height: 36px;
   padding: 0 var(--sp-2);
   background: var(--surface-sidebar);
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
   min-width: 0;
+}
+
+.wb-tabbar.has-overflow-left .wb-tabbar-scroll {
+  mask-image: linear-gradient(to right, transparent 0, black 18px, black 100%);
+}
+.wb-tabbar.has-overflow-right .wb-tabbar-scroll {
+  mask-image: linear-gradient(to right, black 0, black calc(100% - 18px), transparent 100%);
+}
+.wb-tabbar.has-overflow-left.has-overflow-right .wb-tabbar-scroll {
+  mask-image: linear-gradient(to right, transparent 0, black 18px, black calc(100% - 18px), transparent 100%);
+}
+
+.wb-tab-org-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--fill-soft);
+  color: var(--text-dim);
+  font-size: 9px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.wb-tabbar-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-dim);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .wb-tabbar-more:hover {
+    background: var(--bg-2);
+    color: var(--text);
+  }
 }
 
 .wb-tabbar-scroll {

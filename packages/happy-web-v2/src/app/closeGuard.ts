@@ -49,6 +49,30 @@ export function matchCloseViewChord(e: {
   return true;
 }
 
+/** B-1043: Explicit archive-session / kill-terminal chord (⌘⇧W / ⌥⇧W) once ⌘W/⌥W closes tabs by default. */
+export function matchArchiveSessionChord(e: {
+  metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean;
+  key: string; code: string; target: EventTarget | null;
+}): boolean {
+  const cmdShiftW = e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && (e.key === 'w' || e.key === 'W' || e.code === 'KeyW');
+  const altShiftW = e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyW';
+  if (!cmdShiftW && !altShiftW) return false;
+  if (altShiftW && isEditableTarget(e.target) && !isTerminalInputElement(e.target)) return false;
+  return true;
+}
+
+/** B-1043: Reopen last closed Workbench Tab (⌘⇧T in PWA / ⌥⇧T in normal browser tabs). */
+export function matchReopenTabChord(e: {
+  metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean;
+  key: string; code: string; target: EventTarget | null;
+}): boolean {
+  const cmdShiftT = e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && (e.key === 't' || e.key === 'T' || e.code === 'KeyT');
+  const altShiftT = e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyT';
+  if (!cmdShiftT && !altShiftT) return false;
+  if (isEditableTarget(e.target) && !isTerminalInputElement(e.target)) return false;
+  return true;
+}
+
 /**
  * The object ⌘W acts on at this location — the chord means "close the
  * SESSION" (archive a chat / close a terminal), not "close the view" (B-089).

@@ -1779,6 +1779,7 @@ export function OrgRoomView({
                         isAdmin={isAdmin}
                         onClose={() => setRightDrawer(null)}
                         onOpenBatchInvite={() => setShowBatchPicker(true)}
+                        onOpenSearch={() => setRightDrawer('search')}
                         onCopyJoinLink={onCopyJoinLink}
                         onUpdateRoom={onUpdateRoom}
                         onRemoveParticipant={onRemoveParticipant}
