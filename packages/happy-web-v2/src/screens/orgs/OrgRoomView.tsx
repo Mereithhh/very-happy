@@ -5,14 +5,19 @@ import {
     ArrowLeft,
     AtSign,
     Bot,
+    CheckCircle2,
+    Circle,
+    CircleDot,
     Copy,
     CornerUpLeft,
     ExternalLink,
     Hash,
+    ImagePlus,
     Lock,
     MessageSquare,
     PanelRight,
     RotateCw,
+    Search,
     Send,
     Smile,
     SmilePlus,
@@ -31,14 +36,18 @@ import type {
     OrgRoomParticipantView,
 } from '@slopus/happy-wire';
 import {
+    apiOrgs,
+    computeMessageReadStatus,
     extractActiveMentionQuery,
     insertMentionHandle,
+    OrgApiError,
 } from '@/sync/apiOrgs';
 import { Button, EmptyState, Spinner, toast } from '@/ui';
 import { QUICK_REACTIONS, RoomEmojiPicker } from './RoomEmojiPicker';
 import { RoomInfoDrawer } from './RoomInfoDrawer';
 import { RoomMemberPickerModal } from './RoomMemberPickerModal';
 import { RoomMessageBody } from './RoomMessageBody';
+import { RoomSearchDrawer } from './RoomSearchDrawer';
 import type { orgCopy } from './orgCopy';
 
 interface MentionCandidate {
@@ -113,6 +122,22 @@ function formatDividerTime(ts: number, zh: boolean): string {
         : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${clock}`;
 }
 
+function formatElapsed(startMs: number, nowMs: number): string {
+    const secs = Math.max(0, Math.floor((nowMs - startMs) / 1000));
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function fileToDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => reject(new Error('read_failed'));
+        reader.readAsDataURL(file);
+    });
+}
+
 function isSameSender(a: OrgRoomMessageView, b: OrgRoomMessageView): boolean {
     if (a.senderKind !== b.senderKind) return false;
     if (a.senderKind === 'system') return false;
@@ -157,42 +182,65 @@ export function OrgRoomView({
     const [replyToMsg, setReplyToMsg] = useState<OrgRoomMessageView | null>(null);
     const [sending, setSending] = useState(false);
 
-    const [showDrawer, setShowDrawer] = useState(false);
+    const [rightDrawer, setRightDrawer] = useState<'info' | 'search' | null>(null);
     const [showBatchPicker, setShowBatchPicker] = useState(false);
     const [batchSubmitting, setBatchSubmitting] = useState(false);
     const [showComposerEmoji, setShowComposerEmoji] = useState(false);
     const [reactionPickerMsgId, setReactionPickerMsgId] = useState<string | null>(null);
+    const [readPopoverMsgId, setReadPopoverMsgId] = useState<string | null>(null);
     const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+    const [pendingImages, setPendingImages] = useState<Array<{ url: string; previewUrl: string; filename: string }>>([]);
+    const [uploadingImage, setUploadingImage] = useState(false);
+    const [nowMs, setNowMs] = useState(() => Date.now());
 
     const [isNearBottom, setIsNearBottom] = useState(true);
     const [unseenCount, setUnseenCount] = useState(0);
 
     const composerRef = useRef<HTMLTextAreaElement | null>(null);
+    const fileInputRef = useRef<HTMLInputElement | null>(null);
     const scrollContainerRef = useRef<HTMLDivElement | null>(null);
     const messagesEndRef = useRef<HTMLDivElement | null>(null);
     const prevMsgCountRef = useRef<number>(0);
+
+    const hasLiveDispatch = useMemo(
+        () => (roomDetail?.activeDispatches ?? []).some((d) => d.status === 'running' || d.status === 'claimed' || d.status === 'queued'),
+        [roomDetail?.activeDispatches],
+    );
+
+    useEffect(() => {
+        if (!hasLiveDispatch) return;
+        setNowMs(Date.now());
+        const iv = window.setInterval(() => setNowMs(Date.now()), 1000);
+        return () => window.clearInterval(iv);
+    }, [hasLiveDispatch]);
 
     // Reset room-local UI state when switching rooms
     useEffect(() => {
         setReplyToMsg(null);
         setShowComposerEmoji(false);
         setReactionPickerMsgId(null);
+        setReadPopoverMsgId(null);
         setPickedMentions([]);
+        setPendingImages((prev) => {
+            for (const img of prev) URL.revokeObjectURL(img.previewUrl);
+            return [];
+        });
         setIsNearBottom(true);
         setUnseenCount(0);
         prevMsgCountRef.current = 0;
     }, [selectedRoomId]);
 
-    // Close floating emoji pickers on outside click
+    // Close floating emoji & read receipt popovers on outside click
     useEffect(() => {
-        if (!showComposerEmoji && !reactionPickerMsgId) return;
+        if (!showComposerEmoji && !reactionPickerMsgId && !readPopoverMsgId) return;
         const onDocClick = () => {
             setShowComposerEmoji(false);
             setReactionPickerMsgId(null);
+            setReadPopoverMsgId(null);
         };
         window.addEventListener('click', onDocClick);
         return () => window.removeEventListener('click', onDocClick);
-    }, [showComposerEmoji, reactionPickerMsgId]);
+    }, [showComposerEmoji, reactionPickerMsgId, readPopoverMsgId]);
 
     // Auto-scroll on initial load or when already near bottom; otherwise show unseen pill
     const msgLen = roomDetail?.messages.length ?? 0;
@@ -418,9 +466,42 @@ export function OrgRoomView({
         });
     };
 
+    const uploadImageFile = async (file: File) => {
+        if (!selectedRoomId) return;
+        if (!file.type.startsWith('image/')) {
+            toast.error(zh ? '仅支持 PNG / JPEG / WebP / GIF 图片' : 'Only PNG / JPEG / WebP / GIF images are supported');
+            return;
+        }
+        if (file.size > 8 * 1024 * 1024) {
+            toast.error(zh ? '单张图片不能超过 8MB' : 'Images must be 8MB or smaller');
+            return;
+        }
+        setUploadingImage(true);
+        try {
+            const dataUrl = await fileToDataUrl(file);
+            const res = await apiOrgs.uploadRoomImage(selectedRoomId, dataUrl, file.name || 'image.png');
+            const previewUrl = URL.createObjectURL(file);
+            setPendingImages((prev) => [...prev, { url: res.url, previewUrl, filename: file.name || 'image.png' }]);
+        } catch (err) {
+            toast.error(err instanceof OrgApiError ? err.code : (zh ? '图片上传失败' : 'Image upload failed'));
+        } finally {
+            setUploadingImage(false);
+        }
+    };
+
+    const removePendingImage = (idx: number) => {
+        setPendingImages((prev) => {
+            const target = prev[idx];
+            if (target) URL.revokeObjectURL(target.previewUrl);
+            return prev.filter((_, i) => i !== idx);
+        });
+    };
+
     const handleSend = async () => {
-        const body = draft.trim();
-        if (!body || !selectedRoomId || sending) return;
+        const textBody = draft.trim();
+        if ((!textBody && pendingImages.length === 0) || !selectedRoomId || sending || uploadingImage) return;
+        const imgLines = pendingImages.map((img) => `![${img.filename.replace(/[\[\]()]/g, '') || 'image'}](${img.url})`);
+        const body = [textBody, ...imgLines].filter(Boolean).join('\n');
         // Keep only pickedMentions still present in body
         const activeTargets = pickedMentions.filter((t) => {
             if (t.kind === 'all') return body.includes('@所有人') || /@all\b/i.test(body);
@@ -434,6 +515,10 @@ export function OrgRoomView({
             setCursorPos(0);
             setReplyToMsg(null);
             setPickedMentions([]);
+            setPendingImages((prev) => {
+                for (const img of prev) URL.revokeObjectURL(img.previewUrl);
+                return [];
+            });
         } finally {
             setSending(false);
         }
@@ -445,6 +530,8 @@ export function OrgRoomView({
             el.scrollIntoView({ behavior: 'smooth', block: 'center' });
             setHighlightedMsgId(messageId);
             window.setTimeout(() => setHighlightedMsgId((cur) => (cur === messageId ? null : cur)), 1600);
+        } else {
+            toast.show(zh ? '该消息较早，暂不在当前加载窗口内' : 'Message is outside the currently loaded window', 'info');
         }
     };
 
@@ -547,11 +634,21 @@ export function OrgRoomView({
                     </Button>
                     <button
                         type="button"
-                        className={`org-icon-btn org-icon-btn--bordered ${showDrawer ? 'is-active' : ''}`}
+                        className={`org-icon-btn org-icon-btn--bordered ${rightDrawer === 'search' ? 'is-active' : ''}`}
+                        data-room-search-toggle
+                        title={zh ? '搜索群消息' : 'Search room messages'}
+                        aria-pressed={rightDrawer === 'search'}
+                        onClick={() => setRightDrawer((v) => (v === 'search' ? null : 'search'))}
+                    >
+                        <Search size={15} />
+                    </button>
+                    <button
+                        type="button"
+                        className={`org-icon-btn org-icon-btn--bordered ${rightDrawer === 'info' ? 'is-active' : ''}`}
                         data-room-drawer-toggle
                         title={zh ? '群聊设置与成员' : 'Room info & members'}
-                        aria-pressed={showDrawer}
-                        onClick={() => setShowDrawer((v) => !v)}
+                        aria-pressed={rightDrawer === 'info'}
+                        onClick={() => setRightDrawer((v) => (v === 'info' ? null : 'info'))}
                     >
                         <PanelRight size={15} />
                     </button>
@@ -626,6 +723,9 @@ export function OrgRoomView({
                                         (m.createdAt - prev.createdAt <= 3 * 60_000);
                                     const quoted = m.replyToMessageId ? messagesById.get(m.replyToMessageId) ?? null : null;
                                     const reactions = m.reactions ?? [];
+                                    const readStatus = isMine && !isRecalled && !isSystem
+                                        ? computeMessageReadStatus(m.seq, roomDetail.participants, myAccountId)
+                                        : null;
 
                                     return (
                                         <div key={m.id} className="org-im-item-block">
@@ -715,6 +815,71 @@ export function OrgRoomView({
                                                             <Link className="org-msg-workcard" to={`/session/${encodeURIComponent(m.linkedSessionId)}`}>
                                                                 <ExternalLink size={12} /> {c.viewWorkCard}
                                                             </Link>
+                                                        )}
+
+                                                        {/* B-1038: Feishu Read Receipts on own messages */}
+                                                        {readStatus && readStatus.totalOthers > 0 && (
+                                                            <div className="org-im-receipt-wrap">
+                                                                <button
+                                                                    type="button"
+                                                                    className={`org-im-receipt-btn ${readStatus.allRead ? 'is-all-read' : ''}`}
+                                                                    data-read-receipt={m.id}
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setReadPopoverMsgId((cur) => (cur === m.id ? null : m.id));
+                                                                    }}
+                                                                >
+                                                                    {readStatus.allRead ? (
+                                                                        <CheckCircle2 size={12} />
+                                                                    ) : readStatus.readBy.length > 0 ? (
+                                                                        <CircleDot size={12} />
+                                                                    ) : (
+                                                                        <Circle size={12} />
+                                                                    )}
+                                                                    <span>
+                                                                        {readStatus.allRead
+                                                                            ? (zh ? '全部已读' : 'All read')
+                                                                            : readStatus.readBy.length > 0
+                                                                                ? (zh ? `${readStatus.readBy.length}/${readStatus.totalOthers} 已读` : `${readStatus.readBy.length}/${readStatus.totalOthers} read`)
+                                                                                : (zh ? '未读' : 'Unread')}
+                                                                    </span>
+                                                                </button>
+
+                                                                {readPopoverMsgId === m.id && (
+                                                                    <div
+                                                                        className="org-im-receipt-popover"
+                                                                        data-read-receipt-popover={m.id}
+                                                                        onClick={(e) => e.stopPropagation()}
+                                                                    >
+                                                                        <div className="org-im-receipt-col">
+                                                                            <div className="org-im-receipt-head">
+                                                                                {zh ? `已读 (${readStatus.readBy.length})` : `Read (${readStatus.readBy.length})`}
+                                                                            </div>
+                                                                            {readStatus.readBy.length === 0 ? (
+                                                                                <div className="org-im-receipt-empty">{zh ? '暂无' : 'None'}</div>
+                                                                            ) : readStatus.readBy.map((p) => (
+                                                                                <div key={p.id} className="org-im-receipt-person">
+                                                                                    <span className="org-avatar org-avatar--xs">{initialsOf(p.displayName)}</span>
+                                                                                    <span>{p.displayName}</span>
+                                                                                </div>
+                                                                            ))}
+                                                                        </div>
+                                                                        <div className="org-im-receipt-col">
+                                                                            <div className="org-im-receipt-head">
+                                                                                {zh ? `未读 (${readStatus.unreadBy.length})` : `Unread (${readStatus.unreadBy.length})`}
+                                                                            </div>
+                                                                            {readStatus.unreadBy.length === 0 ? (
+                                                                                <div className="org-im-receipt-empty">{zh ? '全部已读' : 'All read'}</div>
+                                                                            ) : readStatus.unreadBy.map((p) => (
+                                                                                <div key={p.id} className="org-im-receipt-person">
+                                                                                    <span className="org-avatar org-avatar--xs">{initialsOf(p.displayName)}</span>
+                                                                                    <span>{p.displayName}</span>
+                                                                                </div>
+                                                                            ))}
+                                                                        </div>
+                                                                    </div>
+                                                                )}
+                                                            </div>
                                                         )}
 
                                                         {/* Aggregated Reaction Pills */}
@@ -860,6 +1025,11 @@ export function OrgRoomView({
                                                     {isLive ? <span className="org-pulse" /> : <Bot size={13} />}
                                                     <strong>@{d.agentHandle}</strong>
                                                     <span>· {statusLabel}{hostName ? ` (${hostName})` : ''}</span>
+                                                    {isLive && (
+                                                        <span className="org-dispatch-elapsed mono" data-dispatch-elapsed={d.id}>
+                                                            {formatElapsed(d.createdAt, nowMs)}
+                                                        </span>
+                                                    )}
                                                     {d.error && <span className="org-faint">— {d.error}</span>}
                                                 </span>
                                                 <div className="org-actions">
@@ -925,6 +1095,7 @@ export function OrgRoomView({
                                                     aria-selected={idx === mentionIndex}
                                                     className={`org-mention-option ${idx === mentionIndex ? 'org-mention-option--active' : ''}`}
                                                     data-mention-option={cand.key}
+                                                    onMouseDown={(e) => e.preventDefault()}
                                                     onMouseEnter={() => setMentionIndex(idx)}
                                                     onClick={() => pickMentionCandidate(cand)}
                                                 >
@@ -957,6 +1128,7 @@ export function OrgRoomView({
                                                     aria-selected={idx === mentionIndex}
                                                     className={`org-mention-option ${idx === mentionIndex ? 'org-mention-option--active' : ''}`}
                                                     data-mention-option={cand.key}
+                                                    onMouseDown={(e) => e.preventDefault()}
                                                     onMouseEnter={() => setMentionIndex(idx)}
                                                     onClick={() => pickMentionCandidate(cand)}
                                                 >
@@ -1020,6 +1192,24 @@ export function OrgRoomView({
                                 </div>
                             )}
 
+                            {pendingImages.length > 0 && (
+                                <div className="org-composer-img-strip" data-composer-img-strip>
+                                    {pendingImages.map((img, i) => (
+                                        <div key={`${img.url}-${i}`} className="org-composer-img-thumb">
+                                            <img src={img.previewUrl} alt={img.filename} />
+                                            <button
+                                                type="button"
+                                                className="org-composer-img-remove"
+                                                aria-label={c.cancel}
+                                                onClick={() => removePendingImage(i)}
+                                            >
+                                                <X size={11} />
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
                             <textarea
                                 ref={composerRef}
                                 className="org-im-composer-input"
@@ -1031,6 +1221,15 @@ export function OrgRoomView({
                                     setCursorPos(e.target.selectionStart ?? e.target.value.length);
                                 }}
                                 onClick={(e) => setCursorPos((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
+                                onPaste={(e) => {
+                                    const items = Array.from(e.clipboardData?.items ?? []);
+                                    const imgItem = items.find((it) => it.kind === 'file' && it.type.startsWith('image/'));
+                                    const file = imgItem?.getAsFile();
+                                    if (file) {
+                                        e.preventDefault();
+                                        void uploadImageFile(file);
+                                    }
+                                }}
                                 onKeyDown={(e) => {
                                     const composing = e.nativeEvent.isComposing || e.keyCode === 229;
                                     if (composing) return;
@@ -1091,12 +1290,39 @@ export function OrgRoomView({
                                     >
                                         <AtSign size={16} />
                                     </button>
+                                    <input
+                                        ref={fileInputRef}
+                                        type="file"
+                                        accept="image/png,image/jpeg,image/webp,image/gif"
+                                        style={{ display: 'none' }}
+                                        data-composer-image-input
+                                        onChange={(e) => {
+                                            const file = e.target.files?.[0];
+                                            e.target.value = '';
+                                            if (file) void uploadImageFile(file);
+                                        }}
+                                    />
+                                    <button
+                                        type="button"
+                                        className="org-icon-btn"
+                                        data-composer-image-btn
+                                        disabled={uploadingImage}
+                                        title={zh ? '发送图片（支持直接粘贴截图）' : 'Upload image (or paste screenshot)'}
+                                        onClick={() => fileInputRef.current?.click()}
+                                    >
+                                        {uploadingImage ? <Spinner size={14} /> : <ImagePlus size={16} />}
+                                    </button>
                                 </div>
                                 <div className="org-im-composer-send">
                                     <span className="org-im-composer-hint org-hide-xs">
-                                        {zh ? 'Enter 发送 · Shift+Enter 换行' : 'Enter to send · Shift+Enter newline'}
+                                        {zh ? 'Enter 发送 · Shift+Enter 换行 · 支持粘贴图片' : 'Enter to send · Shift+Enter newline · Paste images'}
                                     </span>
-                                    <Button size="sm" onClick={() => void handleSend()} disabled={sending || !draft.trim()}>
+                                    <Button
+                                        size="sm"
+                                        data-composer-send-btn
+                                        onClick={() => void handleSend()}
+                                        disabled={sending || uploadingImage || (!draft.trim() && pendingImages.length === 0)}
+                                    >
                                         <Send size={13} /> {c.send}
                                     </Button>
                                 </div>
@@ -1105,14 +1331,23 @@ export function OrgRoomView({
                     </div>
                 </div>
 
-                {/* Feishu Right-side Group Info Drawer */}
-                {showDrawer && (
+                {/* Feishu Right-side Group Info or Message Search Drawer */}
+                {rightDrawer === 'search' && (
+                    <RoomSearchDrawer
+                        zh={zh}
+                        roomId={roomDetail.room.id}
+                        participants={roomDetail.participants}
+                        onClose={() => setRightDrawer(null)}
+                        onJumpToMessage={jumpToMessage}
+                    />
+                )}
+                {rightDrawer === 'info' && (
                     <RoomInfoDrawer
                         zh={zh}
                         roomDetail={roomDetail}
                         myAccountId={myAccountId}
                         isAdmin={isAdmin}
-                        onClose={() => setShowDrawer(false)}
+                        onClose={() => setRightDrawer(null)}
                         onOpenBatchInvite={() => setShowBatchPicker(true)}
                         onCopyJoinLink={onCopyJoinLink}
                         onUpdateRoom={onUpdateRoom}

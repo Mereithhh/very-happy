@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
     BookOpen,
     Building2,
-    Check,
     Copy,
     ExternalLink,
     FolderKanban,
@@ -15,7 +14,6 @@ import {
     Trash2,
     UserPlus,
     Users,
-    X,
 } from 'lucide-react';
 import type {
     OrgAgentHarness,
@@ -46,6 +44,7 @@ import {
 import { Button, Input, Spinner, toast } from '@/ui';
 import { SelectMenu } from '@/ui/SelectMenu';
 import { ContextDocsEditor } from './ContextDocsEditor';
+import { CreateRoomModal } from './CreateRoomModal';
 import { OrgRoomView } from './OrgRoomView';
 import { orgCopy } from './orgCopy';
 import './orgs.css';
@@ -88,14 +87,9 @@ export function OrgHubScreen() {
     const roomsRef = useRef<OrgRoomSummaryView[]>([]);
     roomsRef.current = rooms;
 
-    // Create Room modal form (supports batch initial members + agents)
+    // Create Room modal
     const [showNewRoom, setShowNewRoom] = useState(false);
-    const [newRoomName, setNewRoomName] = useState('');
-    const [newRoomDesc, setNewRoomDesc] = useState('');
-    const [newRoomVisibility, setNewRoomVisibility] = useState<'org' | 'private'>('org');
-    const [newRoomMemberIds, setNewRoomMemberIds] = useState<string[]>([]);
-    const [newRoomAgentIds, setNewRoomAgentIds] = useState<string[]>([]);
-    const [newRoomSearch, setNewRoomSearch] = useState('');
+    const [creatingRoom, setCreatingRoom] = useState(false);
 
     // Register / Edit OrgAgent form
     const [showAgentForm, setShowAgentForm] = useState(false);
@@ -460,15 +454,22 @@ export function OrgHubScreen() {
         }
     };
 
-    const handleCreateRoom = async () => {
-        if (!org || !newRoomName.trim()) return;
+    const handleCreateRoom = async (input: {
+        name: string;
+        description?: string;
+        visibility: 'org' | 'private';
+        memberAccountIds: string[];
+        agentIds: string[];
+    }) => {
+        if (!org || !input.name.trim() || creatingRoom) return;
+        setCreatingRoom(true);
         try {
             const { room } = await apiOrgs.createRoom(org.id, {
-                name: newRoomName.trim(),
-                description: newRoomDesc.trim() || undefined,
-                visibility: newRoomVisibility,
-                memberAccountIds: newRoomMemberIds,
-                agentIds: newRoomAgentIds,
+                name: input.name.trim(),
+                description: input.description?.trim() || undefined,
+                visibility: input.visibility,
+                memberAccountIds: input.memberAccountIds,
+                agentIds: input.agentIds,
             });
             const nextRooms = [room, ...rooms];
             setRooms(nextRooms);
@@ -476,15 +477,12 @@ export function OrgHubScreen() {
             setSelectedRoomId(room.id);
             setMobileRoomOpen(true);
             setShowNewRoom(false);
-            setNewRoomName('');
-            setNewRoomDesc('');
-            setNewRoomMemberIds([]);
-            setNewRoomAgentIds([]);
-            setNewRoomSearch('');
             navigate(`/org/${encodeURIComponent(org.slug)}/rooms/${encodeURIComponent(room.id)}`);
             toast.success(c.zh ? `已创建群聊 ${room.name}` : `Created #${room.name}`);
         } catch (err) {
             toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '创建群聊失败' : 'Failed to create room'));
+        } finally {
+            setCreatingRoom(false);
         }
     };
 
@@ -653,136 +651,26 @@ export function OrgHubScreen() {
     const showQuickAgentBanner = !quickDismissed && firstOnlineMachine !== null && myRegisteredAgentsCount === 0;
     const quickAgentHostLabel = firstOnlineMachine?.metadata?.displayName || firstOnlineMachine?.metadata?.host || firstOnlineMachine?.id || '';
     const isRoomsTab = tab === 'rooms';
-
-    const activeMembers = members.filter((m) => m.status === 'active' && m.accountId !== myAccountId);
-    const enabledAgents = agents.filter((a) => a.enabled);
-    const nrq = newRoomSearch.trim().toLowerCase();
-    const filteredNewRoomMembers = nrq
-        ? activeMembers.filter((m) => m.displayName.toLowerCase().includes(nrq) || (m.verifiedEmail ?? '').toLowerCase().includes(nrq))
-        : activeMembers;
-    const allNewRoomMembersPicked = activeMembers.length > 0 && activeMembers.every((m) => newRoomMemberIds.includes(m.accountId));
+    const myDisplayName =
+        [myProfile?.firstName, myProfile?.lastName].filter(Boolean).join(' ').trim() ||
+        myProfile?.username ||
+        members.find((m) => m.accountId === myAccountId)?.displayName ||
+        '';
 
     return (
         <div className={`org-page ${isRoomsTab ? 'org-page--fixed org-page--im' : ''}`}>
-            {/* New Room Modal (Feishu-style: name, visibility + batch initial members & agents) */}
+            {/* B-1038: Feishu Dual-Pane Create Room Modal (smart auto-name + batch invite) */}
             {showNewRoom && (
-                <div className="org-modal-backdrop" role="dialog" aria-modal="true" data-new-room-modal onClick={() => setShowNewRoom(false)}>
-                    <div className="org-new-room-modal" onClick={(e) => e.stopPropagation()}>
-                        <div className="org-picker-header">
-                            <div className="org-row-title" style={{ fontWeight: 600, fontSize: 15 }}>
-                                <MessageSquare size={16} />
-                                <span>{c.newRoom}</span>
-                            </div>
-                            <button type="button" className="org-icon-btn" aria-label={c.cancel} onClick={() => setShowNewRoom(false)}>
-                                <X size={16} />
-                            </button>
-                        </div>
-                        <div className="org-new-room-body">
-                            <div className="org-form-grid">
-                                <div className="org-field">
-                                    <label className="org-field-label">{c.roomName}</label>
-                                    <Input
-                                        autoFocus
-                                        placeholder={c.zh ? '例如：发布值班群 / 产品评审' : 'e.g. release-war-room'}
-                                        value={newRoomName}
-                                        onChange={(e) => setNewRoomName(e.target.value)}
-                                    />
-                                </div>
-                                <div className="org-field">
-                                    <label className="org-field-label">{c.roomVisibility}</label>
-                                    <SelectMenu<'org' | 'private'>
-                                        value={newRoomVisibility}
-                                        label={c.roomVisibility}
-                                        options={[
-                                            { value: 'org', label: c.visOrg },
-                                            { value: 'private', label: c.visPrivate },
-                                        ]}
-                                        onChange={(v) => setNewRoomVisibility(v)}
-                                    />
-                                </div>
-                            </div>
-                            <div className="org-field">
-                                <label className="org-field-label">{c.orgDescLabel}</label>
-                                <Input
-                                    placeholder={c.zh ? '群公告、讨论目标或协作规则（选填）' : 'Room topic or collaboration rules (optional)'}
-                                    value={newRoomDesc}
-                                    onChange={(e) => setNewRoomDesc(e.target.value)}
-                                />
-                            </div>
-
-                            {activeMembers.length > 0 && (
-                                <div className="org-field">
-                                    <div className="org-picker-group-head" style={{ padding: 0 }}>
-                                        <label className="org-field-label">
-                                            {c.zh ? `初始拉入成员 (${newRoomMemberIds.length}/${activeMembers.length})` : `Initial members (${newRoomMemberIds.length}/${activeMembers.length})`}
-                                        </label>
-                                        <button
-                                            type="button"
-                                            className="org-link-btn"
-                                            data-new-room-select-all
-                                            onClick={() => setNewRoomMemberIds(allNewRoomMembersPicked ? [] : activeMembers.map((m) => m.accountId))}
-                                        >
-                                            {allNewRoomMembersPicked
-                                                ? (c.zh ? '取消全选' : 'Clear all')
-                                                : (c.zh ? `全选全员 (${activeMembers.length})` : `Select all (${activeMembers.length})`)}
-                                        </button>
-                                    </div>
-                                    {activeMembers.length >= 6 && (
-                                        <Input
-                                            placeholder={c.zh ? '搜索成员…' : 'Search members…'}
-                                            value={newRoomSearch}
-                                            onChange={(e) => setNewRoomSearch(e.target.value)}
-                                        />
-                                    )}
-                                    <div className="org-new-room-chips">
-                                        {filteredNewRoomMembers.map((m) => {
-                                            const picked = newRoomMemberIds.includes(m.accountId);
-                                            return (
-                                                <button
-                                                    key={m.accountId}
-                                                    type="button"
-                                                    className={`org-select-chip ${picked ? 'is-picked' : ''}`}
-                                                    onClick={() => setNewRoomMemberIds((prev) => picked ? prev.filter((id) => id !== m.accountId) : [...prev, m.accountId])}
-                                                >
-                                                    {picked && <Check size={12} />}
-                                                    <span>{m.displayName}</span>
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            )}
-
-                            {enabledAgents.length > 0 && (
-                                <div className="org-field">
-                                    <label className="org-field-label">{c.initialAgents}</label>
-                                    <div className="org-new-room-chips">
-                                        {enabledAgents.map((a) => {
-                                            const picked = newRoomAgentIds.includes(a.id);
-                                            return (
-                                                <button
-                                                    key={a.id}
-                                                    type="button"
-                                                    className={`org-select-chip ${picked ? 'is-picked' : ''}`}
-                                                    onClick={() => setNewRoomAgentIds((prev) => picked ? prev.filter((id) => id !== a.id) : [...prev, a.id])}
-                                                >
-                                                    <span className={`org-dot ${a.online ? 'org-dot--live' : ''}`} />
-                                                    <span>@{a.handle}</span>
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                        <div className="org-picker-footer">
-                            <Button variant="ghost" size="sm" onClick={() => setShowNewRoom(false)}>{c.cancel}</Button>
-                            <Button size="sm" onClick={() => void handleCreateRoom()} disabled={!newRoomName.trim()}>
-                                {c.confirmCreate}
-                            </Button>
-                        </div>
-                    </div>
-                </div>
+                <CreateRoomModal
+                    zh={c.zh}
+                    myAccountId={myAccountId}
+                    myDisplayName={myDisplayName}
+                    members={members}
+                    agents={agents}
+                    submitting={creatingRoom}
+                    onClose={() => setShowNewRoom(false)}
+                    onCreate={handleCreateRoom}
+                />
             )}
 
             {/* TAB 1: FULL-BLEED FEISHU-STYLE MIXED HUMAN x AGENT ROOMS (NO outer org header!) */}

@@ -323,6 +323,33 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
         const privDetail = await app.inject({ method: 'GET', url: `/v1/orgs/rooms/${privRoomId}`, headers: asAdmin });
         expect(privDetail.json().messages.some((m: any) => m.senderKind === 'system' && m.body.includes('@ops-bot'))).toBe(true);
 
+        // B-1038: read receipts (`lastReadSeq` on participants), in-room search, and auth-gated room images
+        expect(privDetail.json().participants.some((p: any) => p.kind === 'human' && typeof p.lastReadSeq === 'number')).toBe(true);
+
+        const searchHit = await app.inject({
+            method: 'GET',
+            url: `/v1/orgs/rooms/${roomId}/messages/search?q=status`,
+            headers: asAdmin,
+        });
+        expect(searchHit.statusCode).toBe(200);
+        expect(searchHit.json().messages.some((m: any) => m.body.includes('check status'))).toBe(true);
+
+        // Minimal valid 1x1 PNG
+        const png1x1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=';
+        const imgUpload = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/images`,
+            headers: asAdmin,
+            payload: { dataBase64: `data:image/png;base64,${png1x1}` },
+        });
+        expect(imgUpload.statusCode).toBe(200);
+        const imgUrl = imgUpload.json().url as string;
+        expect(imgUrl).toContain(`/v1/orgs/rooms/${roomId}/images/`);
+
+        const imgFetch = await app.inject({ method: 'GET', url: imgUrl, headers: asMember2 });
+        expect(imgFetch.statusCode).toBe(200);
+        expect(imgFetch.headers['content-type']).toBe('image/png');
+
         // Context exact paths used by apiOrgs & happy-cli context/client.ts
         const putPersonal = await app.inject({
             method: 'PUT',

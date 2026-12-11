@@ -3,6 +3,7 @@ import type {
     OrgRoomDispatchView,
     OrgRoomMessageReactionView,
     OrgRoomMessageView,
+    OrgRoomParticipantView,
 } from '@slopus/happy-wire';
 
 export interface OrgRoomRealtimeEvent {
@@ -11,7 +12,7 @@ export interface OrgRoomRealtimeEvent {
     orgSlug?: string;
     roomId: string;
     roomName?: string;
-    kind: 'message' | 'message_updated' | 'dispatch' | 'participant' | 'reaction';
+    kind: 'message' | 'message_updated' | 'dispatch' | 'participant' | 'reaction' | 'read';
     payload: unknown;
     timestamp?: number;
 }
@@ -91,6 +92,19 @@ export function reduceOrgRoomEvent(
             messages: current.messages.map((m) => (m.id === p.messageId ? { ...m, reactions: p.reactions } : m)),
         };
     }
+    if (evt.kind === 'read' && evt.payload && typeof evt.payload === 'object') {
+        const p = evt.payload as { accountId?: string; lastReadSeq?: number };
+        if (!p.accountId || typeof p.lastReadSeq !== 'number') return current;
+        const seq = p.lastReadSeq;
+        return {
+            ...current,
+            participants: current.participants.map((part) => {
+                if (part.kind !== 'human' || part.accountId !== p.accountId) return part;
+                const prevSeq = part.lastReadSeq ?? 0;
+                return seq > prevSeq ? { ...part, lastReadSeq: seq } : part;
+            }),
+        };
+    }
     if (evt.kind === 'dispatch' && evt.payload && typeof evt.payload === 'object') {
         const d = evt.payload as OrgRoomDispatchView;
         const others = current.activeDispatches.filter(x => x.id !== d.id);
@@ -101,6 +115,41 @@ export function reduceOrgRoomEvent(
         };
     }
     return current;
+}
+
+export interface MessageReadStatus {
+    readBy: OrgRoomParticipantView[];
+    unreadBy: OrgRoomParticipantView[];
+    totalOthers: number;
+    allRead: boolean;
+}
+
+/**
+ * B-1038: Feishu-style per-message read receipt computation from human participants' `lastReadSeq`.
+ */
+export function computeMessageReadStatus(
+    messageSeq: number,
+    participants: readonly OrgRoomParticipantView[],
+    senderAccountId: string | null,
+): MessageReadStatus {
+    const readBy: OrgRoomParticipantView[] = [];
+    const unreadBy: OrgRoomParticipantView[] = [];
+    for (const p of participants) {
+        if (p.kind !== 'human' || !p.accountId) continue;
+        if (senderAccountId && p.accountId === senderAccountId) continue;
+        if ((p.lastReadSeq ?? 0) >= messageSeq) {
+            readBy.push(p);
+        } else {
+            unreadBy.push(p);
+        }
+    }
+    const totalOthers = readBy.length + unreadBy.length;
+    return {
+        readBy,
+        unreadBy,
+        totalOthers,
+        allRead: totalOthers > 0 && unreadBy.length === 0,
+    };
 }
 
 /** Extract an in-progress `@query` token right before the composer cursor for autocomplete (supports Unicode/Chinese names). */

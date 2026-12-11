@@ -2222,7 +2222,7 @@ export async function startDaemon(): Promise<void> {
       onHappySessionWebhook,
       onSessionStateEvent,
       onClaudeAuthFailed: (sessionId: string) => claudeAuthServiceRef?.signalAuthFailed(sessionId),
-      onSessionTurnEvent: (sessionId, event) => { turnActivity.apply(sessionId, event); mainAgentProactive?.onTurnEvent(sessionId, event); },
+      onSessionTurnEvent: (sessionId, event) => { turnActivity.apply(sessionId, event); mainAgentProactive?.onTurnEvent(sessionId, event); orgRoomWorker?.onTurnEvent(sessionId, event); },
       onSessionBackgroundTasks: (sessionId, tasks) => backgroundTasks.apply(sessionId, tasks),
       getBackgroundTasks: (sessionId) => backgroundTasks.report(sessionId),
       onSessionEdit: (edit) => { peerCoordinator.onEdit(edit); },

@@ -12,25 +12,29 @@ import type { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/r
 import type { SpawnAgent } from '@/utils/spawnAgents';
 
 /**
- * B-1034 OrgRoom daemon worker.
+ * B-1034 / B-1038 OrgRoom daemon worker.
  *
  * Wakes immediately on `org-room-dispatch` WS ephemeral events and also runs a
  * lightweight 15s fallback poll (`GET /v1/orgs/dispatches/claim?machineId=...`).
  *
- * Compatibility:
- * - Old servers return 404 -> disables for 10 min silently.
- * - Reuses the agent's warm `boundSessionId` when live on this machine, else
- *   spawns a dedicated room session with the agent's harness/model/directory/
- *   permissionTier and binds it back via `/v1/orgs/dispatches/:id/bind`.
- * - Replies land idempotently: if the agent already called `mcp__happy__org_room_post`,
- *   `completeOrgRoomDispatch` ignores `replyBody` (zero duplicate posts). If the
- *   agent didn't call the MCP tool, the worker reads the final assistant text
- *   from the session transcript when the turn goes idle and posts it automatically.
+ * Reliability (B-1038):
+ * - Wired to daemon `onSessionTurnEvent` (`turn_started` / `turn_ended`):
+ *   - `turn_started` heartbeats (emitted every ~60s while a turn runs) reset the
+ *     inactivity watchdog so long-running investigations never falsely time out
+ *     while the session is still actively working.
+ *   - `turn_ended` settles the transcript (with short flush retries) and posts
+ *     the reply back into the room immediately.
+ * - `readLatestReply` queries `/v3/sessions/:id/messages` with
+ *   `before_seq=2147483647&limit=60` (newest-first, NOT oldest-first!) and
+ *   anchors strictly after this dispatch's `localId` so long sessions (>20 msgs)
+ *   always return the exact new assistant reply.
  */
 
 export const ORG_ROOM_FALLBACK_POLL_MS = 15_000;
 export const ORG_ROOM_UNSUPPORTED_BACKOFF_MS = 10 * 60_000;
-export const ORG_ROOM_DISPATCH_TIMEOUT_MS = 3 * 60_000;
+export const ORG_ROOM_DISPATCH_TIMEOUT_MS = 5 * 60_000; // inactivity watchdog (resets on turn_started heartbeats)
+export const ORG_ROOM_HARD_TIMEOUT_MS = 30 * 60_000; // absolute ceiling for any single dispatch
+const LATEST_SEQ_CURSOR = 2_147_483_647;
 
 export function formatOrgRoomDispatchPrompt(d: OrgDaemonDispatchPayload): string {
     const historyLines = d.recentMessages.map((m) => {
@@ -81,6 +85,10 @@ export function extractAssistantTextFromRecord(record: unknown): string | null {
                 if (texts.length > 0) return texts.join('\n\n');
             }
         }
+        // Claude SDK result record fallback
+        if (data.type === 'result' && typeof data.result === 'string' && data.result.trim()) {
+            return data.result.trim();
+        }
     }
     // ACP / direct text format: { type: 'acp', data: { type: 'message', message: '...' } } or { type: 'text', text: '...' }
     if (content.type === 'acp' && content.data && typeof content.data === 'object') {
@@ -109,15 +117,20 @@ export interface OrgRoomWorkerDeps {
     serverUrl?: string;
     pollMs?: number;
     dispatchTimeoutMs?: number;
+    hardTimeoutMs?: number;
+    settleDelaysMs?: readonly number[];
     http?: AxiosInstance;
     sendPrompt?: (sessionId: string, text: string, options: { localId: string; permissionMode: string }) => Promise<void>;
-    readLatestReply?: (sessionId: string, sinceMs: number) => Promise<string | null>;
+    readLatestReply?: (sessionId: string, sinceMs: number, localId?: string) => Promise<string | null>;
 }
 
 interface TrackedDispatch {
     dispatchId: string;
     sessionId: string;
+    localId: string;
     startedAt: number;
+    lastActivityAt: number;
+    settling: boolean;
     timer: ReturnType<typeof setTimeout>;
 }
 
@@ -136,7 +149,9 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         headers: { Authorization: `Bearer ${deps.token}` },
     });
     const pollMs = deps.pollMs ?? ORG_ROOM_FALLBACK_POLL_MS;
-    const timeoutMs = deps.dispatchTimeoutMs ?? ORG_ROOM_DISPATCH_TIMEOUT_MS;
+    const idleTimeoutMs = deps.dispatchTimeoutMs ?? ORG_ROOM_DISPATCH_TIMEOUT_MS;
+    const hardTimeoutMs = deps.hardTimeoutMs ?? ORG_ROOM_HARD_TIMEOUT_MS;
+    const settleDelaysMs = deps.settleDelaysMs ?? [0, 800, 1_800];
 
     let running = false;
     let closed = false;
@@ -152,24 +167,37 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         });
     });
 
-    const readLatestReply = deps.readLatestReply ?? (async (sessionId: string, sinceMs: number): Promise<string | null> => {
+    const readLatestReply = deps.readLatestReply ?? (async (sessionId: string, sinceMs: number, localId?: string): Promise<string | null> => {
         const persisted: PersistedSession | undefined = readPersistedSessions()[sessionId];
         if (!persisted) return null;
         try {
+            // B-1038: before_seq=INT32_MAX fetches the NEWEST messages (newest-first),
+            // never the oldest seq 1..20!
             const res = await http.get(`/v3/sessions/${encodeURIComponent(sessionId)}/messages`, {
-                params: { limit: 20 },
+                params: { before_seq: LATEST_SEQ_CURSOR, limit: 60 },
             });
-            const messages = Array.isArray(res.data?.messages) ? res.data.messages : [];
+            const raw = Array.isArray(res.data?.messages) ? [...res.data.messages] : [];
+            // Flip newest-first page to chronological order so we can anchor strictly after our trigger localId.
+            raw.reverse();
+            let startIdx = 0;
+            if (localId) {
+                const triggerIdx = raw.findIndex((r: any) => r?.localId === localId);
+                if (triggerIdx >= 0) startIdx = triggerIdx + 1;
+            }
             const key = decodeBase64(persisted.encryptionKey);
-            // Walk newest-first for an assistant text message created after dispatch started
-            for (let i = messages.length - 1; i >= 0; i--) {
-                const row = messages[i];
-                if (typeof row?.createdAt === 'number' && row.createdAt + 2_000 < sinceMs) continue;
+            // Walk newest-first strictly after our trigger message
+            for (let i = raw.length - 1; i >= startIdx; i--) {
+                const row = raw[i];
+                if (startIdx === 0 && typeof row?.createdAt === 'number' && row.createdAt + 2_000 < sinceMs) continue;
                 const cipher = row?.content?.c;
                 if (typeof cipher !== 'string') continue;
-                const plain = decrypt(key, persisted.encryptionVariant, decodeBase64(cipher));
-                const text = extractAssistantTextFromRecord(plain);
-                if (text) return text;
+                try {
+                    const plain = decrypt(key, persisted.encryptionVariant, decodeBase64(cipher));
+                    const text = extractAssistantTextFromRecord(plain);
+                    if (text) return text;
+                } catch {
+                    // Skip undecryptable entries cleanly.
+                }
             }
         } catch (error) {
             deps.log(`OrgRoom readLatestReply failed for ${sessionId}: ${String(error)}`);
@@ -188,6 +216,54 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         } catch (error) {
             deps.log(`OrgRoom complete failed for ${dispatchId}: ${String(error)}`);
         }
+    }
+
+    async function readReplyWithSettle(entry: TrackedDispatch): Promise<string | null> {
+        for (const delay of settleDelaysMs) {
+            if (closed) return null;
+            if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+            const reply = await readLatestReply(entry.sessionId, entry.startedAt, entry.localId);
+            if (reply) return reply;
+        }
+        return null;
+    }
+
+    function armWatchdog(entry: TrackedDispatch) {
+        clearTimeout(entry.timer);
+        const remainingHard = Math.max(1_000, hardTimeoutMs - (Date.now() - entry.startedAt));
+        const nextDelay = Math.min(idleTimeoutMs, remainingHard);
+        entry.timer = setTimeout(() => {
+            void (async () => {
+                if (!tracked.has(entry.dispatchId) || entry.settling) return;
+                const reply = await readLatestReply(entry.sessionId, entry.startedAt, entry.localId);
+                if (reply) {
+                    await finishDispatch(entry.dispatchId, { replyBody: reply, linkedSessionId: entry.sessionId });
+                    return;
+                }
+                const elapsed = Date.now() - entry.startedAt;
+                // B-1038: Never falsely time out a session that is still alive and below the hard ceiling.
+                if (deps.live(entry.sessionId) && elapsed < hardTimeoutMs) {
+                    armWatchdog(entry);
+                    return;
+                }
+                await finishDispatch(entry.dispatchId, {
+                    error: 'Agent turn timed out waiting for reply',
+                    linkedSessionId: entry.sessionId,
+                });
+            })();
+        }, nextDelay);
+        entry.timer.unref?.();
+    }
+
+    async function settleAndComplete(entry: TrackedDispatch) {
+        if (entry.settling || !tracked.has(entry.dispatchId)) return;
+        entry.settling = true;
+        clearTimeout(entry.timer);
+        const reply = await readReplyWithSettle(entry);
+        await finishDispatch(entry.dispatchId, {
+            ...(reply ? { replyBody: reply } : {}),
+            linkedSessionId: entry.sessionId,
+        });
     }
 
     async function handleDispatch(d: OrgDaemonDispatchPayload) {
@@ -219,22 +295,24 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
                 machineId: deps.machineId,
             });
 
-            const startedAt = Date.now();
-            const timer = setTimeout(() => {
-                void (async () => {
-                    const reply = await readLatestReply(sessionId!, startedAt);
-                    await finishDispatch(d.dispatchId, reply
-                        ? { replyBody: reply, linkedSessionId: sessionId! }
-                        : { error: 'Agent turn timed out waiting for reply', linkedSessionId: sessionId! });
-                })();
-            }, timeoutMs);
-            timer.unref?.();
-
-            tracked.set(d.dispatchId, { dispatchId: d.dispatchId, sessionId, startedAt, timer });
+            const now = Date.now();
+            const localId = `org-room-dispatch-${d.dispatchId}`;
+            const entry: TrackedDispatch = {
+                dispatchId: d.dispatchId,
+                sessionId,
+                localId,
+                startedAt: now,
+                lastActivityAt: now,
+                settling: false,
+                timer: setTimeout(() => {}, 0),
+            };
+            clearTimeout(entry.timer);
+            tracked.set(d.dispatchId, entry);
+            armWatchdog(entry);
 
             const prompt = formatOrgRoomDispatchPrompt(d);
             await sendPrompt(sessionId, prompt, {
-                localId: `org-room-dispatch-${d.dispatchId}`,
+                localId,
                 permissionMode,
             });
         } catch (error) {
@@ -269,21 +347,28 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         }
     }
 
+    function onTurnEvent(sessionId: string, event: 'turn_started' | 'turn_ended'): void {
+        const matching = [...tracked.values()].filter(t => t.sessionId === sessionId);
+        if (matching.length === 0) return;
+        for (const entry of matching) {
+            entry.lastActivityAt = Date.now();
+            if (event === 'turn_started') {
+                if (!entry.settling) armWatchdog(entry);
+            } else if (event === 'turn_ended') {
+                void settleAndComplete(entry);
+            }
+        }
+    }
+
     function report(sessionId: string, event: 'idle' | 'blocked' | 'exited'): void {
         const matching = [...tracked.values()].filter(t => t.sessionId === sessionId);
         if (matching.length === 0) return;
         for (const entry of matching) {
             if (event === 'idle') {
-                void (async () => {
-                    const reply = await readLatestReply(entry.sessionId, entry.startedAt);
-                    await finishDispatch(entry.dispatchId, {
-                        ...(reply ? { replyBody: reply } : {}),
-                        linkedSessionId: entry.sessionId,
-                    });
-                })();
+                void settleAndComplete(entry);
             } else if (event === 'exited') {
                 void (async () => {
-                    const reply = await readLatestReply(entry.sessionId, entry.startedAt);
+                    const reply = await readLatestReply(entry.sessionId, entry.startedAt, entry.localId);
                     await finishDispatch(entry.dispatchId, reply
                         ? { replyBody: reply, linkedSessionId: entry.sessionId }
                         : { error: 'Agent session exited before replying', linkedSessionId: entry.sessionId });
@@ -300,6 +385,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         wake: () => { void tick(); },
         tick,
         report,
+        onTurnEvent,
         hasSession: (id: string) => [...tracked.values()].some(t => t.sessionId === id),
         get busy() { return running || tracked.size > 0; },
         stop: () => {

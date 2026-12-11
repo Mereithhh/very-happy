@@ -3802,6 +3802,14 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec11e: {
+                title: 'Feishu-grade Org IM: read receipts, in-room search, image paste, sidebar sessions, and @bot timeout fix',
+                summary: 'Fixes false @agent turn timeouts on long-running sessions (CLI v0.2.254), keeps your live Session List visible directly below rooms in Organization workspace, and brings Feishu-grade read receipts, message search, pin/mute, dual-pane room creation, and clipboard image paste with lightbox.',
+                botTimeout: 'Fixed @agent room dispatches falsely timing out while the session is still running: wired daemon turn_started/turn_ended heartbeats into the org-room worker, fixed latest-message fetching after 20+ messages (before_seq), and added a live elapsed clock on active dispatches.',
+                sidebarSessions: 'Kept the full live Session List visible directly below Org Rooms in the left sidebar (with a compact Org Space strip and quick + new chat button) so you can jump between rooms and sessions without switching workspaces.',
+                feishuIm: 'Added Feishu-style read receipts (All read / N/M read + clickable read/unread member popover), in-room message search drawer with sender filters and jump-to-message flash, plus per-room Pin and Mute toggles.',
+                createAndImages: 'Upgraded Create Room to a Feishu dual-pane modal with smart auto-naming from picked members, showed "In room" badges for existing participants in Batch Invite, and added clipboard screenshot paste & image upload with click-to-zoom Lightbox.',
+            },
             dec11d: {
                 title: 'Feishu-style Org Rooms: full-bleed chat, batch invite, @teammates, and emoji reactions',
                 summary: 'Organization rooms drop the stacked outer org header for a full-height IM layout with dual-pane batch invites, grouped @Agent/@teammate/@all autocomplete, emoji picker & quick reactions, message recall, and a right-side room info drawer.',

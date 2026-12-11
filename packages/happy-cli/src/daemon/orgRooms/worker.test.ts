@@ -143,4 +143,52 @@ describe('B-1034 daemon orgRooms worker', () => {
         expect(sendPrompt).toHaveBeenCalledWith('sess-warm', expect.any(String), expect.any(Object));
         worker.stop();
     });
+
+    it('B-1038: resets watchdog on turn_started heartbeats and settles reply on turn_ended', async () => {
+        const calls: Array<{ url: string; body?: any }> = [];
+        const fakeHttp: any = {
+            get: vi.fn(async () => ({ data: { dispatches: [sampleDispatch()] } })),
+            post: vi.fn(async (url: string, body?: any) => {
+                calls.push({ url, body });
+                return { data: { ok: true } };
+            }),
+        };
+        let replyReady = false;
+        const readLatestReply = vi.fn(async () => (replyReady ? 'llmhub is healthy.' : null));
+
+        const worker = createOrgRoomWorker({
+            machineId: 'm-1',
+            token: 'tok',
+            spawn: vi.fn(async () => ({ type: 'success' as const, sessionId: 'sess-hb' })),
+            live: () => true,
+            log: () => {},
+            pollMs: 60_000,
+            dispatchTimeoutMs: 60,
+            hardTimeoutMs: 5_000,
+            settleDelaysMs: [0, 15],
+            http: fakeHttp,
+            sendPrompt: vi.fn(async () => {}),
+            readLatestReply,
+        });
+
+        await new Promise((r) => setTimeout(r, 25));
+        // Heartbeats keep the dispatch alive past the idle timeout without false timeout error
+        worker.onTurnEvent('sess-hb', 'turn_started');
+        await new Promise((r) => setTimeout(r, 45));
+        worker.onTurnEvent('sess-hb', 'turn_started');
+        await new Promise((r) => setTimeout(r, 45));
+        expect(calls.some((c) => c.url.endsWith('/complete'))).toBe(false);
+
+        // Turn finishes; reply flushes on second settle attempt
+        worker.onTurnEvent('sess-hb', 'turn_ended');
+        setTimeout(() => { replyReady = true; }, 8);
+        await new Promise((r) => setTimeout(r, 50));
+
+        const completeCall = calls.find((c) => c.url === '/v1/orgs/dispatches/disp-1/complete');
+        expect(completeCall).toEqual({
+            url: '/v1/orgs/dispatches/disp-1/complete',
+            body: { replyBody: 'llmhub is healthy.', linkedSessionId: 'sess-hb' },
+        });
+        worker.stop();
+    });
 });

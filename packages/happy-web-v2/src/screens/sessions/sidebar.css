@@ -1311,3 +1311,105 @@
   flex: none;
   margin-left: auto;
 }
+.sb-org-room-row.is-pinned {
+  background: var(--fill-soft);
+}
+.sb-org-room-row.is-pinned.is-current {
+  background: var(--fill-selected);
+}
+.sb-org-room-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.sb-org-room-pin-icon {
+  color: var(--accent-2);
+  flex: none;
+}
+.sb-org-room-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.sb-org-room-mute-icon {
+  color: var(--text-faint);
+  flex: none;
+}
+.sb-org-quiet-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  flex: none;
+  margin-left: auto;
+}
+.sb-org-space-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.sb-org-space-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-1);
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  min-width: 0;
+  white-space: nowrap;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sb-org-space-pill:hover {
+    background: var(--fill-hover);
+    color: var(--text);
+  }
+}
+.sb-org-space-pill.is-current {
+  background: var(--fill-selected);
+  border-color: var(--line-2);
+  color: var(--text);
+  font-weight: 600;
+}
+.sb-org-pill-count {
+  font-size: 10px;
+  color: var(--text-faint);
+}
+.sb-org-sessions-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 10px 2px;
+  padding: 8px 4px 2px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-faint);
+  letter-spacing: 0.02em;
+}
+.sb-org-sessions-add {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sb-org-sessions-add:hover {
+    background: var(--fill-hover);
+    color: var(--text);
+  }
+}

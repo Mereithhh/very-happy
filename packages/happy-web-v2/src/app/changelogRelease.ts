@@ -158,6 +158,20 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-11-org-im-feishu',
+    date: '2026-12-11',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.254',
+    titleKey: 'changelog.releases.dec11e.title',
+    summaryKey: 'changelog.releases.dec11e.summary',
+    itemKeys: [
+      'changelog.releases.dec11e.botTimeout',
+      'changelog.releases.dec11e.sidebarSessions',
+      'changelog.releases.dec11e.feishuIm',
+      'changelog.releases.dec11e.createAndImages',
+    ],
+  },
+  {
     id: '2026-12-11-org-room-im',
     date: '2026-12-11',
     buildVersion: __APP_VERSION__,
