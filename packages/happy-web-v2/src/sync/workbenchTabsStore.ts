@@ -29,6 +29,7 @@ export type RoomDispatchLiveState = 'idle' | 'working' | 'awaiting_input' | 'fai
 
 const STORAGE_KEY = 'vh.workbench.tabs.v1';
 const MAX_UNPINNED_TABS = 12;
+const MAX_CLOSED_HISTORY = 15;
 
 export function parseTrackableRoute(pathname: string, search = ''): Omit<WorkbenchTab, 'lastActiveAt'> | null {
     const cleanPath = pathname.replace(/\/+$/, '') || '/';
@@ -157,14 +158,17 @@ function enforceCap(tabs: WorkbenchTab[], keepId: string): WorkbenchTab[] {
 
 interface WorkbenchTabsState {
     tabs: WorkbenchTab[];
+    closedTabs: WorkbenchTab[];
     activeTabId: string | null;
     splitPeek: SplitPeekTarget | null;
     roomLiveState: Record<string, RoomDispatchLiveState>;
     touchRoute: (pathname: string, search?: string, titleOverride?: string) => WorkbenchTab | null;
     openTab: (tab: Omit<WorkbenchTab, 'lastActiveAt'>) => void;
     closeTab: (id: string) => WorkbenchTab | null;
+    reopenClosedTab: () => WorkbenchTab | null;
     closeOtherTabs: (id: string) => void;
     closeTabsToRight: (id: string) => void;
+    closeAllUnpinned: () => WorkbenchTab | null;
     togglePinTab: (id: string) => void;
     updateTabTitle: (id: string, title: string) => void;
     openSplitPeek: (target: SplitPeekTarget) => void;
@@ -174,6 +178,7 @@ interface WorkbenchTabsState {
 
 export const useWorkbenchTabsStore = create<WorkbenchTabsState>((set, get) => ({
     tabs: loadInitialTabs(),
+    closedTabs: [],
     activeTabId: null,
     splitPeek: null,
     roomLiveState: {},
@@ -229,36 +234,74 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>((set, get) => ({
         const prev = get().tabs;
         const idx = prev.findIndex((t) => t.id === id);
         if (idx < 0) return null;
+        const closed = prev[idx]!;
         const nextTabs = prev.filter((t) => t.id !== id);
         const wasActive = get().activeTabId === id;
         const fallback = wasActive ? (nextTabs[idx] ?? nextTabs[idx - 1] ?? null) : null;
+        const nextClosed = [closed, ...get().closedTabs.filter((t) => t.id !== closed.id)].slice(0, MAX_CLOSED_HISTORY);
         persistTabs(nextTabs);
         set({
             tabs: nextTabs,
+            closedTabs: nextClosed,
             ...(wasActive ? { activeTabId: fallback?.id ?? null } : {}),
         });
         return fallback;
     },
 
+    reopenClosedTab: () => {
+        const [latest, ...rest] = get().closedTabs;
+        if (!latest) return null;
+        const now = Date.now();
+        const restored: WorkbenchTab = { ...latest, lastActiveAt: now };
+        const prev = get().tabs.filter((t) => t.id !== restored.id);
+        const nextTabs = enforceCap([...prev, restored], restored.id);
+        persistTabs(nextTabs);
+        set({ tabs: nextTabs, closedTabs: rest, activeTabId: restored.id });
+        return restored;
+    },
+
     closeOtherTabs: (id) => {
         const prev = get().tabs;
+        const removed = prev.filter((t) => t.id !== id && !t.pinned);
         const nextTabs = prev.filter((t) => t.id === id || t.pinned);
+        const nextClosed = [...removed.reverse(), ...get().closedTabs.filter((c) => !removed.some((r) => r.id === c.id))].slice(0, MAX_CLOSED_HISTORY);
         persistTabs(nextTabs);
-        set({ tabs: nextTabs });
+        set({ tabs: nextTabs, closedTabs: nextClosed });
     },
 
     closeTabsToRight: (id) => {
         const prev = get().tabs;
         const idx = prev.findIndex((t) => t.id === id);
         if (idx < 0) return;
+        const removed = prev.filter((t, i) => i > idx && !t.pinned);
         const nextTabs = prev.filter((t, i) => i <= idx || t.pinned);
+        const nextClosed = [...removed.reverse(), ...get().closedTabs.filter((c) => !removed.some((r) => r.id === c.id))].slice(0, MAX_CLOSED_HISTORY);
         const curActive = get().activeTabId;
         const stillHasActive = curActive ? nextTabs.some((t) => t.id === curActive) : false;
         persistTabs(nextTabs);
         set({
             tabs: nextTabs,
+            closedTabs: nextClosed,
             ...(!stillHasActive ? { activeTabId: id } : {}),
         });
+    },
+
+    closeAllUnpinned: () => {
+        const prev = get().tabs;
+        const removed = prev.filter((t) => !t.pinned);
+        if (removed.length === 0) return get().tabs[0] ?? null;
+        const nextTabs = prev.filter((t) => t.pinned);
+        const nextClosed = [...removed.reverse(), ...get().closedTabs.filter((c) => !removed.some((r) => r.id === c.id))].slice(0, MAX_CLOSED_HISTORY);
+        const curActive = get().activeTabId;
+        const stillHasActive = curActive ? nextTabs.some((t) => t.id === curActive) : false;
+        const fallback = stillHasActive ? (nextTabs.find((t) => t.id === curActive) ?? null) : (nextTabs[nextTabs.length - 1] ?? null);
+        persistTabs(nextTabs);
+        set({
+            tabs: nextTabs,
+            closedTabs: nextClosed,
+            ...(!stillHasActive ? { activeTabId: fallback?.id ?? null } : {}),
+        });
+        return fallback;
     },
 
     togglePinTab: (id) => {

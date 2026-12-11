@@ -64,6 +64,7 @@ interface WorkspaceState {
     teamsByOrgId: Record<string, OrgTeamSummaryView[]>;
     sharedSessionsByOrgId: Record<string, OrgSessionShareView[]>;
     pendingAttentionByOrgId: Record<string, number>;
+    projectCountByOrgId: Record<string, number>;
     freezeByOrgId: Record<string, boolean>;
     loadingOrgId: string | null;
 
@@ -94,6 +95,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     teamsByOrgId: {},
     sharedSessionsByOrgId: {},
     pendingAttentionByOrgId: {},
+    projectCountByOrgId: {},
     freezeByOrgId: {},
     loadingOrgId: null,
 
@@ -147,22 +149,25 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     loadOrgSidebar: async (orgId: string) => {
         set({ loadingOrgId: orgId });
         try {
-            const [rRes, aRes, sRes, tRes, hRes, secRes] = await Promise.all([
+            const [rRes, aRes, sRes, tRes, hRes, iRes, pRes, secRes] = await Promise.all([
                 apiOrgs.listRooms(orgId),
                 apiOrgs.listAgents(orgId),
                 apiOrgs.listSharedSessions(orgId).catch(() => ({ shares: [] as OrgSessionShareView[] })),
                 apiOrgs.listTeams(orgId).catch(() => ({ teams: [] as OrgTeamSummaryView[] })),
                 apiOrgs.listHandoffs(orgId, { status: 'pending_approval' }).catch(() => ({ handoffs: [] })),
+                apiOrgs.listTeamIssues(orgId, { attentionOnly: true }).catch(() => ({ issues: [] })),
+                apiOrgs.listOrgProjectsDetailed(orgId).catch(() => ({ projects: [] })),
                 apiOrgs.getSecuritySettings(orgId).catch(() => null),
             ]);
             const pendingAgents = aRes.agents.filter((a) => a.approvalStatus === 'pending').length;
-            const pendingCount = (hRes.handoffs?.length ?? 0) + pendingAgents;
+            const pendingCount = (hRes.handoffs?.length ?? 0) + (iRes.issues?.length ?? 0) + pendingAgents;
             set((s) => ({
                 roomsByOrgId: { ...s.roomsByOrgId, [orgId]: rRes.rooms },
                 agentsByOrgId: { ...s.agentsByOrgId, [orgId]: aRes.agents },
                 teamsByOrgId: { ...s.teamsByOrgId, [orgId]: tRes.teams },
                 sharedSessionsByOrgId: { ...s.sharedSessionsByOrgId, [orgId]: sRes.shares },
                 pendingAttentionByOrgId: { ...s.pendingAttentionByOrgId, [orgId]: pendingCount },
+                projectCountByOrgId: { ...s.projectCountByOrgId, [orgId]: pRes.projects?.length ?? 0 },
                 freezeByOrgId: secRes
                     ? { ...s.freezeByOrgId, [orgId]: Boolean(secRes.security.freezeExternalHandoffs) }
                     : s.freezeByOrgId,

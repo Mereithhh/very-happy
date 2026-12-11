@@ -271,6 +271,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
   const wsAgentsByOrgId = useWorkspaceStore((s) => s.agentsByOrgId);
   const wsSharedSessionsByOrgId = useWorkspaceStore((s) => s.sharedSessionsByOrgId);
   const wsPendingAttentionByOrgId = useWorkspaceStore((s) => s.pendingAttentionByOrgId);
+  const wsProjectCountByOrgId = useWorkspaceStore((s) => s.projectCountByOrgId);
   const wsFreezeByOrgId = useWorkspaceStore((s) => s.freezeByOrgId);
   const wsLoadingOrgId = useWorkspaceStore((s) => s.loadingOrgId);
   // B-1040: Clean space separation — Organization Space never dumps Personal sessions into the Org sidebar;
@@ -305,6 +306,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
   const activeOrgAgents = activeOrg ? (wsAgentsByOrgId[activeOrg.id] ?? []) : [];
   const activeOrgSharedSessions = activeOrg ? (wsSharedSessionsByOrgId[activeOrg.id] ?? []) : [];
   const activeOrgAttention = activeOrg ? (wsPendingAttentionByOrgId[activeOrg.id] ?? 0) : 0;
+  const activeOrgProjectCount = activeOrg ? (wsProjectCountByOrgId[activeOrg.id] ?? 0) : 0;
   const activeOrgFrozen = activeOrg ? Boolean(wsFreezeByOrgId[activeOrg.id]) : false;
   const currentSessionId = /^\/session\/([^/]+)/.exec(location.pathname)?.[1];
   const currentTeamId = currentSessionId ? teamSessionMembership(teams).get(decodeURIComponent(currentSessionId))?.team.id : undefined;
@@ -1700,6 +1702,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
           agents={activeOrgAgents}
           sharedSessions={activeOrgSharedSessions}
           pendingAttentionCount={activeOrgAttention}
+          projectCount={activeOrgProjectCount}
           frozen={activeOrgFrozen}
           loading={wsLoadingOrgId === activeOrg.id}
           pathname={location.pathname}

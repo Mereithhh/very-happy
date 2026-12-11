@@ -11,6 +11,7 @@ interface RoomInfoDrawerProps {
     isAdmin: boolean;
     onClose: () => void;
     onOpenBatchInvite: () => void;
+    onOpenSearch?: () => void;
     onCopyJoinLink: () => void;
     onUpdateRoom: (input: { name?: string; description?: string | null }) => Promise<void>;
     onMentionParticipant: (p: OrgRoomParticipantView) => void;
@@ -38,6 +39,7 @@ export function RoomInfoDrawer({
     isAdmin,
     onClose,
     onOpenBatchInvite,
+    onOpenSearch,
     onCopyJoinLink,
     onUpdateRoom,
     onMentionParticipant,
@@ -154,6 +156,11 @@ export function RoomInfoDrawer({
                                 <Button size="sm" variant="secondary" data-drawer-batch-invite onClick={onOpenBatchInvite}>
                                     <UserPlus size={13} /> {zh ? '批量拉人' : 'Add members'}
                                 </Button>
+                                {onOpenSearch && (
+                                    <Button size="sm" variant="ghost" data-drawer-open-search onClick={onOpenSearch}>
+                                        <Search size={13} /> {zh ? '搜索消息' : 'Search'}
+                                    </Button>
+                                )}
                                 <Button size="sm" variant="ghost" onClick={onCopyJoinLink}>
                                     <Copy size={13} /> {zh ? '邀请链接' : 'Invite link'}
                                 </Button>

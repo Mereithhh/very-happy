@@ -55,11 +55,16 @@ import {
   closeViewAction,
   closeViewTarget,
   closeViewTargetKey,
+  matchArchiveSessionChord,
   matchCloseViewChord,
+  matchReopenTabChord,
   pickRefocusTarget,
   shouldWarnOnUnload,
   type CloseViewTarget,
 } from '@/app/closeGuard';
+import { DESKTOP_SHELL_MQ } from '@/app/useMediaQuery';
+import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
+import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { isProgrammaticReloadPending } from '@/app/programmaticReload';
 import {
   archiveSessionNow,
@@ -202,9 +207,59 @@ export function useCloseViewShortcuts(): void {
     if (targetRef.current.key !== currentKey) targetRef.current = { key: currentKey, changedAt: Date.now(), held: false };
   }, [currentKey]);
   useEffect(() => {
+    const syncWorkspaceForTab = (tab: { orgSlug?: string; workspaceScope?: 'personal' | 'org' } | null) => {
+      if (!tab) return;
+      const ws = useWorkspaceStore.getState();
+      if (tab.orgSlug) ws.selectOrg(tab.orgSlug);
+      else if (tab.workspaceScope !== 'org') ws.selectPersonal();
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (isImeGuardedEvent(e)) return;
-      if (!matchCloseViewChord(e)) return;
+
+      // B-1043: ⌘⇧T (PWA) / ⌥⇧T (normal tab) reopens the most recently closed Workbench Tab
+      if (matchReopenTabChord(e)) {
+        const desktop = typeof window !== 'undefined' && window.matchMedia?.(DESKTOP_SHELL_MQ).matches;
+        if (desktop) {
+          const restored = useWorkbenchTabsStore.getState().reopenClosedTab();
+          if (restored) {
+            e.preventDefault();
+            e.stopPropagation();
+            syncWorkspaceForTab(restored);
+            navigate(restored.path);
+          }
+          return;
+        }
+      }
+
+      // B-1043: ⌘W (PWA) / ⌥W (normal tab) closes the current Desktop Workbench Tab by default
+      // (non-destructive, matching Chrome/VS Code expectations). Explicit ⌘⇧W / ⌥⇧W archives the session / kills terminal.
+      const isCloseChord = matchCloseViewChord(e);
+      const isExplicitArchiveChord = !isCloseChord && matchArchiveSessionChord(e);
+      if (!isCloseChord && !isExplicitArchiveChord) return;
+
+      if (isCloseChord) {
+        const desktop = typeof window !== 'undefined' && window.matchMedia?.(DESKTOP_SHELL_MQ).matches;
+        if (desktop) {
+          const tabState = useWorkbenchTabsStore.getState();
+          const activeTab = tabState.activeTabId
+            ? tabState.tabs.find((tb) => tb.id === tabState.activeTabId) ?? null
+            : null;
+          if (activeTab) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (activeTab.pinned) {
+              const zh = (document.documentElement.lang || '').toLowerCase().startsWith('zh');
+              toast.show(zh ? '该标签已固定，右键取消固定后再关闭' : 'Tab is pinned — unpin to close', 'info');
+              return;
+            }
+            const fallback = tabState.closeTab(activeTab.id);
+            syncWorkspaceForTab(fallback);
+            navigate(fallback ? fallback.path : '/');
+            return;
+          }
+        }
+      }
+
       const target = closeViewTarget(window.location.pathname, window.location.search);
       const key = closeViewTargetKey(target);
       const now = Date.now();

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
     Building2,
@@ -8,16 +8,18 @@ import {
     Hash,
     LayoutGrid,
     MessageSquare,
+    MoreHorizontal,
     Pin,
     PinOff,
+    RotateCcw,
     TerminalSquare,
     X,
 } from 'lucide-react';
-import { ActionContextMenu, type MenuItemDef } from '@/ui/Menu';
+import { ActionContextMenu, ActionDropdownMenu, type MenuItemDef } from '@/ui/Menu';
 import { ProviderLogo } from '@/ui/ProviderLogo';
 import { toast } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
-import { useSessions } from '@/sync/storage';
+import { storage } from '@/sync/storage';
 import type { Session } from '@/sync/storageTypes';
 import { useTerminalSessions } from '@/sync/terminalSessions';
 import { useProjects } from '@/sync/projects';
@@ -61,18 +63,22 @@ export function WorkbenchTabBar() {
     const navigate = useNavigate();
 
     const tabs = useWorkbenchTabsStore((s) => s.tabs);
+    const closedTabs = useWorkbenchTabsStore((s) => s.closedTabs);
     const activeTabId = useWorkbenchTabsStore((s) => s.activeTabId);
     const splitPeek = useWorkbenchTabsStore((s) => s.splitPeek);
     const roomLiveState = useWorkbenchTabsStore((s) => s.roomLiveState);
     const touchRoute = useWorkbenchTabsStore((s) => s.touchRoute);
     const closeTab = useWorkbenchTabsStore((s) => s.closeTab);
+    const reopenClosedTab = useWorkbenchTabsStore((s) => s.reopenClosedTab);
     const closeOtherTabs = useWorkbenchTabsStore((s) => s.closeOtherTabs);
     const closeTabsToRight = useWorkbenchTabsStore((s) => s.closeTabsToRight);
+    const closeAllUnpinned = useWorkbenchTabsStore((s) => s.closeAllUnpinned);
     const togglePinTab = useWorkbenchTabsStore((s) => s.togglePinTab);
     const openSplitPeek = useWorkbenchTabsStore((s) => s.openSplitPeek);
     const closeSplitPeek = useWorkbenchTabsStore((s) => s.closeSplitPeek);
 
-    const sessions = useSessions();
+    // O(1) Record lookup instead of rebuilding a Map from useSessions() on every list update
+    const sessionsById = storage((s) => s.sessions);
     const terminals = useTerminalSessions((s) => s.terminals);
     const projects = useProjects().projects;
     const orgs = useWorkspaceStore((s) => s.orgs);
@@ -81,15 +87,33 @@ export function WorkbenchTabBar() {
     const selectOrg = useWorkspaceStore((s) => s.selectOrg);
     const selectPersonal = useWorkspaceStore((s) => s.selectPersonal);
 
-    const sessionMap = useMemo(() => {
-        const m = new Map<string, Session>();
-        for (const item of sessions ?? []) {
-            if (typeof item === 'object' && item !== null && 'id' in item) {
-                m.set(item.id, item as Session);
-            }
-        }
-        return m;
-    }, [sessions]);
+    const scrollRef = useRef<HTMLDivElement | null>(null);
+    const [overflowState, setOverflowState] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
+
+    const updateOverflow = useCallback(() => {
+        const el = scrollRef.current;
+        if (!el) return;
+        const left = el.scrollLeft > 4;
+        const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+        setOverflowState((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+    }, []);
+
+    useEffect(() => {
+        updateOverflow();
+        const el = scrollRef.current;
+        if (!el || typeof ResizeObserver === 'undefined') return;
+        const ro = new ResizeObserver(updateOverflow);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, [tabs.length, updateOverflow]);
+
+    // Keep the active tab scrolled cleanly into view when switching via sidebar or shortcuts
+    useEffect(() => {
+        if (!activeTabId || !scrollRef.current) return;
+        const activeEl = scrollRef.current.querySelector<HTMLElement>(`[data-workbench-tab="${CSS.escape(activeTabId)}"]`);
+        activeEl?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+        updateOverflow();
+    }, [activeTabId, updateOverflow]);
 
     const roomMap = useMemo(() => {
         const m = new Map<string, { name: string; unread: number; mention: boolean }>();
@@ -151,6 +175,12 @@ export function WorkbenchTabBar() {
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [navigate]);
 
+    const hasMixedSpaces = useMemo(() => {
+        const hasOrg = tabs.some((t) => Boolean(t.orgSlug) || t.workspaceScope === 'org');
+        const hasPersonal = tabs.some((t) => !t.orgSlug && t.workspaceScope !== 'org');
+        return hasOrg && hasPersonal;
+    }, [tabs]);
+
     if (tabs.length === 0 && !splitPeek) return null;
 
     const resolveTitle = (tab: WorkbenchTab): string => {
@@ -158,7 +188,7 @@ export function WorkbenchTabBar() {
             return roomMap.get(tab.roomId)?.name || tab.title;
         }
         if (tab.kind === 'session' && tab.sessionId) {
-            const s = sessionMap.get(tab.sessionId);
+            const s = sessionsById[tab.sessionId];
             return s ? getSessionName(s) : tab.title;
         }
         if (tab.kind === 'terminal' && tab.terminalId) {
@@ -174,19 +204,21 @@ export function WorkbenchTabBar() {
             }
             const subLabels: Record<string, string> = zh
                 ? {
-                    handoffs: '待处理',
+                    todos: '组织待办',
+                    handoffs: '组织待办',
                     teams: '团队',
                     people: '成员与 Bot',
-                    shared: '项目与共享',
+                    shared: '组织项目',
                     context: '组织上下文',
                     security: '安全与熔断',
                     rooms: '协作群',
                 }
                 : {
-                    handoffs: 'Inbox',
+                    todos: 'Org Todos',
+                    handoffs: 'Org Todos',
                     teams: 'Teams',
                     people: 'People & Bots',
-                    shared: 'Projects',
+                    shared: 'Org Projects',
                     context: 'Context',
                     security: 'Security',
                     rooms: 'Rooms',
@@ -202,7 +234,7 @@ export function WorkbenchTabBar() {
 
     const resolveSignal = (tab: WorkbenchTab): { kind: 'working' | 'needs_you' | 'failed' | 'unread' | null; count?: number } => {
         if (tab.kind === 'session' && tab.sessionId) {
-            const s = sessionMap.get(tab.sessionId);
+            const s = sessionsById[tab.sessionId];
             if (!s) return { kind: null };
             const pendingReqs = s.agentState?.requests ? Object.keys(s.agentState.requests).length : 0;
             if (s.active && pendingReqs > 0) return { kind: 'needs_you' };
@@ -238,14 +270,49 @@ export function WorkbenchTabBar() {
         }
     };
 
+    const barMenuItems: MenuItemDef[] = [
+        ...(closedTabs.length > 0 ? [{
+            key: 'reopen-closed',
+            label: zh ? '恢复刚关闭的标签页 (⌥⇧T)' : 'Reopen closed tab (⌥⇧T)',
+            icon: RotateCcw,
+            onSelect: () => {
+                const restored = reopenClosedTab();
+                if (restored) handleSelectTab(restored);
+            },
+        }] : []),
+        ...(activeTabId && tabs.some((t) => t.id !== activeTabId && !t.pinned) ? [{
+            key: 'close-others-bar',
+            label: zh ? '关闭其他未固定标签' : 'Close other unpinned tabs',
+            icon: X,
+            separatorBefore: closedTabs.length > 0,
+            onSelect: () => closeOtherTabs(activeTabId),
+        }] : []),
+        ...(tabs.some((t) => !t.pinned) ? [{
+            key: 'close-all-unpinned',
+            label: zh ? '关闭全部未固定标签' : 'Close all unpinned tabs',
+            icon: X,
+            onSelect: () => {
+                const fallback = closeAllUnpinned();
+                if (fallback) handleSelectTab(fallback);
+                else navigate('/');
+            },
+        }] : []),
+    ];
+
     return (
-        <div className="wb-tabbar" role="tablist" aria-label={zh ? '工作区标签页' : 'Workbench tabs'} data-workbench-tabbar>
-            <div className="wb-tabbar-scroll">
+        <div
+            className={`wb-tabbar${overflowState.left ? ' has-overflow-left' : ''}${overflowState.right ? ' has-overflow-right' : ''}`}
+            role="tablist"
+            aria-label={zh ? '工作区标签页' : 'Workbench tabs'}
+            data-workbench-tabbar
+        >
+            <div className="wb-tabbar-scroll" ref={scrollRef} onScroll={updateOverflow}>
                 {tabs.map((tab, index) => {
                     const isActive = tab.id === activeTabId;
                     const title = resolveTitle(tab);
                     const sig = resolveSignal(tab);
-                    const tabSession = tab.sessionId ? sessionMap.get(tab.sessionId) : undefined;
+                    const tabSession = tab.sessionId ? sessionsById[tab.sessionId] : undefined;
+                    const tabOrgName = tab.orgSlug ? orgBySlug.get(tab.orgSlug) : undefined;
                     const hasRightTabs = tabs.slice(index + 1).some((t) => !t.pinned);
                     const hasOtherTabs = tabs.some((t) => t.id !== tab.id && !t.pinned);
                     const menuItems: MenuItemDef[] = [
@@ -306,7 +373,7 @@ export function WorkbenchTabBar() {
                                 tabIndex={0}
                                 className={`wb-tab${isActive ? ' is-active' : ''}${tab.pinned ? ' is-pinned' : ''}`}
                                 data-workbench-tab={tab.id}
-                                title={`${title}${index < 9 ? ` (⌥${index + 1})` : ''} · ${zh ? '右键更多操作 / 双击固定 / 中键关闭' : 'Right-click for menu / Double-click to pin / Middle-click to close'}`}
+                                title={`${tabOrgName ? `[${tabOrgName}] ` : ''}${title}${index < 9 ? ` (⌥${index + 1})` : ''} · ${zh ? '⌘W/⌥W 关闭 · 右键更多 / 双击固定 / 中键关闭' : '⌘W/⌥W close · Right-click menu / Double-click pin / Middle-click close'}`}
                                 onClick={() => handleSelectTab(tab)}
                                 onDoubleClick={() => togglePinTab(tab.id)}
                                 onAuxClick={(e) => {
@@ -320,6 +387,9 @@ export function WorkbenchTabBar() {
                                 }}
                             >
                                 {tab.pinned && <Pin size={10} className="wb-tab-pin" aria-hidden />}
+                                {hasMixedSpaces && tabOrgName && (
+                                    <span className="wb-tab-org-mark" title={tabOrgName}>{tabOrgName.slice(0, 1).toUpperCase()}</span>
+                                )}
                                 <span className="wb-tab-icon">{tabIcon(tab, tabSession)}</span>
                                 <span className="wb-tab-title">{title}</span>
                                 {sig.kind === 'working' && (
@@ -349,6 +419,19 @@ export function WorkbenchTabBar() {
                     );
                 })}
             </div>
+            {barMenuItems.length > 0 && (
+                <ActionDropdownMenu items={barMenuItems} align="end" sheetTitle={zh ? '标签页操作' : 'Tab actions'}>
+                    <button
+                        type="button"
+                        className="wb-tabbar-more"
+                        data-wb-tabbar-more
+                        aria-label={zh ? '更多标签页操作' : 'More tab actions'}
+                        title={zh ? '更多标签页操作' : 'More tab actions'}
+                    >
+                        <MoreHorizontal size={14} />
+                    </button>
+                </ActionDropdownMenu>
+            )}
             {splitPeek && (
                 <button
                     type="button"

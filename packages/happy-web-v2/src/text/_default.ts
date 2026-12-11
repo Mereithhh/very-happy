@@ -3802,6 +3802,13 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec12bux: {
+                title: 'Org Todos Action Center, Full-Screen Org Context, First-Class Org Projects & Cmd+W Tab Closing',
+                summary: 'Added a unified Organization Todos page closing the loop across Bot handoffs, Issue claims/reviews, and Bot approvals; promoted Org Projects to top-level navigation and inside Teams; expanded Org Context into a full-screen editor; switched Cmd+W / Opt+W to close Workbench Tabs with Cmd+Shift+T / Opt+Shift+T reopen; and aligned iPad/mobile layouts.',
+                orgTodosAndProjects: 'Unified Org Todos & prominent Org Projects: review pending Bot handoffs, Issue claim proposals, awaiting-input/in-review Issues, and Bot approvals in one Action Center, and jump straight into Org Projects from the top of the Org sidebar or inside any Team.',
+                fullScreenContext: 'Full-screen Organization Context editor: the document tree and Markdown editor now stretch across the full viewport width and height for comfortable editing.',
+                tabShortcutsAndCrossDevice: 'Smarter Workbench Tabs & cross-device polish: Cmd+W (PWA) / Opt+W (browser) now closes the active unpinned tab instead of archiving the session (moved to Cmd+Shift+W), Cmd+Shift+T / Opt+Shift+T reopens closed tabs, TabBar uses O(1) session lookup with scroll fade & active auto-scroll, and iPad/mobile breakpoints, segmented pills, and 390px room headers are aligned.',
+            },
             dec12polish: {
                 title: 'Refined Workbench Chrome, Authentic Provider Logos & End-to-End Team UX on Desktop & Mobile',
                 summary: 'Eliminated stark Tab Bar and sidebar divider seams, replaced provider marks with authentic official monochrome/brand SVGs, streamlined the desktop Organization sidebar and real-time handoff notifications, and introduced a native Mobile 4-Tab Organization shell.',

@@ -4,13 +4,13 @@ import {
     BellOff,
     BookOpen,
     Bot,
+    CheckSquare,
     ChevronDown,
     ChevronRight,
     Copy,
     ExternalLink,
     FolderKanban,
     Hash,
-    Inbox,
     Lock,
     Pin,
     PinOff,
@@ -40,6 +40,7 @@ interface OrgSidebarBodyProps {
     agents?: readonly OrgAgentView[];
     sharedSessions?: readonly OrgSessionShareView[];
     pendingAttentionCount?: number;
+    projectCount?: number;
     frozen?: boolean;
     loading: boolean;
     pathname: string;
@@ -85,6 +86,7 @@ export function OrgSidebarBody({
     agents = [],
     sharedSessions = [],
     pendingAttentionCount = 0,
+    projectCount = 0,
     frozen = false,
     loading,
     pathname,
@@ -275,7 +277,7 @@ export function OrgSidebarBody({
         );
     };
 
-    const manageIsActive = pathname === base && (activeTab === 'people' || activeTab === 'shared' || activeTab === 'context' || activeTab === 'security');
+    const manageIsActive = pathname === base && (activeTab === 'people' || activeTab === 'context' || activeTab === 'security');
 
     return (
         <div className="sb-org-body" data-org-sidebar={org.slug}>
@@ -312,20 +314,31 @@ export function OrgSidebarBody({
                 </div>
             </div>
 
-            {/* Unified Inbox (Handoffs + Approvals + Reviews) */}
+            {/* Primary Org Navigation: Unified Org Todos + Org Projects (first-class, never buried!) */}
             <div className="sb-org-section">
                 <button
                     type="button"
-                    className={`sb-org-nav-row${pathname === base && activeTab === 'handoffs' ? ' is-active' : ''}`}
-                    aria-current={pathname === base && activeTab === 'handoffs' ? 'page' : undefined}
-                    data-sb-org-tab="handoffs"
-                    onClick={() => onNavigate(`${base}?tab=handoffs`)}
+                    className={`sb-org-nav-row${pathname === base && (activeTab === 'todos' || activeTab === 'handoffs') ? ' is-active' : ''}`}
+                    aria-current={pathname === base && (activeTab === 'todos' || activeTab === 'handoffs') ? 'page' : undefined}
+                    data-sb-org-tab="todos"
+                    onClick={() => onNavigate(`${base}?tab=todos`)}
                 >
-                    <Inbox size={14} aria-hidden />
-                    <span className="sb-org-nav-label">{zh ? '待处理与交接' : 'Inbox & Handoffs'}</span>
+                    <CheckSquare size={14} aria-hidden />
+                    <span className="sb-org-nav-label">{zh ? '组织待办' : 'Org Todos'}</span>
                     {pendingAttentionCount > 0 && (
                         <span className="sb-org-badge sb-org-badge--warn">{pendingAttentionCount}</span>
                     )}
+                </button>
+                <button
+                    type="button"
+                    className={`sb-org-nav-row${pathname === base && activeTab === 'shared' ? ' is-active' : ''}`}
+                    aria-current={pathname === base && activeTab === 'shared' ? 'page' : undefined}
+                    data-sb-org-tab="shared"
+                    onClick={() => onNavigate(`${base}?tab=shared`)}
+                >
+                    <FolderKanban size={14} aria-hidden />
+                    <span className="sb-org-nav-label">{zh ? '组织项目' : 'Org Projects'}</span>
+                    {projectCount > 0 && <span className="sb-org-count">{projectCount}</span>}
                 </button>
             </div>
 
@@ -483,15 +496,6 @@ export function OrgSidebarBody({
                             <Users size={14} aria-hidden />
                             <span className="sb-org-nav-label">{zh ? '成员与 Bot 策略' : 'People & Bots'}</span>
                             <span className="sb-org-count">{agents.length}</span>
-                        </button>
-                        <button
-                            type="button"
-                            className={`sb-org-nav-row${pathname === base && activeTab === 'shared' ? ' is-active' : ''}`}
-                            data-sb-org-tab="shared"
-                            onClick={() => onNavigate(`${base}?tab=shared`)}
-                        >
-                            <FolderKanban size={14} aria-hidden />
-                            <span className="sb-org-nav-label">{zh ? '组织项目与共享' : 'Projects & Shares'}</span>
                         </button>
                         <button
                             type="button"

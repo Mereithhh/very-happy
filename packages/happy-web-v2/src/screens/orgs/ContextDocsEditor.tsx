@@ -13,9 +13,10 @@ interface ContextDocsEditorProps {
     canEdit: boolean;
     heading: string;
     description: string;
+    fullScreen?: boolean;
 }
 
-export function ContextDocsEditor({ scope, scopeId, canEdit, heading, description }: ContextDocsEditorProps) {
+export function ContextDocsEditor({ scope, scopeId, canEdit, heading, description, fullScreen = false }: ContextDocsEditorProps) {
     const { lang } = useTranslation();
     const copy = orgCopy(lang);
     const [docs, setDocs] = useState<ContextDocSummaryView[]>([]);
@@ -148,8 +149,8 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
     const allSlugs = Array.from(new Set(['index', ...docs.map(d => d.slug)]));
 
     return (
-        <div className="org-card">
-            <div className="org-header">
+        <div className={fullScreen ? 'org-ctx-fullscreen' : 'org-card'} data-context-editor={fullScreen ? 'fullscreen' : 'card'}>
+            <div className={fullScreen ? 'org-ctx-fs-head' : 'org-header'}>
                 <div>
                     <div className="org-title">{heading}</div>
                     <div className="org-subtitle">{description}</div>
@@ -162,7 +163,7 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
             </div>
 
             {creating && canEdit && (
-                <div className="org-card-row">
+                <div className="org-card-row" style={fullScreen ? { margin: '0 20px' } : undefined}>
                     <div className="org-form-grid" style={{ flex: 1 }}>
                         <Input
                             placeholder={copy.ctxSlugPlaceholder}
@@ -179,8 +180,8 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
                 </div>
             )}
 
-            <div className="org-ctx-layout">
-                <div className="org-rooms-sidebar">
+            <div className={`org-ctx-layout${fullScreen ? ' org-ctx-layout--full' : ''}`}>
+                <div className="org-ctx-doc-list">
                     {allSlugs.map((slug) => {
                         const meta = docs.find(d => d.slug === slug);
                         return (
@@ -201,7 +202,7 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
                     })}
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div className="org-ctx-editor-pane">
                     {loading ? (
                         <div style={{ padding: 24, display: 'flex', justifyContent: 'center' }}><Spinner /></div>
                     ) : (
