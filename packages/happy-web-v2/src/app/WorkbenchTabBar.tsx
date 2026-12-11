@@ -77,7 +77,9 @@ export function WorkbenchTabBar() {
     const projects = useProjects().projects;
     const orgs = useWorkspaceStore((s) => s.orgs);
     const roomsByOrgId = useWorkspaceStore((s) => s.roomsByOrgId);
+    const teamsByOrgId = useWorkspaceStore((s) => s.teamsByOrgId);
     const selectOrg = useWorkspaceStore((s) => s.selectOrg);
+    const selectPersonal = useWorkspaceStore((s) => s.selectPersonal);
 
     const sessionMap = useMemo(() => {
         const m = new Map<string, Session>();
@@ -98,6 +100,14 @@ export function WorkbenchTabBar() {
         }
         return m;
     }, [roomsByOrgId]);
+
+    const teamNameMap = useMemo(() => {
+        const m = new Map<string, string>();
+        for (const list of Object.values(teamsByOrgId)) {
+            for (const tm of list) m.set(tm.id, `${tm.keyPrefix} · ${tm.name}`);
+        }
+        return m;
+    }, [teamsByOrgId]);
 
     const orgBySlug = useMemo(() => {
         const m = new Map<string, string>();
@@ -158,7 +168,31 @@ export function WorkbenchTabBar() {
             return projectMap.get(tab.projectId) || tab.title;
         }
         if (tab.kind === 'org' && tab.orgSlug) {
-            return orgBySlug.get(tab.orgSlug) || tab.title;
+            const orgName = orgBySlug.get(tab.orgSlug) || tab.title;
+            if (tab.orgTeamId && teamNameMap.has(tab.orgTeamId)) {
+                return teamNameMap.get(tab.orgTeamId)!;
+            }
+            const subLabels: Record<string, string> = zh
+                ? {
+                    handoffs: '待处理',
+                    teams: '团队',
+                    people: '成员与 Bot',
+                    shared: '项目与共享',
+                    context: '组织上下文',
+                    security: '安全与熔断',
+                    rooms: '协作群',
+                }
+                : {
+                    handoffs: 'Inbox',
+                    teams: 'Teams',
+                    people: 'People & Bots',
+                    shared: 'Projects',
+                    context: 'Context',
+                    security: 'Security',
+                    rooms: 'Rooms',
+                };
+            const suffix = tab.orgTab ? subLabels[tab.orgTab] : undefined;
+            return suffix ? `${orgName} · ${suffix}` : orgName;
         }
         if (tab.kind === 'board') {
             return zh ? '任务看板' : 'Task Board';
@@ -189,6 +223,8 @@ export function WorkbenchTabBar() {
     const handleSelectTab = (tab: WorkbenchTab) => {
         if (tab.orgSlug) {
             selectOrg(tab.orgSlug);
+        } else if (tab.workspaceScope !== 'org') {
+            selectPersonal();
         }
         navigate(tab.path);
     };

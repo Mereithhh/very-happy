@@ -24,7 +24,14 @@ import { handleClipboardPush } from '@/sync/clipboardPush';
 import { handleFilePreviewPush } from '@/sync/filePreviewPush';
 import { handleSessionStream } from '@/sync/liveStreamStore';
 import { appendLocalEntries } from '@/sync/localNotificationStore';
-import { bumpOrgUnreadTotal, dispatchOrgRoomRealtimeEvent, getActiveOrgRoomId, type OrgRoomRealtimeEvent } from './orgRoomHelpers';
+import {
+    bumpOrgUnreadTotal,
+    dispatchOrgHandoffRealtimeEvent,
+    dispatchOrgRoomRealtimeEvent,
+    getActiveOrgRoomId,
+    type OrgHandoffRealtimeEvent,
+    type OrgRoomRealtimeEvent,
+} from './orgRoomHelpers';
 import { decodeBase64, encodeBase64 } from '@/encryption/base64';
 import { storage, isSessionDeleted } from './storage';
 import { markSendConfirmed } from './sendConfirmations';
@@ -4401,6 +4408,26 @@ class Sync {
                         read: false,
                     }]);
                 }
+            }
+            return;
+        }
+        if (update && typeof update === 'object' && (update as { type?: unknown }).type === 'org-handoff-event') {
+            const evt = update as OrgHandoffRealtimeEvent;
+            dispatchOrgHandoffRealtimeEvent(evt);
+            if (evt.status === 'pending_approval') {
+                notifyUnreadMessage();
+                const orgPath = encodeURIComponent(evt.orgSlug ?? evt.orgId);
+                const handle = evt.agentHandle ? `@${evt.agentHandle}` : 'Bot';
+                const preview = (evt.intent ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+                appendLocalEntries([{
+                    id: `org-handoff-${evt.handoffId}`,
+                    key: `org-handoff:${evt.handoffId}`,
+                    kind: 'needsInput',
+                    href: `/org/${orgPath}?tab=handoffs`,
+                    title: preview ? `${handle} Handoff 审批 · ${preview}` : `${handle} 有新的跨会话交接待审批`,
+                    createdAt: typeof evt.timestamp === 'number' ? evt.timestamp : Date.now(),
+                    read: false,
+                }]);
             }
             return;
         }

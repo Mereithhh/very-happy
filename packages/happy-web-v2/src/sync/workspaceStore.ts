@@ -1,10 +1,18 @@
 import { create } from 'zustand';
-import type { OrgAgentView, OrgRoomMessageView, OrgRoomSummaryView, OrgSessionShareView, OrgSummaryView } from '@slopus/happy-wire';
+import type {
+    OrgAgentView,
+    OrgRoomMessageView,
+    OrgRoomSummaryView,
+    OrgSessionShareView,
+    OrgSummaryView,
+    OrgTeamSummaryView,
+} from '@slopus/happy-wire';
 import {
     apiOrgs,
     getActiveOrgRoomId,
     OrgApiError,
     setOrgUnreadTotal,
+    subscribeOrgHandoffEvents,
     subscribeOrgRoomEvents,
     type OrgRoomRealtimeEvent,
 } from './apiOrgs';
@@ -53,7 +61,10 @@ interface WorkspaceState {
     loaded: boolean;
     roomsByOrgId: Record<string, OrgRoomSummaryView[]>;
     agentsByOrgId: Record<string, OrgAgentView[]>;
+    teamsByOrgId: Record<string, OrgTeamSummaryView[]>;
     sharedSessionsByOrgId: Record<string, OrgSessionShareView[]>;
+    pendingAttentionByOrgId: Record<string, number>;
+    freezeByOrgId: Record<string, boolean>;
     loadingOrgId: string | null;
 
     loadOrgs: () => Promise<void>;
@@ -63,6 +74,9 @@ interface WorkspaceState {
     syncFromPath: (pathname: string) => void;
     setOrgRooms: (orgId: string, rooms: OrgRoomSummaryView[]) => void;
     setOrgAgents: (orgId: string, agents: OrgAgentView[]) => void;
+    setOrgTeams: (orgId: string, teams: OrgTeamSummaryView[]) => void;
+    setOrgFreezeLocal: (orgId: string, frozen: boolean) => void;
+    bumpOrgAttention: (orgId: string, delta?: number) => void;
     markRoomReadLocal: (orgId: string, roomId: string) => void;
     applyRoomEvent: (evt: OrgRoomRealtimeEvent) => void;
 }
@@ -77,7 +91,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     loaded: false,
     roomsByOrgId: {},
     agentsByOrgId: {},
+    teamsByOrgId: {},
     sharedSessionsByOrgId: {},
+    pendingAttentionByOrgId: {},
+    freezeByOrgId: {},
     loadingOrgId: null,
 
     loadOrgs: async () => {
@@ -85,6 +102,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             roomSubInitialized = true;
             subscribeOrgRoomEvents((evt) => {
                 get().applyRoomEvent(evt);
+            });
+            subscribeOrgHandoffEvents((evt) => {
+                if (evt.status === 'pending_approval') {
+                    get().bumpOrgAttention(evt.orgId, 1);
+                } else if (evt.status === 'queued' || evt.status === 'rejected' || evt.status === 'completed') {
+                    void get().loadOrgSidebar(evt.orgId);
+                }
             });
         }
         try {
@@ -123,15 +147,25 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     loadOrgSidebar: async (orgId: string) => {
         set({ loadingOrgId: orgId });
         try {
-            const [rRes, aRes, sRes] = await Promise.all([
+            const [rRes, aRes, sRes, tRes, hRes, secRes] = await Promise.all([
                 apiOrgs.listRooms(orgId),
                 apiOrgs.listAgents(orgId),
                 apiOrgs.listSharedSessions(orgId).catch(() => ({ shares: [] as OrgSessionShareView[] })),
+                apiOrgs.listTeams(orgId).catch(() => ({ teams: [] as OrgTeamSummaryView[] })),
+                apiOrgs.listHandoffs(orgId, { status: 'pending_approval' }).catch(() => ({ handoffs: [] })),
+                apiOrgs.getSecuritySettings(orgId).catch(() => null),
             ]);
+            const pendingAgents = aRes.agents.filter((a) => a.approvalStatus === 'pending').length;
+            const pendingCount = (hRes.handoffs?.length ?? 0) + pendingAgents;
             set((s) => ({
                 roomsByOrgId: { ...s.roomsByOrgId, [orgId]: rRes.rooms },
                 agentsByOrgId: { ...s.agentsByOrgId, [orgId]: aRes.agents },
+                teamsByOrgId: { ...s.teamsByOrgId, [orgId]: tRes.teams },
                 sharedSessionsByOrgId: { ...s.sharedSessionsByOrgId, [orgId]: sRes.shares },
+                pendingAttentionByOrgId: { ...s.pendingAttentionByOrgId, [orgId]: pendingCount },
+                freezeByOrgId: secRes
+                    ? { ...s.freezeByOrgId, [orgId]: Boolean(secRes.security.freezeExternalHandoffs) }
+                    : s.freezeByOrgId,
                 loadingOrgId: s.loadingOrgId === orgId ? null : s.loadingOrgId,
             }));
         } catch {
@@ -181,6 +215,27 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         set((s) => ({
             agentsByOrgId: { ...s.agentsByOrgId, [orgId]: agents },
             orgs: s.orgs.map((o) => o.id === orgId ? { ...o, agentCount: agents.filter((a) => a.enabled).length } : o),
+        }));
+    },
+
+    setOrgTeams: (orgId: string, teams: OrgTeamSummaryView[]) => {
+        set((s) => ({
+            teamsByOrgId: { ...s.teamsByOrgId, [orgId]: teams },
+        }));
+    },
+
+    setOrgFreezeLocal: (orgId: string, frozen: boolean) => {
+        set((s) => ({
+            freezeByOrgId: { ...s.freezeByOrgId, [orgId]: frozen },
+        }));
+    },
+
+    bumpOrgAttention: (orgId: string, delta = 1) => {
+        set((s) => ({
+            pendingAttentionByOrgId: {
+                ...s.pendingAttentionByOrgId,
+                [orgId]: Math.max(0, (s.pendingAttentionByOrgId[orgId] ?? 0) + delta),
+            },
         }));
     },
 

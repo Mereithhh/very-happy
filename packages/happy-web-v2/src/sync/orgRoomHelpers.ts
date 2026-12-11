@@ -201,3 +201,34 @@ export function insertMentionHandle(text: string, start: number, cursorPos: numb
         nextCursor: prefix.length + inserted.length,
     };
 }
+
+export interface OrgHandoffRealtimeEvent {
+    type: 'org-handoff-event';
+    orgId: string;
+    orgSlug?: string;
+    handoffId: string;
+    status: string;
+    agentHandle?: string;
+    intent?: string;
+    fromSessionId?: string | null;
+    resultSessionId?: string | null;
+    resultSummary?: string | null;
+    timestamp?: number;
+}
+
+const handoffListeners = new Set<(evt: OrgHandoffRealtimeEvent) => void>();
+
+export function subscribeOrgHandoffEvents(listener: (evt: OrgHandoffRealtimeEvent) => void): () => void {
+    handoffListeners.add(listener);
+    return () => { handoffListeners.delete(listener); };
+}
+
+export function dispatchOrgHandoffRealtimeEvent(evt: OrgHandoffRealtimeEvent): void {
+    for (const listener of handoffListeners) {
+        try {
+            listener(evt);
+        } catch {
+            // Never let a single subscriber break event fan-out.
+        }
+    }
+}

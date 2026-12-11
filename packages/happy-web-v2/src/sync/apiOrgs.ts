@@ -57,6 +57,7 @@ import { getHappyClientId } from './apiSocket';
 export {
     bumpOrgUnreadTotal,
     computeMessageReadStatus,
+    dispatchOrgHandoffRealtimeEvent,
     dispatchOrgRoomRealtimeEvent,
     extractActiveMentionQuery,
     getActiveOrgRoomId,
@@ -65,9 +66,11 @@ export {
     reduceOrgRoomEvent,
     setActiveOrgRoomId,
     setOrgUnreadTotal,
+    subscribeOrgHandoffEvents,
     subscribeOrgRoomEvents,
     subscribeOrgUnreadTotal,
     type MessageReadStatus,
+    type OrgHandoffRealtimeEvent,
     type OrgRoomRealtimeEvent,
 } from './orgRoomHelpers';
 

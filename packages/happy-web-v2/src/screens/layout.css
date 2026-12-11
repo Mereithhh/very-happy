@@ -1,7 +1,7 @@
 .app-shell {
   --app-rail-w: 46px;
   display: grid;
-  grid-template-columns: 260px 6px 1fr;
+  grid-template-columns: 260px 1px 1fr;
   height: var(--app-h);
   /* B-796: every in-shell page (sidebar, headers, composer, board strip) stays
      clear of the side insets — the iPhone Duo cover display draws its status
@@ -20,25 +20,24 @@
   grid-template-columns: 1fr;
 }
 
-/* draggable column divider */
+/* draggable column divider — B-1042: true 1px hairline with invisible 9px hit zone (zero white strip) */
 .app-resize-handle {
   cursor: col-resize;
-  background: var(--bg-1);
-  position: relative;
-}
-.app-resize-handle::after {
-  content: '';
-  position: absolute;
-  inset: 0 0 0 auto;
-  width: 1px;
   background: var(--line);
+  position: relative;
+  z-index: 20;
   transition: background var(--motion-fast);
 }
-body.vh-col-resizing .app-resize-handle::after {
+.app-resize-handle::before {
+  content: '';
+  position: absolute;
+  inset: 0 -4px;
+}
+body.vh-col-resizing .app-resize-handle {
   background: var(--line-2);
 }
 @media (hover: hover) and (pointer: fine) {
-  .app-resize-handle:hover::after {
+  .app-resize-handle:hover {
     background: var(--line-2);
   }
 }
@@ -60,7 +59,7 @@ body.vh-col-resizing iframe {
      sidebar's footer, so collapsing doesn't teleport it to the top */
   padding-bottom: max(var(--sp-2), var(--sa-b));
   border-right: 1px solid var(--line);
-  background: var(--bg-1);
+  background: var(--surface-sidebar);
 }
 .app-rail-btn {
   width: 34px;

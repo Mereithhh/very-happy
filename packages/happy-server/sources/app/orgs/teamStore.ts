@@ -44,6 +44,7 @@ import { db } from '@/storage/db';
 import { inTx } from '@/storage/inTx';
 import { displayNameOf, identitiesOf } from '@/app/social/accountDirectory';
 import { eventRouter } from '@/app/events/eventRouter';
+import { dispatchDeviceEventPush } from '@/app/push/pushDispatch';
 import { OrgError, requireOrg } from './errors';
 import { isOrgAdminRole, requireActiveOrgMember, requireOrgAdmin } from './orgStore';
 
@@ -1728,17 +1729,29 @@ export async function createOrgAgentHandoff(
             recipientFilter: { type: 'machine-scoped-only', machineId: targetMachineId },
         });
     } else if (initialStatus === 'pending_approval') {
+        const orgRow = await db.organization.findUnique({ where: { id: orgId }, select: { slug: true, name: true } }).catch(() => null);
+        const orgSlug = orgRow?.slug ?? orgId;
+        const intentSnippet = safeIntent.text.replace(/\s+/g, ' ').trim().slice(0, 110);
         eventRouter.emitEphemeral({
             userId: agent.ownerAccountId,
             payload: {
                 type: 'org-handoff-event',
                 orgId,
+                orgSlug,
                 handoffId: created.id,
+                agentHandle: agent.handle,
+                intent: intentSnippet,
                 status: 'pending_approval',
                 timestamp: Date.now(),
             },
             recipientFilter: { type: 'user-scoped-only' },
         });
+        void dispatchDeviceEventPush({
+            userId: agent.ownerAccountId,
+            title: `@${agent.handle} · Handoff approval needed`,
+            body: intentSnippet || 'A teammate requested a handoff to your Bot.',
+            data: { kind: 'org_handoff', orgSlug, handoffId: created.id, url: `/org/${encodeURIComponent(orgSlug)}?tab=handoffs` },
+        }).catch(() => {});
     }
 
     return (await hydrateHandoffs([created]))[0];
