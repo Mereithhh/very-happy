@@ -131,7 +131,7 @@ export function RoomInfoDrawer({
                         <div className="org-drawer-room-card">
                             <div className="org-drawer-room-top">
                                 <span className="org-drawer-room-name">
-                                    {roomDetail.room.visibility === 'private' ? <Lock size={14} /> : <Hash size={14} />}
+                                    {roomDetail.room.visibility === 'private' ? <Lock size={14} /> : roomDetail.room.visibility === 'team' ? <Users size={14} /> : <Hash size={14} />}
                                     <span>{roomDetail.room.name}</span>
                                 </span>
                                 {isAdmin && (

@@ -252,6 +252,14 @@ function slugifyRoomName(name: string): string {
     return `room-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+async function getActiveOrgTeamIds(accountId: string, orgId: string): Promise<Set<string>> {
+    const rows = await db.orgTeamMember.findMany({
+        where: { orgId, accountId, status: 'active' },
+        select: { teamId: true },
+    });
+    return new Set(rows.map(r => r.teamId));
+}
+
 async function resolveRoomAccess(accountId: string, roomId: string) {
     const room = await db.orgRoom.findUnique({
         where: { id: roomId },
@@ -265,6 +273,22 @@ async function resolveRoomAccess(accountId: string, roomId: string) {
             select: { id: true },
         });
         requireOrg(participant, 'room_access_denied', 403);
+    } else if (room.visibility === 'team' || (room.teamId != null && room.visibility !== 'private')) {
+        // B-1044: Strict Team Room isolation — non-members of the owning team cannot access unless explicitly invited as a participant.
+        const [teamMember, participant] = await Promise.all([
+            room.teamId
+                ? db.orgTeamMember.findUnique({
+                    where: { teamId_accountId: { teamId: room.teamId, accountId } },
+                    select: { status: true },
+                })
+                : Promise.resolve(null),
+            db.orgRoomParticipant.findUnique({
+                where: { roomId_accountId: { roomId: room.id, accountId } },
+                select: { id: true },
+            }),
+        ]);
+        const allowed = (teamMember?.status === 'active') || Boolean(participant);
+        requireOrg(allowed, 'room_access_denied', 403);
     }
     return { room, member };
 }
@@ -275,7 +299,7 @@ async function broadcastRoomEvent(
     visibility: string,
     kind: 'message' | 'message_updated' | 'dispatch' | 'participant' | 'reaction' | 'read' | 'pin',
     payload: unknown,
-    meta?: { orgSlug?: string; roomName?: string },
+    meta?: { orgSlug?: string; roomName?: string; teamId?: string | null },
 ) {
     try {
         let recipients: string[];
@@ -286,11 +310,48 @@ async function broadcastRoomEvent(
             });
             recipients = rows.map(r => r.accountId!).filter(Boolean);
         } else {
-            const rows = await db.organizationMember.findMany({
-                where: { orgId, status: 'active' },
-                select: { accountId: true },
-            });
-            recipients = rows.map(r => r.accountId);
+            // B-1044: Always resolve room.teamId so team-scoped rooms NEVER leak WS broadcasts to non-team org members.
+            let teamId = meta?.teamId;
+            if (teamId === undefined) {
+                const roomRow = await db.orgRoom.findUnique({ where: { id: roomId }, select: { teamId: true, visibility: true } });
+                teamId = roomRow?.teamId ?? null;
+                if (roomRow?.visibility === 'private') {
+                    const pRows = await db.orgRoomParticipant.findMany({
+                        where: { roomId, kind: 'human', accountId: { not: null } },
+                        select: { accountId: true },
+                    });
+                    recipients = pRows.map(r => r.accountId!).filter(Boolean);
+                    teamId = undefined;
+                }
+            }
+            if (teamId !== undefined) {
+                if (visibility === 'team' || teamId != null) {
+                    const [teamMembers, participants] = await Promise.all([
+                        teamId
+                            ? db.orgTeamMember.findMany({
+                                where: { teamId, orgId, status: 'active' },
+                                select: { accountId: true },
+                            })
+                            : Promise.resolve([]),
+                        db.orgRoomParticipant.findMany({
+                            where: { roomId, kind: 'human', accountId: { not: null } },
+                            select: { accountId: true },
+                        }),
+                    ]);
+                    recipients = [...new Set([
+                        ...teamMembers.map(r => r.accountId),
+                        ...participants.map(r => r.accountId!).filter(Boolean),
+                    ])];
+                } else {
+                    const rows = await db.organizationMember.findMany({
+                        where: { orgId, status: 'active' },
+                        select: { accountId: true },
+                    });
+                    recipients = rows.map(r => r.accountId);
+                }
+            } else {
+                recipients = recipients!;
+            }
         }
         const timestamp = Date.now();
         for (const userId of recipients) {
@@ -613,6 +674,22 @@ export async function deleteOrgAgent(accountId: string, orgId: string, agentId: 
 
 export async function createOrgRoom(accountId: string, orgId: string, input: OrgRoomCreate): Promise<OrgRoomSummaryView> {
     await requireActiveOrgMember(accountId, orgId);
+    if (input.visibility === 'team') {
+        requireOrg(input.teamId, 'team_required', 400);
+    }
+    if (input.teamId) {
+        const team = await db.orgTeam.findFirst({ where: { id: input.teamId, orgId, archivedAt: null }, select: { id: true } });
+        requireOrg(team, 'team_not_found', 404);
+        const tm = await db.orgTeamMember.findUnique({
+            where: { teamId_accountId: { teamId: team.id, accountId } },
+            select: { status: true },
+        });
+        requireOrg(tm?.status === 'active', 'team_access_denied', 403);
+    }
+    // B-1044: Team-scoped rooms default to 'team' visibility so non-team org members never see them.
+    const resolvedVisibility: OrgRoomVisibility = input.teamId
+        ? (input.visibility === 'private' ? 'private' : 'team')
+        : (input.visibility ?? 'org');
     const slug = input.slug?.toLowerCase() ?? slugifyRoomName(input.name);
     const dup = await db.orgRoom.findUnique({ where: { orgId_slug: { orgId, slug } }, select: { id: true } });
     requireOrg(!dup, 'room_slug_taken', 409);
@@ -642,7 +719,7 @@ export async function createOrgRoom(accountId: string, orgId: string, input: Org
                 slug,
                 name: input.name,
                 description: input.description ?? null,
-                visibility: input.visibility ?? 'org',
+                visibility: resolvedVisibility,
                 createdByAccountId: accountId,
             },
         });
@@ -690,31 +767,41 @@ export async function createOrgRoom(accountId: string, orgId: string, input: Org
 
 export async function listOrgRooms(accountId: string, orgId: string): Promise<OrgRoomSummaryView[]> {
     const member = await requireActiveOrgMember(accountId, orgId);
-    const rooms = await db.orgRoom.findMany({
-        where: { orgId, archivedAt: null },
-        include: {
-            participants: {
-                include: { agent: { select: { handle: true } } },
-            },
-            messages: {
-                where: { deletedAt: null },
-                orderBy: { seq: 'desc' },
-                take: 1,
-                select: {
-                    body: true,
-                    senderKind: true,
-                    senderAccountId: true,
-                    senderAgentId: true,
-                    createdAt: true,
+    const [rooms, myTeamIds] = await Promise.all([
+        db.orgRoom.findMany({
+            where: { orgId, archivedAt: null },
+            include: {
+                participants: {
+                    include: { agent: { select: { handle: true } } },
+                },
+                messages: {
+                    where: { deletedAt: null },
+                    orderBy: { seq: 'desc' },
+                    take: 1,
+                    select: {
+                        body: true,
+                        senderKind: true,
+                        senderAccountId: true,
+                        senderAgentId: true,
+                        createdAt: true,
+                    },
                 },
             },
-        },
-        orderBy: { updatedAt: 'desc' },
-    });
+            orderBy: { updatedAt: 'desc' },
+        }),
+        getActiveOrgTeamIds(accountId, orgId),
+    ]);
 
     const visible = rooms.filter(r => {
-        if (r.visibility === 'org' || isOrgAdminRole(member.role)) return true;
-        return r.participants.some(p => p.kind === 'human' && p.accountId === accountId);
+        const isParticipant = r.participants.some(p => p.kind === 'human' && p.accountId === accountId);
+        if (r.visibility === 'private') {
+            return isParticipant || isOrgAdminRole(member.role);
+        }
+        // B-1044: Strict Team Room isolation — rooms tied to a team are ONLY visible to active members of that team or explicit participants.
+        if (r.visibility === 'team' || r.teamId != null) {
+            return isParticipant || (r.teamId != null && myTeamIds.has(r.teamId));
+        }
+        return true;
     });
 
     // Hydrate last message sender names in batch
@@ -2219,11 +2306,42 @@ export async function completeOrgRoomDispatch(
             return { alreadyCompleted: true as const, msg: null, dispatches: [], sysMsg: null };
         }
         if (!body) {
+            // B-1044: Never silently swallow an empty completion!
+            // First check if the agent already posted via `org_room_post` MCP tool during this dispatch.
+            const alreadyPosted = await tx.orgRoomMessage.findFirst({
+                where: {
+                    roomId: dispatch.roomId,
+                    senderKind: 'agent',
+                    senderAgentId: dispatch.agentId,
+                    createdAt: { gte: dispatch.createdAt },
+                    deletedAt: null,
+                },
+                orderBy: { seq: 'desc' },
+            });
+            if (alreadyPosted) {
+                await tx.orgRoomDispatch.update({
+                    where: { id: dispatch.id },
+                    data: {
+                        status: 'completed',
+                        error: null,
+                        replyMessageId: alreadyPosted.id,
+                        sessionId: linkedSessionId,
+                        finishedAt: new Date(),
+                    },
+                });
+                return { alreadyCompleted: false as const, msg: null, existingReplyId: alreadyPosted.id, emptyFailureError: null as string | null, dispatches: [], sysMsg: null };
+            }
+            const emptyErr = 'Agent finished turn without posting a room reply (open live session to view output or retry).';
             await tx.orgRoomDispatch.update({
                 where: { id: dispatch.id },
-                data: { status: 'completed', finishedAt: new Date() },
+                data: {
+                    status: 'failed',
+                    error: emptyErr,
+                    sessionId: linkedSessionId,
+                    finishedAt: new Date(),
+                },
             });
-            return { alreadyCompleted: false as const, msg: null, dispatches: [], sysMsg: null };
+            return { alreadyCompleted: false as const, msg: null, existingReplyId: null as string | null, emptyFailureError: emptyErr, dispatches: [], sysMsg: null };
         }
         const seq = await nextRoomSeq(tx, dispatch.roomId);
         const msg = await tx.orgRoomMessage.create({
@@ -2273,7 +2391,7 @@ export async function completeOrgRoomDispatch(
             });
         }
         await tx.orgRoom.update({ where: { id: dispatch.roomId }, data: { lastMessageSeq: finalSeq, updatedAt: new Date() } });
-        return { alreadyCompleted: false as const, msg, dispatches, sysMsg };
+        return { alreadyCompleted: false as const, msg, existingReplyId: null as string | null, emptyFailureError: null as string | null, dispatches, sysMsg };
     });
 
     if (txRes.alreadyCompleted) {
@@ -2299,7 +2417,12 @@ export async function completeOrgRoomDispatch(
         const [sysHydrated] = await hydrateMessages([txRes.sysMsg]);
         await broadcastRoomEvent(dispatch.room.orgId, dispatch.room.id, dispatch.room.visibility, 'message', sysHydrated, roomMeta);
     }
-    await broadcastRoomEvent(dispatch.room.orgId, dispatch.room.id, dispatch.room.visibility, 'dispatch', {
+    const finalStatus: OrgRoomDispatchStatus = txRes.emptyFailureError ? 'failed' : 'completed';
+    recordDispatchMeta(dispatch.id, {
+        phase: finalStatus,
+        statusText: txRes.emptyFailureError ?? null,
+    });
+    await broadcastRoomEvent(dispatch.room.orgId, dispatch.room.id, dispatch.room.visibility, 'dispatch', attachDispatchMeta({
         id: dispatch.id,
         roomId: dispatch.roomId,
         orgId: dispatch.orgId,
@@ -2310,13 +2433,15 @@ export async function completeOrgRoomDispatch(
         triggerMessageId: dispatch.triggerMessageId,
         targetMachineId: dispatch.targetMachineId,
         sessionId: linkedSessionId,
-        status: 'completed',
+        status: finalStatus,
+        phase: finalStatus,
+        statusText: txRes.emptyFailureError ?? null,
         chainDepth: dispatch.chainDepth,
-        error: null,
-        replyMessageId: txRes.msg?.id ?? null,
+        error: txRes.emptyFailureError,
+        replyMessageId: txRes.msg?.id ?? txRes.existingReplyId ?? null,
         createdAt: dispatch.createdAt.getTime(),
         updatedAt: Date.now(),
-    });
+    }), roomMeta);
     for (const d of txRes.dispatches) {
         const childPhase: OrgRoomDispatchPhase = d.status === 'offline_queued' ? 'offline_queued' : 'queued';
         recordDispatchMeta(d.id, {

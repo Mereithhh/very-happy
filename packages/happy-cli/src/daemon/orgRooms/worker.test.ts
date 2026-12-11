@@ -1,6 +1,18 @@
+import { createServer } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { OrgDaemonDispatchPayload } from '@slopus/happy-wire';
-import { createOrgRoomWorker, extractAssistantTextFromRecord, formatOrgRoomDispatchPrompt } from './worker';
+import { encodeBase64, encrypt } from '@/api/encryption';
+import { deletePersistedSessions, persistSession } from '@/persistence';
+import {
+    createOrgRoomWorker,
+    extractAssistantTextFromRecord,
+    extractLatestTurnReplyFromRecords,
+    formatOrgRoomDispatchPrompt,
+} from './worker';
 
 function sampleDispatch(over: Partial<OrgDaemonDispatchPayload> = {}): OrgDaemonDispatchPayload {
     return {
@@ -332,5 +344,227 @@ describe('B-1034 daemon orgRooms worker', () => {
         expect(hoComplete?.body?.resultSummary).toContain('[REDACTED_SECRET]');
         expect(hoComplete?.body?.resultSummary).not.toContain(fakeSecret);
         worker.stop();
+    });
+
+    it('B-1044: extracts canonical role=session envelopes, joins multi-chunk turns, and skips thinking/subagent noise', () => {
+        // Real production Claude/Codex envelope shape ({ role: 'session', content: { role: 'agent', turn, ev: { t: 'text', text } } })
+        expect(extractAssistantTextFromRecord({
+            role: 'session',
+            content: {
+                id: 'm1',
+                time: 1000,
+                role: 'agent',
+                turn: 'turn-1',
+                ev: { t: 'text', text: 'api-gateway 正常，没有事故。' },
+            },
+        })).toBe('api-gateway 正常，没有事故。');
+
+        // Wrapped session envelope
+        expect(extractAssistantTextFromRecord({
+            role: 'session',
+            content: {
+                type: 'session',
+                data: { id: 'm2', time: 1001, role: 'agent', turn: 'turn-1', ev: { t: 'text', text: 'Wrapped ok' } },
+            },
+        })).toBe('Wrapped ok');
+
+        // Must ignore thinking, subagent chatter, user role, and non-text events
+        expect(extractAssistantTextFromRecord({
+            role: 'session',
+            content: { role: 'agent', turn: 'turn-1', ev: { t: 'text', text: 'internal thoughts', thinking: true } },
+        })).toBeNull();
+        expect(extractAssistantTextFromRecord({
+            role: 'session',
+            content: { role: 'agent', turn: 'turn-1', subagent: 'sub-1', ev: { t: 'text', text: 'subagent scratch' } },
+        })).toBeNull();
+        expect(extractAssistantTextFromRecord({
+            role: 'session',
+            content: { role: 'user', ev: { t: 'text', text: 'user prompt' } },
+        })).toBeNull();
+        expect(extractAssistantTextFromRecord({
+            role: 'session',
+            content: { role: 'agent', turn: 'turn-1', ev: { t: 'turn-end', status: 'completed' } },
+        })).toBeNull();
+
+        // Multi-chunk same-turn reply joins chronologically and ignores earlier turns/subagents
+        const reply = extractLatestTurnReplyFromRecords([
+            { role: 'session', content: { role: 'agent', turn: 'turn-old', ev: { t: 'text', text: 'Old turn reply' } } },
+            { role: 'session', content: { role: 'agent', turn: 'turn-new', subagent: 'bg-1', ev: { t: 'text', text: 'Subagent detail' } } },
+            { role: 'session', content: { role: 'agent', turn: 'turn-new', ev: { t: 'text', text: 'Thinking...', thinking: true } } },
+            { role: 'session', content: { role: 'agent', turn: 'turn-new', ev: { t: 'text', text: 'Part 1: Cluster healthy.' } } },
+            { role: 'session', content: { role: 'agent', turn: 'turn-new', ev: { t: 'text', text: 'Part 2: 24/24 pods ready.' } } },
+            { role: 'session', content: { role: 'agent', turn: 'turn-new', ev: { t: 'turn-end', status: 'completed' } } },
+        ]);
+        expect(reply).toBe('Part 1: Cluster healthy.\n\nPart 2: 24/24 pods ready.');
+    });
+
+    it('B-1044 REAL E2E (unmocked readLatestReply + real HTTP + real AES-256-GCM decrypt + 75 prior msgs)', async () => {
+        const sessionId = `sess-real-e2e-${randomBytes(4).toString('hex')}`;
+        const dataKey = randomBytes(32);
+        const enc = (payload: unknown) => ({
+            t: 'encrypted',
+            c: encodeBase64(encrypt(dataKey, 'dataKey', payload)),
+        });
+
+        // Persist real session encryption key into ~/.happy/sessions.json (read by real readLatestReply!)
+        persistSession(sessionId, {
+            encryptionKey: encodeBase64(dataKey),
+            encryptionVariant: 'dataKey',
+            seq: 80,
+            metadataVersion: 1,
+            agentStateVersion: 1,
+            metadata: { path: '/tmp', host: 'test-host' } as any,
+            savedAt: Date.now(),
+        });
+
+        const baseNow = Date.now() - 60_000;
+        const storedMessages: Array<{ id: string; seq: number; localId: string | null; content: { t: string; c: string }; createdAt: number }> = [];
+        // 75 historical messages from earlier room turns (reused warm session)
+        for (let i = 1; i <= 75; i++) {
+            storedMessages.push({
+                id: `old-${i}`,
+                seq: i,
+                localId: `old-local-${i}`,
+                content: enc({
+                    role: 'session',
+                    content: { id: `e-${i}`, time: baseNow + i, role: 'agent', turn: 'turn-old', ev: { t: 'text', text: `Old reply ${i}` } },
+                }),
+                createdAt: baseNow + i,
+            });
+        }
+
+        let claimedOnce = false;
+        let completedBody: Record<string, unknown> | null = null;
+        const server = createServer((req, res) => {
+            const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+            const chunks: Buffer[] = [];
+            req.on('data', (c) => chunks.push(c));
+            req.on('end', () => {
+                const rawBody = Buffer.concat(chunks).toString('utf8');
+                const parsed = rawBody ? JSON.parse(rawBody) : {};
+                res.setHeader('Content-Type', 'application/json');
+
+                if (req.method === 'GET' && url.pathname === '/v1/orgs/dispatches/claim') {
+                    const dispatches = claimedOnce ? [] : [sampleDispatch({ dispatchId: 'disp-real-e2e', boundSessionId: sessionId })];
+                    claimedOnce = true;
+                    res.end(JSON.stringify({ dispatches }));
+                    return;
+                }
+                if (req.method === 'GET' && url.pathname === '/v1/orgs/handoffs/claim') {
+                    res.end(JSON.stringify({ handoffs: [] }));
+                    return;
+                }
+                if (req.method === 'POST' && url.pathname.endsWith('/bind')) {
+                    res.end(JSON.stringify({ ok: true }));
+                    return;
+                }
+                if (req.method === 'POST' && url.pathname.endsWith('/progress')) {
+                    res.end(JSON.stringify({ ok: true }));
+                    return;
+                }
+                if (req.method === 'GET' && url.pathname === `/v3/sessions/${sessionId}/messages`) {
+                    const beforeSeq = Number(url.searchParams.get('before_seq') ?? '2147483647');
+                    const limit = Number(url.searchParams.get('limit') ?? '100');
+                    const page = storedMessages
+                        .filter((m) => m.seq < beforeSeq)
+                        .sort((a, b) => b.seq - a.seq)
+                        .slice(0, limit);
+                    res.end(JSON.stringify({ messages: page, hasMore: false }));
+                    return;
+                }
+                if (req.method === 'POST' && url.pathname === '/v1/orgs/dispatches/disp-real-e2e/complete') {
+                    completedBody = parsed;
+                    res.end(JSON.stringify({ ok: true }));
+                    return;
+                }
+                res.statusCode = 404;
+                res.end(JSON.stringify({ error: 'not_found' }));
+            });
+        });
+
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        const addr = server.address();
+        const port = typeof addr === 'object' && addr ? addr.port : 0;
+
+        try {
+            const worker = createOrgRoomWorker({
+                machineId: 'mach-real-e2e',
+                token: 'tok-real',
+                serverUrl: `http://127.0.0.1:${port}`,
+                spawn: vi.fn(async () => ({ type: 'success' as const, sessionId })),
+                live: (id) => id === sessionId,
+                log: () => {},
+                pollMs: 60_000,
+                settleDelaysMs: [0, 20],
+                // Real sendPrompt pushes the trigger message into the server's session log
+                sendPrompt: async (_sid, text, opts) => {
+                    const now = Date.now();
+                    storedMessages.push({
+                        id: 'msg-trigger',
+                        seq: 76,
+                        localId: opts.localId,
+                        content: enc({ role: 'user', content: { type: 'text', text } }),
+                        createdAt: now,
+                    });
+                },
+                // NOTE: readLatestReply is NOT mocked — uses real readPersistedSessions + real HTTP + real AES-256-GCM decrypt!
+            });
+
+            // Wait for claim + bind + sendPrompt
+            await new Promise((r) => setTimeout(r, 80));
+            expect(worker.hasSession(sessionId)).toBe(true);
+
+            // Simulate real Claude/Codex session writing encrypted session-protocol envelopes
+            const now = Date.now();
+            storedMessages.push(
+                {
+                    id: 'msg-sub',
+                    seq: 77,
+                    localId: 'l-77',
+                    content: enc({ role: 'session', content: { id: 'e77', time: now, role: 'agent', turn: 'turn-live', subagent: 'sub-1', ev: { t: 'text', text: 'Subagent raw log' } } }),
+                    createdAt: now,
+                },
+                {
+                    id: 'msg-think',
+                    seq: 78,
+                    localId: 'l-78',
+                    content: enc({ role: 'session', content: { id: 'e78', time: now + 1, role: 'agent', turn: 'turn-live', ev: { t: 'text', text: 'Internal chain of thought', thinking: true } } }),
+                    createdAt: now + 1,
+                },
+                {
+                    id: 'msg-ans-1',
+                    seq: 79,
+                    localId: 'l-79',
+                    content: enc({ role: 'session', content: { id: 'e79', time: now + 2, role: 'agent', turn: 'turn-live', ev: { t: 'text', text: 'api-gateway 正常，没有事故。' } } }),
+                    createdAt: now + 2,
+                },
+                {
+                    id: 'msg-ans-2',
+                    seq: 80,
+                    localId: 'l-80',
+                    content: enc({ role: 'session', content: { id: 'e80', time: now + 3, role: 'agent', turn: 'turn-live', ev: { t: 'text', text: '- 容量：24/24 副本就绪' } } }),
+                    createdAt: now + 3,
+                },
+                {
+                    id: 'msg-end',
+                    seq: 81,
+                    localId: 'l-81',
+                    content: enc({ role: 'session', content: { id: 'e81', time: now + 4, role: 'agent', turn: 'turn-live', ev: { t: 'turn-end', status: 'completed' } } }),
+                    createdAt: now + 4,
+                },
+            );
+
+            worker.onTurnEvent(sessionId, 'turn_ended');
+            await new Promise((r) => setTimeout(r, 120));
+            worker.stop();
+
+            expect(completedBody).toEqual({
+                replyBody: 'api-gateway 正常，没有事故。\n\n- 容量：24/24 副本就绪',
+                linkedSessionId: sessionId,
+            });
+        } finally {
+            server.close();
+            deletePersistedSessions([sessionId]);
+        }
     });
 });

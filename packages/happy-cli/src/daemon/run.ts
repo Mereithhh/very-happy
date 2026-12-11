@@ -1235,6 +1235,9 @@ export async function startDaemon(): Promise<void> {
       timer?.mark('spawned');
       logger.debug(`[DAEMON RUN] Spawned process with PID ${happyProcess.pid}`);
 
+      const orgEnvEntries = Object.entries(env).filter(
+        (pair): pair is [string, string] => pair[0].startsWith('VH_ORG_') && typeof pair[1] === 'string' && pair[1].length > 0,
+      );
       const trackedSession: TrackedSession = {
         startedBy: 'daemon',
         pid: happyProcess.pid,
@@ -1243,6 +1246,7 @@ export async function startDaemon(): Promise<void> {
         message,
         variant,
         spawnedBy,
+        ...(orgEnvEntries.length > 0 ? { orgEnv: Object.fromEntries(orgEnvEntries) } : {}),
       };
 
       pidToTrackedSession.set(happyProcess.pid, trackedSession);
@@ -1749,6 +1753,8 @@ export async function startDaemon(): Promise<void> {
             HAPPY_RECONNECT_METADATA_VERSION: String(tracked.encryption.metadataVersion),
             HAPPY_RECONNECT_AGENT_STATE_VERSION: String(tracked.encryption.agentStateVersion),
             ...teamEnv,
+            // B-1044: preserve VH_ORG_* room binding env across auto-restarts so org_room_* MCP tools stay active.
+            ...(tracked.orgEnv ?? {}),
             // B-874c: see resumeSessionImpl.
             ...issueRelaunchEnv(metadata),
             ...(options?.auto ? { [AUTO_RESTARTED_ENV]: encodeAutoRestarted(options.auto.kind, options.auto.target) } : {}),

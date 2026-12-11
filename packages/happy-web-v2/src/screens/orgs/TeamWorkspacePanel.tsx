@@ -9,6 +9,7 @@ import {
     ExternalLink,
     FolderGit2,
     Layers,
+    Lock,
     MessageSquare,
     Plus,
     Send,
@@ -55,6 +56,7 @@ interface TeamWorkspacePanelProps {
     members?: readonly OrgMemberView[];
     agents: readonly OrgAgentView[];
     myMachines: ReadonlyArray<{ id: string; active?: boolean; metadata?: { displayName?: string; host?: string } | null }>;
+    onCreateTeamRoom?: (teamId: string) => void;
     onRefreshOrg: () => Promise<void>;
 }
 
@@ -106,6 +108,7 @@ export function TeamWorkspacePanel({
     members = [],
     agents,
     myMachines,
+    onCreateTeamRoom,
     onRefreshOrg,
 }: TeamWorkspacePanelProps) {
     const navigate = useNavigate();
@@ -582,6 +585,11 @@ export function TeamWorkspacePanel({
                                 <Layers size={12} />
                                 <span>{t.name}</span>
                                 <span className="org-team-key mono">{t.keyPrefix}</span>
+                                {t.myRole === null && (
+                                    <span title={zh ? '未加入，内容已隔离' : 'Not a member — isolated'}>
+                                        <Lock size={10} />
+                                    </span>
+                                )}
                                 {t.attentionCount > 0 && <span className="org-attn-badge mono">{t.attentionCount}</span>}
                             </button>
                         ))}
@@ -599,7 +607,12 @@ export function TeamWorkspacePanel({
                                 ]}
                             />
                         )}
-                        {selectedTeam && (
+                        {selectedTeam && selectedTeam.myRole !== null && onCreateTeamRoom && (
+                            <Button size="sm" onClick={() => onCreateTeamRoom(selectedTeam.id)} data-new-team-room-btn>
+                                <MessageSquare size={13} /> {zh ? '新建团队群' : 'Team Room'}
+                            </Button>
+                        )}
+                        {selectedTeam && (selectedTeam.myRole !== null || isAdmin) && (
                             <Button size="sm" onClick={() => setShowTeamSettings((v) => !v)} data-team-settings-btn>
                                 <Settings2 size={13} /> {zh ? '策略 & 上下文' : 'Settings'}
                             </Button>
@@ -607,7 +620,7 @@ export function TeamWorkspacePanel({
                         <Button size="sm" onClick={() => setShowCreateTeam((v) => !v)} data-new-team-btn>
                             <Plus size={13} /> {zh ? '新建 Team' : 'New Team'}
                         </Button>
-                        {selectedTeam && teamSubTab === 'issues' && (
+                        {selectedTeam && selectedTeam.myRole !== null && teamSubTab === 'issues' && (
                             <Button size="sm" variant="primary" onClick={() => setShowCreateIssue((v) => !v)} data-new-issue-btn>
                                 <Plus size={13} /> {zh ? '新建 Issue' : 'New Issue'}
                             </Button>

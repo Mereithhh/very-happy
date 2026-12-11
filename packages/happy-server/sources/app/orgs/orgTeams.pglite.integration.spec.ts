@@ -306,4 +306,128 @@ describe('B-1041 org teams, issues closed loop, cross-session handoffs, privacy 
         expect(audit.some((e) => e.action === 'org.kill_switch.enabled')).toBe(true);
         expect(prodTeamId).toBeTruthy();
     });
+
+    it('B-1044: enforces strict Team Isolation across Projects, Context, Rooms/War Rooms, WS broadcasts, Issues, and Audit', async () => {
+        // Carol is an active member of Acme Teams org and belongs to Product team — NOT Infra team!
+        // 1. Team Projects isolation
+        const carolAllProjects = await teamStore.listOrgProjectsDetailed(carol.id, orgId);
+        expect(carolAllProjects.some((p) => p.teamId === infraTeamId)).toBe(false);
+        await expect(teamStore.listOrgProjectsDetailed(carol.id, orgId, infraTeamId)).rejects.toMatchObject({
+            code: 'team_access_denied',
+            status: 403,
+        });
+        await expect(teamStore.createOrgProject(carol.id, orgId, {
+            name: 'Unauthorized Infra Project',
+            teamId: infraTeamId,
+            visibility: 'team',
+        })).rejects.toMatchObject({ code: 'team_access_denied', status: 403 });
+
+        const infraProjects = await teamStore.listOrgProjectsDetailed(alice.id, orgId, infraTeamId);
+        expect(infraProjects.length).toBeGreaterThanOrEqual(1);
+        await db.machine.create({ data: { id: 'mach-carol', accountId: carol.id, metadata: 'enc', active: true } });
+        await expect(teamStore.upsertProjectLocalMapping(carol.id, orgId, infraProjects[0].id, {
+            machineId: 'mach-carol',
+            localPath: '/tmp/hijack',
+        })).rejects.toMatchObject({ code: 'team_access_denied', status: 403 });
+
+        // 2. Team Context isolation
+        const carolDocs = await contextStore.listContextDocs(carol.id);
+        expect(carolDocs.some((d) => d.scope === 'team' && d.scopeId === infraTeamId)).toBe(false);
+        expect(carolDocs.some((d) => d.scope === 'team' && d.scopeId === prodTeamId)).toBe(true);
+        await expect(contextStore.getContextDoc(carol.id, 'team', infraTeamId, 'index')).rejects.toMatchObject({
+            code: 'team_access_denied',
+            status: 403,
+        });
+        const carolEffCtx = await contextStore.getEffectiveContext(carol.id, { orgId, teamId: infraTeamId });
+        expect(carolEffCtx.teams ?? []).toEqual([]);
+
+        // 3. Team Rooms & Issue War Rooms isolation (list, direct GET, POST, WS broadcast, session access)
+        const infraChannel = await roomStore.createOrgRoom(alice.id, orgId, {
+            name: 'infra-secret-channel',
+            teamId: infraTeamId,
+        });
+        expect(infraChannel.visibility).toBe('team');
+        expect(infraChannel.teamId).toBe(infraTeamId);
+
+        const carolRooms = await roomStore.listOrgRooms(carol.id, orgId);
+        expect(carolRooms.some((r) => r.teamId === infraTeamId)).toBe(false);
+        expect(carolRooms.some((r) => r.id === infraChannel.id)).toBe(false);
+
+        const bobRooms = await roomStore.listOrgRooms(bob.id, orgId);
+        expect(bobRooms.some((r) => r.id === infraChannel.id)).toBe(true);
+
+        await expect(roomStore.getOrgRoomDetail(carol.id, infraChannel.id)).rejects.toMatchObject({
+            code: 'room_access_denied',
+            status: 403,
+        });
+        await expect(roomStore.postOrgRoomMessage(carol.id, infraChannel.id, {
+            body: 'Should not post to Infra room',
+        })).rejects.toMatchObject({ code: 'room_access_denied', status: 403 });
+        await expect(roomStore.createOrgRoom(carol.id, orgId, {
+            name: 'carol-in-infra',
+            teamId: infraTeamId,
+        })).rejects.toMatchObject({ code: 'team_access_denied', status: 403 });
+
+        // WS broadcast MUST NOT leak Infra team room messages to Carol!
+        emitEphemeral.mockClear();
+        await roomStore.postOrgRoomMessage(bob.id, infraChannel.id, { body: 'Top secret Infra rollout' });
+        const notifiedUsers = new Set(
+            emitEphemeral.mock.calls
+                .filter((c: any[]) => c[0]?.payload?.type === 'org-room-event' && c[0]?.payload?.roomId === infraChannel.id)
+                .map((c: any[]) => c[0]?.userId),
+        );
+        expect(notifiedUsers.has(alice.id)).toBe(true);
+        expect(notifiedUsers.has(bob.id)).toBe(true);
+        expect(notifiedUsers.has(carol.id)).toBe(false);
+
+        // Bound session in Infra team room MUST NOT be readable by Carol!
+        const sess = await db.session.create({
+            data: { id: 'sess-infra-only', accountId: alice.id, tag: 'infra-room', metadata: 'enc', active: true },
+        });
+        await db.orgRoomParticipant.create({
+            data: {
+                roomId: infraChannel.id,
+                kind: 'agent',
+                agentId: infraBotId,
+                boundSessionId: sess.id,
+                addedByAccountId: alice.id,
+            },
+        });
+        expect(await orgStore.resolveOrgSessionAccess(bob.id, sess.id)).toMatchObject({ kind: 'org', role: 'viewer' });
+        expect(await orgStore.resolveOrgSessionAccess(carol.id, sess.id)).toBeNull();
+
+        // 4. Team Issues, Team Detail & Audit Log isolation
+        const infraIssues = await teamStore.listOrgTeamIssues(alice.id, orgId, { teamId: infraTeamId });
+        expect(infraIssues.length).toBeGreaterThanOrEqual(1);
+        const carolIssues = await teamStore.listOrgTeamIssues(carol.id, orgId);
+        expect(carolIssues.some((i) => i.teamId === infraTeamId)).toBe(false);
+        await expect(teamStore.listOrgTeamIssues(carol.id, orgId, { teamId: infraTeamId })).rejects.toMatchObject({
+            code: 'team_access_denied',
+            status: 403,
+        });
+        await expect(teamStore.getOrgTeamIssueDetail(carol.id, orgId, infraIssues[0].id)).rejects.toMatchObject({
+            code: 'team_access_denied',
+            status: 403,
+        });
+        await expect(teamStore.getOrgTeamDetail(carol.id, orgId, infraTeamId)).rejects.toMatchObject({
+            code: 'team_access_denied',
+            status: 403,
+        });
+
+        // listOrgTeams redacts private counts for teams Carol is not in
+        const carolTeams = await teamStore.listOrgTeams(carol.id, orgId);
+        const infraSummaryForCarol = carolTeams.find((t) => t.id === infraTeamId);
+        expect(infraSummaryForCarol?.myRole).toBeNull();
+        expect(infraSummaryForCarol?.openIssueCount).toBe(0);
+        expect(infraSummaryForCarol?.roomCount).toBe(0);
+        expect(infraSummaryForCarol?.attentionCount).toBe(0);
+
+        // Audit log does not leak Infra team events to non-admin Carol
+        const carolAudit = await teamStore.listOrgAuditEvents(carol.id, orgId);
+        expect(carolAudit.some((e) => e.teamId === infraTeamId)).toBe(false);
+        await expect(teamStore.listOrgAuditEvents(carol.id, orgId, { teamId: infraTeamId })).rejects.toMatchObject({
+            code: 'team_access_denied',
+            status: 403,
+        });
+    });
 });

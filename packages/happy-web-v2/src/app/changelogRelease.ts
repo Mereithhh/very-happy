@@ -158,9 +158,21 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
-    id: '2026-12-12b-org-todos-fullscreen-context-tab-shortcuts',
+    id: '2026-12-12c-bot-room-replies-team-isolation',
     date: '2026-12-12',
     buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.257',
+    titleKey: 'changelog.releases.dec12cbotiso.title',
+    summaryKey: 'changelog.releases.dec12cbotiso.summary',
+    itemKeys: [
+      'changelog.releases.dec12cbotiso.botRoomReplyFix',
+      'changelog.releases.dec12cbotiso.strictTeamIsolation',
+      'changelog.releases.dec12cbotiso.teamScopedRooms',
+    ],
+  },
+  {
+    id: '2026-12-12b-org-todos-fullscreen-context-tab-shortcuts',
+    date: '2026-12-12',
     titleKey: 'changelog.releases.dec12bux.title',
     summaryKey: 'changelog.releases.dec12bux.summary',
     itemKeys: [

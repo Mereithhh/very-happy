@@ -40,6 +40,12 @@ export interface TrackedSession {
    * Drives the daemon → assistant 主动汇报 sink (assistantReport.ts).
    */
   spawnedBy?: string;
+  /**
+   * B-1044: preserved `VH_ORG_*` environment variables (e.g. VH_ORG_ROOM_ID,
+   * VH_ORG_AGENT_ID, VH_ORG_AGENT_HANDLE) so auto-restarted OrgRoom sessions
+   * keep their room MCP tools (`org_room_post`, `org_room_status`, `org_room_handoff`).
+   */
+  orgEnv?: Record<string, string>;
 }
 
 /**

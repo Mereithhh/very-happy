@@ -16,6 +16,7 @@ import {
     Eye,
     Hash,
     ImagePlus,
+    Layers,
     Lock,
     MessageSquare,
     MoreHorizontal,
@@ -685,12 +686,17 @@ export function OrgRoomView({
                     >
                         <ArrowLeft size={15} />
                     </Button>
-                    <span className={`org-im-room-icon ${roomDetail.room.visibility === 'private' ? 'is-private' : ''}`}>
-                        {roomDetail.room.visibility === 'private' ? <Lock size={14} /> : <Hash size={15} />}
+                    <span className={`org-im-room-icon ${roomDetail.room.visibility === 'private' || roomDetail.room.visibility === 'team' ? 'is-private' : ''}`}>
+                        {roomDetail.room.visibility === 'private' ? <Lock size={14} /> : roomDetail.room.visibility === 'team' ? <Layers size={14} /> : <Hash size={15} />}
                     </span>
                     <div className="org-im-title-wrap">
                         <div className="org-im-title-row">
                             <h1 className="org-im-title">{roomDetail.room.name}</h1>
+                            {(roomDetail.room.visibility === 'team' || roomDetail.room.teamId) && (
+                                <span className="org-badge org-badge--subtle" data-room-team-isolated title={zh ? '仅所属团队成员可见' : 'Visible only to team members'}>
+                                    <Lock size={10} /> {zh ? '仅团队可见' : 'Team only'}
+                                </span>
+                            )}
                             {linkedIssue && (
                                 <span className="org-warroom-issue-meta" data-warroom-issue-badge={linkedIssue.issueKey}>
                                     <span className="org-issue-key">{linkedIssue.issueKey}</span>
@@ -906,7 +912,7 @@ export function OrgRoomView({
                             {roomDetail.messages.length === 0 ? (
                                 <div className="org-im-empty-chat">
                                     <div className="org-im-empty-icon">
-                                        {roomDetail.room.visibility === 'private' ? <Lock size={22} /> : <Hash size={22} />}
+                                        {roomDetail.room.visibility === 'private' ? <Lock size={22} /> : roomDetail.room.visibility === 'team' ? <Layers size={22} /> : <Hash size={22} />}
                                     </div>
                                     <div className="org-im-empty-title">
                                         {zh ? `欢迎来到 #${roomDetail.room.name}` : `Welcome to #${roomDetail.room.name}`}

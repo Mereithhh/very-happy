@@ -808,30 +808,39 @@ export async function resolveOrgSessionAccess(
     }
 
     // Check if session is a bound room session or linked in a room message visible to viewer
-    const participant = await db.orgRoomParticipant.findFirst({
-        where: { boundSessionId: sessionId, room: { orgId: { in: orgIds }, archivedAt: null } },
-        select: { roomId: true, room: { select: { orgId: true, visibility: true } }, agent: { select: { ownerAccountId: true } } },
-    });
-    if (participant) {
-        const canSee = participant.room.visibility === 'org' || !!(await db.orgRoomParticipant.findUnique({
-            where: { roomId_accountId: { roomId: participant.roomId, accountId: viewerAccountId } },
+    const myTeams = db.orgTeamMember?.findMany
+        ? await db.orgTeamMember.findMany({
+            where: { orgId: { in: orgIds }, accountId: viewerAccountId, status: 'active' },
+            select: { teamId: true },
+        })
+        : [];
+    const myTeamSet = new Set(myTeams.map(t => t.teamId));
+
+    const canSeeRoom = async (roomId: string, room: { visibility: string; teamId: string | null }): Promise<boolean> => {
+        if (room.visibility === 'org' && !room.teamId) return true;
+        if (room.teamId && room.visibility !== 'private' && myTeamSet.has(room.teamId)) return true;
+        return !!(await db.orgRoomParticipant.findUnique({
+            where: { roomId_accountId: { roomId, accountId: viewerAccountId } },
             select: { id: true },
         }));
-        if (canSee && participant.agent?.ownerAccountId) {
+    };
+
+    const participant = await db.orgRoomParticipant.findFirst({
+        where: { boundSessionId: sessionId, room: { orgId: { in: orgIds }, archivedAt: null } },
+        select: { roomId: true, room: { select: { orgId: true, visibility: true, teamId: true } }, agent: { select: { ownerAccountId: true } } },
+    });
+    if (participant) {
+        if (await canSeeRoom(participant.roomId, participant.room) && participant.agent?.ownerAccountId) {
             return { kind: 'org', ownerId: participant.agent.ownerAccountId, role: 'viewer', orgId: participant.room.orgId };
         }
     }
 
     const msg = await db.orgRoomMessage.findFirst({
         where: { linkedSessionId: sessionId, room: { orgId: { in: orgIds }, archivedAt: null } },
-        select: { roomId: true, room: { select: { orgId: true, visibility: true } } },
+        select: { roomId: true, room: { select: { orgId: true, visibility: true, teamId: true } } },
     });
     if (msg) {
-        const canSee = msg.room.visibility === 'org' || !!(await db.orgRoomParticipant.findUnique({
-            where: { roomId_accountId: { roomId: msg.roomId, accountId: viewerAccountId } },
-            select: { id: true },
-        }));
-        if (canSee) {
+        if (await canSeeRoom(msg.roomId, msg.room)) {
             const sess = await db.session.findUnique({ where: { id: sessionId }, select: { accountId: true } });
             if (sess) return { kind: 'org', ownerId: sess.accountId, role: 'viewer', orgId: msg.room.orgId };
         }
