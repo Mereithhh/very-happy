@@ -2,6 +2,8 @@ import type {
     ContextDocView,
     ContextDocSummaryView,
     EffectiveContextResponse,
+    OrgRoomDispatchPhase,
+    OrgRoomDispatchView,
     OrgRoomMessageView,
 } from '@slopus/happy-wire';
 import { configuration } from '@/configuration';
@@ -111,8 +113,10 @@ export function createContextClient(deps: ContextClientDeps = {}) {
                 : `/v1/context/orgs/${enc(scopeId)}/${enc(slug)}`;
             return request<{ doc: ContextDocView }>(path, 'PUT', input);
         },
-        postOrgRoomMessage: (sessionId: string, input: { roomId?: string; body: string }) =>
+        postOrgRoomMessage: (sessionId: string, input: { roomId?: string; body: string; replyToMessageId?: string }) =>
             request<{ message: OrgRoomMessageView }>(`/v1/orgs/session/${enc(sessionId)}/room-post`, 'POST', input),
+        postOrgRoomStatus: (sessionId: string, input: { roomId?: string; statusText: string; phase?: OrgRoomDispatchPhase }) =>
+            request<{ ok: true; dispatch: OrgRoomDispatchView | null }>(`/v1/orgs/session/${enc(sessionId)}/room-status`, 'POST', input),
     };
 }
 

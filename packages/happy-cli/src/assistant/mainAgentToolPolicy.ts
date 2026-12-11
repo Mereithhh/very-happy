@@ -124,6 +124,8 @@ export const MAIN_AGENT_TOOL_POLICY = {
     context_read: ['allow', 'read'],
     context_write: ['owner_only', 'B-1034: modifies personal or org global context'],
     org_room_post: ['allow', 'B-1034: posts to the org room bound to this session (no-op outside room sessions)'],
+    org_room_status: ['allow', 'B-1040: updates live work-card progress in the bound org room'],
+    org_room_handoff: ['allow', 'B-1040: hands off a follow-up task to a peer agent in the bound org room'],
 } as const satisfies Record<string, Entry>
 
 export type MainAgentToolName = keyof typeof MAIN_AGENT_TOOL_POLICY

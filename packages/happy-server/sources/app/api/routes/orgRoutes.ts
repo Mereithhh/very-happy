@@ -8,6 +8,9 @@ import {
     OrgJoinSchema,
     OrgMemberUpdateSchema,
     OrgRoomCreateSchema,
+    OrgRoomDispatchCancelSchema,
+    OrgRoomDispatchPhaseSchema,
+    OrgRoomDispatchProgressSchema,
     OrgRoomMessagePostSchema,
     OrgRoomParticipantAddSchema,
     OrgRoomParticipantsBatchAddSchema,
@@ -47,6 +50,7 @@ import {
     addOrgRoomParticipant,
     addOrgRoomParticipantsBatch,
     bindOrgRoomDispatchSession,
+    cancelOrgRoomDispatch,
     claimOrgRoomDispatches,
     completeOrgRoomDispatch,
     createOrgAgent,
@@ -59,9 +63,11 @@ import {
     pinOrgRoomMessage,
     postOrgRoomMessage,
     postOrgRoomMessageFromSession,
+    postOrgRoomStatusFromSession,
     readOrgRoomImage,
     recallOrgRoomMessage,
     removeOrgRoomParticipant,
+    reportOrgRoomDispatchProgress,
     retryOrgRoomDispatch,
     saveOrgRoomMessageToContext,
     searchOrgRoomMessages,
@@ -126,6 +132,14 @@ export function orgRoutes(app: Fastify) {
         },
     }, async (request, reply) => handle(reply, () => bindOrgRoomDispatchSession(request.userId, request.params.id, request.body.sessionId, request.body.machineId)));
 
+    app.post('/v1/orgs/dispatches/:id/progress', {
+        ...auth,
+        schema: {
+            params: idParam,
+            body: OrgRoomDispatchProgressSchema,
+        },
+    }, async (request, reply) => handle(reply, () => reportOrgRoomDispatchProgress(request.userId, request.params.id, request.body)));
+
     app.post('/v1/orgs/dispatches/:id/complete', {
         ...auth,
         schema: {
@@ -138,14 +152,30 @@ export function orgRoutes(app: Fastify) {
         },
     }, async (request, reply) => handle(reply, () => completeOrgRoomDispatch(request.userId, request.params.id, request.body)));
 
-    // MCP helper: post from a bound room session
+    // MCP helpers: post & status from a bound room session
     app.post('/v1/orgs/session/:id/room-post', {
         ...auth,
         schema: {
             params: idParam,
-            body: z.object({ roomId: z.string().min(1).max(128).optional(), body: z.string().trim().min(1).max(32 * 1024) }),
+            body: z.object({
+                roomId: z.string().min(1).max(128).optional(),
+                body: z.string().trim().min(1).max(32 * 1024),
+                replyToMessageId: z.string().trim().min(1).max(128).optional(),
+            }),
         },
     }, async (request, reply) => handle(reply, () => postOrgRoomMessageFromSession(request.userId, request.params.id, request.body)));
+
+    app.post('/v1/orgs/session/:id/room-status', {
+        ...auth,
+        schema: {
+            params: idParam,
+            body: z.object({
+                roomId: z.string().min(1).max(128).optional(),
+                statusText: z.string().trim().min(1).max(240),
+                phase: OrgRoomDispatchPhaseSchema.optional(),
+            }),
+        },
+    }, async (request, reply) => handle(reply, () => postOrgRoomStatusFromSession(request.userId, request.params.id, request.body)));
 
     // Room direct routes
     app.get('/v1/orgs/rooms/:id', {
@@ -273,6 +303,16 @@ export function orgRoutes(app: Fastify) {
         },
     }, async (request, reply) => handle(reply, async () => ({
         dispatch: await retryOrgRoomDispatch(request.userId, request.params.id, request.params.dispatchId),
+    })));
+
+    app.post('/v1/orgs/rooms/:id/dispatches/:dispatchId/cancel', {
+        ...auth,
+        schema: {
+            params: z.object({ id: z.string().min(1).max(128), dispatchId: z.string().min(1).max(128) }),
+            body: OrgRoomDispatchCancelSchema.optional(),
+        },
+    }, async (request, reply) => handle(reply, async () => ({
+        dispatch: await cancelOrgRoomDispatch(request.userId, request.params.id, request.params.dispatchId, request.body?.reason),
     })));
 
     // ---- Scoped Org routes ----

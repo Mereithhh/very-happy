@@ -2963,6 +2963,7 @@ export async function startDaemon(): Promise<void> {
       log: message => logger.debug(`[DAEMON RUN] ${message}`),
     });
     apiMachine.setOrgRoomDispatchHandler(() => orgRoomWorker?.wake());
+    apiMachine.setOrgRoomDispatchCancelHandler((dispatchId) => orgRoomWorker?.cancel(dispatchId));
 
     // B-925: proactive main agent — a 60 s poll (board, failed runs, follow-ups) and the session events above.
     {

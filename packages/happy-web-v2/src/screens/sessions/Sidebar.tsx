@@ -269,7 +269,8 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
   const wsAgentsByOrgId = useWorkspaceStore((s) => s.agentsByOrgId);
   const wsSharedSessionsByOrgId = useWorkspaceStore((s) => s.sharedSessionsByOrgId);
   const wsLoadingOrgId = useWorkspaceStore((s) => s.loadingOrgId);
-  const [orgMySessionsOpen, setOrgMySessionsOpen] = useState(false);
+  // B-1040: Clean space separation — Organization Space never dumps Personal sessions into the Org sidebar;
+  // users keep personal sessions accessible via the top Workbench Tab Bar or 1-click switch to Personal Space.
   const loadWsOrgs = useWorkspaceStore((s) => s.loadOrgs);
   const selectPersonalWs = useWorkspaceStore((s) => s.selectPersonal);
   const selectOrgWs = useWorkspaceStore((s) => s.selectOrg);
@@ -298,14 +299,6 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
   const activeOrgRooms = activeOrg ? (wsRoomsByOrgId[activeOrg.id] ?? []) : [];
   const activeOrgAgents = activeOrg ? (wsAgentsByOrgId[activeOrg.id] ?? []) : [];
   const activeOrgSharedSessions = activeOrg ? (wsSharedSessionsByOrgId[activeOrg.id] ?? []) : [];
-  const personalListSessions = useMemo(
-    () => (sessions ? visibleSidebarSessions(sessions, 'list') : []),
-    [sessions],
-  );
-  const livePersonalSessionCount = useMemo(
-    () => personalListSessions.filter((s) => s.active).length,
-    [personalListSessions],
-  );
   const currentSessionId = /^\/session\/([^/]+)/.exec(location.pathname)?.[1];
   const currentTeamId = currentSessionId ? teamSessionMembership(teams).get(decodeURIComponent(currentSessionId))?.team.id : undefined;
   // B-762: the team page counts as being inside the team (its tree node opens).
@@ -1736,40 +1729,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
       </>
       )}
 
-      {/* B-1039: In Organization Space, keep Personal Sessions cleanly tucked into a 1-click collapsible bar with live count so Personal vs Org Space stays unmistakable */}
-      {activeOrg && (
-        <div className="sb-org-sessions-bar" data-org-sessions-section>
-          <button
-            type="button"
-            className={`sb-org-sessions-toggle${orgMySessionsOpen ? ' is-open' : ''}`}
-            data-org-sessions-toggle
-            aria-expanded={orgMySessionsOpen}
-            onClick={() => setOrgMySessionsOpen((v) => !v)}
-          >
-            <ChevronRight size={13} className="sb-org-sessions-caret" aria-hidden />
-            <span>{lang.toLowerCase().startsWith('zh') ? '我的会话' : 'My sessions'}</span>
-            {livePersonalSessionCount > 0 ? (
-              <span className="sb-org-live-pill mono">
-                <span className="sb-org-dot is-live" aria-hidden />
-                {lang.toLowerCase().startsWith('zh') ? `${livePersonalSessionCount} 运行中` : `${livePersonalSessionCount} live`}
-              </span>
-            ) : (
-              <span className="sb-org-sessions-count mono">{personalListSessions.length}</span>
-            )}
-          </button>
-          <button
-            type="button"
-            className="sb-org-sessions-add"
-            title={lang.toLowerCase().startsWith('zh') ? '新建会话' : 'New chat'}
-            aria-label={lang.toLowerCase().startsWith('zh') ? '新建会话' : 'New chat'}
-            onClick={() => void createChatOrConfigure(navigate, configureNew, { location })}
-          >
-            <Plus size={13} />
-          </button>
-        </div>
-      )}
-
-      {(!activeOrg || orgMySessionsOpen) && (
+      {!activeOrg && (
       <>
       <div className="sb-list-controls" ref={stickyRef}>
       <div className="sb-filter vh-segmented" role="tablist">

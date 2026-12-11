@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
     ArrowDown,
     ArrowLeft,
@@ -9,16 +9,17 @@ import {
     CheckCircle2,
     Circle,
     CircleDot,
+    Columns2,
     Copy,
     CornerUpLeft,
     ExternalLink,
+    Eye,
     Hash,
     ImagePlus,
     Lock,
     MessageSquare,
     PanelRight,
     Pin,
-    RotateCw,
     Search,
     Send,
     Smile,
@@ -44,8 +45,11 @@ import {
     insertMentionHandle,
     OrgApiError,
 } from '@/sync/apiOrgs';
+import { useIsDesktop } from '@/app/useMediaQuery';
+import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { Button, EmptyState, Spinner, toast } from '@/ui';
 import { UserAvatar } from '@/ui/UserAvatar';
+import { AgentWorkCard } from './AgentWorkCard';
 import { MemberProfileCard, type ProfileCardTarget } from './MemberProfileCard';
 import { QUICK_REACTIONS, RoomEmojiPicker } from './RoomEmojiPicker';
 import { RoomInfoDrawer } from './RoomInfoDrawer';
@@ -96,9 +100,11 @@ interface OrgRoomViewProps {
     onRemoveParticipant: (participantId: string) => Promise<void>;
     onUpdateRoom: (input: { name?: string; description?: string | null }) => Promise<void>;
     onRetryDispatch: (dispatchId: string, handle: string) => Promise<void>;
+    onCancelDispatch: (dispatchId: string, handle: string) => Promise<void>;
     onOpenMyProfile: () => void;
     onOpenOrgAgents: () => void;
     retryingDispatchId: string | null;
+    cancellingDispatchId: string | null;
 }
 
 function initialsOf(name: string): string {
@@ -185,11 +191,17 @@ export function OrgRoomView({
     onRemoveParticipant,
     onUpdateRoom,
     onRetryDispatch,
+    onCancelDispatch,
     onOpenMyProfile,
     onOpenOrgAgents,
     retryingDispatchId,
+    cancellingDispatchId,
 }: OrgRoomViewProps) {
     const zh = c.zh;
+    const isDesktop = useIsDesktop();
+    const navigate = useNavigate();
+    const openSplitPeek = useWorkbenchTabsStore((s) => s.openSplitPeek);
+    const hasSplitPeek = useWorkbenchTabsStore((s) => Boolean(s.splitPeek));
     const [draft, setDraft] = useState('');
     const [cursorPos, setCursorPos] = useState(0);
     const [mentionIndex, setMentionIndex] = useState(0);
@@ -220,7 +232,9 @@ export function OrgRoomView({
     const prevMsgCountRef = useRef<number>(0);
 
     const hasLiveDispatch = useMemo(
-        () => (roomDetail?.activeDispatches ?? []).some((d) => d.status === 'running' || d.status === 'claimed' || d.status === 'queued'),
+        () => (roomDetail?.activeDispatches ?? []).some(
+            (d) => d.status === 'running' || d.status === 'claimed' || d.status === 'queued' || d.status === 'awaiting_input' || d.status === 'offline_queued',
+        ),
         [roomDetail?.activeDispatches],
     );
 
@@ -677,24 +691,70 @@ export function OrgRoomView({
                 </div>
 
                 <div className="org-im-topbar-right">
-                    {/* Clickable Agent pills in room header: 1-click inserts @handle into composer */}
+                    {/* Always-on Agent pills in room header: @mention + live status + persistent Watch / Split Peek */}
+                    {!hasSplitPeek && (
                     <div className="org-im-agent-pills">
-                        {roomAgents.slice(0, 4).map((p) => (
-                            <button
-                                key={p.id}
-                                type="button"
-                                className={`org-im-agent-pill ${p.online ? 'is-live' : ''}`}
-                                title={zh ? `点击在输入框 @${p.handle}` : `Click to @${p.handle}`}
-                                onClick={() => insertAtDirect(
-                                    { kind: 'agent', id: p.agentId ?? undefined, handle: p.handle ?? undefined, displayName: p.displayName },
-                                    p.handle ?? p.displayName,
-                                )}
-                            >
-                                <span className={`org-dot ${p.online ? 'org-dot--live' : ''}`} />
-                                <span>@{p.handle}</span>
-                            </button>
-                        ))}
+                        {roomAgents.slice(0, 3).map((p) => {
+                            const activeD = (roomDetail.activeDispatches ?? []).find(
+                                (d) => d.agentId === p.agentId && (d.status === 'queued' || d.status === 'claimed' || d.status === 'running' || d.status === 'awaiting_input'),
+                            );
+                            const watchSid = activeD?.sessionId || p.boundSessionId || null;
+                            const isAwaiting = activeD?.status === 'awaiting_input' || activeD?.phase === 'awaiting_input';
+                            const isWorking = Boolean(activeD && !isAwaiting);
+                            return (
+                                <div
+                                    key={p.id}
+                                    className={`org-im-agent-pill-group ${isAwaiting ? 'is-awaiting' : isWorking ? 'is-working' : p.online ? 'is-live' : ''}`}
+                                >
+                                    <button
+                                        type="button"
+                                        className="org-im-agent-pill-main"
+                                        title={zh ? `点击在输入框 @${p.handle}` : `Click to @${p.handle}`}
+                                        onClick={() => insertAtDirect(
+                                            { kind: 'agent', id: p.agentId ?? undefined, handle: p.handle ?? undefined, displayName: p.displayName },
+                                            p.handle ?? p.displayName,
+                                        )}
+                                    >
+                                        {isAwaiting ? (
+                                            <span className="org-pill-needs" aria-hidden>?</span>
+                                        ) : isWorking ? (
+                                            <span className="org-pulse" aria-hidden />
+                                        ) : (
+                                            <span className={`org-dot ${p.online ? 'org-dot--live' : ''}`} />
+                                        )}
+                                        <span>@{p.handle}</span>
+                                    </button>
+                                    {watchSid && (
+                                        <button
+                                            type="button"
+                                            className="org-im-agent-pill-watch"
+                                            data-header-watch-agent={p.handle ?? p.agentId ?? p.id}
+                                            title={
+                                                isDesktop
+                                                    ? (zh ? `右侧分屏旁观 @${p.handle} 的会话` : `Split-watch @${p.handle} session`)
+                                                    : (zh ? `旁观 @${p.handle} 的会话` : `Watch @${p.handle} session`)
+                                            }
+                                            aria-label={zh ? `旁观 @${p.handle} 的会话` : `Watch @${p.handle} session`}
+                                            onClick={() => {
+                                                if (isDesktop) {
+                                                    openSplitPeek({
+                                                        sessionId: watchSid,
+                                                        agentHandle: p.handle ?? undefined,
+                                                        title: p.displayName,
+                                                    });
+                                                } else {
+                                                    navigate(`/session/${encodeURIComponent(watchSid)}`);
+                                                }
+                                            }}
+                                        >
+                                            <Eye size={12} />
+                                        </button>
+                                    )}
+                                </div>
+                            );
+                        })}
                     </div>
+                    )}
                     <Button
                         variant="secondary"
                         size="sm"
@@ -969,9 +1029,25 @@ export function OrgRoomView({
                                                         </div>
 
                                                         {m.linkedSessionId && (
-                                                            <Link className="org-msg-workcard" to={`/session/${encodeURIComponent(m.linkedSessionId)}`}>
-                                                                <ExternalLink size={12} /> {c.viewWorkCard}
-                                                            </Link>
+                                                            <div className="org-msg-workcard-row">
+                                                                <Link className="org-msg-workcard" to={`/session/${encodeURIComponent(m.linkedSessionId)}`}>
+                                                                    <ExternalLink size={12} /> {c.viewWorkCard}
+                                                                </Link>
+                                                                {isDesktop && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="org-msg-workcard org-msg-workcard--split"
+                                                                        data-msg-split-watch={m.id}
+                                                                        onClick={() => openSplitPeek({
+                                                                            sessionId: m.linkedSessionId!,
+                                                                            agentHandle: m.senderHandle ?? undefined,
+                                                                            title: m.senderName,
+                                                                        })}
+                                                                    >
+                                                                        <Columns2 size={12} /> {c.splitWatch}
+                                                                    </button>
+                                                                )}
+                                                            </div>
                                                         )}
 
                                                         {/* B-1038: Feishu Read Receipts on own messages */}
@@ -1212,57 +1288,32 @@ export function OrgRoomView({
                             )}
 
                             {roomDetail.activeDispatches.length > 0 && (
-                                <div className="org-dispatch-strip">
+                                <div className="org-dispatch-strip" data-org-work-cards>
                                     {roomDetail.activeDispatches.map((d) => {
-                                        const isFailed = d.status === 'failed';
-                                        const isLive = d.status === 'running' || d.status === 'claimed' || d.status === 'queued';
-                                        const statusLabel = d.status === 'offline_queued'
-                                            ? c.dispatchOffline
-                                            : d.status === 'running' || d.status === 'claimed'
-                                                ? c.dispatchRunning
-                                                : d.status === 'failed'
-                                                    ? c.dispatchFailed
-                                                    : c.dispatchQueued;
+                                        const matchedAgentPart = roomDetail.participants.find(
+                                            (p) => p.kind === 'agent' && p.agentId === d.agentId,
+                                        );
+                                        const resolvedSessionId = d.sessionId || matchedAgentPart?.boundSessionId || null;
                                         const hostName = d.targetMachineId
                                             ? (myMachines.find((m) => m.id === d.targetMachineId)?.metadata?.displayName
                                                 || myMachines.find((m) => m.id === d.targetMachineId)?.metadata?.host
                                                 || d.targetMachineId)
                                             : null;
                                         return (
-                                            <div
+                                            <AgentWorkCard
                                                 key={d.id}
-                                                className={`org-dispatch-row ${isLive ? 'org-dispatch-row--live' : isFailed ? 'org-dispatch-row--failed' : ''}`}
-                                            >
-                                                <span className="org-row-title" style={{ fontSize: 12 }}>
-                                                    {isLive ? <span className="org-pulse" /> : <Bot size={13} />}
-                                                    <strong>@{d.agentHandle}</strong>
-                                                    <span>· {statusLabel}{hostName ? ` (${hostName})` : ''}</span>
-                                                    {isLive && (
-                                                        <span className="org-dispatch-elapsed mono" data-dispatch-elapsed={d.id}>
-                                                            {formatElapsed(d.createdAt, nowMs)}
-                                                        </span>
-                                                    )}
-                                                    {d.error && <span className="org-faint">— {d.error}</span>}
-                                                </span>
-                                                <div className="org-actions">
-                                                    {d.sessionId && (
-                                                        <Link className="org-msg-workcard" style={{ marginTop: 0 }} to={`/session/${encodeURIComponent(d.sessionId)}`}>
-                                                            <ExternalLink size={12} /> {c.watchLiveSession}
-                                                        </Link>
-                                                    )}
-                                                    {isFailed && (
-                                                        <Button
-                                                            variant="secondary"
-                                                            size="sm"
-                                                            data-retry-dispatch={d.id}
-                                                            disabled={retryingDispatchId === d.id}
-                                                            onClick={() => void onRetryDispatch(d.id, d.agentHandle)}
-                                                        >
-                                                            <RotateCw size={12} /> {retryingDispatchId === d.id ? c.retryingDispatch : c.retryDispatch}
-                                                        </Button>
-                                                    )}
-                                                </div>
-                                            </div>
+                                                dispatch={d}
+                                                resolvedSessionId={resolvedSessionId}
+                                                hostName={hostName}
+                                                elapsed={formatElapsed(d.createdAt, nowMs)}
+                                                zh={zh}
+                                                isDesktop={isDesktop}
+                                                retrying={retryingDispatchId === d.id}
+                                                cancelling={cancellingDispatchId === d.id}
+                                                onSplitPeek={(sid, handle) => openSplitPeek({ sessionId: sid, agentHandle: handle })}
+                                                onCancel={(id, handle) => void onCancelDispatch(id, handle)}
+                                                onRetry={(id, handle) => void onRetryDispatch(id, handle)}
+                                            />
                                         );
                                     })}
                                 </div>

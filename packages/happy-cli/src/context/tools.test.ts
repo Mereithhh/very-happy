@@ -61,7 +61,12 @@ function fakeClient() {
                 createdAt: 300,
             },
         })),
-    } as unknown as ContextClient & { write: ReturnType<typeof vi.fn>; postOrgRoomMessage: ReturnType<typeof vi.fn> };
+        postOrgRoomStatus: vi.fn(async () => ({ ok: true as const, dispatch: null })),
+    } as unknown as ContextClient & {
+        write: ReturnType<typeof vi.fn>;
+        postOrgRoomMessage: ReturnType<typeof vi.fn>;
+        postOrgRoomStatus: ReturnType<typeof vi.fn>;
+    };
 }
 
 describe('B-1034 context & org_room MCP tools', () => {
@@ -94,5 +99,34 @@ describe('B-1034 context & org_room MCP tools', () => {
         expect(res.isError).toBe(true);
         expect(res.text).toContain('context_write_refused');
         expect(client.write).not.toHaveBeenCalled();
+    });
+
+    it('B-1040: updates live room status and posts structured agent handoffs', async () => {
+        const client = fakeClient();
+        const run = createContextToolExecutor(() => 's1', client, () => true);
+
+        const st = await run('org_room_status', { statusText: 'Reading roomStore.ts', phase: 'tool' });
+        expect(st.isError).toBeFalsy();
+        expect(client.postOrgRoomStatus).toHaveBeenCalledWith('s1', {
+            roomId: undefined,
+            statusText: 'Reading roomStore.ts',
+            phase: 'tool',
+        });
+
+        const ho = await run('org_room_handoff', {
+            toHandle: '@review-bot',
+            task: 'Verify migration safety',
+            context: 'Added nullable columns',
+            expectedOutput: 'Approve or list blockers',
+            mode: 'supervised',
+            replyToMessageId: 'msg-1',
+        });
+        expect(ho.isError).toBeFalsy();
+        expect(ho.text).toContain('@review-bot');
+        expect(client.postOrgRoomMessage).toHaveBeenCalledWith('s1', {
+            roomId: undefined,
+            replyToMessageId: 'msg-1',
+            body: expect.stringContaining('@review-bot **Supervised delegation**: Verify migration safety'),
+        });
     });
 });

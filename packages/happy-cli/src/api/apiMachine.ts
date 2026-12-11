@@ -418,9 +418,14 @@ export class ApiMachineClient {
     }
 
     private orgRoomDispatchHandler: (() => void) | null = null;
+    private orgRoomDispatchCancelHandler: ((dispatchId: string) => void) | null = null;
 
     setOrgRoomDispatchHandler(handler: () => void): void {
         this.orgRoomDispatchHandler = handler;
+    }
+
+    setOrgRoomDispatchCancelHandler(handler: (dispatchId: string) => void): void {
+        this.orgRoomDispatchCancelHandler = handler;
     }
 
     /** B-877 「退出团队模式」 for a team lead session on this machine (Web session ⋯ / team menu). */
@@ -1768,6 +1773,8 @@ export class ApiMachineClient {
         socket.on('ephemeral', (data) => {
             if (data && data.type === 'org-room-dispatch') {
                 this.orgRoomDispatchHandler?.();
+            } else if (data && data.type === 'org-room-dispatch-cancel' && typeof data.dispatchId === 'string') {
+                this.orgRoomDispatchCancelHandler?.(data.dispatchId);
             }
         });
 

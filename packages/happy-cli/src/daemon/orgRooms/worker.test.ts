@@ -98,7 +98,11 @@ describe('B-1034 daemon orgRooms worker', () => {
             model: 'claude-sonnet-4-6',
             environmentVariables: { VH_ORG_ROOM_ID: 'room-1', VH_ORG_AGENT_HANDLE: 'infra-bot' },
         }));
-        expect(calls[0]).toEqual({
+        expect(calls.find((c) => c.url === '/v1/orgs/dispatches/disp-1/progress')).toEqual({
+            url: '/v1/orgs/dispatches/disp-1/progress',
+            body: { phase: 'spawning', statusText: 'Starting claude session...' },
+        });
+        expect(calls.find((c) => c.url === '/v1/orgs/dispatches/disp-1/bind')).toEqual({
             url: '/v1/orgs/dispatches/disp-1/bind',
             body: { sessionId: 'sess-room-1', machineId: 'm-1' },
         });
@@ -111,10 +115,54 @@ describe('B-1034 daemon orgRooms worker', () => {
 
         worker.report('sess-room-1', 'idle');
         await new Promise((r) => setTimeout(r, 30));
-        expect(calls[1]).toEqual({
+        expect(calls.find((c) => c.url === '/v1/orgs/dispatches/disp-1/complete')).toEqual({
             url: '/v1/orgs/dispatches/disp-1/complete',
             body: { replyBody: 'All pods are healthy.', linkedSessionId: 'sess-room-1' },
         });
+        worker.stop();
+    });
+
+    it('B-1040: includes room roster & sender handles in prompt, reports awaiting_input on blocked, and supports remote cancel', async () => {
+        const prompt = formatOrgRoomDispatchPrompt(sampleDispatch({
+            roomRoster: [
+                { kind: 'human', handle: 'alice', displayName: 'Alice', online: true },
+                { kind: 'agent', handle: 'infra-bot', displayName: 'Infra Bot', description: 'Prod ops', online: true, busy: true, permissionTier: 'readonly' },
+                { kind: 'agent', handle: 'review-bot', displayName: 'Review Bot', description: 'Code review', online: true, busy: false, permissionTier: 'owner_gated' },
+            ],
+        }));
+        expect(prompt).toContain('Room roster');
+        expect(prompt).toContain('@review-bot (Review Bot, online, tier=owner_gated) — Code review');
+        expect(prompt).toContain('org_room_status');
+        expect(prompt).toContain('org_room_handoff');
+
+        const calls: Array<{ url: string; body?: any }> = [];
+        const fakeHttp: any = {
+            get: vi.fn(async () => ({ data: { dispatches: [sampleDispatch({ dispatchId: 'disp-cancel', boundSessionId: 'sess-live' })] } })),
+            post: vi.fn(async (url: string, body?: any) => {
+                calls.push({ url, body });
+                return { data: { ok: true } };
+            }),
+        };
+        const worker = createOrgRoomWorker({
+            machineId: 'm-1',
+            token: 'tok',
+            spawn: vi.fn(async () => ({ type: 'success' as const, sessionId: 'unused' })),
+            live: (id) => id === 'sess-live',
+            log: () => {},
+            pollMs: 60_000,
+            http: fakeHttp,
+            sendPrompt: vi.fn(async () => {}),
+            readLatestReply: vi.fn(async () => 'should not post'),
+        });
+        await new Promise((r) => setTimeout(r, 25));
+        worker.report('sess-live', 'blocked');
+        await new Promise((r) => setTimeout(r, 15));
+        expect(calls).toContainEqual({
+            url: '/v1/orgs/dispatches/disp-cancel/progress',
+            body: { phase: 'awaiting_input', statusText: 'Needs confirmation or input in live session', sessionId: 'sess-live' },
+        });
+        worker.cancel('disp-cancel');
+        expect(worker.hasSession('sess-live')).toBe(false);
         worker.stop();
     });
 
