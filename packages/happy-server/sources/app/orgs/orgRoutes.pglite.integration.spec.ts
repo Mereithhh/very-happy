@@ -213,6 +213,116 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
         expect(retryRes.json().dispatch.status).toBe('queued');
         expect(retryRes.json().dispatch.error).toBeNull();
 
+        // B-1037 IM features: batch invite, human @mention + hasUnreadMention, reactions, recall, room update
+        const member2 = await db.account.create({ data: { publicKey: 'pk-org-im-m2', firstName: 'Carol', lastName: 'Lin' } });
+        await db.organizationMember.create({
+            data: { orgId, accountId: member2.id, role: 'member', kind: 'human', status: 'active', verifiedVia: 'admin' },
+        });
+        const asMember2 = { 'x-test-user': member2.id };
+
+        const batchRes = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/participants/batch`,
+            headers: asAdmin,
+            payload: { accountIds: [member2.id], agentIds: [agentRes.json().agent.id] },
+        });
+        expect(batchRes.statusCode).toBe(200);
+        expect(batchRes.json().addedHumans).toBe(1);
+        expect(batchRes.json().addedAgents).toBe(0); // ops-bot already auto-joined
+        expect(batchRes.json().systemMessage?.senderKind).toBe('system');
+
+        const patchRoom = await app.inject({
+            method: 'PATCH',
+            url: `/v1/orgs/rooms/${roomId}`,
+            headers: asAdmin,
+            payload: { name: 'Engineering IM', description: 'Feishu-grade room' },
+        });
+        expect(patchRoom.statusCode).toBe(200);
+        expect(patchRoom.json().room.name).toBe('Engineering IM');
+
+        // Human @mention sets hasUnreadMention for Carol
+        const humanMention = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/messages`,
+            headers: asAdmin,
+            payload: {
+                body: '@Carol Lin please review PR',
+                mentionTargets: [{ kind: 'human', id: member2.id, displayName: 'Carol Lin' }],
+            },
+        });
+        expect(humanMention.statusCode).toBe(200);
+        const mentionedMsgId = humanMention.json().message.id as string;
+        expect(humanMention.json().message.mentionTargets).toEqual(
+            expect.arrayContaining([expect.objectContaining({ kind: 'human', id: member2.id })]),
+        );
+
+        const carolRooms = await app.inject({ method: 'GET', url: `/v1/orgs/${orgId}/rooms`, headers: asMember2 });
+        expect(carolRooms.statusCode).toBe(200);
+        const carolRoom = carolRooms.json().rooms.find((r: any) => r.id === roomId);
+        expect(carolRoom.unreadCount).toBeGreaterThanOrEqual(1);
+        expect(carolRoom.hasUnreadMention).toBe(true);
+
+        // Reactions: Carol adds 👍, Admin adds 👍, Carol toggles 👍 off
+        const react1 = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/messages/${mentionedMsgId}/reactions`,
+            headers: asMember2,
+            payload: { emoji: '👍' },
+        });
+        expect(react1.statusCode).toBe(200);
+        expect(react1.json().reactions[0]).toMatchObject({ emoji: '👍', count: 1 });
+
+        const react2 = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/messages/${mentionedMsgId}/reactions`,
+            headers: asAdmin,
+            payload: { emoji: '👍' },
+        });
+        expect(react2.json().reactions[0]).toMatchObject({ emoji: '👍', count: 2 });
+
+        const react3 = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/messages/${mentionedMsgId}/reactions`,
+            headers: asMember2,
+            payload: { emoji: '👍' },
+        });
+        expect(react3.json().reactions[0]).toMatchObject({ emoji: '👍', count: 1 });
+
+        // Recall: Carol cannot recall Admin's message, Admin can
+        const forbidRecall = await app.inject({
+            method: 'DELETE',
+            url: `/v1/orgs/rooms/${roomId}/messages/${mentionedMsgId}`,
+            headers: asMember2,
+        });
+        expect(forbidRecall.statusCode).toBe(403);
+
+        const okRecall = await app.inject({
+            method: 'DELETE',
+            url: `/v1/orgs/rooms/${roomId}/messages/${mentionedMsgId}`,
+            headers: asAdmin,
+        });
+        expect(okRecall.statusCode).toBe(200);
+        expect(okRecall.json().message.deletedAt).toBeTruthy();
+        expect(okRecall.json().message.body).toBe('');
+
+        // Private room @agent not in room produces clear system note instead of silent ignore
+        const privRoom = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/${orgId}/rooms`,
+            headers: asAdmin,
+            payload: { name: 'Private Ops', visibility: 'private' },
+        });
+        expect(privRoom.statusCode).toBe(200);
+        const privRoomId = privRoom.json().room.id as string;
+        await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${privRoomId}/messages`,
+            headers: asAdmin,
+            payload: { body: '@ops-bot hello private' },
+        });
+        const privDetail = await app.inject({ method: 'GET', url: `/v1/orgs/rooms/${privRoomId}`, headers: asAdmin });
+        expect(privDetail.json().messages.some((m: any) => m.senderKind === 'system' && m.body.includes('@ops-bot'))).toBe(true);
+
         // Context exact paths used by apiOrgs & happy-cli context/client.ts
         const putPersonal = await app.inject({
             method: 'PUT',

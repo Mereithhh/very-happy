@@ -1207,3 +1207,107 @@
   display: flex;
   justify-content: center;
 }
+.sb-org-section--rooms {
+  gap: 3px;
+}
+.sb-org-room-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sb-org-room-row:hover {
+    background: var(--fill-hover);
+    color: var(--text);
+  }
+}
+.sb-org-room-row.is-current {
+  background: var(--fill-selected);
+  color: var(--text);
+}
+.sb-org-room-row:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.sb-org-room-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--bg-2);
+  color: var(--text-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.sb-org-room-row.is-current .sb-org-room-avatar {
+  background: var(--accent-dim);
+  color: var(--accent-2);
+}
+.sb-org-room-avatar.is-private {
+  background: var(--warn-dim);
+  color: var(--warn);
+}
+.sb-org-room-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sb-org-room-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.sb-org-room-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-org-room-row.has-unread .sb-org-room-title {
+  font-weight: 600;
+}
+.sb-org-room-time {
+  font-size: 10px;
+  color: var(--text-faint);
+  flex: none;
+}
+.sb-org-room-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.sb-org-mention-flag {
+  color: var(--danger);
+  font-weight: 600;
+  flex: none;
+}
+.sb-org-room-preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-org-room-sub .sb-nav-attn {
+  flex: none;
+  margin-left: auto;
+}

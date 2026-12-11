@@ -3802,6 +3802,14 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec11d: {
+                title: 'Feishu-style Org Rooms: full-bleed chat, batch invite, @teammates, and emoji reactions',
+                summary: 'Organization rooms drop the stacked outer org header for a full-height IM layout with dual-pane batch invites, grouped @Agent/@teammate/@all autocomplete, emoji picker & quick reactions, message recall, and a right-side room info drawer.',
+                immersion: 'Removed the redundant outer org header/tabs inside rooms and dropped the static Org Agents list from the left sidebar so active rooms get full height with last-message previews, timestamps, and [@you] mention flags.',
+                batchInvite: 'Added a dual-pane batch member & agent picker modal (with search and Select All) for both room creation and in-room invites, plus a docked right-side room info drawer.',
+                mentions: 'Fixed @ autocomplete so public rooms suggest all enabled org agents (auto-joining on send), teammates (including Chinese names and members without usernames), and @all, with colored inline pills and high-priority push alerts.',
+                reactions: 'Added a categorized composer emoji picker, hover quick reactions (👍 ❤️ 😂 👀 ✅ 🚀), aggregated reaction pills, avatar/grouped message layout, unread dividers, and message recall.',
+            },
             dec11c: {
                 tagline: 'Personal Space · Organization Collaboration · Cross-Machine Global Context',
                 title: 'Workspace Switcher, Mixed Human×Agent Rooms, and 3-Layer Global Context',

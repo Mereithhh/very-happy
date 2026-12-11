@@ -192,12 +192,38 @@ export const OrgRoomParticipantAddSchema = z.union([
 ]);
 export type OrgRoomParticipantAdd = z.infer<typeof OrgRoomParticipantAddSchema>;
 
+export const OrgRoomParticipantsBatchAddSchema = z.object({
+    accountIds: z.array(z.string().trim().min(1).max(128)).max(100).optional(),
+    agentIds: z.array(z.string().trim().min(1).max(128)).max(32).optional(),
+});
+export type OrgRoomParticipantsBatchAdd = z.infer<typeof OrgRoomParticipantsBatchAddSchema>;
+
+export const OrgRoomUpdateSchema = z.object({
+    name: z.string().trim().min(1).max(80).optional(),
+    description: z.string().trim().max(400).nullable().optional(),
+});
+export type OrgRoomUpdate = z.infer<typeof OrgRoomUpdateSchema>;
+
+export const OrgRoomMentionTargetSchema = z.object({
+    kind: z.enum(['agent', 'human', 'all']),
+    id: z.string().trim().min(1).max(128).optional(),
+    handle: z.string().trim().min(1).max(64).optional(),
+    displayName: z.string().trim().min(1).max(80),
+});
+export type OrgRoomMentionTarget = z.infer<typeof OrgRoomMentionTargetSchema>;
+
 export const OrgRoomMessagePostSchema = z.object({
     body: z.string().trim().min(1).max(ORG_ROOM_MESSAGE_MAX_BYTES),
     replyToMessageId: z.string().trim().min(1).max(128).optional(),
     linkedSessionId: z.string().trim().min(1).max(128).optional(),
+    mentionTargets: z.array(OrgRoomMentionTargetSchema).max(50).optional(),
 });
 export type OrgRoomMessagePost = z.infer<typeof OrgRoomMessagePostSchema>;
+
+export const OrgRoomReactionToggleSchema = z.object({
+    emoji: z.string().trim().min(1).max(16),
+});
+export type OrgRoomReactionToggle = z.infer<typeof OrgRoomReactionToggleSchema>;
 
 export const OrgSessionShareCreateSchema = z.object({
     sessionId: z.string().trim().min(1).max(128),
@@ -362,9 +388,17 @@ export interface OrgRoomSummaryView {
     agentHandles: string[];
     lastMessageSeq?: number;
     unreadCount?: number;
+    hasUnreadMention?: boolean;
     lastMessageAt: number | null;
     lastMessagePreview: string | null;
+    lastMessageSenderName?: string | null;
     createdAt: number;
+}
+
+export interface OrgRoomMessageReactionView {
+    emoji: string;
+    count: number;
+    users: Array<{ accountId: string; displayName: string }>;
 }
 
 export interface OrgRoomMessageView {
@@ -378,9 +412,12 @@ export interface OrgRoomMessageView {
     senderHandle: string | null;
     body: string;
     mentions: string[];
+    mentionTargets?: OrgRoomMentionTarget[];
+    reactions?: OrgRoomMessageReactionView[];
     replyToMessageId: string | null;
     linkedSessionId: string | null;
     chainDepth: number;
+    deletedAt?: number | null;
     createdAt: number;
 }
 

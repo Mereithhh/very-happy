@@ -1,0 +1,1162 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+    ArrowDown,
+    ArrowLeft,
+    AtSign,
+    Bot,
+    Copy,
+    CornerUpLeft,
+    ExternalLink,
+    Hash,
+    Lock,
+    MessageSquare,
+    PanelRight,
+    RotateCw,
+    Send,
+    Smile,
+    SmilePlus,
+    Sparkles,
+    Undo2,
+    UserPlus,
+    Users,
+    X,
+} from 'lucide-react';
+import type {
+    OrgAgentView,
+    OrgMemberView,
+    OrgRoomDetailView,
+    OrgRoomMentionTarget,
+    OrgRoomMessageView,
+    OrgRoomParticipantView,
+} from '@slopus/happy-wire';
+import {
+    extractActiveMentionQuery,
+    insertMentionHandle,
+} from '@/sync/apiOrgs';
+import { Button, EmptyState, Spinner, toast } from '@/ui';
+import { QUICK_REACTIONS, RoomEmojiPicker } from './RoomEmojiPicker';
+import { RoomInfoDrawer } from './RoomInfoDrawer';
+import { RoomMemberPickerModal } from './RoomMemberPickerModal';
+import { RoomMessageBody } from './RoomMessageBody';
+import type { orgCopy } from './orgCopy';
+
+interface MentionCandidate {
+    key: string;
+    group: 'agent' | 'human' | 'all';
+    insertText: string; // without leading '@'
+    title: string;
+    subtitle: string;
+    online?: boolean;
+    autoJoin?: boolean;
+    target: OrgRoomMentionTarget;
+}
+
+interface OrgRoomViewProps {
+    c: ReturnType<typeof orgCopy>;
+    orgName: string;
+    roomDetail: OrgRoomDetailView | null;
+    roomLoading: boolean;
+    selectedRoomId: string | null;
+    initialUnreadSeq: number | null;
+    members: readonly OrgMemberView[];
+    agents: readonly OrgAgentView[];
+    myMachines: ReadonlyArray<{ id: string; active?: boolean; metadata?: { displayName?: string; host?: string } | null }>;
+    myAccountId: string | null;
+    isAdmin: boolean;
+    showQuickAgentBanner: boolean;
+    quickAgentHostLabel: string;
+    suggestedQuickHandle: string;
+    quickRegistering: boolean;
+    onQuickRegisterAgent: () => Promise<void>;
+    onDismissQuickAgent: () => void;
+    onMobileBack: () => void;
+    onCopyJoinLink: () => void;
+    onSendMessage: (body: string, replyToMessageId?: string, mentionTargets?: OrgRoomMentionTarget[]) => Promise<void>;
+    onToggleReaction: (messageId: string, emoji: string) => Promise<void>;
+    onRecallMessage: (messageId: string) => Promise<void>;
+    onBatchInvite: (selection: { accountIds: string[]; agentIds: string[] }) => Promise<void>;
+    onRemoveParticipant: (participantId: string) => Promise<void>;
+    onUpdateRoom: (input: { name?: string; description?: string | null }) => Promise<void>;
+    onRetryDispatch: (dispatchId: string, handle: string) => Promise<void>;
+    retryingDispatchId: string | null;
+}
+
+function initialsOf(name: string): string {
+    const clean = name.trim();
+    if (!clean) return '?';
+    const parts = clean.split(/\s+/);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return clean.slice(0, 2).toUpperCase();
+}
+
+function formatClock(ts: number): string {
+    return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+function formatDividerTime(ts: number, zh: boolean): string {
+    const d = new Date(ts);
+    const now = new Date();
+    const sameDay =
+        d.getFullYear() === now.getFullYear() &&
+        d.getMonth() === now.getMonth() &&
+        d.getDate() === now.getDate();
+    const clock = formatClock(ts);
+    if (sameDay) return zh ? `今天 ${clock}` : `Today ${clock}`;
+    const yest = new Date(now);
+    yest.setDate(now.getDate() - 1);
+    if (d.getFullYear() === yest.getFullYear() && d.getMonth() === yest.getMonth() && d.getDate() === yest.getDate()) {
+        return zh ? `昨天 ${clock}` : `Yesterday ${clock}`;
+    }
+    return zh
+        ? `${d.getMonth() + 1}月${d.getDate()}日 ${clock}`
+        : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${clock}`;
+}
+
+function isSameSender(a: OrgRoomMessageView, b: OrgRoomMessageView): boolean {
+    if (a.senderKind !== b.senderKind) return false;
+    if (a.senderKind === 'system') return false;
+    if (a.senderKind === 'agent') return a.senderAgentId === b.senderAgentId;
+    return a.senderAccountId === b.senderAccountId;
+}
+
+export function OrgRoomView({
+    c,
+    orgName,
+    roomDetail,
+    roomLoading,
+    selectedRoomId,
+    initialUnreadSeq,
+    members,
+    agents,
+    myMachines,
+    myAccountId,
+    isAdmin,
+    showQuickAgentBanner,
+    quickAgentHostLabel,
+    suggestedQuickHandle,
+    quickRegistering,
+    onQuickRegisterAgent,
+    onDismissQuickAgent,
+    onMobileBack,
+    onCopyJoinLink,
+    onSendMessage,
+    onToggleReaction,
+    onRecallMessage,
+    onBatchInvite,
+    onRemoveParticipant,
+    onUpdateRoom,
+    onRetryDispatch,
+    retryingDispatchId,
+}: OrgRoomViewProps) {
+    const zh = c.zh;
+    const [draft, setDraft] = useState('');
+    const [cursorPos, setCursorPos] = useState(0);
+    const [mentionIndex, setMentionIndex] = useState(0);
+    const [pickedMentions, setPickedMentions] = useState<OrgRoomMentionTarget[]>([]);
+    const [replyToMsg, setReplyToMsg] = useState<OrgRoomMessageView | null>(null);
+    const [sending, setSending] = useState(false);
+
+    const [showDrawer, setShowDrawer] = useState(false);
+    const [showBatchPicker, setShowBatchPicker] = useState(false);
+    const [batchSubmitting, setBatchSubmitting] = useState(false);
+    const [showComposerEmoji, setShowComposerEmoji] = useState(false);
+    const [reactionPickerMsgId, setReactionPickerMsgId] = useState<string | null>(null);
+    const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+
+    const [isNearBottom, setIsNearBottom] = useState(true);
+    const [unseenCount, setUnseenCount] = useState(0);
+
+    const composerRef = useRef<HTMLTextAreaElement | null>(null);
+    const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+    const messagesEndRef = useRef<HTMLDivElement | null>(null);
+    const prevMsgCountRef = useRef<number>(0);
+
+    // Reset room-local UI state when switching rooms
+    useEffect(() => {
+        setReplyToMsg(null);
+        setShowComposerEmoji(false);
+        setReactionPickerMsgId(null);
+        setPickedMentions([]);
+        setIsNearBottom(true);
+        setUnseenCount(0);
+        prevMsgCountRef.current = 0;
+    }, [selectedRoomId]);
+
+    // Close floating emoji pickers on outside click
+    useEffect(() => {
+        if (!showComposerEmoji && !reactionPickerMsgId) return;
+        const onDocClick = () => {
+            setShowComposerEmoji(false);
+            setReactionPickerMsgId(null);
+        };
+        window.addEventListener('click', onDocClick);
+        return () => window.removeEventListener('click', onDocClick);
+    }, [showComposerEmoji, reactionPickerMsgId]);
+
+    // Auto-scroll on initial load or when already near bottom; otherwise show unseen pill
+    const msgLen = roomDetail?.messages.length ?? 0;
+    useEffect(() => {
+        if (msgLen === 0) return;
+        const prev = prevMsgCountRef.current;
+        prevMsgCountRef.current = msgLen;
+        if (prev === 0 || isNearBottom) {
+            messagesEndRef.current?.scrollIntoView({ behavior: prev === 0 ? 'auto' : 'smooth', block: 'end' });
+            setUnseenCount(0);
+        } else if (msgLen > prev) {
+            setUnseenCount((n) => n + (msgLen - prev));
+        }
+    }, [msgLen, isNearBottom]);
+
+    const handleScroll = useCallback(() => {
+        const el = scrollContainerRef.current;
+        if (!el) return;
+        const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+        const near = distance < 140;
+        setIsNearBottom(near);
+        if (near) setUnseenCount(0);
+    }, []);
+
+    const scrollToBottom = () => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        setIsNearBottom(true);
+        setUnseenCount(0);
+    };
+
+    const roomAgents = useMemo(
+        () => (roomDetail?.participants ?? []).filter((p) => p.kind === 'agent' && p.handle),
+        [roomDetail],
+    );
+    const existingHumanIds = useMemo(
+        () => new Set((roomDetail?.participants ?? []).filter((p) => p.kind === 'human' && p.accountId).map((p) => p.accountId!)),
+        [roomDetail],
+    );
+    const existingAgentIds = useMemo(
+        () => new Set((roomDetail?.participants ?? []).filter((p) => p.kind === 'agent' && p.agentId).map((p) => p.agentId!)),
+        [roomDetail],
+    );
+
+    // Build complete Feishu-style @mention candidates: Agents + Humans + @all
+    const mentionQuery = useMemo(() => extractActiveMentionQuery(draft, cursorPos), [draft, cursorPos]);
+    const mentionCandidates = useMemo((): MentionCandidate[] => {
+        if (!mentionQuery || !roomDetail) return [];
+        const q = mentionQuery.query;
+        const isPublic = roomDetail.room.visibility === 'org';
+        const out: MentionCandidate[] = [];
+
+        // 1. Agents (room agents first, then other enabled org agents in public rooms)
+        const seenAgents = new Set<string>();
+        for (const p of roomAgents) {
+            if (!p.agentId || !p.handle) continue;
+            seenAgents.add(p.agentId);
+            const match = !q || p.handle.toLowerCase().includes(q) || p.displayName.toLowerCase().includes(q);
+            if (!match) continue;
+            out.push({
+                key: `agent:${p.agentId}`,
+                group: 'agent',
+                insertText: p.handle,
+                title: `@${p.handle}`,
+                subtitle: `${p.displayName}${p.harness ? ` · ${p.harness}` : ''}`,
+                online: p.online,
+                target: { kind: 'agent', id: p.agentId, handle: p.handle, displayName: p.displayName },
+            });
+        }
+        if (isPublic) {
+            for (const a of agents) {
+                if (!a.enabled || seenAgents.has(a.id)) continue;
+                const match = !q || a.handle.toLowerCase().includes(q) || a.displayName.toLowerCase().includes(q);
+                if (!match) continue;
+                out.push({
+                    key: `agent:${a.id}`,
+                    group: 'agent',
+                    insertText: a.handle,
+                    title: `@${a.handle}`,
+                    subtitle: `${a.displayName} · ${a.harness}`,
+                    online: a.online,
+                    autoJoin: true,
+                    target: { kind: 'agent', id: a.id, handle: a.handle, displayName: a.displayName },
+                });
+            }
+        }
+
+        // 2. Humans (room members first, then other org members in public rooms)
+        const seenHumans = new Set<string>();
+        const roomHumans = roomDetail.participants.filter((p) => p.kind === 'human' && p.accountId);
+        for (const p of roomHumans) {
+            if (!p.accountId || p.accountId === myAccountId) continue;
+            seenHumans.add(p.accountId);
+            const memberRow = members.find((m) => m.accountId === p.accountId);
+            const email = memberRow?.verifiedEmail ?? '';
+            const match = !q ||
+                p.displayName.toLowerCase().includes(q) ||
+                (p.handle ?? '').toLowerCase().includes(q) ||
+                email.toLowerCase().includes(q);
+            if (!match) continue;
+            const insertText = p.displayName;
+            out.push({
+                key: `human:${p.accountId}`,
+                group: 'human',
+                insertText,
+                title: p.displayName,
+                subtitle: email || (p.handle ? `@${p.handle}` : (zh ? '本群成员' : 'In room')),
+                target: {
+                    kind: 'human',
+                    id: p.accountId,
+                    ...(p.handle ? { handle: p.handle } : {}),
+                    displayName: p.displayName,
+                },
+            });
+        }
+        if (isPublic) {
+            for (const m of members) {
+                if (m.status !== 'active' || m.accountId === myAccountId || seenHumans.has(m.accountId)) continue;
+                const match = !q ||
+                    m.displayName.toLowerCase().includes(q) ||
+                    (m.username ?? '').toLowerCase().includes(q) ||
+                    (m.verifiedEmail ?? '').toLowerCase().includes(q);
+                if (!match) continue;
+                out.push({
+                    key: `human:${m.accountId}`,
+                    group: 'human',
+                    insertText: m.displayName,
+                    title: m.displayName,
+                    subtitle: m.verifiedEmail || (m.username ? `@${m.username}` : (zh ? '组织成员' : 'Org member')),
+                    autoJoin: true,
+                    target: {
+                        kind: 'human',
+                        id: m.accountId,
+                        ...(m.username ? { handle: m.username } : {}),
+                        displayName: m.displayName,
+                    },
+                });
+            }
+        }
+
+        // 3. @all / @所有人
+        const allLabel = zh ? '所有人' : 'all';
+        const matchAll = !q || 'all'.includes(q) || '所有人'.includes(q) || 'everyone'.includes(q);
+        if (matchAll) {
+            out.push({
+                key: 'all',
+                group: 'all',
+                insertText: allLabel,
+                title: `@${allLabel}`,
+                subtitle: zh ? '提醒群内所有成员' : 'Notify everyone in this room',
+                target: { kind: 'all', handle: 'all', displayName: allLabel },
+            });
+        }
+
+        return out;
+    }, [mentionQuery, roomDetail, roomAgents, agents, members, myAccountId, zh]);
+
+    useEffect(() => {
+        setMentionIndex(0);
+    }, [mentionQuery?.query, mentionCandidates.length]);
+
+    const pickMentionCandidate = (cand: MentionCandidate) => {
+        if (!mentionQuery) return;
+        const { nextText, nextCursor } = insertMentionHandle(draft, mentionQuery.start, cursorPos, cand.insertText);
+        setDraft(nextText);
+        setCursorPos(nextCursor);
+        setMentionIndex(0);
+        setPickedMentions((prev) => {
+            const exists = prev.some((t) =>
+                t.kind === cand.target.kind &&
+                (t.kind === 'all' || (t.id && t.id === cand.target.id)),
+            );
+            return exists ? prev : [...prev, cand.target];
+        });
+        requestAnimationFrame(() => {
+            composerRef.current?.focus();
+            composerRef.current?.setSelectionRange(nextCursor, nextCursor);
+        });
+    };
+
+    const insertAtDirect = (target: OrgRoomMentionTarget, label: string) => {
+        const prefix = draft.length > 0 && !/\s$/.test(draft) ? `${draft} ` : draft;
+        const nextText = `${prefix}@${label} `;
+        const nextCursor = nextText.length;
+        setDraft(nextText);
+        setCursorPos(nextCursor);
+        setPickedMentions((prev) => {
+            const exists = prev.some((t) => t.kind === target.kind && t.id === target.id);
+            return exists ? prev : [...prev, target];
+        });
+        requestAnimationFrame(() => {
+            composerRef.current?.focus();
+            composerRef.current?.setSelectionRange(nextCursor, nextCursor);
+        });
+    };
+
+    const triggerMentionAtButton = () => {
+        const el = composerRef.current;
+        const pos = el?.selectionStart ?? draft.length;
+        const before = draft.slice(0, pos);
+        const needSpace = before.length > 0 && !/[\s(（[【]$/.test(before);
+        const ins = needSpace ? ' @' : '@';
+        const nextText = `${before}${ins}${draft.slice(pos)}`;
+        const nextCursor = before.length + ins.length;
+        setDraft(nextText);
+        setCursorPos(nextCursor);
+        requestAnimationFrame(() => {
+            composerRef.current?.focus();
+            composerRef.current?.setSelectionRange(nextCursor, nextCursor);
+        });
+    };
+
+    const insertEmojiInComposer = (emoji: string) => {
+        const el = composerRef.current;
+        const pos = el?.selectionStart ?? draft.length;
+        const nextText = `${draft.slice(0, pos)}${emoji}${draft.slice(pos)}`;
+        const nextCursor = pos + emoji.length;
+        setDraft(nextText);
+        setCursorPos(nextCursor);
+        setShowComposerEmoji(false);
+        requestAnimationFrame(() => {
+            composerRef.current?.focus();
+            composerRef.current?.setSelectionRange(nextCursor, nextCursor);
+        });
+    };
+
+    const handleSend = async () => {
+        const body = draft.trim();
+        if (!body || !selectedRoomId || sending) return;
+        // Keep only pickedMentions still present in body
+        const activeTargets = pickedMentions.filter((t) => {
+            if (t.kind === 'all') return body.includes('@所有人') || /@all\b/i.test(body);
+            if (t.handle && body.toLowerCase().includes(`@${t.handle.toLowerCase()}`)) return true;
+            return body.includes(`@${t.displayName}`);
+        });
+        setSending(true);
+        try {
+            await onSendMessage(body, replyToMsg?.id, activeTargets);
+            setDraft('');
+            setCursorPos(0);
+            setReplyToMsg(null);
+            setPickedMentions([]);
+        } finally {
+            setSending(false);
+        }
+    };
+
+    const jumpToMessage = (messageId: string) => {
+        const el = document.querySelector(`[data-room-msg-id="${CSS.escape(messageId)}"]`);
+        if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setHighlightedMsgId(messageId);
+            window.setTimeout(() => setHighlightedMsgId((cur) => (cur === messageId ? null : cur)), 1600);
+        }
+    };
+
+    // Smart placeholder: never show fake "@agent-handle"
+    const firstSuggestedAgent = roomAgents[0]?.handle ?? agents.find((a) => a.enabled && a.online)?.handle ?? agents.find((a) => a.enabled)?.handle ?? null;
+    const smartPlaceholder = firstSuggestedAgent
+        ? (zh
+            ? `发消息，输入 @ 提及同事，或 @${firstSuggestedAgent} 唤醒 Agent…`
+            : `Message room, type @ to mention teammates or @${firstSuggestedAgent}…`)
+        : (zh
+            ? '发消息，输入 @ 提及同事或唤醒组织 Agent…'
+            : 'Message room, type @ to mention teammates or agents…');
+
+    const messagesById = useMemo(
+        () => new Map((roomDetail?.messages ?? []).map((m) => [m.id, m])),
+        [roomDetail?.messages],
+    );
+
+    // Group mention candidates for clean section headers in popover
+    const agentCands = mentionCandidates.filter((x) => x.group === 'agent');
+    const humanCands = mentionCandidates.filter((x) => x.group === 'human');
+    const allCands = mentionCandidates.filter((x) => x.group === 'all');
+
+    if (!selectedRoomId) {
+        return (
+            <div className="org-room-shell">
+                <div className="org-room-empty-center">
+                    <EmptyState icon={<MessageSquare size={28} />} title={c.selectRoomTitle} description={c.selectRoomDesc} />
+                </div>
+            </div>
+        );
+    }
+
+    if (roomLoading && !roomDetail) {
+        return (
+            <div className="org-room-shell">
+                <div className="org-center-spinner"><Spinner /></div>
+            </div>
+        );
+    }
+
+    if (!roomDetail) return null;
+
+    return (
+        <div className="org-room-shell" data-org-room-view={roomDetail.room.id}>
+            {/* Full-bleed slim 52px Feishu-style Room Top Bar (NO duplicate org header!) */}
+            <header className="org-im-topbar">
+                <div className="org-im-topbar-left">
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="org-room-mobile-back"
+                        onClick={onMobileBack}
+                    >
+                        <ArrowLeft size={15} />
+                    </Button>
+                    <span className={`org-im-room-icon ${roomDetail.room.visibility === 'private' ? 'is-private' : ''}`}>
+                        {roomDetail.room.visibility === 'private' ? <Lock size={14} /> : <Hash size={15} />}
+                    </span>
+                    <div className="org-im-title-wrap">
+                        <div className="org-im-title-row">
+                            <h1 className="org-im-title">{roomDetail.room.name}</h1>
+                            <span className="org-im-count-chip" title={zh ? '群参与者总数' : 'Participants'}>
+                                <Users size={11} /> {roomDetail.participants.length}
+                            </span>
+                        </div>
+                        {roomDetail.room.description && (
+                            <div className="org-im-subtitle">{roomDetail.room.description}</div>
+                        )}
+                    </div>
+                </div>
+
+                <div className="org-im-topbar-right">
+                    {/* Clickable Agent pills in room header: 1-click inserts @handle into composer */}
+                    <div className="org-im-agent-pills">
+                        {roomAgents.slice(0, 4).map((p) => (
+                            <button
+                                key={p.id}
+                                type="button"
+                                className={`org-im-agent-pill ${p.online ? 'is-live' : ''}`}
+                                title={zh ? `点击在输入框 @${p.handle}` : `Click to @${p.handle}`}
+                                onClick={() => insertAtDirect(
+                                    { kind: 'agent', id: p.agentId ?? undefined, handle: p.handle ?? undefined, displayName: p.displayName },
+                                    p.handle ?? p.displayName,
+                                )}
+                            >
+                                <span className={`org-dot ${p.online ? 'org-dot--live' : ''}`} />
+                                <span>@{p.handle}</span>
+                            </button>
+                        ))}
+                    </div>
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        data-room-batch-invite-btn
+                        onClick={() => setShowBatchPicker(true)}
+                    >
+                        <UserPlus size={14} />
+                        <span className="org-hide-xs">{zh ? '拉人' : 'Add'}</span>
+                    </Button>
+                    <button
+                        type="button"
+                        className={`org-icon-btn org-icon-btn--bordered ${showDrawer ? 'is-active' : ''}`}
+                        data-room-drawer-toggle
+                        title={zh ? '群聊设置与成员' : 'Room info & members'}
+                        aria-pressed={showDrawer}
+                        onClick={() => setShowDrawer((v) => !v)}
+                    >
+                        <PanelRight size={15} />
+                    </button>
+                </div>
+            </header>
+
+            {showQuickAgentBanner && (
+                <div className="org-im-quick-strip" data-quick-agent-banner>
+                    <span className="org-im-quick-strip-text">
+                        <Sparkles size={13} />
+                        <span>
+                            {zh
+                                ? `将本机 ${quickAgentHostLabel} 一键注册为 ${orgName} 的 @${suggestedQuickHandle}，马上可在群里 @ 协作`
+                                : `Register ${quickAgentHostLabel} as @${suggestedQuickHandle} in ${orgName} in 1 click`}
+                        </span>
+                    </span>
+                    <div className="org-actions">
+                        <Button size="sm" onClick={() => void onQuickRegisterAgent()} disabled={quickRegistering}>
+                            <Bot size={12} /> {quickRegistering ? c.saving : c.quickAgentBtn(suggestedQuickHandle)}
+                        </Button>
+                        <button type="button" className="org-icon-btn" onClick={onDismissQuickAgent} aria-label={c.dismiss}>
+                            <X size={13} />
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {/* Split workspace: full-height Chat Stream + optional Feishu right-side Group Info Drawer */}
+            <div className="org-im-body">
+                <div className="org-im-chat-col">
+                    <div className="org-im-stream-wrap">
+                        <div
+                            ref={scrollContainerRef}
+                            className="org-im-messages"
+                            onScroll={handleScroll}
+                        >
+                            {roomDetail.messages.length === 0 ? (
+                                <div className="org-im-empty-chat">
+                                    <div className="org-im-empty-icon">
+                                        {roomDetail.room.visibility === 'private' ? <Lock size={22} /> : <Hash size={22} />}
+                                    </div>
+                                    <div className="org-im-empty-title">
+                                        {zh ? `欢迎来到 #${roomDetail.room.name}` : `Welcome to #${roomDetail.room.name}`}
+                                    </div>
+                                    <div className="org-im-empty-desc">
+                                        {zh
+                                            ? '点击右上角「拉人」批量邀请同事与 Agent；在输入框打 @ 即可提醒同事或唤醒组织 Agent 干活。'
+                                            : 'Use Add in the top bar to batch-invite teammates & agents, or type @ below to mention colleagues or summon an agent.'}
+                                    </div>
+                                    <div className="org-actions">
+                                        <Button size="sm" variant="secondary" onClick={() => setShowBatchPicker(true)}>
+                                            <UserPlus size={13} /> {zh ? '批量拉人与 Agent' : 'Batch add members & agents'}
+                                        </Button>
+                                    </div>
+                                </div>
+                            ) : (
+                                roomDetail.messages.map((m, idx) => {
+                                    const prev = idx > 0 ? roomDetail.messages[idx - 1] : null;
+                                    const showTimeDivider = !prev || (m.createdAt - prev.createdAt > 10 * 60_000) ||
+                                        (new Date(m.createdAt).toDateString() !== new Date(prev.createdAt).toDateString());
+                                    const showUnreadLine = initialUnreadSeq !== null &&
+                                        m.seq > initialUnreadSeq &&
+                                        (!prev || prev.seq <= initialUnreadSeq);
+                                    const isRecalled = Boolean(m.deletedAt);
+                                    const isSystem = m.senderKind === 'system';
+                                    const isMine = m.senderKind === 'human' && myAccountId !== null && m.senderAccountId === myAccountId;
+                                    const canRecall = !isRecalled && !isSystem && (isMine || isAdmin);
+                                    const grouped = !isSystem && !isRecalled && !showTimeDivider && !showUnreadLine &&
+                                        !m.replyToMessageId &&
+                                        prev !== null && !prev.deletedAt &&
+                                        isSameSender(prev, m) &&
+                                        (m.createdAt - prev.createdAt <= 3 * 60_000);
+                                    const quoted = m.replyToMessageId ? messagesById.get(m.replyToMessageId) ?? null : null;
+                                    const reactions = m.reactions ?? [];
+
+                                    return (
+                                        <div key={m.id} className="org-im-item-block">
+                                            {showTimeDivider && (
+                                                <div className="org-im-time-divider">
+                                                    <span>{formatDividerTime(m.createdAt, zh)}</span>
+                                                </div>
+                                            )}
+                                            {showUnreadLine && (
+                                                <div className="org-im-unread-divider" data-unread-divider>
+                                                    <span>{zh ? '以下为新消息' : 'New messages'}</span>
+                                                </div>
+                                            )}
+
+                                            {isSystem ? (
+                                                <div className="org-im-system-pill" data-room-msg-id={m.id}>
+                                                    <span>{m.body}</span>
+                                                </div>
+                                            ) : isRecalled ? (
+                                                <div className="org-im-system-pill org-im-system-pill--recalled" data-room-msg-id={m.id}>
+                                                    <span>
+                                                        {zh ? `${m.senderName} 撤回了一条消息` : `${m.senderName} recalled a message`}
+                                                    </span>
+                                                </div>
+                                            ) : (
+                                                <div
+                                                    data-room-msg-id={m.id}
+                                                    className={`org-im-msg ${grouped ? 'org-im-msg--grouped' : ''} ${m.senderKind === 'agent' ? 'org-im-msg--agent' : ''} ${highlightedMsgId === m.id ? 'org-im-msg--flash' : ''} ${reactionPickerMsgId === m.id ? 'is-menu-open' : ''}`}
+                                                >
+                                                    {/* Left gutter: Avatar or subtle grouped timestamp */}
+                                                    <div className="org-im-msg-gutter">
+                                                        {grouped ? (
+                                                            <span className="org-im-gutter-time mono">{formatClock(m.createdAt)}</span>
+                                                        ) : m.senderKind === 'agent' ? (
+                                                            <span className="org-avatar org-avatar--bot" title={`@${m.senderHandle ?? 'agent'}`}>
+                                                                <Bot size={16} />
+                                                            </span>
+                                                        ) : (
+                                                            <span className={`org-avatar ${isMine ? 'org-avatar--mine' : ''}`}>
+                                                                {initialsOf(m.senderName)}
+                                                            </span>
+                                                        )}
+                                                    </div>
+
+                                                    {/* Message body column */}
+                                                    <div className="org-im-msg-content">
+                                                        {!grouped && (
+                                                            <div className="org-im-msg-head">
+                                                                <span className="org-im-msg-author">
+                                                                    {m.senderKind === 'agent' ? m.senderName : m.senderName}
+                                                                </span>
+                                                                {m.senderKind === 'agent' && (
+                                                                    <span className="org-im-bot-tag">
+                                                                        BOT{m.senderHandle ? ` · @${m.senderHandle}` : ''}
+                                                                    </span>
+                                                                )}
+                                                                <span className="org-im-msg-time mono">{formatClock(m.createdAt)}</span>
+                                                            </div>
+                                                        )}
+
+                                                        {quoted && (
+                                                            <button
+                                                                type="button"
+                                                                className="org-im-quote"
+                                                                onClick={() => jumpToMessage(quoted.id)}
+                                                            >
+                                                                <span className="org-im-quote-author">
+                                                                    {quoted.senderKind === 'agent' ? `@${quoted.senderHandle ?? 'agent'}` : quoted.senderName}
+                                                                </span>
+                                                                <span className="org-im-quote-text">
+                                                                    {quoted.deletedAt
+                                                                        ? (zh ? '该消息已撤回' : 'Message recalled')
+                                                                        : quoted.body.replace(/\s+/g, ' ').trim()}
+                                                                </span>
+                                                            </button>
+                                                        )}
+
+                                                        <div className="org-im-msg-body">
+                                                            <RoomMessageBody
+                                                                body={m.body}
+                                                                mentionTargets={m.mentionTargets}
+                                                                myAccountId={myAccountId}
+                                                            />
+                                                        </div>
+
+                                                        {m.linkedSessionId && (
+                                                            <Link className="org-msg-workcard" to={`/session/${encodeURIComponent(m.linkedSessionId)}`}>
+                                                                <ExternalLink size={12} /> {c.viewWorkCard}
+                                                            </Link>
+                                                        )}
+
+                                                        {/* Aggregated Reaction Pills */}
+                                                        {reactions.length > 0 && (
+                                                            <div className="org-im-reactions" data-msg-reactions={m.id}>
+                                                                {reactions.map((r) => {
+                                                                    const reactedByMe = Boolean(myAccountId && r.users.some((u) => u.accountId === myAccountId));
+                                                                    const names = r.users.map((u) => u.displayName).join(', ');
+                                                                    return (
+                                                                        <button
+                                                                            key={r.emoji}
+                                                                            type="button"
+                                                                            className={`org-im-reaction-pill ${reactedByMe ? 'is-mine' : ''}`}
+                                                                            data-reaction-pill={r.emoji}
+                                                                            title={names}
+                                                                            onClick={() => void onToggleReaction(m.id, r.emoji)}
+                                                                        >
+                                                                            <span>{r.emoji}</span>
+                                                                            <span className="mono">{r.count}</span>
+                                                                        </button>
+                                                                    );
+                                                                })}
+                                                                <button
+                                                                    type="button"
+                                                                    className="org-im-reaction-pill org-im-reaction-pill--add"
+                                                                    title={zh ? '添加表情表态' : 'Add reaction'}
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setReactionPickerMsgId((cur) => (cur === m.id ? null : m.id));
+                                                                    }}
+                                                                >
+                                                                    <SmilePlus size={12} />
+                                                                </button>
+                                                            </div>
+                                                        )}
+                                                    </div>
+
+                                                    {/* Feishu Hover Floating Action Bar */}
+                                                    <div className="org-im-hover-bar" data-msg-hover-bar={m.id}>
+                                                        {QUICK_REACTIONS.map((emoji) => (
+                                                            <button
+                                                                key={emoji}
+                                                                type="button"
+                                                                className="org-im-hover-emoji"
+                                                                data-quick-react={`${m.id}:${emoji}`}
+                                                                title={emoji}
+                                                                onClick={() => void onToggleReaction(m.id, emoji)}
+                                                            >
+                                                                {emoji}
+                                                            </button>
+                                                        ))}
+                                                        <button
+                                                            type="button"
+                                                            className="org-im-hover-btn"
+                                                            title={zh ? '更多表情' : 'More reactions'}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                setReactionPickerMsgId((cur) => (cur === m.id ? null : m.id));
+                                                            }}
+                                                        >
+                                                            <SmilePlus size={14} />
+                                                        </button>
+                                                        <span className="org-im-hover-sep" />
+                                                        <button
+                                                            type="button"
+                                                            className="org-im-hover-btn"
+                                                            data-reply-msg={m.id}
+                                                            title={c.reply}
+                                                            onClick={() => {
+                                                                setReplyToMsg(m);
+                                                                composerRef.current?.focus();
+                                                            }}
+                                                        >
+                                                            <CornerUpLeft size={13} />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="org-im-hover-btn"
+                                                            title={c.copyText}
+                                                            onClick={() => {
+                                                                void navigator.clipboard?.writeText(m.body);
+                                                                toast.success(c.copiedText);
+                                                            }}
+                                                        >
+                                                            <Copy size={13} />
+                                                        </button>
+                                                        {canRecall && (
+                                                            <button
+                                                                type="button"
+                                                                className="org-im-hover-btn org-im-hover-btn--danger"
+                                                                data-recall-msg={m.id}
+                                                                title={zh ? '撤回消息' : 'Recall message'}
+                                                                onClick={() => void onRecallMessage(m.id)}
+                                                            >
+                                                                <Undo2 size={13} />
+                                                            </button>
+                                                        )}
+                                                    </div>
+
+                                                    {/* Anchored More-Reaction Emoji Popover */}
+                                                    {reactionPickerMsgId === m.id && (
+                                                        <div className="org-im-msg-emoji-anchor">
+                                                            <RoomEmojiPicker
+                                                                zh={zh}
+                                                                compact
+                                                                onSelect={(emoji) => {
+                                                                    setReactionPickerMsgId(null);
+                                                                    void onToggleReaction(m.id, emoji);
+                                                                }}
+                                                            />
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })
+                            )}
+
+                            {roomDetail.activeDispatches.length > 0 && (
+                                <div className="org-dispatch-strip">
+                                    {roomDetail.activeDispatches.map((d) => {
+                                        const isFailed = d.status === 'failed';
+                                        const isLive = d.status === 'running' || d.status === 'claimed' || d.status === 'queued';
+                                        const statusLabel = d.status === 'offline_queued'
+                                            ? c.dispatchOffline
+                                            : d.status === 'running' || d.status === 'claimed'
+                                                ? c.dispatchRunning
+                                                : d.status === 'failed'
+                                                    ? c.dispatchFailed
+                                                    : c.dispatchQueued;
+                                        const hostName = d.targetMachineId
+                                            ? (myMachines.find((m) => m.id === d.targetMachineId)?.metadata?.displayName
+                                                || myMachines.find((m) => m.id === d.targetMachineId)?.metadata?.host
+                                                || d.targetMachineId)
+                                            : null;
+                                        return (
+                                            <div
+                                                key={d.id}
+                                                className={`org-dispatch-row ${isLive ? 'org-dispatch-row--live' : isFailed ? 'org-dispatch-row--failed' : ''}`}
+                                            >
+                                                <span className="org-row-title" style={{ fontSize: 12 }}>
+                                                    {isLive ? <span className="org-pulse" /> : <Bot size={13} />}
+                                                    <strong>@{d.agentHandle}</strong>
+                                                    <span>· {statusLabel}{hostName ? ` (${hostName})` : ''}</span>
+                                                    {d.error && <span className="org-faint">— {d.error}</span>}
+                                                </span>
+                                                <div className="org-actions">
+                                                    {d.sessionId && (
+                                                        <Link className="org-msg-workcard" style={{ marginTop: 0 }} to={`/session/${encodeURIComponent(d.sessionId)}`}>
+                                                            <ExternalLink size={12} /> {c.watchLiveSession}
+                                                        </Link>
+                                                    )}
+                                                    {isFailed && (
+                                                        <Button
+                                                            variant="secondary"
+                                                            size="sm"
+                                                            data-retry-dispatch={d.id}
+                                                            disabled={retryingDispatchId === d.id}
+                                                            onClick={() => void onRetryDispatch(d.id, d.agentHandle)}
+                                                        >
+                                                            <RotateCw size={12} /> {retryingDispatchId === d.id ? c.retryingDispatch : c.retryDispatch}
+                                                        </Button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                            <div ref={messagesEndRef} />
+                        </div>
+
+                        {/* Floating Scroll-to-Bottom / Unseen Messages Button */}
+                        {!isNearBottom && (
+                            <button
+                                type="button"
+                                className="org-im-scroll-bottom"
+                                onClick={scrollToBottom}
+                            >
+                                <ArrowDown size={13} />
+                                <span>
+                                    {unseenCount > 0
+                                        ? (zh ? `${unseenCount} 条新消息` : `${unseenCount} new`)
+                                        : (zh ? '回到底部' : 'Jump to latest')}
+                                </span>
+                            </button>
+                        )}
+                    </div>
+
+                    {/* Feishu-style Bordered Composer */}
+                    <div className="org-im-composer-wrap">
+                        {/* Grouped @Mention Autocomplete Popover (Agents + Humans + @所有人) */}
+                        {mentionCandidates.length > 0 && (
+                            <div className="org-mention-popover org-mention-popover--grouped" role="listbox" data-mention-popover>
+                                {agentCands.length > 0 && (
+                                    <>
+                                        <div className="org-mention-section-head">
+                                            <Bot size={11} /> {zh ? 'Agent（@ 唤醒执行）' : 'Agents (summon on @)'}
+                                        </div>
+                                        {agentCands.map((cand) => {
+                                            const idx = mentionCandidates.indexOf(cand);
+                                            return (
+                                                <button
+                                                    key={cand.key}
+                                                    type="button"
+                                                    role="option"
+                                                    aria-selected={idx === mentionIndex}
+                                                    className={`org-mention-option ${idx === mentionIndex ? 'org-mention-option--active' : ''}`}
+                                                    data-mention-option={cand.key}
+                                                    onMouseEnter={() => setMentionIndex(idx)}
+                                                    onClick={() => pickMentionCandidate(cand)}
+                                                >
+                                                    <span className="org-mention-opt-left">
+                                                        <span className="org-avatar org-avatar--xs org-avatar--bot"><Bot size={11} /></span>
+                                                        <span className="org-mention-opt-title">{cand.title}</span>
+                                                        <span className="org-mention-opt-sub">{cand.subtitle}</span>
+                                                    </span>
+                                                    <span className="org-mention-opt-right">
+                                                        {cand.autoJoin && <span className="org-badge">{zh ? '自动拉群' : 'Auto-join'}</span>}
+                                                        <span className={`org-dot ${cand.online ? 'org-dot--live' : ''}`} />
+                                                    </span>
+                                                </button>
+                                            );
+                                        })}
+                                    </>
+                                )}
+                                {humanCands.length > 0 && (
+                                    <>
+                                        <div className="org-mention-section-head">
+                                            <Users size={11} /> {zh ? '成员（@ 提醒同事）' : 'Teammates (notify on @)'}
+                                        </div>
+                                        {humanCands.map((cand) => {
+                                            const idx = mentionCandidates.indexOf(cand);
+                                            return (
+                                                <button
+                                                    key={cand.key}
+                                                    type="button"
+                                                    role="option"
+                                                    aria-selected={idx === mentionIndex}
+                                                    className={`org-mention-option ${idx === mentionIndex ? 'org-mention-option--active' : ''}`}
+                                                    data-mention-option={cand.key}
+                                                    onMouseEnter={() => setMentionIndex(idx)}
+                                                    onClick={() => pickMentionCandidate(cand)}
+                                                >
+                                                    <span className="org-mention-opt-left">
+                                                        <span className="org-avatar org-avatar--xs">{initialsOf(cand.title)}</span>
+                                                        <span className="org-mention-opt-title">{cand.title}</span>
+                                                        <span className="org-mention-opt-sub">{cand.subtitle}</span>
+                                                    </span>
+                                                    {cand.autoJoin && <span className="org-badge">{zh ? '自动拉群' : 'Auto-join'}</span>}
+                                                </button>
+                                            );
+                                        })}
+                                    </>
+                                )}
+                                {allCands.map((cand) => {
+                                    const idx = mentionCandidates.indexOf(cand);
+                                    return (
+                                        <button
+                                            key={cand.key}
+                                            type="button"
+                                            role="option"
+                                            aria-selected={idx === mentionIndex}
+                                            className={`org-mention-option ${idx === mentionIndex ? 'org-mention-option--active' : ''}`}
+                                            data-mention-option={cand.key}
+                                            onMouseEnter={() => setMentionIndex(idx)}
+                                            onClick={() => pickMentionCandidate(cand)}
+                                        >
+                                            <span className="org-mention-opt-left">
+                                                <span className="org-avatar org-avatar--xs org-avatar--all"><AtSign size={11} /></span>
+                                                <span className="org-mention-opt-title">{cand.title}</span>
+                                                <span className="org-mention-opt-sub">{cand.subtitle}</span>
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {/* Composer Emoji Picker Popover */}
+                        {showComposerEmoji && (
+                            <div className="org-im-composer-emoji-anchor">
+                                <RoomEmojiPicker zh={zh} onSelect={insertEmojiInComposer} />
+                            </div>
+                        )}
+
+                        <div className="org-im-composer-card">
+                            {replyToMsg && (
+                                <div className="org-reply-bar" data-reply-bar>
+                                    <span className="org-msg-quote-text">
+                                        <strong>{c.replyingTo(replyToMsg.senderKind === 'agent' ? `@${replyToMsg.senderHandle ?? 'agent'}` : replyToMsg.senderName)}:</strong>{' '}
+                                        {replyToMsg.body.replace(/\s+/g, ' ').trim()}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        className="org-chip-remove"
+                                        aria-label={c.cancel}
+                                        onClick={() => setReplyToMsg(null)}
+                                    >
+                                        <X size={13} />
+                                    </button>
+                                </div>
+                            )}
+
+                            <textarea
+                                ref={composerRef}
+                                className="org-im-composer-input"
+                                rows={2}
+                                placeholder={smartPlaceholder}
+                                value={draft}
+                                onChange={(e) => {
+                                    setDraft(e.target.value);
+                                    setCursorPos(e.target.selectionStart ?? e.target.value.length);
+                                }}
+                                onClick={(e) => setCursorPos((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
+                                onKeyDown={(e) => {
+                                    const composing = e.nativeEvent.isComposing || e.keyCode === 229;
+                                    if (composing) return;
+                                    if (mentionCandidates.length > 0) {
+                                        if (e.key === 'ArrowDown') {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            setMentionIndex((i) => (i + 1) % mentionCandidates.length);
+                                            return;
+                                        }
+                                        if (e.key === 'ArrowUp') {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            setMentionIndex((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
+                                            return;
+                                        }
+                                        if (e.key === 'Enter' || e.key === 'Tab') {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            const chosen = mentionCandidates[mentionIndex] ?? mentionCandidates[0];
+                                            if (chosen) pickMentionCandidate(chosen);
+                                            return;
+                                        }
+                                        if (e.key === 'Escape') {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            setCursorPos(0);
+                                            return;
+                                        }
+                                    }
+                                    if (e.key === 'Enter' && !e.shiftKey) {
+                                        e.preventDefault();
+                                        void handleSend();
+                                    }
+                                }}
+                            />
+
+                            <div className="org-im-composer-bar">
+                                <div className="org-im-composer-tools">
+                                    <button
+                                        type="button"
+                                        className={`org-icon-btn ${showComposerEmoji ? 'is-active' : ''}`}
+                                        data-composer-emoji-btn
+                                        title={zh ? '插入表情' : 'Insert emoji'}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setShowComposerEmoji((v) => !v);
+                                        }}
+                                    >
+                                        <Smile size={16} />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="org-icon-btn"
+                                        data-composer-mention-btn
+                                        title={zh ? '@ 提及成员或唤醒 Agent' : '@ Mention teammate or agent'}
+                                        onClick={triggerMentionAtButton}
+                                    >
+                                        <AtSign size={16} />
+                                    </button>
+                                </div>
+                                <div className="org-im-composer-send">
+                                    <span className="org-im-composer-hint org-hide-xs">
+                                        {zh ? 'Enter 发送 · Shift+Enter 换行' : 'Enter to send · Shift+Enter newline'}
+                                    </span>
+                                    <Button size="sm" onClick={() => void handleSend()} disabled={sending || !draft.trim()}>
+                                        <Send size={13} /> {c.send}
+                                    </Button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Feishu Right-side Group Info Drawer */}
+                {showDrawer && (
+                    <RoomInfoDrawer
+                        zh={zh}
+                        roomDetail={roomDetail}
+                        myAccountId={myAccountId}
+                        isAdmin={isAdmin}
+                        onClose={() => setShowDrawer(false)}
+                        onOpenBatchInvite={() => setShowBatchPicker(true)}
+                        onCopyJoinLink={onCopyJoinLink}
+                        onUpdateRoom={onUpdateRoom}
+                        onRemoveParticipant={onRemoveParticipant}
+                        onMentionParticipant={(p: OrgRoomParticipantView) => {
+                            if (p.kind === 'agent') {
+                                insertAtDirect(
+                                    { kind: 'agent', id: p.agentId ?? undefined, handle: p.handle ?? undefined, displayName: p.displayName },
+                                    p.handle ?? p.displayName,
+                                );
+                            } else if (p.accountId) {
+                                insertAtDirect(
+                                    { kind: 'human', id: p.accountId, ...(p.handle ? { handle: p.handle } : {}), displayName: p.displayName },
+                                    p.displayName,
+                                );
+                            }
+                        }}
+                    />
+                )}
+            </div>
+
+            {/* Feishu Dual-Pane Batch Member & Agent Invite Modal */}
+            {showBatchPicker && (
+                <RoomMemberPickerModal
+                    zh={zh}
+                    title={zh ? `拉人与 Agent 进入 #${roomDetail.room.name}` : `Add to #${roomDetail.room.name}`}
+                    confirmLabel={(n) => zh ? `确认拉入 (${n})` : `Add (${n})`}
+                    members={members}
+                    agents={agents}
+                    existingHumanIds={existingHumanIds}
+                    existingAgentIds={existingAgentIds}
+                    submitting={batchSubmitting}
+                    onClose={() => setShowBatchPicker(false)}
+                    onConfirm={async (sel) => {
+                        setBatchSubmitting(true);
+                        try {
+                            await onBatchInvite(sel);
+                            setShowBatchPicker(false);
+                        } finally {
+                            setBatchSubmitting(false);
+                        }
+                    }}
+                />
+            )}
+        </div>
+    );
+}
