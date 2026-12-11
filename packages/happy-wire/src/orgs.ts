@@ -225,6 +225,31 @@ export const OrgRoomReactionToggleSchema = z.object({
 });
 export type OrgRoomReactionToggle = z.infer<typeof OrgRoomReactionToggleSchema>;
 
+export const OrgRoomPinSchema = z.object({
+    messageId: z.string().trim().min(1).max(128).nullable(),
+});
+export type OrgRoomPin = z.infer<typeof OrgRoomPinSchema>;
+
+export const OrgRoomSaveContextSchema = z.object({
+    slug: z.string().trim().toLowerCase().regex(CONTEXT_SLUG_PATTERN).optional(),
+    note: z.string().trim().max(240).optional(),
+});
+export type OrgRoomSaveContext = z.infer<typeof OrgRoomSaveContextSchema>;
+
+export const ProfileStatusKindSchema = z.enum(['online', 'focus', 'away', 'ooo']);
+export type ProfileStatusKind = z.infer<typeof ProfileStatusKindSchema>;
+
+export const ProfileMetaSchema = z.object({
+    title: z.string().trim().max(64).nullable().optional(),
+    bio: z.string().trim().max(280).nullable().optional(),
+    statusKind: ProfileStatusKindSchema.optional(),
+    statusText: z.string().trim().max(80).nullable().optional(),
+    timezone: z.string().trim().max(64).nullable().optional(),
+    avatarColor: z.enum(['teal', 'blue', 'violet', 'amber', 'rose', 'slate']).nullable().optional(),
+    avatarUrl: z.string().trim().max(256).nullable().optional(),
+});
+export type ProfileMetaView = z.infer<typeof ProfileMetaSchema>;
+
 export const OrgSessionShareCreateSchema = z.object({
     sessionId: z.string().trim().min(1).max(128),
     role: z.enum(['viewer', 'driver']).optional(),
@@ -268,6 +293,7 @@ export interface OrgMemberView {
     status: OrgMemberStatus;
     verifiedVia: OrgVerifiedVia;
     onlineMachines: number;
+    profileMeta?: ProfileMetaView | null;
     joinedAt: number;
 }
 
@@ -375,6 +401,7 @@ export interface OrgRoomParticipantView {
     online: boolean;
     permissionTier?: OrgAgentPermissionTier;
     harness?: OrgAgentHarness;
+    profileMeta?: ProfileMetaView | null;
     joinedAt: number;
 }
 
@@ -446,6 +473,7 @@ export interface OrgRoomDetailView {
     participants: OrgRoomParticipantView[];
     messages: OrgRoomMessageView[];
     activeDispatches: OrgRoomDispatchView[];
+    pinnedMessage?: OrgRoomMessageView | null;
 }
 
 export interface OrgDaemonDispatchPayload {

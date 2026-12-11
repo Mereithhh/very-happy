@@ -1,0 +1,60 @@
+/* B-1039: Canonical CDS circular human avatar (100% token-driven, zero raw literals) */
+.vh-uav {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-weight: 600;
+  flex-shrink: 0;
+  user-select: none;
+  line-height: 1;
+}
+
+.vh-uav--xs { width: 22px; height: 22px; font-size: 10px; }
+.vh-uav--sm { width: 28px; height: 28px; font-size: 11px; }
+.vh-uav--md { width: 34px; height: 34px; font-size: 12px; }
+.vh-uav--lg { width: 48px; height: 48px; font-size: 16px; }
+.vh-uav--xl { width: 72px; height: 72px; font-size: 24px; }
+
+.vh-uav--teal { background: var(--accent-dim); color: var(--accent-2); }
+.vh-uav--blue { background: var(--annotation-dim); color: var(--annotation); }
+.vh-uav--violet { background: var(--major-dim); color: var(--major); }
+.vh-uav--amber { background: var(--warn-dim); color: var(--warn); }
+.vh-uav--rose { background: var(--danger-dim); color: var(--danger); }
+.vh-uav--slate { background: var(--fill-soft); color: var(--text-dim); }
+
+.vh-uav-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+
+.vh-uav-initials {
+  letter-spacing: 0.02em;
+}
+
+.vh-uav-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--bg-1);
+}
+
+.vh-uav--lg .vh-uav-dot,
+.vh-uav--xl .vh-uav-dot {
+  width: 13px;
+  height: 13px;
+  right: 1px;
+  bottom: 1px;
+}
+
+.vh-uav-dot--online { background: var(--accent); }
+.vh-uav-dot--focus { background: var(--major); }
+.vh-uav-dot--away { background: var(--warn); }
+.vh-uav-dot--ooo { background: var(--text-faint); }

@@ -34,11 +34,13 @@ model Account {
     githubUser      GithubUser? @relation(fields: [githubUserId], references: [id])
 
     // Profile
-    firstName String?
-    lastName  String?
-    username  String? @unique
+    firstName   String?
+    lastName    String?
+    username    String? @unique
     /// [ImageRef]
-    avatar    Json?
+    avatar      Json?
+    /// B-1039: Rich profile metadata (title, bio, statusKind, statusText, timezone, avatarColor, avatarUrl)
+    profileMeta Json?
     /// B-619: libsodium box public key of the content key pair (base64), uploaded by
     /// the web client so a session DEK can be re-wrapped for this account even when
     /// its master secret is not server-held (QR-paired accounts).
@@ -1735,6 +1737,7 @@ model OrgRoom {
     /// org | private
     visibility         String               @default("org")
     lastMessageSeq     Int                  @default(0)
+    pinnedMessageId    String?
     createdByAccountId String
     archivedAt         DateTime?
     createdAt          DateTime             @default(now())

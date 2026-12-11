@@ -158,6 +158,19 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-11-org-im-cds-profile',
+    date: '2026-12-11',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec11f.title',
+    summaryKey: 'changelog.releases.dec11f.summary',
+    itemKeys: [
+      'changelog.releases.dec11f.cdsAndSpaces',
+      'changelog.releases.dec11f.profileSystem',
+      'changelog.releases.dec11f.pinAndContext',
+      'changelog.releases.dec11f.threadAndSummary',
+    ],
+  },
+  {
     id: '2026-12-11-org-im-feishu',
     date: '2026-12-11',
     buildVersion: __APP_VERSION__,

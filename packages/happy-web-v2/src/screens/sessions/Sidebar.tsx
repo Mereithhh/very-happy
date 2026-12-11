@@ -108,6 +108,7 @@ import { getOrgUnreadTotal, subscribeOrgUnreadTotal } from '@/sync/apiOrgs';
 import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { OrgSidebarBody } from './OrgSidebarBody';
+import { SidebarMeBar } from './SidebarMeBar';
 import { NEW_PROJECT_EVENT } from './sidebarEvents';
 import { SidebarActionRows, SidebarChipRow, SidebarFooter } from './SidebarTop';
 import {
@@ -266,7 +267,9 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
   const wsCanCreateOrg = useWorkspaceStore((s) => s.canCreateOrg);
   const wsRoomsByOrgId = useWorkspaceStore((s) => s.roomsByOrgId);
   const wsAgentsByOrgId = useWorkspaceStore((s) => s.agentsByOrgId);
+  const wsSharedSessionsByOrgId = useWorkspaceStore((s) => s.sharedSessionsByOrgId);
   const wsLoadingOrgId = useWorkspaceStore((s) => s.loadingOrgId);
+  const [orgMySessionsOpen, setOrgMySessionsOpen] = useState(false);
   const loadWsOrgs = useWorkspaceStore((s) => s.loadOrgs);
   const selectPersonalWs = useWorkspaceStore((s) => s.selectPersonal);
   const selectOrgWs = useWorkspaceStore((s) => s.selectOrg);
@@ -294,6 +297,15 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
     : null;
   const activeOrgRooms = activeOrg ? (wsRoomsByOrgId[activeOrg.id] ?? []) : [];
   const activeOrgAgents = activeOrg ? (wsAgentsByOrgId[activeOrg.id] ?? []) : [];
+  const activeOrgSharedSessions = activeOrg ? (wsSharedSessionsByOrgId[activeOrg.id] ?? []) : [];
+  const personalListSessions = useMemo(
+    () => (sessions ? visibleSidebarSessions(sessions, 'list') : []),
+    [sessions],
+  );
+  const livePersonalSessionCount = useMemo(
+    () => personalListSessions.filter((s) => s.active).length,
+    [personalListSessions],
+  );
   const currentSessionId = /^\/session\/([^/]+)/.exec(location.pathname)?.[1];
   const currentTeamId = currentSessionId ? teamSessionMembership(teams).get(decodeURIComponent(currentSessionId))?.team.id : undefined;
   // B-762: the team page counts as being inside the team (its tree node opens).
@@ -1685,6 +1697,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
           org={activeOrg}
           rooms={activeOrgRooms}
           agents={activeOrgAgents}
+          sharedSessions={activeOrgSharedSessions}
           loading={wsLoadingOrgId === activeOrg.id}
           pathname={location.pathname}
           search={location.search}
@@ -1723,10 +1736,27 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
       </>
       )}
 
-      {/* B-1038: Keep the live Session List visible directly below Org rooms in Organization workspace */}
+      {/* B-1039: In Organization Space, keep Personal Sessions cleanly tucked into a 1-click collapsible bar with live count so Personal vs Org Space stays unmistakable */}
       {activeOrg && (
-        <div className="sb-org-sessions-head" data-org-sessions-section>
-          <span>{lang.toLowerCase().startsWith('zh') ? '会话' : 'Sessions'}</span>
+        <div className="sb-org-sessions-bar" data-org-sessions-section>
+          <button
+            type="button"
+            className={`sb-org-sessions-toggle${orgMySessionsOpen ? ' is-open' : ''}`}
+            data-org-sessions-toggle
+            aria-expanded={orgMySessionsOpen}
+            onClick={() => setOrgMySessionsOpen((v) => !v)}
+          >
+            <ChevronRight size={13} className="sb-org-sessions-caret" aria-hidden />
+            <span>{lang.toLowerCase().startsWith('zh') ? '我的会话' : 'My sessions'}</span>
+            {livePersonalSessionCount > 0 ? (
+              <span className="sb-org-live-pill mono">
+                <span className="sb-org-dot is-live" aria-hidden />
+                {lang.toLowerCase().startsWith('zh') ? `${livePersonalSessionCount} 运行中` : `${livePersonalSessionCount} live`}
+              </span>
+            ) : (
+              <span className="sb-org-sessions-count mono">{personalListSessions.length}</span>
+            )}
+          </button>
           <button
             type="button"
             className="sb-org-sessions-add"
@@ -1739,6 +1769,8 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
         </div>
       )}
 
+      {(!activeOrg || orgMySessionsOpen) && (
+      <>
       <div className="sb-list-controls" ref={stickyRef}>
       <div className="sb-filter vh-segmented" role="tablist">
         {(['list', 'status', 'archived'] as View[]).map((v) => (
@@ -2161,6 +2193,8 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
           </div>
         )}
       </div>
+      </>
+      )}
       </div>
 
       {/* B-992: 多选 → hand the picked sessions to the main agent */}
@@ -2171,6 +2205,10 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
       {/* B-976: the 「有 N 条更新说明」 bar takes this row's place while it shows */}
       <ChangelogHintSlot kind="sidebar" />
       <DeferredMajorUpdateEntry />
+      <SidebarMeBar
+        onOpenProfile={() => navigate('/profile')}
+        onOpenAccountSettings={() => navigate('/settings/account')}
+      />
       <SidebarFooter onSettings={() => navigate('/settings')} onHelp={() => navigate('/help')} onToggleNotes={toggleNotesPanel} />
 
       {showNew && <NewSessionModal initialLocation={newLocation} onClose={() => setShowNew(false)} />}

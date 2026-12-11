@@ -175,7 +175,7 @@ async function broadcastRoomEvent(
     orgId: string,
     roomId: string,
     visibility: string,
-    kind: 'message' | 'message_updated' | 'dispatch' | 'participant' | 'reaction' | 'read',
+    kind: 'message' | 'message_updated' | 'dispatch' | 'participant' | 'reaction' | 'read' | 'pin',
     payload: unknown,
     meta?: { orgSlug?: string; roomName?: string },
 ) {
@@ -747,14 +747,21 @@ export async function getOrgRoomDetail(accountId: string, roomId: string, limit 
     const orderedMessages = afterSeq !== undefined ? messagesRaw : [...messagesRaw].reverse();
     const humanIds = participantsRaw.filter(p => p.kind === 'human' && p.accountId).map(p => p.accountId!);
     const agentRows = participantsRaw.filter(p => p.kind === 'agent' && p.agent).map(p => p.agent!);
-    const [accounts, identMap, enrichedAgents, messages] = await Promise.all([
+    const [accounts, identMap, enrichedAgents, messages, pinnedRaw] = await Promise.all([
         humanIds.length > 0
-            ? db.account.findMany({ where: { id: { in: humanIds } }, select: { id: true, firstName: true, lastName: true, username: true } })
+            ? db.account.findMany({ where: { id: { in: humanIds } }, select: { id: true, firstName: true, lastName: true, username: true, profileMeta: true } })
             : Promise.resolve([]),
         identitiesOf(humanIds),
         enrichAgents(agentRows),
         hydrateMessages(orderedMessages),
+        room.pinnedMessageId
+            ? db.orgRoomMessage.findFirst({
+                where: { id: room.pinnedMessageId, roomId: room.id, deletedAt: null },
+                include: { reactions: { select: { accountId: true, emoji: true, createdAt: true }, orderBy: { createdAt: 'asc' } } },
+            })
+            : Promise.resolve(null),
     ]);
+    const pinnedMessage = pinnedRaw ? (await hydrateMessages([pinnedRaw]))[0] ?? null : null;
     const acctMap = new Map(accounts.map(a => [a.id, a]));
     const agentViewMap = new Map(enrichedAgents.map(a => [a.id, a]));
 
@@ -776,8 +783,11 @@ export async function getOrgRoomDetail(accountId: string, roomId: string, limit 
                 joinedAt: p.joinedAt.getTime(),
             };
         }
-        const acct = p.accountId ? (acctMap.get(p.accountId) ?? { firstName: null, lastName: null, username: null }) : { firstName: null, lastName: null, username: null };
+        const acct = p.accountId ? (acctMap.get(p.accountId) ?? { firstName: null, lastName: null, username: null, profileMeta: null }) : { firstName: null, lastName: null, username: null, profileMeta: null };
         const ident = p.accountId ? identMap.get(p.accountId) : undefined;
+        const meta = (acct.profileMeta && typeof acct.profileMeta === 'object' && !Array.isArray(acct.profileMeta))
+            ? (acct.profileMeta as OrgRoomParticipantView['profileMeta'])
+            : null;
         return {
             id: p.id,
             kind: 'human',
@@ -789,6 +799,7 @@ export async function getOrgRoomDetail(accountId: string, roomId: string, limit 
             boundMachineId: null,
             lastReadSeq: p.lastReadSeq,
             online: true,
+            profileMeta: meta,
             joinedAt: p.joinedAt.getTime(),
         };
     });
@@ -831,6 +842,7 @@ export async function getOrgRoomDetail(accountId: string, roomId: string, limit 
         participants,
         messages,
         activeDispatches,
+        pinnedMessage,
     };
 }
 
@@ -1972,4 +1984,129 @@ export async function readOrgRoomImage(
     } catch {
         throw new OrgError('image_not_found', 404);
     }
+}
+
+/**
+ * B-1039: Pin or unpin a message at the top of an Org Room (Feishu Pinned Banner).
+ */
+export async function pinOrgRoomMessage(
+    accountId: string,
+    roomId: string,
+    messageId: string | null,
+): Promise<{ pinnedMessage: OrgRoomMessageView | null }> {
+    const { room } = await resolveRoomAccess(accountId, roomId);
+    let pinnedMessage: OrgRoomMessageView | null = null;
+    if (messageId) {
+        const msg = await db.orgRoomMessage.findFirst({
+            where: { id: messageId, roomId: room.id, deletedAt: null },
+            include: { reactions: { select: { accountId: true, emoji: true, createdAt: true }, orderBy: { createdAt: 'asc' } } },
+        });
+        requireOrg(msg, 'message_not_found', 404);
+        pinnedMessage = (await hydrateMessages([msg]))[0] ?? null;
+    }
+
+    const [actorAcct, actorIdents] = await Promise.all([
+        db.account.findUnique({ where: { id: accountId }, select: { firstName: true, lastName: true, username: true } }),
+        identitiesOf([accountId]),
+    ]);
+    const actorName = displayNameOf(actorAcct ?? { firstName: null, lastName: null, username: null }, actorIdents.get(accountId));
+
+    const sysMsg = await inTx(async (tx) => {
+        const updatedRoom = await tx.orgRoom.update({
+            where: { id: room.id },
+            data: {
+                pinnedMessageId: messageId,
+                lastMessageSeq: { increment: 1 },
+            },
+            select: { lastMessageSeq: true },
+        });
+        const body = pinnedMessage
+            ? `${actorName} pinned a message: ${pinnedMessage.body.replace(/\s+/g, ' ').trim().slice(0, 60)}`
+            : `${actorName} unpinned the room message`;
+        return tx.orgRoomMessage.create({
+            data: {
+                roomId: room.id,
+                seq: updatedRoom.lastMessageSeq,
+                senderKind: 'system',
+                body,
+                mentions: [],
+                mentionTargets: [],
+                chainDepth: 0,
+            },
+        });
+    });
+
+    const [hydratedSys] = await hydrateMessages([sysMsg]);
+    void broadcastRoomEvent(room.orgId, room.id, room.visibility, 'pin', { pinnedMessage }, { orgSlug: room.org.slug, roomName: room.name });
+    if (hydratedSys) {
+        void broadcastRoomEvent(room.orgId, room.id, room.visibility, 'message', hydratedSys, { orgSlug: room.org.slug, roomName: room.name });
+    }
+    return { pinnedMessage };
+}
+
+/**
+ * B-1039: Save a room message to the Organization's 3-Layer Global Context (ContextDocument).
+ * Appends a dated bullet to `room-notes` (or a specified slug) so every future session across the org inherits it.
+ */
+export async function saveOrgRoomMessageToContext(
+    accountId: string,
+    roomId: string,
+    messageId: string,
+    input: { slug?: string; note?: string } = {},
+): Promise<{ slug: string; title: string; version: number }> {
+    const { room } = await resolveRoomAccess(accountId, roomId);
+    const msg = await db.orgRoomMessage.findFirst({
+        where: { id: messageId, roomId: room.id, deletedAt: null },
+    });
+    requireOrg(msg, 'message_not_found', 404);
+    const [hydrated] = await hydrateMessages([msg]);
+    const slug = (input.slug ?? 'room-notes').toLowerCase();
+
+    const senderLabel = hydrated.senderKind === 'agent'
+        ? `@${hydrated.senderHandle ?? hydrated.senderName}`
+        : hydrated.senderName;
+    const dateIso = new Date(hydrated.createdAt).toISOString().slice(0, 16).replace('T', ' ');
+    const excerpt = hydrated.body.replace(/\s+/g, ' ').trim().slice(0, 600);
+    const noteSuffix = input.note?.trim() ? ` *(note: ${input.note.trim()})*` : '';
+    const entry = `- **[${dateIso} · #${room.name} · ${senderLabel}]**: ${excerpt}${noteSuffix}`;
+
+    const doc = await inTx(async (tx) => {
+        const existing = await tx.contextDocument.findUnique({
+            where: { scope_scopeId_slug: { scope: 'org', scopeId: room.orgId, slug } },
+        });
+        const title = existing?.title ?? 'Room Highlights';
+        const baseContent = existing?.content?.trim()
+            ? existing.content.trimEnd()
+            : `# ${title}\n\nKey decisions and takeaways saved from organization rooms.`;
+        const nextContent = `${baseContent}\n${entry}\n`.slice(0, 32 * 1024);
+        const nextVersion = (existing?.version ?? 0) + 1;
+        const saved = existing
+            ? await tx.contextDocument.update({
+                where: { id: existing.id },
+                data: { content: nextContent, version: nextVersion, updatedByAccountId: accountId },
+            })
+            : await tx.contextDocument.create({
+                data: {
+                    scope: 'org',
+                    scopeId: room.orgId,
+                    slug,
+                    title,
+                    content: nextContent,
+                    version: 1,
+                    updatedByAccountId: accountId,
+                },
+            });
+        await tx.contextDocumentRevision.create({
+            data: {
+                documentId: saved.id,
+                version: saved.version,
+                content: nextContent,
+                summary: `Saved from #${room.name} (${senderLabel})`,
+                updatedByAccountId: accountId,
+            },
+        });
+        return saved;
+    });
+
+    return { slug: doc.slug, title: doc.title, version: doc.version };
 }

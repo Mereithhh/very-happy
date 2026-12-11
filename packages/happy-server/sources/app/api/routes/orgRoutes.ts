@@ -11,8 +11,10 @@ import {
     OrgRoomMessagePostSchema,
     OrgRoomParticipantAddSchema,
     OrgRoomParticipantsBatchAddSchema,
+    OrgRoomPinSchema,
     OrgRoomReactionToggleSchema,
     OrgRoomReadSchema,
+    OrgRoomSaveContextSchema,
     OrgRoomUpdateSchema,
     OrgServiceMemberAddSchema,
     OrgSessionShareCreateSchema,
@@ -54,12 +56,14 @@ import {
     listOrgAgents,
     listOrgRooms,
     markOrgRoomRead,
+    pinOrgRoomMessage,
     postOrgRoomMessage,
     postOrgRoomMessageFromSession,
     readOrgRoomImage,
     recallOrgRoomMessage,
     removeOrgRoomParticipant,
     retryOrgRoomDispatch,
+    saveOrgRoomMessageToContext,
     searchOrgRoomMessages,
     toggleOrgRoomMessageReaction,
     updateOrgAgent,
@@ -214,6 +218,19 @@ export function orgRoutes(app: Fastify) {
         ...auth,
         schema: { params: z.object({ id: z.string().min(1).max(128), messageId: z.string().min(1).max(128) }) },
     }, async (request, reply) => handle(reply, () => recallOrgRoomMessage(request.userId, request.params.id, request.params.messageId)));
+
+    app.post('/v1/orgs/rooms/:id/pin', {
+        ...auth,
+        schema: { params: idParam, body: OrgRoomPinSchema },
+    }, async (request, reply) => handle(reply, () => pinOrgRoomMessage(request.userId, request.params.id, request.body.messageId)));
+
+    app.post('/v1/orgs/rooms/:id/messages/:messageId/save-context', {
+        ...auth,
+        schema: {
+            params: z.object({ id: z.string().min(1).max(128), messageId: z.string().min(1).max(128) }),
+            body: OrgRoomSaveContextSchema.optional(),
+        },
+    }, async (request, reply) => handle(reply, () => saveOrgRoomMessageToContext(request.userId, request.params.id, request.params.messageId, request.body ?? {})));
 
     app.post('/v1/orgs/rooms/:id/messages/:messageId/reactions', {
         ...auth,

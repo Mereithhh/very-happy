@@ -104,7 +104,7 @@ export function WorkspaceSwitcher({
         <ActionDropdownMenu align="start" sideOffset={4} contentMinWidth={228} items={items}>
             <button
                 type="button"
-                className="sb-ws-trigger"
+                className={`sb-ws-trigger${activeOrg ? ' is-org' : ' is-personal'}`}
                 data-workspace={activeOrg ? `org:${activeOrg.slug}` : 'personal'}
                 aria-label={zh ? `切换空间：当前 ${triggerLabel}` : `Switch workspace: ${triggerLabel}`}
                 title={zh ? '切换个人空间 / 组织空间' : 'Switch personal or organization workspace'}
@@ -115,6 +115,9 @@ export function WorkspaceSwitcher({
                     <BrandIcon size={18} />
                 )}
                 <span className="sb-ws-name">{triggerLabel}</span>
+                {activeOrg && (
+                    <span className="sb-ws-org-tag">{zh ? '组织' : 'ORG'}</span>
+                )}
                 {showUnreadOnTrigger && (
                     <span className="sb-nav-attn mono" aria-hidden>{orgAttention}</span>
                 )}

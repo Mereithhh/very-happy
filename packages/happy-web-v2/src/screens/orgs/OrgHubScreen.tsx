@@ -354,6 +354,36 @@ export function OrgHubScreen() {
         }
     };
 
+    const handlePinMessage = async (messageId: string | null) => {
+        if (!selectedRoomId) return;
+        try {
+            const { pinnedMessage } = await apiOrgs.pinRoomMessage(selectedRoomId, messageId);
+            setRoomDetail((prev) => prev && prev.room.id === selectedRoomId ? { ...prev, pinnedMessage } : prev);
+            toast.success(pinnedMessage ? (c.zh ? '已置顶到群顶' : 'Message pinned') : (c.zh ? '已取消置顶' : 'Message unpinned'));
+        } catch (err) {
+            toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '置顶操作失败' : 'Failed to update pin'));
+        }
+    };
+
+    const handleSaveMessageToContext = async (messageId: string) => {
+        if (!selectedRoomId || !org) return;
+        try {
+            const res = await apiOrgs.saveRoomMessageToContext(selectedRoomId, messageId);
+            toast.show(
+                c.zh ? `已沉淀到组织上下文「${res.title}」(v${res.version})` : `Saved to Org Context "${res.title}" (v${res.version})`,
+                'success',
+                {
+                    button: {
+                        label: c.zh ? '查看上下文' : 'Open context',
+                        onClick: () => navigate(`/org/${encodeURIComponent(org.slug)}?tab=context`),
+                    },
+                },
+            );
+        } catch (err) {
+            toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '沉淀失败' : 'Failed to save to context'));
+        }
+    };
+
     const handleBatchInviteToRoom = async (selection: { accountIds: string[]; agentIds: string[] }) => {
         if (!selectedRoomId) return;
         try {
@@ -718,6 +748,7 @@ export function OrgHubScreen() {
 
                     <OrgRoomView
                         c={c}
+                        orgSlug={org.slug}
                         orgName={org.name}
                         roomDetail={roomDetail}
                         roomLoading={roomLoading}
@@ -739,10 +770,14 @@ export function OrgHubScreen() {
                         onSendMessage={handleSendMessage}
                         onToggleReaction={handleToggleReaction}
                         onRecallMessage={handleRecallMessage}
+                        onPinMessage={handlePinMessage}
+                        onSaveToContext={handleSaveMessageToContext}
                         onBatchInvite={handleBatchInviteToRoom}
                         onRemoveParticipant={handleRemoveParticipant}
                         onUpdateRoom={handleUpdateRoom}
                         onRetryDispatch={handleRetryDispatch}
+                        onOpenMyProfile={() => navigate('/profile')}
+                        onOpenOrgAgents={() => navigate(`/org/${encodeURIComponent(org.slug)}?tab=people`)}
                         retryingDispatchId={retryingDispatchId}
                     />
                 </div>

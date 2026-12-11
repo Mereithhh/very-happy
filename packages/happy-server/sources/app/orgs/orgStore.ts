@@ -512,7 +512,7 @@ export async function listOrgMembers(accountId: string, orgId: string, includeIn
     const [accounts, identities, onlineMachines] = await Promise.all([
         db.account.findMany({
             where: { id: { in: accountIds } },
-            select: { id: true, firstName: true, lastName: true, username: true },
+            select: { id: true, firstName: true, lastName: true, username: true, profileMeta: true },
         }),
         identitiesOf(accountIds),
         db.machine.groupBy({
@@ -524,8 +524,11 @@ export async function listOrgMembers(accountId: string, orgId: string, includeIn
     const accountMap = new Map(accounts.map(a => [a.id, a]));
     const onlineMap = new Map(onlineMachines.map(m => [m.accountId, m._count.id]));
     return rows.map(r => {
-        const acct = accountMap.get(r.accountId) ?? { firstName: null, lastName: null, username: null };
+        const acct = accountMap.get(r.accountId) ?? { firstName: null, lastName: null, username: null, profileMeta: null };
         const ident = identities.get(r.accountId);
+        const meta = (acct.profileMeta && typeof acct.profileMeta === 'object' && !Array.isArray(acct.profileMeta))
+            ? (acct.profileMeta as OrgMemberView['profileMeta'])
+            : null;
         return {
             id: r.id,
             orgId: r.orgId,
@@ -538,6 +541,7 @@ export async function listOrgMembers(accountId: string, orgId: string, includeIn
             status: r.status as 'active' | 'suspended' | 'removed',
             verifiedVia: r.verifiedVia as 'email_otp' | 'oidc' | 'invite' | 'admin',
             onlineMachines: onlineMap.get(r.accountId) ?? 0,
+            profileMeta: meta,
             joinedAt: r.joinedAt.getTime(),
         };
     });
