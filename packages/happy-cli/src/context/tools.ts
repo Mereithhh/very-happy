@@ -3,13 +3,22 @@ import type { AssistantToolRegistrar } from '@/assistant/assistantTools';
 import { ContextRequestError, ContextUnsupportedError, sharedContextClient, type ContextClient } from './client';
 
 /**
- * B-1034 Global Context & Org Room MCP tools:
+ * B-1034 / B-1040 Global Context & Org Room MCP tools:
  * - context_list: list accessible Personal & Org context docs
  * - context_read: read a specific context doc by scope/scopeId/slug
  * - context_write: update a Personal or Org context doc (refused inside OrgRoom turns)
  * - org_room_post: post an agent reply into the OrgRoom bound to this session
+ * - org_room_status: update live work-card status without spamming room chat
+ * - org_room_handoff: structured handoff to a peer @agent in the OrgRoom
  */
-export const CONTEXT_TOOL_NAMES = ['context_list', 'context_read', 'context_write', 'org_room_post'] as const;
+export const CONTEXT_TOOL_NAMES = [
+    'context_list',
+    'context_read',
+    'context_write',
+    'org_room_post',
+    'org_room_status',
+    'org_room_handoff',
+] as const;
 
 export type ContextToolResult = { text: string; isError?: boolean };
 export type ContextToolExecutor = (name: (typeof CONTEXT_TOOL_NAMES)[number], args: Record<string, unknown>) => Promise<ContextToolResult>;
@@ -50,6 +59,29 @@ const CONTEXT_TOOLS = {
         inputSchema: {
             body: z.string().min(1).max(8000).describe('Message Markdown text to post to the Org Room.'),
             roomId: z.string().optional().describe('Optional roomId if this session is bound to a specific Org Room.'),
+            replyToMessageId: z.string().optional().describe('Optional messageId to reply in-thread inside the Org Room.'),
+        },
+    },
+    org_room_status: {
+        title: 'Update Org Room Work Status',
+        description: 'Update this agent\'s live work-card progress in the Org Room (e.g. "Reading logs", "Running tests") without posting a chat message.',
+        inputSchema: {
+            statusText: z.string().min(1).max(240).describe('Concise live status text shown on the room work card.'),
+            phase: z.enum(['thinking', 'tool', 'awaiting_input', 'writing']).optional().describe('Optional work phase (default: thinking).'),
+            roomId: z.string().optional().describe('Optional roomId if bound to a specific Org Room.'),
+        },
+    },
+    org_room_handoff: {
+        title: 'Hand Off Task to Peer Org Agent',
+        description: 'Hand off a concrete follow-up task to another @agent in the Org Room with structured context and expected output.',
+        inputSchema: {
+            toHandle: z.string().min(1).max(64).describe('Target peer agent handle (with or without leading @).'),
+            task: z.string().min(1).max(2000).describe('Clear, actionable task for the peer agent to take over.'),
+            context: z.string().max(4000).optional().describe('Key findings, file paths, or state already verified.'),
+            expectedOutput: z.string().max(1000).optional().describe('What done looks like / expected deliverable.'),
+            mode: z.enum(['handoff', 'supervised']).optional().describe('"handoff" transfers ownership; "supervised" asks the peer to report back.'),
+            replyToMessageId: z.string().optional().describe('Optional thread parent messageId to keep the handoff in-thread.'),
+            roomId: z.string().optional().describe('Optional roomId if bound to a specific Org Room.'),
         },
     },
 } as const;
@@ -114,10 +146,54 @@ export function createContextToolExecutor(
                     return { text: 'Message body cannot be empty.', isError: true };
                 }
                 const roomId = typeof args.roomId === 'string' && args.roomId ? args.roomId : process.env.VH_ORG_ROOM_ID || undefined;
-                const { message } = await client.postOrgRoomMessage(sid, { roomId, body });
+                const replyToMessageId = typeof args.replyToMessageId === 'string' && args.replyToMessageId ? args.replyToMessageId : undefined;
+                const { message } = await client.postOrgRoomMessage(sid, { roomId, body, ...(replyToMessageId ? { replyToMessageId } : {}) });
                 return {
                     text: `Posted to Org Room (seq #${message.seq}, id=${message.id}).`,
                 };
+            }
+
+            if (name === 'org_room_status') {
+                const sid = sessionId();
+                if (!sid) {
+                    return { text: 'org_room_status_unavailable: This session has no active server session ID.', isError: true };
+                }
+                const statusText = String(args.statusText ?? '').trim();
+                if (!statusText) {
+                    return { text: 'statusText cannot be empty.', isError: true };
+                }
+                const roomId = typeof args.roomId === 'string' && args.roomId ? args.roomId : process.env.VH_ORG_ROOM_ID || undefined;
+                const phase = typeof args.phase === 'string' ? args.phase as 'thinking' | 'tool' | 'awaiting_input' | 'writing' : undefined;
+                await client.postOrgRoomStatus(sid, { roomId, statusText, ...(phase ? { phase } : {}) });
+                return { text: `Updated room work status: ${statusText}` };
+            }
+
+            if (name === 'org_room_handoff') {
+                const sid = sessionId();
+                if (!sid) {
+                    return { text: 'org_room_handoff_unavailable: This session has no active server session ID.', isError: true };
+                }
+                const rawHandle = String(args.toHandle ?? '').trim().replace(/^@+/, '').toLowerCase();
+                const task = String(args.task ?? '').trim();
+                if (!rawHandle || !task) {
+                    return { text: 'toHandle and task are required for org_room_handoff.', isError: true };
+                }
+                const modeLabel = args.mode === 'supervised' ? 'Supervised delegation' : 'Task handoff';
+                const parts: string[] = [`@${rawHandle} **${modeLabel}**: ${task}`];
+                if (typeof args.context === 'string' && args.context.trim()) {
+                    parts.push(`**Context**: ${args.context.trim()}`);
+                }
+                if (typeof args.expectedOutput === 'string' && args.expectedOutput.trim()) {
+                    parts.push(`**Expected output**: ${args.expectedOutput.trim()}`);
+                }
+                const roomId = typeof args.roomId === 'string' && args.roomId ? args.roomId : process.env.VH_ORG_ROOM_ID || undefined;
+                const replyToMessageId = typeof args.replyToMessageId === 'string' && args.replyToMessageId ? args.replyToMessageId : undefined;
+                const { message } = await client.postOrgRoomMessage(sid, {
+                    roomId,
+                    body: parts.join('\n\n'),
+                    ...(replyToMessageId ? { replyToMessageId } : {}),
+                });
+                return { text: `Handed off to @${rawHandle} in Org Room (seq #${message.seq}, id=${message.id}).` };
             }
 
             return { text: `Unknown context tool: ${String(name)}`, isError: true };

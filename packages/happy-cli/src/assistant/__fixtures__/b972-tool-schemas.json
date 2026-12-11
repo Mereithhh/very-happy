@@ -1640,6 +1640,54 @@
    ],
    "$schema": "http://json-schema.org/draft-07/schema#"
   },
+  "org_room_handoff": {
+   "type": "object",
+   "properties": {
+    "toHandle": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64,
+     "description": "Target peer agent handle (with or without leading @)."
+    },
+    "task": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 2000,
+     "description": "Clear, actionable task for the peer agent to take over."
+    },
+    "context": {
+     "type": "string",
+     "maxLength": 4000,
+     "description": "Key findings, file paths, or state already verified."
+    },
+    "expectedOutput": {
+     "type": "string",
+     "maxLength": 1000,
+     "description": "What done looks like / expected deliverable."
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "handoff",
+      "supervised"
+     ],
+     "description": "\"handoff\" transfers ownership; \"supervised\" asks the peer to report back."
+    },
+    "replyToMessageId": {
+     "type": "string",
+     "description": "Optional thread parent messageId to keep the handoff in-thread."
+    },
+    "roomId": {
+     "type": "string",
+     "description": "Optional roomId if bound to a specific Org Room."
+    }
+   },
+   "required": [
+    "toHandle",
+    "task"
+   ],
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
   "org_room_post": {
    "type": "object",
    "properties": {
@@ -1652,10 +1700,43 @@
     "roomId": {
      "type": "string",
      "description": "Optional roomId if this session is bound to a specific Org Room."
+    },
+    "replyToMessageId": {
+     "type": "string",
+     "description": "Optional messageId to reply in-thread inside the Org Room."
     }
    },
    "required": [
     "body"
+   ],
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "org_room_status": {
+   "type": "object",
+   "properties": {
+    "statusText": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 240,
+     "description": "Concise live status text shown on the room work card."
+    },
+    "phase": {
+     "type": "string",
+     "enum": [
+      "thinking",
+      "tool",
+      "awaiting_input",
+      "writing"
+     ],
+     "description": "Optional work phase (default: thinking)."
+    },
+    "roomId": {
+     "type": "string",
+     "description": "Optional roomId if bound to a specific Org Room."
+    }
+   },
+   "required": [
+    "statusText"
    ],
    "$schema": "http://json-schema.org/draft-07/schema#"
   },
@@ -4534,6 +4615,54 @@
    ],
    "$schema": "http://json-schema.org/draft-07/schema#"
   },
+  "org_room_handoff": {
+   "type": "object",
+   "properties": {
+    "toHandle": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64,
+     "description": "Target peer agent handle (with or without leading @)."
+    },
+    "task": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 2000,
+     "description": "Clear, actionable task for the peer agent to take over."
+    },
+    "context": {
+     "type": "string",
+     "maxLength": 4000,
+     "description": "Key findings, file paths, or state already verified."
+    },
+    "expectedOutput": {
+     "type": "string",
+     "maxLength": 1000,
+     "description": "What done looks like / expected deliverable."
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "handoff",
+      "supervised"
+     ],
+     "description": "\"handoff\" transfers ownership; \"supervised\" asks the peer to report back."
+    },
+    "replyToMessageId": {
+     "type": "string",
+     "description": "Optional thread parent messageId to keep the handoff in-thread."
+    },
+    "roomId": {
+     "type": "string",
+     "description": "Optional roomId if bound to a specific Org Room."
+    }
+   },
+   "required": [
+    "toHandle",
+    "task"
+   ],
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
   "org_room_post": {
    "type": "object",
    "properties": {
@@ -4546,10 +4675,43 @@
     "roomId": {
      "type": "string",
      "description": "Optional roomId if this session is bound to a specific Org Room."
+    },
+    "replyToMessageId": {
+     "type": "string",
+     "description": "Optional messageId to reply in-thread inside the Org Room."
     }
    },
    "required": [
     "body"
+   ],
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "org_room_status": {
+   "type": "object",
+   "properties": {
+    "statusText": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 240,
+     "description": "Concise live status text shown on the room work card."
+    },
+    "phase": {
+     "type": "string",
+     "enum": [
+      "thinking",
+      "tool",
+      "awaiting_input",
+      "writing"
+     ],
+     "description": "Optional work phase (default: thinking)."
+    },
+    "roomId": {
+     "type": "string",
+     "description": "Optional roomId if bound to a specific Org Room."
+    }
+   },
+   "required": [
+    "statusText"
    ],
    "$schema": "http://json-schema.org/draft-07/schema#"
   },

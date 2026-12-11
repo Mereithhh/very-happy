@@ -489,4 +489,82 @@ describe('B-1034 org core, global context, org agents & mixed rooms (pglite)', (
         const bobRoomsAfter = await roomStore.listOrgRooms(bob.id, org.id);
         expect(bobRoomsAfter.find(r => r.id === room.id)?.unreadCount).toBe(0);
     });
+
+    it('B-1040: preserves boundSessionId on repeat dispatches, reports live progress/steps, includes roomRoster, and supports cancel + retry', async () => {
+        const org = await orgStore.resolveOrgBySlugOrId(alice.id, 'acme');
+        await createMachine(alice.id, 'm-alice-b1040', true);
+        const agent = await roomStore.createOrgAgent(alice.id, org.id, {
+            handle: 'watch-bot',
+            displayName: 'Watch Bot',
+            description: 'Checks staging logs',
+            harness: 'claude',
+            machineIds: ['m-alice-b1040'],
+            offlinePolicy: 'fallback',
+            permissionTier: 'readonly',
+        });
+        const room = await roomStore.createOrgRoom(alice.id, org.id, {
+            name: 'Live Watch Lab',
+            visibility: 'org',
+            agentIds: [agent.id],
+            memberAccountIds: [bob.id],
+        });
+
+        // First dispatch: bind a live session
+        const first = await roomStore.postOrgRoomMessage(bob.id, room.id, { body: '@watch-bot check latency' });
+        expect(first.dispatches).toHaveLength(1);
+        const claimed1 = await roomStore.claimOrgRoomDispatches(alice.id, 'm-alice-b1040');
+        expect(claimed1).toHaveLength(1);
+        expect(claimed1[0].roomRoster?.some((r) => r.kind === 'agent' && r.handle === 'watch-bot' && r.description === 'Checks staging logs')).toBe(true);
+        expect(claimed1[0].roomRoster?.some((r) => r.kind === 'human')).toBe(true);
+
+        const sess = await db.session.create({
+            data: {
+                tag: 'watch-bot-sess',
+                accountId: alice.id,
+                metadata: '{}',
+                active: true,
+            },
+        });
+        await roomStore.bindOrgRoomDispatchSession(alice.id, first.dispatches[0].id, sess.id, 'm-alice-b1040');
+
+        // Report intermediate progress & awaiting_input from daemon / MCP
+        const prog1 = await roomStore.reportOrgRoomDispatchProgress(alice.id, first.dispatches[0].id, {
+            phase: 'tool',
+            statusText: 'Reading staging logs',
+            sessionId: sess.id,
+        });
+        expect(prog1.dispatch.status).toBe('running');
+        expect(prog1.dispatch.steps?.map((s) => s.text)).toContain('Reading staging logs');
+
+        const prog2 = await roomStore.postOrgRoomStatusFromSession(alice.id, sess.id, {
+            roomId: room.id,
+            phase: 'awaiting_input',
+            statusText: 'Confirm restart staging pod?',
+        });
+        expect(prog2.dispatch?.status).toBe('awaiting_input');
+
+        const midDetail = await roomStore.getOrgRoomDetail(bob.id, room.id);
+        const liveCard = midDetail.activeDispatches.find((d) => d.id === first.dispatches[0].id);
+        expect(liveCard?.status).toBe('awaiting_input');
+        expect(liveCard?.sessionId).toBe(sess.id);
+        expect(liveCard?.steps?.length).toBeGreaterThanOrEqual(2);
+
+        // Complete first turn
+        await roomStore.completeOrgRoomDispatch(alice.id, first.dispatches[0].id, {
+            replyBody: 'Latency p99 is 42ms.',
+            linkedSessionId: sess.id,
+        });
+
+        // Second dispatch: MUST immediately carry reused boundSessionId (never null!)
+        const second = await roomStore.postOrgRoomMessage(bob.id, room.id, { body: '@watch-bot check again' });
+        expect(second.dispatches).toHaveLength(1);
+        expect(second.dispatches[0].sessionId).toBe(sess.id);
+
+        // Cancel active dispatch and verify retry works on cancelled dispatches
+        const cancelled = await roomStore.cancelOrgRoomDispatch(bob.id, room.id, second.dispatches[0].id, 'No longer needed');
+        expect(cancelled.status).toBe('cancelled');
+        const retried = await roomStore.retryOrgRoomDispatch(bob.id, room.id, second.dispatches[0].id);
+        expect(retried.status).toBe('queued');
+        expect(retried.sessionId).toBe(sess.id);
+    });
 });

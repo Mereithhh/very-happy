@@ -33,6 +33,7 @@ import { BackButton } from '@/app/BackButton';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useAllMachines, storage } from '@/sync/storage';
 import { useWorkspaceStore } from '@/sync/workspaceStore';
+import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import {
     apiOrgs,
     bumpOrgUnreadTotal,
@@ -82,6 +83,7 @@ export function OrgHubScreen() {
     const [initialUnreadSeq, setInitialUnreadSeq] = useState<number | null>(null);
 
     const [retryingDispatchId, setRetryingDispatchId] = useState<string | null>(null);
+    const [cancellingDispatchId, setCancellingDispatchId] = useState<string | null>(null);
     const [quickRegistering, setQuickRegistering] = useState(false);
     const [quickDismissed, setQuickDismissed] = useState(false);
     const roomsRef = useRef<OrgRoomSummaryView[]>([]);
@@ -238,13 +240,44 @@ export function OrgHubScreen() {
         }
     }, [tab, selectedRoomId, loadRoomDetail]);
 
+    // Sync active room's live dispatch state to WorkbenchTabBar so background Room tabs glow when agents work or need input
+    useEffect(() => {
+        if (!roomDetail) return;
+        const dispatches = roomDetail.activeDispatches;
+        const state = dispatches.some((d) => d.status === 'awaiting_input' || d.phase === 'awaiting_input')
+            ? 'awaiting_input'
+            : dispatches.some((d) => d.status === 'queued' || d.status === 'claimed' || d.status === 'running')
+                ? 'working'
+                : dispatches.some((d) => d.status === 'failed')
+                    ? 'failed'
+                    : 'idle';
+        useWorkbenchTabsStore.getState().setRoomLiveState(roomDetail.room.id, state);
+    }, [roomDetail]);
+
     // Real-time room updates from WS ephemeral events (canonical `evt.kind`)
     useEffect(() => {
         return subscribeOrgRoomEvents((evt) => {
             if (org && evt.orgId !== org.id) return;
+            if (evt.kind === 'dispatch' && evt.payload && typeof evt.payload === 'object') {
+                const d = evt.payload as { status?: string; phase?: string };
+                const liveState =
+                    d.status === 'awaiting_input' || d.phase === 'awaiting_input'
+                        ? 'awaiting_input'
+                        : d.status === 'queued' || d.status === 'claimed' || d.status === 'running'
+                            ? 'working'
+                            : d.status === 'failed'
+                                ? 'failed'
+                                : 'idle';
+                useWorkbenchTabsStore.getState().setRoomLiveState(evt.roomId, liveState);
+            }
             if (evt.roomId === selectedRoomId && tab === 'rooms') {
                 if (evt.kind === 'participant') {
-                    void loadRoomDetail(evt.roomId);
+                    const p = evt.payload && typeof evt.payload === 'object' ? (evt.payload as { action?: string }) : null;
+                    if (p?.action === 'bound') {
+                        setRoomDetail((prev) => reduceOrgRoomEvent(prev, evt));
+                    } else {
+                        void loadRoomDetail(evt.roomId);
+                    }
                     return;
                 }
                 setRoomDetail((prev) => reduceOrgRoomEvent(prev, evt));
@@ -440,6 +473,26 @@ export function OrgHubScreen() {
             toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '重试失败' : 'Retry failed'));
         } finally {
             setRetryingDispatchId(null);
+        }
+    };
+
+    const handleCancelDispatch = async (dispatchId: string, handle: string) => {
+        if (!selectedRoomId || cancellingDispatchId) return;
+        setCancellingDispatchId(dispatchId);
+        try {
+            const { dispatch } = await apiOrgs.cancelRoomDispatch(selectedRoomId, dispatchId);
+            setRoomDetail((prev) => {
+                if (!prev || prev.room.id !== selectedRoomId) return prev;
+                return {
+                    ...prev,
+                    activeDispatches: prev.activeDispatches.map((d) => d.id === dispatch.id ? dispatch : d),
+                };
+            });
+            toast.success(c.cancelledDispatch(handle));
+        } catch (err) {
+            toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '停止失败' : 'Failed to stop'));
+        } finally {
+            setCancellingDispatchId(null);
         }
     };
 
@@ -776,9 +829,11 @@ export function OrgHubScreen() {
                         onRemoveParticipant={handleRemoveParticipant}
                         onUpdateRoom={handleUpdateRoom}
                         onRetryDispatch={handleRetryDispatch}
+                        onCancelDispatch={handleCancelDispatch}
                         onOpenMyProfile={() => navigate('/profile')}
                         onOpenOrgAgents={() => navigate(`/org/${encodeURIComponent(org.slug)}?tab=people`)}
                         retryingDispatchId={retryingDispatchId}
+                        cancellingDispatchId={cancellingDispatchId}
                     />
                 </div>
             ) : (

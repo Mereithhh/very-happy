@@ -3106,3 +3106,323 @@
     display: none;
   }
 }
+
+/* ---- B-1040: Always-on Room Header Agent Watch Pills & Inline Live Work Cards (CDS tokens only) ---- */
+.org-im-agent-pill-group {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  border-radius: var(--r-pill);
+  background: var(--bg-2);
+  color: var(--text-dim);
+  font-size: 11px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  overflow: hidden;
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+.org-im-agent-pill-group.is-working {
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-2));
+  color: var(--text);
+}
+.org-im-agent-pill-group.is-awaiting {
+  background: color-mix(in srgb, var(--warn) 16%, var(--bg-2));
+  color: var(--text);
+}
+.org-im-agent-pill-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  padding: 0 8px 0 9px;
+  font-size: 11px;
+  font-weight: 500;
+  color: inherit;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .org-im-agent-pill-main:hover {
+    background: var(--bg-3);
+    color: var(--text);
+  }
+}
+.org-im-agent-pill-watch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 100%;
+  color: var(--accent);
+  border-left: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  cursor: pointer;
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+@media (hover: hover) and (pointer: fine) {
+  .org-im-agent-pill-watch:hover {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--accent);
+  }
+}
+.org-pill-needs {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--r-pill);
+  background: var(--warn);
+  color: var(--bg-0);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.org-msg-workcard-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.org-msg-workcard-row .org-msg-workcard {
+  margin-top: 0;
+}
+.org-msg-workcard--split {
+  cursor: pointer;
+}
+
+.org-profile-session-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.org-profile-session-actions .org-profile-session-link {
+  flex: 1;
+  margin-top: 0;
+}
+.org-profile-session-split {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 11px;
+  border-radius: var(--r-btn);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--motion-fast);
+}
+@media (hover: hover) and (pointer: fine) {
+  .org-profile-session-split:hover {
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
+  }
+}
+
+/* Inline Live Agent Work Card */
+.org-work-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 13px;
+  border-radius: var(--r-md);
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  transition: border-color var(--motion-fast), background var(--motion-fast);
+}
+.org-work-card.is-live {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-1));
+}
+.org-work-card.is-awaiting {
+  border-color: color-mix(in srgb, var(--warn) 48%, var(--line));
+  background: color-mix(in srgb, var(--warn) 8%, var(--bg-1));
+}
+.org-work-card.is-failed {
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--line));
+  background: color-mix(in srgb, var(--danger) 5%, var(--bg-1));
+}
+.org-work-card.is-cancelled {
+  opacity: 0.82;
+}
+
+.org-work-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.org-work-card-ident {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 12px;
+}
+.org-work-state-icon {
+  display: inline-flex;
+  align-items: center;
+}
+.org-work-state-icon.is-awaiting { color: var(--warn); }
+.org-work-state-icon.is-failed { color: var(--danger); }
+
+.org-work-card-handle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.org-work-phase-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--bg-2);
+  color: var(--text-dim);
+}
+.org-work-phase-pill.is-live {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent-2);
+}
+.org-work-phase-pill.is-awaiting {
+  background: color-mix(in srgb, var(--warn) 20%, transparent);
+  color: var(--warn);
+}
+.org-work-phase-pill.is-failed {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+}
+
+.org-work-handoff-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+}
+.org-work-host {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.org-work-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.org-work-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--r-pill);
+  background: var(--bg-2);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+.org-work-btn--primary {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.org-work-btn--danger {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+@media (hover: hover) and (pointer: fine) {
+  .org-work-btn:hover {
+    background: var(--bg-3);
+  }
+  .org-work-btn--primary:hover {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  .org-work-btn--danger:hover {
+    background: color-mix(in srgb, var(--danger) 18%, transparent);
+  }
+}
+.org-work-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.org-work-card-status {
+  font-size: 11px;
+  color: var(--text-dim);
+  line-height: 1.45;
+  padding-left: 20px;
+}
+
+.org-work-steps {
+  padding-left: 18px;
+}
+.org-work-steps-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-faint);
+  cursor: pointer;
+  padding: 2px 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .org-work-steps-toggle:hover {
+    color: var(--text);
+  }
+}
+.org-work-steps-list {
+  margin: 4px 0 0;
+  padding: 6px 10px;
+  list-style: none;
+  border-radius: var(--r-sm);
+  background: var(--bg-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.org-work-step-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.org-work-step-time {
+  color: var(--text-faint);
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+/* B-1040: Protect room title legibility when Split Peek or narrow desktop column is active */
+.org-im-topbar-left {
+  flex: 1 1 140px;
+  min-width: 120px;
+}
+.org-im-topbar-right {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.org-im-agent-pills {
+  min-width: 0;
+  overflow: hidden;
+  flex-shrink: 1;
+}
+@media (max-width: 1120px) {
+  .org-im-agent-pills {
+    display: none;
+  }
+}

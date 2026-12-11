@@ -199,6 +199,8 @@ export const apiOrgs = {
         req<{ ok: true }>(`/v1/orgs/rooms/${enc(roomId)}/participants/${enc(participantId)}`, 'DELETE'),
     retryRoomDispatch: (roomId: string, dispatchId: string) =>
         req<{ dispatch: OrgRoomDispatchView }>(`/v1/orgs/rooms/${enc(roomId)}/dispatches/${enc(dispatchId)}/retry`, 'POST', {}),
+    cancelRoomDispatch: (roomId: string, dispatchId: string, reason?: string) =>
+        req<{ dispatch: OrgRoomDispatchView }>(`/v1/orgs/rooms/${enc(roomId)}/dispatches/${enc(dispatchId)}/cancel`, 'POST', reason ? { reason } : {}),
     searchRoomMessages: (roomId: string, q: string, senderAccountId?: string, limit = 30) => {
         const params = new URLSearchParams({ q, limit: String(limit) });
         if (senderAccountId) params.set('senderAccountId', senderAccountId);

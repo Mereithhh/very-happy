@@ -106,8 +106,12 @@ export function orgCopy(lang: string) {
         retryDispatch: zh ? '重试' : 'Retry',
         retryingDispatch: zh ? '重试中…' : 'Retrying…',
         retriedDispatch: (h: string) => zh ? `已重新派发 @${h}` : `Re-dispatched @${h}`,
+        cancelledDispatch: (h: string) => zh ? `已停止 @${h} 的本次派单` : `Stopped @${h} dispatch`,
         dispatchFailed: zh ? '执行失败' : 'Failed',
         dispatchTimedOut: zh ? '执行超时' : 'Timed out',
+        dispatchCancelled: zh ? '已停止' : 'Stopped',
+        dispatchAwaiting: zh ? '等待你确认' : 'Needs confirmation',
+        splitWatch: zh ? '分屏旁观' : 'Split watch',
         quickAgentTitle: (orgName: string) => zh ? `10 秒把你的 Agent 带进 ${orgName}` : `Bring your agent into ${orgName} in 1 click`,
         quickAgentDesc: (host: string, handle: string) => zh
             ? `将当前在线机器 ${host} 一键注册为 @${handle}（默认 readonly 安全只读模式），马上能在群里 @ 协作。`

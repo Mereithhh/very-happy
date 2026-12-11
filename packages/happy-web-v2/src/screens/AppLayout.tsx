@@ -44,6 +44,8 @@ import { NetworkBanner } from '@/app/NetworkBanner';
 import { MainAgentDockSlot, MainAgentHost } from '@/screens/mainAgent/MainAgentShell';
 import { mainAgentRoute } from '@/screens/mainAgent/mainAgentNavigation';
 import { NotificationLandingBar } from '@/app/NotificationLandingBar';
+import { WorkbenchTabBar } from '@/app/WorkbenchTabBar';
+import { SplitPeekPane } from '@/app/SplitPeekPane';
 
 /** `rootPath`: where the phone list lives — `/` in the app; the DEV device harness mounts the shell elsewhere. */
 export function AppLayout({ rootPath = '/' }: { rootPath?: string } = {}) {
@@ -180,7 +182,13 @@ export function AppLayout({ rootPath = '/' }: { rootPath?: string } = {}) {
         notes={fullMainAgent ? null : <NotesDock />}
         aside={<MainAgentDockSlot rootPath={rootPath} />}
       >
-        <Outlet />
+        {isDesktop && <WorkbenchTabBar />}
+        <div className="app-detail-body">
+          <div className="app-detail-primary">
+            <Outlet />
+          </div>
+          {isDesktop && <SplitPeekPane />}
+        </div>
         {/* B-651 ②: 「等你处理」 → opened latency (renders nothing). */}
         <AttentionOpenReporter />
       </AppShell>

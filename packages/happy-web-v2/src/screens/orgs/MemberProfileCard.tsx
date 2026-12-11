@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom';
-import { AtSign, Bot, Copy, ExternalLink, Globe, Mail, Pencil, Shield, X } from 'lucide-react';
+import { AtSign, Bot, Columns2, Copy, ExternalLink, Globe, Mail, Pencil, Shield, X } from 'lucide-react';
 import type { OrgAgentView, OrgMemberView, OrgRoomParticipantView } from '@slopus/happy-wire';
+import { useIsDesktop } from '@/app/useMediaQuery';
+import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { Button, toast } from '@/ui';
 import { UserAvatar } from '@/ui/UserAvatar';
 
@@ -58,6 +60,7 @@ export function MemberProfileCard({
     onEditMyProfile,
     onManageAgents,
 }: MemberProfileCardProps) {
+    const isDesktop = useIsDesktop();
     if (target.kind === 'agent') {
         const agent = agents.find((a) => a.id === target.agentId) ?? null;
         const part = participants.find((p) => p.kind === 'agent' && p.agentId === target.agentId) ?? null;
@@ -119,14 +122,35 @@ export function MemberProfileCard({
                     </div>
 
                     {part?.boundSessionId && (
-                        <Link
-                            className="org-profile-session-link"
-                            to={`/session/${encodeURIComponent(part.boundSessionId)}`}
-                            onClick={onClose}
-                        >
-                            <ExternalLink size={13} />
-                            <span>{zh ? '查看当前绑定的工作会话' : 'Open bound live session'}</span>
-                        </Link>
+                        <div className="org-profile-session-actions">
+                            <Link
+                                className="org-profile-session-link"
+                                to={`/session/${encodeURIComponent(part.boundSessionId)}`}
+                                onClick={onClose}
+                            >
+                                <ExternalLink size={13} />
+                                <span>{zh ? '打开实时会话' : 'Open live session'}</span>
+                            </Link>
+                            {isDesktop && (
+                                <button
+                                    type="button"
+                                    className="org-profile-session-split"
+                                    data-profile-card-split-watch
+                                    onClick={() => {
+                                        useWorkbenchTabsStore.getState().openSplitPeek({
+                                            sessionId: part.boundSessionId!,
+                                            agentHandle: handle,
+                                            title: displayName,
+                                        });
+                                        onClose();
+                                    }}
+                                    title={zh ? '在右侧分屏实时旁观' : 'Watch side-by-side in split peek'}
+                                >
+                                    <Columns2 size={13} />
+                                    <span>{zh ? '分屏旁观' : 'Split'}</span>
+                                </button>
+                            )}
+                        </div>
                     )}
 
                     <div className="org-profile-card-footer">

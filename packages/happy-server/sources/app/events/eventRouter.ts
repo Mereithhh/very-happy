@@ -251,7 +251,7 @@ export type EphemeralEvent = {
     orgSlug?: string;
     roomId: string;
     roomName?: string;
-    kind: 'message' | 'dispatch' | 'participant';
+    kind: 'message' | 'message_updated' | 'dispatch' | 'participant' | 'reaction' | 'read' | 'pin';
     payload: unknown;
     timestamp: number;
 } | {
@@ -261,6 +261,15 @@ export type EphemeralEvent = {
     roomId: string;
     agentId: string;
     machineId: string;
+    timestamp: number;
+} | {
+    /** B-1040: cancel signal for a daemon running an OrgRoom dispatch. */
+    type: 'org-room-dispatch-cancel';
+    dispatchId: string;
+    roomId: string;
+    agentId: string;
+    machineId: string;
+    sessionId?: string | null;
     timestamp: number;
 };
 

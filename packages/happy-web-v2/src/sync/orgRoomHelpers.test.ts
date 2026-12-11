@@ -98,4 +98,74 @@ describe('orgRoomHelpers (B-1038 read receipts)', () => {
         });
         expect(unpinned?.pinnedMessage).toBeNull();
     });
+
+    it('B-1040: syncs boundSessionId on participant bind events and retains awaiting_input/cancelled dispatches', () => {
+        const detail = {
+            room: { id: 'room-1' },
+            participants: [
+                {
+                    id: 'pa-1',
+                    kind: 'agent',
+                    accountId: 'acc-1',
+                    agentId: 'ag-1',
+                    displayName: 'Ops Bot',
+                    handle: 'ops-bot',
+                    boundSessionId: null,
+                    boundMachineId: null,
+                    online: true,
+                    joinedAt: 1000,
+                },
+            ],
+            messages: [],
+            activeDispatches: [],
+        } as unknown as OrgRoomDetailView;
+
+        const bound = reduceOrgRoomEvent(detail, {
+            type: 'org-room-event',
+            orgId: 'org-1',
+            roomId: 'room-1',
+            kind: 'participant',
+            payload: { action: 'bound', agentId: 'ag-1', boundSessionId: 'sess-99', boundMachineId: 'm-1' },
+        });
+        expect(bound?.participants[0].boundSessionId).toBe('sess-99');
+
+        const awaiting = reduceOrgRoomEvent(bound, {
+            type: 'org-room-event',
+            orgId: 'org-1',
+            roomId: 'room-1',
+            kind: 'dispatch',
+            payload: {
+                id: 'd-1',
+                roomId: 'room-1',
+                orgId: 'org-1',
+                agentId: 'ag-1',
+                agentHandle: 'ops-bot',
+                agentDisplayName: 'Ops Bot',
+                ownerAccountId: 'acc-1',
+                triggerMessageId: 'm-1',
+                targetMachineId: 'm-1',
+                sessionId: 'sess-99',
+                status: 'awaiting_input',
+                phase: 'awaiting_input',
+                statusText: 'Waiting for confirmation',
+                chainDepth: 1,
+                error: null,
+                replyMessageId: null,
+                createdAt: 1,
+                updatedAt: 2,
+            },
+        });
+        expect(awaiting?.activeDispatches).toHaveLength(1);
+        expect(awaiting?.activeDispatches[0].status).toBe('awaiting_input');
+
+        const cancelled = reduceOrgRoomEvent(awaiting, {
+            type: 'org-room-event',
+            orgId: 'org-1',
+            roomId: 'room-1',
+            kind: 'dispatch',
+            payload: { ...awaiting!.activeDispatches[0], status: 'cancelled', phase: 'cancelled' },
+        });
+        expect(cancelled?.activeDispatches).toHaveLength(1);
+        expect(cancelled?.activeDispatches[0].status).toBe('cancelled');
+    });
 });

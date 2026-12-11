@@ -1,0 +1,268 @@
+import { create } from 'zustand';
+
+export type WorkbenchTabKind = 'room' | 'session' | 'terminal' | 'project' | 'board' | 'org';
+
+export interface WorkbenchTab {
+    id: string;
+    kind: WorkbenchTabKind;
+    path: string;
+    title: string;
+    orgSlug?: string;
+    roomId?: string;
+    sessionId?: string;
+    terminalId?: string;
+    projectId?: string;
+    pinned?: boolean;
+    lastActiveAt: number;
+}
+
+export interface SplitPeekTarget {
+    sessionId: string;
+    title?: string;
+    agentHandle?: string;
+}
+
+export type RoomDispatchLiveState = 'idle' | 'working' | 'awaiting_input' | 'failed';
+
+const STORAGE_KEY = 'vh.workbench.tabs.v1';
+const MAX_UNPINNED_TABS = 12;
+
+export function parseTrackableRoute(pathname: string, search = ''): Omit<WorkbenchTab, 'lastActiveAt'> | null {
+    const cleanPath = pathname.replace(/\/+$/, '') || '/';
+    const roomMatch = /^\/org\/([^/]+)\/rooms\/([^/]+)$/.exec(cleanPath);
+    if (roomMatch) {
+        const orgSlug = decodeURIComponent(roomMatch[1]);
+        const roomId = decodeURIComponent(roomMatch[2]);
+        return {
+            id: `room:${roomId}`,
+            kind: 'room',
+            path: cleanPath,
+            title: `#${roomId.slice(0, 8)}`,
+            orgSlug,
+            roomId,
+        };
+    }
+
+    const sessionMatch = /^\/session\/([^/]+)$/.exec(cleanPath);
+    if (sessionMatch) {
+        const sessionId = decodeURIComponent(sessionMatch[1]);
+        return {
+            id: `session:${sessionId}`,
+            kind: 'session',
+            path: cleanPath,
+            title: sessionId.slice(0, 12),
+            sessionId,
+        };
+    }
+
+    const terminalMatch = /^\/terminal\/([^/]+)$/.exec(cleanPath);
+    if (terminalMatch) {
+        const terminalId = decodeURIComponent(terminalMatch[1]);
+        return {
+            id: `terminal:${terminalId}`,
+            kind: 'terminal',
+            path: cleanPath,
+            title: 'Terminal',
+            terminalId,
+        };
+    }
+
+    const projectMatch = /^\/project\/([^/]+)$/.exec(cleanPath);
+    if (projectMatch) {
+        const projectId = decodeURIComponent(projectMatch[1]);
+        return {
+            id: `project:${projectId}`,
+            kind: 'project',
+            path: cleanPath,
+            title: 'Project',
+            projectId,
+        };
+    }
+
+    if (cleanPath === '/board') {
+        return {
+            id: 'board',
+            kind: 'board',
+            path: '/board',
+            title: 'Task Board',
+        };
+    }
+
+    const orgMatch = /^\/org\/([^/]+)$/.exec(cleanPath);
+    if (orgMatch) {
+        const orgSlug = decodeURIComponent(orgMatch[1]);
+        const params = new URLSearchParams(search);
+        const tab = params.get('tab');
+        const fullPath = tab ? `${cleanPath}?tab=${encodeURIComponent(tab)}` : cleanPath;
+        return {
+            id: `org:${orgSlug}`,
+            kind: 'org',
+            path: fullPath,
+            title: orgSlug,
+            orgSlug,
+        };
+    }
+
+    return null;
+}
+
+function loadInitialTabs(): WorkbenchTab[] {
+    try {
+        const raw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(STORAGE_KEY) : null;
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        return parsed.filter(
+            (t: unknown): t is WorkbenchTab =>
+                Boolean(t && typeof t === 'object' && typeof (t as WorkbenchTab).id === 'string' && typeof (t as WorkbenchTab).path === 'string'),
+        ).slice(0, MAX_UNPINNED_TABS + 8);
+    } catch {
+        return [];
+    }
+}
+
+function persistTabs(tabs: WorkbenchTab[]): void {
+    try {
+        if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem(STORAGE_KEY, JSON.stringify(tabs));
+        }
+    } catch {
+        // Ignore private browsing / quota errors.
+    }
+}
+
+function enforceCap(tabs: WorkbenchTab[], keepId: string): WorkbenchTab[] {
+    const pinned = tabs.filter((t) => t.pinned);
+    const unpinned = tabs.filter((t) => !t.pinned);
+    if (unpinned.length <= MAX_UNPINNED_TABS) return tabs;
+    const removable = unpinned
+        .filter((t) => t.id !== keepId)
+        .sort((a, b) => a.lastActiveAt - b.lastActiveAt);
+    const dropCount = unpinned.length - MAX_UNPINNED_TABS;
+    const dropIds = new Set(removable.slice(0, dropCount).map((t) => t.id));
+    return [...pinned, ...unpinned.filter((t) => !dropIds.has(t.id))];
+}
+
+interface WorkbenchTabsState {
+    tabs: WorkbenchTab[];
+    activeTabId: string | null;
+    splitPeek: SplitPeekTarget | null;
+    roomLiveState: Record<string, RoomDispatchLiveState>;
+    touchRoute: (pathname: string, search?: string, titleOverride?: string) => WorkbenchTab | null;
+    openTab: (tab: Omit<WorkbenchTab, 'lastActiveAt'>) => void;
+    closeTab: (id: string) => WorkbenchTab | null;
+    closeOtherTabs: (id: string) => void;
+    togglePinTab: (id: string) => void;
+    updateTabTitle: (id: string, title: string) => void;
+    openSplitPeek: (target: SplitPeekTarget) => void;
+    closeSplitPeek: () => void;
+    setRoomLiveState: (roomId: string, state: RoomDispatchLiveState) => void;
+}
+
+export const useWorkbenchTabsStore = create<WorkbenchTabsState>((set, get) => ({
+    tabs: loadInitialTabs(),
+    activeTabId: null,
+    splitPeek: null,
+    roomLiveState: {},
+
+    touchRoute: (pathname, search = '', titleOverride) => {
+        const parsed = parseTrackableRoute(pathname, search);
+        if (!parsed) {
+            if (get().activeTabId !== null) set({ activeTabId: null });
+            return null;
+        }
+        const now = Date.now();
+        const prev = get().tabs;
+        const existingIdx = prev.findIndex((t) => t.id === parsed.id);
+        let nextTabs: WorkbenchTab[];
+        let active: WorkbenchTab;
+        if (existingIdx >= 0) {
+            const cur = prev[existingIdx];
+            active = {
+                ...cur,
+                path: parsed.path,
+                title: titleOverride || cur.title || parsed.title,
+                lastActiveAt: now,
+            };
+            nextTabs = prev.map((t, i) => (i === existingIdx ? active : t));
+        } else {
+            active = {
+                ...parsed,
+                title: titleOverride || parsed.title,
+                lastActiveAt: now,
+            };
+            nextTabs = enforceCap([...prev, active], active.id);
+        }
+        persistTabs(nextTabs);
+        set({ tabs: nextTabs, activeTabId: active.id });
+        return active;
+    },
+
+    openTab: (tab) => {
+        const now = Date.now();
+        const prev = get().tabs;
+        const existingIdx = prev.findIndex((t) => t.id === tab.id);
+        let nextTabs: WorkbenchTab[];
+        if (existingIdx >= 0) {
+            nextTabs = prev.map((t, i) => (i === existingIdx ? { ...t, ...tab, lastActiveAt: now } : t));
+        } else {
+            nextTabs = enforceCap([...prev, { ...tab, lastActiveAt: now }], tab.id);
+        }
+        persistTabs(nextTabs);
+        set({ tabs: nextTabs, activeTabId: tab.id });
+    },
+
+    closeTab: (id) => {
+        const prev = get().tabs;
+        const idx = prev.findIndex((t) => t.id === id);
+        if (idx < 0) return null;
+        const nextTabs = prev.filter((t) => t.id !== id);
+        const wasActive = get().activeTabId === id;
+        const fallback = wasActive ? (nextTabs[idx] ?? nextTabs[idx - 1] ?? null) : null;
+        persistTabs(nextTabs);
+        set({
+            tabs: nextTabs,
+            ...(wasActive ? { activeTabId: fallback?.id ?? null } : {}),
+        });
+        return fallback;
+    },
+
+    closeOtherTabs: (id) => {
+        const prev = get().tabs;
+        const nextTabs = prev.filter((t) => t.id === id || t.pinned);
+        persistTabs(nextTabs);
+        set({ tabs: nextTabs });
+    },
+
+    togglePinTab: (id) => {
+        const prev = get().tabs;
+        const target = prev.find((t) => t.id === id);
+        if (!target) return;
+        const flipped = { ...target, pinned: !target.pinned };
+        const others = prev.filter((t) => t.id !== id);
+        const pinned = others.filter((t) => t.pinned);
+        const unpinned = others.filter((t) => !t.pinned);
+        const nextTabs = flipped.pinned ? [...pinned, flipped, ...unpinned] : [...pinned, flipped, ...unpinned];
+        persistTabs(nextTabs);
+        set({ tabs: nextTabs });
+    },
+
+    updateTabTitle: (id, title) => {
+        if (!title) return;
+        const prev = get().tabs;
+        const target = prev.find((t) => t.id === id);
+        if (!target || target.title === title) return;
+        const nextTabs = prev.map((t) => (t.id === id ? { ...t, title } : t));
+        persistTabs(nextTabs);
+        set({ tabs: nextTabs });
+    },
+
+    openSplitPeek: (target) => set({ splitPeek: target }),
+    closeSplitPeek: () => set({ splitPeek: null }),
+
+    setRoomLiveState: (roomId, state) =>
+        set((prev) => {
+            if (prev.roomLiveState[roomId] === state) return prev;
+            return { roomLiveState: { ...prev.roomLiveState, [roomId]: state } };
+        }),
+}));

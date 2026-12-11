@@ -77,8 +77,9 @@ function ColdTranscriptPlaceholder() {
     return <div className="cl cl--loading"><div className="cl-scroll"><div className="cl-inner" /></div></div>;
 }
 
-export function SessionDetailScreen() {
-    const { id: routeId } = useParams();
+export function SessionDetailScreen({ sessionIdOverride }: { sessionIdOverride?: string } = {}) {
+    const { id: paramId } = useParams();
+    const routeId = sessionIdOverride ?? paramId;
     const navigate = useNavigate();
     const location = useLocation();
     const { t } = useTranslation();

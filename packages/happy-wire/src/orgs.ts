@@ -81,8 +81,44 @@ export type OrgAgentPermissionTier = z.infer<typeof OrgAgentPermissionTierSchema
 export const OrgRoomVisibilitySchema = z.enum(['org', 'private']);
 export type OrgRoomVisibility = z.infer<typeof OrgRoomVisibilitySchema>;
 
-export const OrgRoomDispatchStatusSchema = z.enum(['queued', 'offline_queued', 'claimed', 'running', 'completed', 'failed']);
+export const OrgRoomDispatchStatusSchema = z.enum([
+    'queued',
+    'offline_queued',
+    'claimed',
+    'running',
+    'awaiting_input',
+    'completed',
+    'failed',
+    'cancelled',
+]);
 export type OrgRoomDispatchStatus = z.infer<typeof OrgRoomDispatchStatusSchema>;
+
+export const OrgRoomDispatchPhaseSchema = z.enum([
+    'queued',
+    'offline_queued',
+    'claimed',
+    'spawning',
+    'thinking',
+    'tool',
+    'awaiting_input',
+    'writing',
+    'completed',
+    'failed',
+    'cancelled',
+]);
+export type OrgRoomDispatchPhase = z.infer<typeof OrgRoomDispatchPhaseSchema>;
+
+export const OrgRoomDispatchProgressSchema = z.object({
+    phase: OrgRoomDispatchPhaseSchema.optional(),
+    statusText: z.string().trim().min(1).max(240),
+    sessionId: z.string().trim().min(1).max(128).optional(),
+});
+export type OrgRoomDispatchProgress = z.infer<typeof OrgRoomDispatchProgressSchema>;
+
+export const OrgRoomDispatchCancelSchema = z.object({
+    reason: z.string().trim().max(240).optional(),
+});
+export type OrgRoomDispatchCancel = z.infer<typeof OrgRoomDispatchCancelSchema>;
 
 export const ContextScopeSchema = z.enum(['personal', 'org']);
 export type ContextScope = z.infer<typeof ContextScopeSchema>;
@@ -449,6 +485,12 @@ export interface OrgRoomMessageView {
     createdAt: number;
 }
 
+export interface OrgRoomDispatchStepView {
+    text: string;
+    phase?: OrgRoomDispatchPhase;
+    at: number;
+}
+
 export interface OrgRoomDispatchView {
     id: string;
     roomId: string;
@@ -461,6 +503,12 @@ export interface OrgRoomDispatchView {
     targetMachineId: string | null;
     sessionId: string | null;
     status: OrgRoomDispatchStatus;
+    phase?: OrgRoomDispatchPhase;
+    statusText?: string | null;
+    steps?: OrgRoomDispatchStepView[];
+    triggeredByKind?: 'human' | 'agent' | 'system' | null;
+    triggeredByHandle?: string | null;
+    triggeredByName?: string | null;
     chainDepth: number;
     error: string | null;
     replyMessageId: string | null;
@@ -474,6 +522,16 @@ export interface OrgRoomDetailView {
     messages: OrgRoomMessageView[];
     activeDispatches: OrgRoomDispatchView[];
     pinnedMessage?: OrgRoomMessageView | null;
+}
+
+export interface OrgDaemonRosterEntry {
+    kind: 'human' | 'agent';
+    handle: string | null;
+    displayName: string;
+    description?: string | null;
+    online: boolean;
+    busy?: boolean;
+    permissionTier?: OrgAgentPermissionTier;
 }
 
 export interface OrgDaemonDispatchPayload {
@@ -495,17 +553,22 @@ export interface OrgDaemonDispatchPayload {
         id: string;
         seq: number;
         senderName: string;
+        senderHandle?: string | null;
         senderKind: 'human' | 'agent' | 'system';
+        replyToMessageId?: string | null;
         body: string;
         createdAt: number;
     };
     recentMessages: Array<{
         seq: number;
         senderName: string;
+        senderHandle?: string | null;
         senderKind: 'human' | 'agent' | 'system';
+        replyToMessageId?: string | null;
         body: string;
         createdAt: number;
     }>;
+    roomRoster?: OrgDaemonRosterEntry[];
     chainDepth: number;
 }
 

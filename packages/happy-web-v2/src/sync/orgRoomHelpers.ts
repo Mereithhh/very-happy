@@ -112,10 +112,33 @@ export function reduceOrgRoomEvent(
             pinnedMessage: p.pinnedMessage ?? null,
         };
     }
+    if (evt.kind === 'participant' && evt.payload && typeof evt.payload === 'object') {
+        const p = evt.payload as { action?: string; agentId?: string; boundSessionId?: string | null; boundMachineId?: string | null };
+        if (p.action === 'bound' && p.agentId) {
+            return {
+                ...current,
+                participants: current.participants.map((part) => {
+                    if (part.kind !== 'agent' || part.agentId !== p.agentId) return part;
+                    return {
+                        ...part,
+                        boundSessionId: p.boundSessionId ?? part.boundSessionId,
+                        boundMachineId: p.boundMachineId ?? part.boundMachineId,
+                    };
+                }),
+            };
+        }
+    }
     if (evt.kind === 'dispatch' && evt.payload && typeof evt.payload === 'object') {
         const d = evt.payload as OrgRoomDispatchView;
         const others = current.activeDispatches.filter(x => x.id !== d.id);
-        const keepActive = d.status === 'queued' || d.status === 'claimed' || d.status === 'running' || d.status === 'offline_queued' || d.status === 'failed';
+        const keepActive =
+            d.status === 'queued' ||
+            d.status === 'claimed' ||
+            d.status === 'running' ||
+            d.status === 'awaiting_input' ||
+            d.status === 'offline_queued' ||
+            d.status === 'failed' ||
+            d.status === 'cancelled';
         return {
             ...current,
             activeDispatches: keepActive ? [d, ...others] : others,

@@ -13,9 +13,13 @@ import {
     type OrgAgentUpdate,
     type OrgAgentView,
     type OrgDaemonDispatchPayload,
+    type OrgDaemonRosterEntry,
     type OrgRoomCreate,
     type OrgRoomDetailView,
+    type OrgRoomDispatchPhase,
+    type OrgRoomDispatchProgress,
     type OrgRoomDispatchStatus,
+    type OrgRoomDispatchStepView,
     type OrgRoomDispatchView,
     type OrgRoomMentionTarget,
     type OrgRoomMessagePost,
@@ -41,6 +45,93 @@ const ROOM_PUSH_THROTTLE_MS = 30_000;
 const ROOM_MENTION_PUSH_THROTTLE_MS = 5_000;
 const ROOM_PUSH_THROTTLE_MAX = 2_000;
 const roomPushLastSent = new Map<string, number>();
+
+interface DispatchLiveMeta {
+    phase?: OrgRoomDispatchPhase;
+    statusText?: string | null;
+    steps: OrgRoomDispatchStepView[];
+    triggeredByKind?: 'human' | 'agent' | 'system' | null;
+    triggeredByHandle?: string | null;
+    triggeredByName?: string | null;
+    updatedAt: number;
+}
+
+const DISPATCH_META_MAX = 2_000;
+const DISPATCH_META_TTL_MS = 30 * 60_000;
+const DISPATCH_MAX_STEPS = 8;
+const dispatchLiveMeta = new Map<string, DispatchLiveMeta>();
+
+function recordDispatchMeta(
+    dispatchId: string,
+    patch: {
+        phase?: OrgRoomDispatchPhase;
+        statusText?: string | null;
+        stepText?: string;
+        triggeredByKind?: 'human' | 'agent' | 'system' | null;
+        triggeredByHandle?: string | null;
+        triggeredByName?: string | null;
+        resetSteps?: boolean;
+    },
+): DispatchLiveMeta {
+    const now = Date.now();
+    const existing = dispatchLiveMeta.get(dispatchId);
+    const base: DispatchLiveMeta = existing && !patch.resetSteps
+        ? { ...existing, steps: [...existing.steps] }
+        : { steps: [], updatedAt: now };
+    if (patch.phase !== undefined) base.phase = patch.phase;
+    if (patch.statusText !== undefined) base.statusText = patch.statusText;
+    if (patch.triggeredByKind !== undefined) base.triggeredByKind = patch.triggeredByKind;
+    if (patch.triggeredByHandle !== undefined) base.triggeredByHandle = patch.triggeredByHandle;
+    if (patch.triggeredByName !== undefined) base.triggeredByName = patch.triggeredByName;
+    if (patch.stepText) {
+        const trimmed = patch.stepText.trim().slice(0, 240);
+        const last = base.steps[base.steps.length - 1];
+        if (trimmed && (!last || last.text !== trimmed)) {
+            base.steps.push({ text: trimmed, phase: patch.phase ?? base.phase, at: now });
+            if (base.steps.length > DISPATCH_MAX_STEPS) {
+                base.steps = base.steps.slice(-DISPATCH_MAX_STEPS);
+            }
+        }
+    }
+    base.updatedAt = now;
+    if (dispatchLiveMeta.size >= DISPATCH_META_MAX && !dispatchLiveMeta.has(dispatchId)) {
+        const oldest = dispatchLiveMeta.keys().next().value;
+        if (oldest !== undefined) dispatchLiveMeta.delete(oldest);
+    }
+    dispatchLiveMeta.set(dispatchId, base);
+    return base;
+}
+
+function getDispatchMeta(dispatchId: string): DispatchLiveMeta | null {
+    const meta = dispatchLiveMeta.get(dispatchId);
+    if (!meta) return null;
+    if (Date.now() - meta.updatedAt > DISPATCH_META_TTL_MS) {
+        dispatchLiveMeta.delete(dispatchId);
+        return null;
+    }
+    return meta;
+}
+
+function defaultPhaseForStatus(status: OrgRoomDispatchStatus): OrgRoomDispatchPhase {
+    if (status === 'running') return 'thinking';
+    return status;
+}
+
+function attachDispatchMeta(view: OrgRoomDispatchView): OrgRoomDispatchView {
+    const meta = getDispatchMeta(view.id);
+    if (!meta) {
+        return { ...view, phase: view.phase ?? defaultPhaseForStatus(view.status) };
+    }
+    return {
+        ...view,
+        phase: view.phase ?? meta.phase ?? defaultPhaseForStatus(view.status),
+        statusText: view.statusText !== undefined ? view.statusText : (meta.statusText ?? null),
+        steps: view.steps ?? (meta.steps.length > 0 ? meta.steps : undefined),
+        triggeredByKind: view.triggeredByKind ?? meta.triggeredByKind ?? null,
+        triggeredByHandle: view.triggeredByHandle ?? meta.triggeredByHandle ?? null,
+        triggeredByName: view.triggeredByName ?? meta.triggeredByName ?? null,
+    };
+}
 
 function allowRoomPush(userId: string, roomId: string, throttleMs = ROOM_PUSH_THROTTLE_MS, now = Date.now()): boolean {
     const key = `${userId}:${roomId}:${throttleMs}`;
@@ -225,6 +316,33 @@ function notifyDaemonDispatch(ownerAccountId: string, machineId: string, dispatc
         });
     } catch {
         // Daemon fallback poll will pick it up.
+    }
+}
+
+function notifyDaemonDispatchCancel(
+    ownerAccountId: string,
+    machineId: string,
+    dispatchId: string,
+    roomId: string,
+    agentId: string,
+    sessionId?: string | null,
+) {
+    try {
+        eventRouter.emitEphemeral({
+            userId: ownerAccountId,
+            payload: {
+                type: 'org-room-dispatch-cancel',
+                dispatchId,
+                roomId,
+                agentId,
+                machineId,
+                ...(sessionId ? { sessionId } : {}),
+                timestamp: Date.now(),
+            },
+            recipientFilter: { type: 'machine-scoped-only', machineId },
+        });
+    } catch {
+        // Best-effort cancellation wakeup.
     }
 }
 
@@ -734,8 +852,8 @@ export async function getOrgRoomDetail(accountId: string, roomId: string, limit 
             where: {
                 roomId: room.id,
                 OR: [
-                    { status: { in: ['queued', 'offline_queued', 'claimed', 'running'] } },
-                    { status: { in: ['failed', 'timed_out'] }, updatedAt: { gte: new Date(Date.now() - 30 * 60_000) } },
+                    { status: { in: ['queued', 'offline_queued', 'claimed', 'running', 'awaiting_input'] } },
+                    { status: { in: ['failed', 'timed_out', 'cancelled'] }, updatedAt: { gte: new Date(Date.now() - 30 * 60_000) } },
                 ],
             },
             include: { agent: { select: { handle: true, displayName: true } } },
@@ -804,24 +922,33 @@ export async function getOrgRoomDetail(accountId: string, roomId: string, limit 
         };
     });
 
-    const activeDispatches: OrgRoomDispatchView[] = dispatchesRaw.map(d => ({
-        id: d.id,
-        roomId: d.roomId,
-        orgId: d.orgId,
-        agentId: d.agentId,
-        agentHandle: d.agent.handle,
-        agentDisplayName: d.agent.displayName,
-        ownerAccountId: d.ownerAccountId,
-        triggerMessageId: d.triggerMessageId,
-        targetMachineId: d.targetMachineId,
-        sessionId: d.sessionId,
-        status: d.status as OrgRoomDispatchStatus,
-        chainDepth: d.chainDepth,
-        error: d.error,
-        replyMessageId: d.replyMessageId,
-        createdAt: d.createdAt.getTime(),
-        updatedAt: d.updatedAt.getTime(),
-    }));
+    const msgById = new Map(messages.map(m => [m.id, m]));
+    const activeDispatches: OrgRoomDispatchView[] = dispatchesRaw.map(d => {
+        const trigger = msgById.get(d.triggerMessageId);
+        return attachDispatchMeta({
+            id: d.id,
+            roomId: d.roomId,
+            orgId: d.orgId,
+            agentId: d.agentId,
+            agentHandle: d.agent.handle,
+            agentDisplayName: d.agent.displayName,
+            ownerAccountId: d.ownerAccountId,
+            triggerMessageId: d.triggerMessageId,
+            targetMachineId: d.targetMachineId,
+            sessionId: d.sessionId,
+            status: d.status as OrgRoomDispatchStatus,
+            ...(trigger ? {
+                triggeredByKind: trigger.senderKind,
+                triggeredByHandle: trigger.senderHandle,
+                triggeredByName: trigger.senderName,
+            } : {}),
+            chainDepth: d.chainDepth,
+            error: d.error,
+            replyMessageId: d.replyMessageId,
+            createdAt: d.createdAt.getTime(),
+            updatedAt: d.updatedAt.getTime(),
+        });
+    });
 
     const lastMsg = messages[messages.length - 1];
     return {
@@ -1106,7 +1233,17 @@ async function enqueueMentionDispatchesTx(
     senderAgentId: string | null,
     addedByAccountId: string,
 ): Promise<{
-    dispatches: Array<{ id: string; ownerAccountId: string; targetMachineId: string | null; agentId: string; status: OrgRoomDispatchStatus; handle: string; displayName: string }>;
+    dispatches: Array<{
+        id: string;
+        ownerAccountId: string;
+        targetMachineId: string | null;
+        sessionId: string | null;
+        agentId: string;
+        status: OrgRoomDispatchStatus;
+        chainDepth: number;
+        handle: string;
+        displayName: string;
+    }>;
     systemNote: string | null;
 }> {
     if (mentions.length === 0) return { dispatches: [], systemNote: null };
@@ -1138,7 +1275,17 @@ async function enqueueMentionDispatchesTx(
         };
     }
 
-    const dispatches: Array<{ id: string; ownerAccountId: string; targetMachineId: string | null; agentId: string; status: OrgRoomDispatchStatus; handle: string; displayName: string }> = [];
+    const dispatches: Array<{
+        id: string;
+        ownerAccountId: string;
+        targetMachineId: string | null;
+        sessionId: string | null;
+        agentId: string;
+        status: OrgRoomDispatchStatus;
+        chainDepth: number;
+        handle: string;
+        displayName: string;
+    }> = [];
     const skippedPrivate: string[] = [];
     for (const agent of targets) {
         // Ensure agent is a room participant (auto-join in org-visible rooms; in private rooms must already be a participant)
@@ -1183,8 +1330,10 @@ async function enqueueMentionDispatchesTx(
             id: dispatch.id,
             ownerAccountId: agent.ownerAccountId,
             targetMachineId: routing.machineId,
+            sessionId: dispatch.sessionId,
             agentId: agent.id,
             status: routing.status,
+            chainDepth: nextDepth,
             handle: agent.handle,
             displayName: agent.displayName,
         });
@@ -1367,30 +1516,43 @@ export async function postOrgRoomMessage(
         mentionAll,
     });
 
-    const dispatchViews: OrgRoomDispatchView[] = result.dispatches.map(d => ({
-        id: d.id,
-        roomId: room.id,
-        orgId: room.orgId,
-        agentId: d.agentId,
-        agentHandle: d.handle,
-        agentDisplayName: d.displayName,
-        ownerAccountId: d.ownerAccountId,
-        triggerMessageId: result.msg.id,
-        targetMachineId: d.targetMachineId,
-        sessionId: null,
-        status: d.status,
-        chainDepth: 1,
-        error: null,
-        replyMessageId: null,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-    }));
+    const dispatchViews: OrgRoomDispatchView[] = result.dispatches.map(d => {
+        const phase: OrgRoomDispatchPhase = d.status === 'offline_queued' ? 'offline_queued' : 'queued';
+        recordDispatchMeta(d.id, {
+            phase,
+            triggeredByKind: hydrated.senderKind,
+            triggeredByHandle: hydrated.senderHandle,
+            triggeredByName: hydrated.senderName,
+        });
+        return attachDispatchMeta({
+            id: d.id,
+            roomId: room.id,
+            orgId: room.orgId,
+            agentId: d.agentId,
+            agentHandle: d.handle,
+            agentDisplayName: d.displayName,
+            ownerAccountId: d.ownerAccountId,
+            triggerMessageId: result.msg.id,
+            targetMachineId: d.targetMachineId,
+            sessionId: d.sessionId,
+            status: d.status,
+            phase,
+            triggeredByKind: hydrated.senderKind,
+            triggeredByHandle: hydrated.senderHandle,
+            triggeredByName: hydrated.senderName,
+            chainDepth: d.chainDepth,
+            error: null,
+            replyMessageId: null,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+        });
+    });
 
     for (const d of result.dispatches) {
         if (d.status === 'queued' && d.targetMachineId) {
             notifyDaemonDispatch(d.ownerAccountId, d.targetMachineId, d.id, room.id, d.agentId);
         }
-        await broadcastRoomEvent(room.orgId, room.id, room.visibility, 'dispatch', dispatchViews.find(v => v.id === d.id));
+        await broadcastRoomEvent(room.orgId, room.id, room.visibility, 'dispatch', dispatchViews.find(v => v.id === d.id), roomMeta);
     }
 
     return { message: hydrated, dispatches: dispatchViews };
@@ -1408,7 +1570,7 @@ export async function retryOrgRoomDispatch(
     });
     requireOrg(existing, 'dispatch_not_found', 404);
     requireOrg(
-        existing.status === 'failed' || existing.status === 'timed_out',
+        existing.status === 'failed' || existing.status === 'timed_out' || existing.status === 'cancelled',
         'dispatch_not_retryable',
         409,
     );
@@ -1438,7 +1600,9 @@ export async function retryOrgRoomDispatch(
         },
     });
 
-    const view: OrgRoomDispatchView = {
+    const retryPhase: OrgRoomDispatchPhase = updated.status === 'offline_queued' ? 'offline_queued' : 'queued';
+    recordDispatchMeta(updated.id, { phase: retryPhase, statusText: null, resetSteps: true });
+    const view: OrgRoomDispatchView = attachDispatchMeta({
         id: updated.id,
         roomId: updated.roomId,
         orgId: updated.orgId,
@@ -1450,12 +1614,13 @@ export async function retryOrgRoomDispatch(
         targetMachineId: updated.targetMachineId,
         sessionId: updated.sessionId,
         status: updated.status as OrgRoomDispatchStatus,
+        phase: retryPhase,
         chainDepth: updated.chainDepth,
         error: updated.error,
         replyMessageId: updated.replyMessageId,
         createdAt: updated.createdAt.getTime(),
         updatedAt: updated.updatedAt.getTime(),
-    };
+    });
 
     if (view.status === 'queued' && view.targetMachineId) {
         notifyDaemonDispatch(view.ownerAccountId, view.targetMachineId, view.id, room.id, view.agentId);
@@ -1512,14 +1677,87 @@ export async function claimOrgRoomDispatches(accountId: string, machineId: strin
 
     const payloads: OrgDaemonDispatchPayload[] = [];
     for (const d of claimed) {
-        const [participant, triggerRaw, recentRaw] = await Promise.all([
+        const [participant, triggerRaw, recentRaw, roomParticipantsRaw, orgAgentsRaw, busyDispatches] = await Promise.all([
             db.orgRoomParticipant.findUnique({ where: { roomId_agentId: { roomId: d.roomId, agentId: d.agentId } } }),
             db.orgRoomMessage.findUnique({ where: { id: d.triggerMessageId } }),
             db.orgRoomMessage.findMany({ where: { roomId: d.roomId }, orderBy: { seq: 'desc' }, take: 15 }),
+            db.orgRoomParticipant.findMany({ where: { roomId: d.roomId, kind: 'human' }, select: { accountId: true } }),
+            db.orgAgent.findMany({ where: { orgId: d.orgId, enabled: true }, orderBy: { handle: 'asc' } }),
+            db.orgRoomDispatch.findMany({
+                where: { roomId: d.roomId, status: { in: ['claimed', 'running', 'awaiting_input'] } },
+                select: { agentId: true },
+            }),
         ]);
         if (!triggerRaw) continue;
         const [trigger] = await hydrateMessages([triggerRaw]);
         const recent = await hydrateMessages([...recentRaw].reverse());
+
+        // B-1040: Broadcast `claimed` immediately so room members see "Accepted / 已接单" right away!
+        const claimedSessionId = d.sessionId ?? participant?.boundSessionId ?? null;
+        recordDispatchMeta(d.id, {
+            phase: 'claimed',
+            triggeredByKind: trigger.senderKind,
+            triggeredByHandle: trigger.senderHandle,
+            triggeredByName: trigger.senderName,
+        });
+        await broadcastRoomEvent(
+            d.orgId,
+            d.roomId,
+            d.room.visibility,
+            'dispatch',
+            attachDispatchMeta({
+                id: d.id,
+                roomId: d.roomId,
+                orgId: d.orgId,
+                agentId: d.agentId,
+                agentHandle: d.agent.handle,
+                agentDisplayName: d.agent.displayName,
+                ownerAccountId: d.ownerAccountId,
+                triggerMessageId: d.triggerMessageId,
+                targetMachineId: machineId,
+                sessionId: claimedSessionId,
+                status: 'claimed',
+                phase: 'claimed',
+                triggeredByKind: trigger.senderKind,
+                triggeredByHandle: trigger.senderHandle,
+                triggeredByName: trigger.senderName,
+                chainDepth: d.chainDepth,
+                error: null,
+                replyMessageId: null,
+                createdAt: d.createdAt.getTime(),
+                updatedAt: Date.now(),
+            }),
+            { orgSlug: d.room.org.slug, roomName: d.room.name },
+        );
+
+        // B-1040: Build Room Roster so agents know all humans and peer @agents (roles, online/busy state)
+        const humanIds = roomParticipantsRaw.map(p => p.accountId).filter((v): v is string => !!v);
+        const [humanAccts, humanIdents, enrichedAgents] = await Promise.all([
+            humanIds.length > 0
+                ? db.account.findMany({ where: { id: { in: humanIds } }, select: { id: true, firstName: true, lastName: true, username: true } })
+                : Promise.resolve([]),
+            identitiesOf(humanIds),
+            enrichAgents(orgAgentsRaw),
+        ]);
+        const busyAgentIds = new Set(busyDispatches.map(b => b.agentId));
+        const roomRoster: OrgDaemonRosterEntry[] = [
+            ...humanAccts.map((a) => ({
+                kind: 'human' as const,
+                handle: a.username ?? humanIdents.get(a.id)?.handle ?? null,
+                displayName: displayNameOf(a, humanIdents.get(a.id)),
+                online: true,
+            })),
+            ...enrichedAgents.map((a) => ({
+                kind: 'agent' as const,
+                handle: a.handle,
+                displayName: a.displayName,
+                description: a.description,
+                online: a.online,
+                busy: busyAgentIds.has(a.id),
+                permissionTier: a.permissionTier,
+            })),
+        ];
+
         payloads.push({
             dispatchId: d.id,
             orgId: d.orgId,
@@ -1539,17 +1777,22 @@ export async function claimOrgRoomDispatches(accountId: string, machineId: strin
                 id: trigger.id,
                 seq: trigger.seq,
                 senderName: trigger.senderName,
+                senderHandle: trigger.senderHandle,
                 senderKind: trigger.senderKind,
+                replyToMessageId: trigger.replyToMessageId,
                 body: trigger.body,
                 createdAt: trigger.createdAt,
             },
             recentMessages: recent.map(m => ({
                 seq: m.seq,
                 senderName: m.senderName,
+                senderHandle: m.senderHandle,
                 senderKind: m.senderKind,
+                replyToMessageId: m.replyToMessageId,
                 body: m.body,
                 createdAt: m.createdAt,
             })),
+            roomRoster,
             chainDepth: d.chainDepth,
         });
     }
@@ -1581,7 +1824,102 @@ export async function bindOrgRoomDispatchSession(
         });
     });
 
-    await broadcastRoomEvent(dispatch.room.orgId, dispatch.room.id, dispatch.room.visibility, 'dispatch', {
+    recordDispatchMeta(dispatch.id, { phase: 'thinking' });
+    await broadcastRoomEvent(
+        dispatch.room.orgId,
+        dispatch.room.id,
+        dispatch.room.visibility,
+        'dispatch',
+        attachDispatchMeta({
+            id: dispatch.id,
+            roomId: dispatch.roomId,
+            orgId: dispatch.orgId,
+            agentId: dispatch.agentId,
+            agentHandle: dispatch.agent.handle,
+            agentDisplayName: dispatch.agent.displayName,
+            ownerAccountId: dispatch.ownerAccountId,
+            triggerMessageId: dispatch.triggerMessageId,
+            targetMachineId: machineId,
+            sessionId,
+            status: 'running',
+            phase: 'thinking',
+            chainDepth: dispatch.chainDepth,
+            error: null,
+            replyMessageId: null,
+            createdAt: dispatch.createdAt.getTime(),
+            updatedAt: Date.now(),
+        }),
+    );
+    // B-1040: Sync boundSessionId to room participants live so always-on Watch controls appear without reload!
+    await broadcastRoomEvent(dispatch.room.orgId, dispatch.room.id, dispatch.room.visibility, 'participant', {
+        action: 'bound',
+        agentId: dispatch.agentId,
+        boundSessionId: sessionId,
+        boundMachineId: machineId,
+    });
+    return { ok: true };
+}
+
+/** B-1040: Report intermediate progress/phase/tool step for a live OrgRoom dispatch. */
+export async function reportOrgRoomDispatchProgress(
+    accountId: string,
+    dispatchId: string,
+    input: OrgRoomDispatchProgress,
+): Promise<{ dispatch: OrgRoomDispatchView }> {
+    const dispatch = await db.orgRoomDispatch.findUnique({
+        where: { id: dispatchId },
+        include: {
+            room: { select: { id: true, orgId: true, name: true, visibility: true, org: { select: { slug: true } } } },
+            agent: { select: { handle: true, displayName: true } },
+        },
+    });
+    requireOrg(dispatch && dispatch.ownerAccountId === accountId, 'dispatch_not_found', 404);
+    if (dispatch.status === 'completed' || dispatch.status === 'failed' || dispatch.status === 'cancelled') {
+        return {
+            dispatch: attachDispatchMeta({
+                id: dispatch.id,
+                roomId: dispatch.roomId,
+                orgId: dispatch.orgId,
+                agentId: dispatch.agentId,
+                agentHandle: dispatch.agent.handle,
+                agentDisplayName: dispatch.agent.displayName,
+                ownerAccountId: dispatch.ownerAccountId,
+                triggerMessageId: dispatch.triggerMessageId,
+                targetMachineId: dispatch.targetMachineId,
+                sessionId: dispatch.sessionId,
+                status: dispatch.status as OrgRoomDispatchStatus,
+                chainDepth: dispatch.chainDepth,
+                error: dispatch.error,
+                replyMessageId: dispatch.replyMessageId,
+                createdAt: dispatch.createdAt.getTime(),
+                updatedAt: dispatch.updatedAt.getTime(),
+            }),
+        };
+    }
+
+    const nextPhase: OrgRoomDispatchPhase = input.phase ?? 'thinking';
+    const nextStatus: OrgRoomDispatchStatus =
+        nextPhase === 'awaiting_input'
+            ? 'awaiting_input'
+            : (dispatch.status === 'claimed' || dispatch.status === 'queued' || dispatch.status === 'awaiting_input'
+                ? 'running'
+                : dispatch.status as OrgRoomDispatchStatus);
+    const nextSessionId = input.sessionId ?? dispatch.sessionId;
+
+    if (nextStatus !== dispatch.status || nextSessionId !== dispatch.sessionId) {
+        await db.orgRoomDispatch.update({
+            where: { id: dispatch.id },
+            data: { status: nextStatus, ...(nextSessionId ? { sessionId: nextSessionId } : {}) },
+        });
+    }
+
+    recordDispatchMeta(dispatch.id, {
+        phase: nextPhase,
+        statusText: input.statusText,
+        stepText: input.statusText,
+    });
+
+    const view = attachDispatchMeta({
         id: dispatch.id,
         roomId: dispatch.roomId,
         orgId: dispatch.orgId,
@@ -1590,16 +1928,113 @@ export async function bindOrgRoomDispatchSession(
         agentDisplayName: dispatch.agent.displayName,
         ownerAccountId: dispatch.ownerAccountId,
         triggerMessageId: dispatch.triggerMessageId,
-        targetMachineId: machineId,
-        sessionId,
-        status: 'running',
+        targetMachineId: dispatch.targetMachineId,
+        sessionId: nextSessionId,
+        status: nextStatus,
+        phase: nextPhase,
+        statusText: input.statusText,
         chainDepth: dispatch.chainDepth,
         error: null,
         replyMessageId: null,
         createdAt: dispatch.createdAt.getTime(),
         updatedAt: Date.now(),
     });
-    return { ok: true };
+    await broadcastRoomEvent(
+        dispatch.room.orgId,
+        dispatch.room.id,
+        dispatch.room.visibility,
+        'dispatch',
+        view,
+        { orgSlug: dispatch.room.org.slug, roomName: dispatch.room.name },
+    );
+    return { dispatch: view };
+}
+
+/** B-1040: Called by `org_room_status` MCP tool from inside a bound room session. */
+export async function postOrgRoomStatusFromSession(
+    accountId: string,
+    sessionId: string,
+    input: { roomId?: string; statusText: string; phase?: OrgRoomDispatchPhase },
+): Promise<{ ok: true; dispatch: OrgRoomDispatchView | null }> {
+    const participant = await db.orgRoomParticipant.findFirst({
+        where: {
+            kind: 'agent',
+            boundSessionId: sessionId,
+            ...(input.roomId ? { roomId: input.roomId } : {}),
+            agent: { ownerAccountId: accountId },
+        },
+        select: { roomId: true, agentId: true },
+    });
+    requireOrg(participant && participant.agentId, 'session_not_in_org_room', 404);
+    const activeDispatch = await db.orgRoomDispatch.findFirst({
+        where: {
+            roomId: participant.roomId,
+            agentId: participant.agentId,
+            ownerAccountId: accountId,
+            status: { in: ['queued', 'claimed', 'running', 'awaiting_input'] },
+        },
+        orderBy: { createdAt: 'desc' },
+    });
+    if (!activeDispatch) {
+        return { ok: true, dispatch: null };
+    }
+    const { dispatch } = await reportOrgRoomDispatchProgress(accountId, activeDispatch.id, {
+        phase: input.phase ?? 'thinking',
+        statusText: input.statusText,
+        sessionId,
+    });
+    return { ok: true, dispatch };
+}
+
+/** B-1040: Cancel an in-flight OrgRoom dispatch from the room UI and notify the owning daemon. */
+export async function cancelOrgRoomDispatch(
+    accountId: string,
+    roomId: string,
+    dispatchId: string,
+    reason?: string,
+): Promise<OrgRoomDispatchView> {
+    const { room } = await resolveRoomAccess(accountId, roomId);
+    const existing = await db.orgRoomDispatch.findFirst({
+        where: { id: dispatchId, roomId: room.id },
+        include: { agent: true },
+    });
+    requireOrg(existing, 'dispatch_not_found', 404);
+    requireOrg(
+        existing.status === 'queued' || existing.status === 'offline_queued' || existing.status === 'claimed' || existing.status === 'running' || existing.status === 'awaiting_input',
+        'dispatch_not_cancellable',
+        409,
+    );
+    const errText = reason?.trim() || 'Cancelled by room member';
+    const updated = await db.orgRoomDispatch.update({
+        where: { id: existing.id },
+        data: { status: 'cancelled', error: errText.slice(0, 240), finishedAt: new Date() },
+    });
+    recordDispatchMeta(updated.id, { phase: 'cancelled', statusText: errText });
+    const view = attachDispatchMeta({
+        id: updated.id,
+        roomId: updated.roomId,
+        orgId: updated.orgId,
+        agentId: updated.agentId,
+        agentHandle: existing.agent.handle,
+        agentDisplayName: existing.agent.displayName,
+        ownerAccountId: updated.ownerAccountId,
+        triggerMessageId: updated.triggerMessageId,
+        targetMachineId: updated.targetMachineId,
+        sessionId: updated.sessionId,
+        status: 'cancelled',
+        phase: 'cancelled',
+        statusText: errText,
+        chainDepth: updated.chainDepth,
+        error: updated.error,
+        replyMessageId: updated.replyMessageId,
+        createdAt: updated.createdAt.getTime(),
+        updatedAt: updated.updatedAt.getTime(),
+    });
+    if (updated.targetMachineId) {
+        notifyDaemonDispatchCancel(updated.ownerAccountId, updated.targetMachineId, updated.id, room.id, updated.agentId, updated.sessionId);
+    }
+    await broadcastRoomEvent(room.orgId, room.id, room.visibility, 'dispatch', view, { orgSlug: room.org.slug, roomName: room.name });
+    return view;
 }
 
 export async function completeOrgRoomDispatch(
@@ -1616,7 +2051,10 @@ export async function completeOrgRoomDispatch(
     });
     requireOrg(dispatch && dispatch.ownerAccountId === accountId, 'dispatch_not_found', 404);
 
-    // Idempotent: if already completed/replied (e.g. via org_room_post MCP tool), never double-post
+    // Idempotent: if already completed/replied (e.g. via org_room_post MCP tool) or cancelled, never double-post
+    if (dispatch.status === 'cancelled') {
+        return { message: null, alreadyCompleted: true };
+    }
     if (dispatch.status === 'completed' && dispatch.replyMessageId) {
         const existing = await db.orgRoomMessage.findUnique({ where: { id: dispatch.replyMessageId } });
         const hydrated = existing ? (await hydrateMessages([existing]))[0] : null;
@@ -1758,9 +2196,46 @@ export async function completeOrgRoomDispatch(
         updatedAt: Date.now(),
     });
     for (const d of txRes.dispatches) {
+        const childPhase: OrgRoomDispatchPhase = d.status === 'offline_queued' ? 'offline_queued' : 'queued';
+        recordDispatchMeta(d.id, {
+            phase: childPhase,
+            triggeredByKind: 'agent',
+            triggeredByHandle: dispatch.agent.handle,
+            triggeredByName: dispatch.agent.displayName,
+        });
         if (d.status === 'queued' && d.targetMachineId) {
             notifyDaemonDispatch(d.ownerAccountId, d.targetMachineId, d.id, dispatch.roomId, d.agentId);
         }
+        // B-1040: Broadcast agent->agent handoff dispatch so room sees the next agent immediately!
+        await broadcastRoomEvent(
+            dispatch.room.orgId,
+            dispatch.room.id,
+            dispatch.room.visibility,
+            'dispatch',
+            attachDispatchMeta({
+                id: d.id,
+                roomId: dispatch.roomId,
+                orgId: dispatch.orgId,
+                agentId: d.agentId,
+                agentHandle: d.handle,
+                agentDisplayName: d.displayName,
+                ownerAccountId: d.ownerAccountId,
+                triggerMessageId: txRes.msg?.id ?? dispatch.triggerMessageId,
+                targetMachineId: d.targetMachineId,
+                sessionId: d.sessionId,
+                status: d.status,
+                phase: childPhase,
+                triggeredByKind: 'agent',
+                triggeredByHandle: dispatch.agent.handle,
+                triggeredByName: dispatch.agent.displayName,
+                chainDepth: d.chainDepth,
+                error: null,
+                replyMessageId: null,
+                createdAt: Date.now(),
+                updatedAt: Date.now(),
+            }),
+            roomMeta,
+        );
     }
     return { message: hydrated, alreadyCompleted: false };
 }
@@ -1769,7 +2244,7 @@ export async function completeOrgRoomDispatch(
 export async function postOrgRoomMessageFromSession(
     accountId: string,
     sessionId: string,
-    input: { roomId?: string; body: string },
+    input: { roomId?: string; body: string; replyToMessageId?: string },
 ): Promise<{ message: OrgRoomMessageView }> {
     const participant = await db.orgRoomParticipant.findFirst({
         where: {
@@ -1788,11 +2263,11 @@ export async function postOrgRoomMessageFromSession(
             roomId: participant.roomId,
             agentId: participant.agentId!,
             ownerAccountId: accountId,
-            status: { in: ['claimed', 'running'] },
+            status: { in: ['claimed', 'running', 'awaiting_input'] },
         },
         orderBy: { createdAt: 'desc' },
     });
-    if (activeDispatch) {
+    if (activeDispatch && !input.replyToMessageId) {
         const res = await completeOrgRoomDispatch(accountId, activeDispatch.id, {
             replyBody: input.body,
             linkedSessionId: sessionId,
@@ -1801,7 +2276,7 @@ export async function postOrgRoomMessageFromSession(
         return { message: res.message };
     }
 
-    // Proactive agent post into its bound room (depth 1)
+    // Proactive or thread-targeted agent post into its bound room (depth 1)
     const mentions = parseRoomMentions(input.body);
     const txRes = await inTx(async (tx) => {
         const seq = await nextRoomSeq(tx, participant.roomId);
@@ -1814,16 +2289,23 @@ export async function postOrgRoomMessageFromSession(
                 senderAgentId: participant.agentId,
                 body: input.body,
                 mentions,
+                ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
                 linkedSessionId: sessionId,
-                chainDepth: 1,
+                chainDepth: activeDispatch ? activeDispatch.chainDepth : 1,
             },
         });
+        if (activeDispatch) {
+            await tx.orgRoomDispatch.update({
+                where: { id: activeDispatch.id },
+                data: { status: 'completed', error: null, replyMessageId: msg.id, sessionId, finishedAt: new Date() },
+            });
+        }
         const { dispatches, systemNote } = await enqueueMentionDispatchesTx(
             tx,
             participant.room,
             msg.id,
             mentions,
-            1,
+            activeDispatch ? activeDispatch.chainDepth : 1,
             participant.agentId,
             accountId,
         );
@@ -1863,10 +2345,67 @@ export async function postOrgRoomMessageFromSession(
         preview: hydrated.body,
         mentionedOwners: txRes.dispatches.map(d => ({ ownerAccountId: d.ownerAccountId, handle: d.handle })),
     });
+    if (activeDispatch) {
+        await broadcastRoomEvent(participant.room.orgId, participant.room.id, participant.room.visibility, 'dispatch', {
+            id: activeDispatch.id,
+            roomId: activeDispatch.roomId,
+            orgId: activeDispatch.orgId,
+            agentId: activeDispatch.agentId,
+            agentHandle: participant.agent.handle,
+            agentDisplayName: participant.agent.displayName,
+            ownerAccountId: activeDispatch.ownerAccountId,
+            triggerMessageId: activeDispatch.triggerMessageId,
+            targetMachineId: activeDispatch.targetMachineId,
+            sessionId,
+            status: 'completed',
+            phase: 'completed',
+            chainDepth: activeDispatch.chainDepth,
+            error: null,
+            replyMessageId: hydrated.id,
+            createdAt: activeDispatch.createdAt.getTime(),
+            updatedAt: Date.now(),
+        }, roomMeta);
+    }
     for (const d of txRes.dispatches) {
+        const childPhase: OrgRoomDispatchPhase = d.status === 'offline_queued' ? 'offline_queued' : 'queued';
+        recordDispatchMeta(d.id, {
+            phase: childPhase,
+            triggeredByKind: 'agent',
+            triggeredByHandle: participant.agent.handle,
+            triggeredByName: participant.agent.displayName,
+        });
         if (d.status === 'queued' && d.targetMachineId) {
             notifyDaemonDispatch(d.ownerAccountId, d.targetMachineId, d.id, participant.roomId, d.agentId);
         }
+        await broadcastRoomEvent(
+            participant.room.orgId,
+            participant.room.id,
+            participant.room.visibility,
+            'dispatch',
+            attachDispatchMeta({
+                id: d.id,
+                roomId: participant.roomId,
+                orgId: participant.room.orgId,
+                agentId: d.agentId,
+                agentHandle: d.handle,
+                agentDisplayName: d.displayName,
+                ownerAccountId: d.ownerAccountId,
+                triggerMessageId: hydrated.id,
+                targetMachineId: d.targetMachineId,
+                sessionId: d.sessionId,
+                status: d.status,
+                phase: childPhase,
+                triggeredByKind: 'agent',
+                triggeredByHandle: participant.agent.handle,
+                triggeredByName: participant.agent.displayName,
+                chainDepth: d.chainDepth,
+                error: null,
+                replyMessageId: null,
+                createdAt: Date.now(),
+                updatedAt: Date.now(),
+            }),
+            roomMeta,
+        );
     }
     return { message: hydrated };
 }
