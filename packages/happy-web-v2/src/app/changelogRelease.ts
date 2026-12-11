@@ -158,6 +158,42 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-11b-teams-issues-handoff-security-ui',
+    date: '2026-12-11',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.256',
+    featured: true,
+    major: true,
+    featuredTaglineKey: 'changelog.releases.dec11teams.tagline',
+    titleKey: 'changelog.releases.dec11teams.title',
+    summaryKey: 'changelog.releases.dec11teams.summary',
+    highlights: [
+      {
+        key: 'teams-issues-handoffs',
+        titleKey: 'changelog.releases.dec11teams.teamsTitle',
+        bodyKey: 'changelog.releases.dec11teams.teamsBody',
+        image: changelogShots('2026-12-11b', 'teams', { width: 1120, height: 700 }, 'changelog.releases.dec11teams.teamsAlt'),
+        action: { kind: 'link', href: '/orgs' },
+        docsHref: '/docs/organizations',
+      },
+      {
+        key: 'policy-security-ui',
+        titleKey: 'changelog.releases.dec11teams.policyTitle',
+        bodyKey: 'changelog.releases.dec11teams.policyBody',
+        image: changelogShots('2026-12-11b', 'policy-wizard', { width: 1120, height: 700 }, 'changelog.releases.dec11teams.policyAlt'),
+        action: { kind: 'link', href: '/orgs' },
+        docsHref: '/docs/organizations',
+      },
+    ],
+    itemKeys: [
+      'changelog.releases.dec11teams.handoffs',
+      'changelog.releases.dec11teams.teamProjects',
+      'changelog.releases.dec11teams.securityGuard',
+      'changelog.releases.dec11teams.logosAndContextMenu',
+      'changelog.releases.dec11teams.cliCompanion',
+    ],
+  },
+  {
     id: '2026-12-11-organizations-and-agent-im',
     date: '2026-12-11',
     buildVersion: __APP_VERSION__,

@@ -59,7 +59,7 @@ export async function listContextDocs(accountId: string): Promise<ContextDocSumm
     const orgMap = new Map(memberships.map(m => [m.orgId, m.org]));
     const orgIds = memberships.map(m => m.orgId);
 
-    const [personalDocs, orgDocs] = await Promise.all([
+    const [personalDocs, orgDocs, teamMemberships] = await Promise.all([
         db.contextDocument.findMany({
             where: { scope: 'personal', scopeId: accountId },
             orderBy: [{ slug: 'asc' }],
@@ -70,7 +70,21 @@ export async function listContextDocs(accountId: string): Promise<ContextDocSumm
                 orderBy: [{ scopeId: 'asc' }, { slug: 'asc' }],
             })
             : Promise.resolve([]),
+        orgIds.length > 0
+            ? db.orgTeam.findMany({
+                where: { orgId: { in: orgIds }, archivedAt: null },
+                select: { id: true, orgId: true, slug: true, name: true },
+            })
+            : Promise.resolve([]),
     ]);
+    const teamIds = teamMemberships.map(t => t.id);
+    const teamMap = new Map(teamMemberships.map(t => [t.id, t]));
+    const teamDocs = teamIds.length > 0
+        ? await db.contextDocument.findMany({
+            where: { scope: 'team', scopeId: { in: teamIds } },
+            orderBy: [{ scopeId: 'asc' }, { slug: 'asc' }],
+        })
+        : [];
 
     const out: ContextDocSummaryView[] = [];
     for (const doc of personalDocs) {
@@ -98,7 +112,53 @@ export async function listContextDocs(accountId: string): Promise<ContextDocSumm
             updatedAt: doc.updatedAt.getTime(),
         });
     }
+    for (const doc of teamDocs) {
+        const team = teamMap.get(doc.scopeId);
+        const org = team ? orgMap.get(team.orgId) : undefined;
+        out.push({
+            scope: 'team',
+            scopeId: doc.scopeId,
+            orgSlug: org?.slug,
+            orgName: team ? `${org?.name ?? ''} / ${team.name}` : org?.name,
+            slug: doc.slug,
+            title: doc.title,
+            version: doc.version,
+            sizeBytes: Buffer.byteLength(doc.content, 'utf8'),
+            updatedAt: doc.updatedAt.getTime(),
+        });
+    }
     return out;
+}
+
+async function assertContextReadAccess(accountId: string, scope: ContextScope, scopeId: string) {
+    if (scope === 'org') {
+        await requireActiveOrgMember(accountId, scopeId);
+        return;
+    }
+    if (scope === 'team') {
+        const team = await db.orgTeam.findUnique({ where: { id: scopeId }, select: { orgId: true } });
+        requireOrg(team, 'team_not_found', 404);
+        await requireActiveOrgMember(accountId, team.orgId);
+        return;
+    }
+    requireOrg(scopeId === accountId, 'forbidden', 403);
+}
+
+async function assertContextWriteAccess(accountId: string, scope: ContextScope, scopeId: string) {
+    if (scope === 'org') {
+        await requireOrgAdmin(accountId, scopeId);
+        return;
+    }
+    if (scope === 'team') {
+        const team = await db.orgTeam.findUnique({ where: { id: scopeId }, select: { id: true, orgId: true } });
+        requireOrg(team, 'team_not_found', 404);
+        const member = await requireActiveOrgMember(accountId, team.orgId);
+        if (member.role === 'owner' || member.role === 'admin') return;
+        const tm = await db.orgTeamMember.findUnique({ where: { teamId_accountId: { teamId: team.id, accountId } } });
+        requireOrg(tm && tm.status === 'active' && tm.role === 'lead', 'team_lead_required', 403);
+        return;
+    }
+    requireOrg(scopeId === accountId, 'forbidden', 403);
 }
 
 export async function getContextDoc(
@@ -109,11 +169,7 @@ export async function getContextDoc(
 ): Promise<ContextDocView> {
     const slug = assertValidSlug(rawSlug);
     const resolvedScopeId = scope === 'personal' ? accountId : scopeId;
-    if (scope === 'org') {
-        await requireActiveOrgMember(accountId, resolvedScopeId);
-    } else {
-        requireOrg(resolvedScopeId === accountId, 'forbidden', 403);
-    }
+    await assertContextReadAccess(accountId, scope, resolvedScopeId);
     const row = await db.contextDocument.findUnique({
         where: { scope_scopeId_slug: { scope, scopeId: resolvedScopeId, slug } },
     });
@@ -124,7 +180,11 @@ export async function getContextDoc(
                 scope,
                 scopeId: resolvedScopeId,
                 slug: CONTEXT_INDEX_SLUG,
-                title: scope === 'personal' ? 'Personal Global Context' : 'Organization Context',
+                title: scope === 'personal'
+                    ? 'Personal Global Context'
+                    : scope === 'team'
+                        ? 'Team Context'
+                        : 'Organization Context',
                 content: '',
                 version: 0,
                 updatedByAccountId: accountId,
@@ -146,11 +206,7 @@ export async function putContextDoc(
     const slug = assertValidSlug(rawSlug || CONTEXT_INDEX_SLUG);
     requireOrg(Buffer.byteLength(input.content, 'utf8') <= CONTEXT_DOC_MAX_BYTES, 'context_doc_too_large', 413);
     const resolvedScopeId = scope === 'personal' ? accountId : scopeId;
-    if (scope === 'org') {
-        await requireOrgAdmin(accountId, resolvedScopeId);
-    } else {
-        requireOrg(resolvedScopeId === accountId, 'forbidden', 403);
-    }
+    await assertContextWriteAccess(accountId, scope, resolvedScopeId);
 
     const saved = await inTx(async (tx) => {
         const existing = await tx.contextDocument.findUnique({
@@ -202,8 +258,7 @@ export async function listContextRevisions(
 ): Promise<ContextDocRevisionView[]> {
     const slug = assertValidSlug(rawSlug);
     const resolvedScopeId = scope === 'personal' ? accountId : scopeId;
-    if (scope === 'org') await requireActiveOrgMember(accountId, resolvedScopeId);
-    else requireOrg(resolvedScopeId === accountId, 'forbidden', 403);
+    await assertContextReadAccess(accountId, scope, resolvedScopeId);
     const doc = await db.contextDocument.findUnique({
         where: { scope_scopeId_slug: { scope, scopeId: resolvedScopeId, slug } },
         select: { id: true },
@@ -232,8 +287,7 @@ export async function deleteContextDoc(
     const slug = assertValidSlug(rawSlug);
     requireOrg(slug !== CONTEXT_INDEX_SLUG, 'cannot_delete_index_doc', 400);
     const resolvedScopeId = scope === 'personal' ? accountId : scopeId;
-    if (scope === 'org') await requireOrgAdmin(accountId, resolvedScopeId);
-    else requireOrg(resolvedScopeId === accountId, 'forbidden', 403);
+    await assertContextWriteAccess(accountId, scope, resolvedScopeId);
     const deleted = await db.contextDocument.deleteMany({
         where: { scope, scopeId: resolvedScopeId, slug },
     });
@@ -241,13 +295,16 @@ export async function deleteContextDoc(
 }
 
 /**
- * Aggregates Layer 1 (Org Context) + Layer 2 (Personal Global Context) + optional Layer 3 (Room)
- * into a strictly byte-budgeted payload with a deterministic `versionHash` for cross-harness
- * daemon injection.
+ * Aggregates Layer 1 (Org Context) + Layer 2 (Team Context) + Layer 3 (Personal or Bot Persona)
+ * + optional Layer 4 (Room) into a strictly byte-budgeted payload with a deterministic `versionHash`.
+ *
+ * B-1041 Privacy Isolation:
+ * When `delegated === true` (colleague/external room or handoff turn), Personal Global Context is
+ * NEVER injected by default — only docs explicitly listed in `agent.mountedContextSlugs` are mounted.
  */
 export async function getEffectiveContext(
     accountId: string,
-    opts: { orgId?: string; roomId?: string } = {},
+    opts: { orgId?: string; roomId?: string; teamId?: string; agentId?: string; delegated?: boolean } = {},
 ): Promise<EffectiveContextResponse> {
     const memberships = await db.organizationMember.findMany({
         where: { accountId, status: 'active', ...(opts.orgId ? { orgId: opts.orgId } : {}) },
@@ -255,25 +312,59 @@ export async function getEffectiveContext(
         orderBy: { joinedAt: 'asc' },
     });
     const orgIds = memberships.map(m => m.orgId);
+    const orgSlugMap = new Map(memberships.map(m => [m.orgId, m.org.slug]));
 
-    const [personalDocs, orgDocs] = await Promise.all([
-        db.contextDocument.findMany({
-            where: { scope: 'personal', scopeId: accountId },
-            orderBy: { slug: 'asc' },
-        }),
+    const delegated = Boolean(opts.delegated);
+
+    const [personalDocs, orgDocs, teamMemberships, agentRow] = await Promise.all([
+        delegated
+            ? Promise.resolve([])
+            : db.contextDocument.findMany({
+                where: { scope: 'personal', scopeId: accountId },
+                orderBy: { slug: 'asc' },
+            }),
         orgIds.length > 0
             ? db.contextDocument.findMany({
                 where: { scope: 'org', scopeId: { in: orgIds } },
                 orderBy: { slug: 'asc' },
             })
             : Promise.resolve([]),
+        orgIds.length > 0
+            ? db.orgTeamMember.findMany({
+                where: {
+                    accountId,
+                    orgId: { in: orgIds },
+                    status: 'active',
+                    ...(opts.teamId ? { teamId: opts.teamId } : {}),
+                },
+                include: { team: { select: { id: true, orgId: true, slug: true, name: true, archivedAt: true } } },
+            })
+            : Promise.resolve([]),
+        opts.agentId
+            ? db.orgAgent.findFirst({ where: { id: opts.agentId, ownerAccountId: accountId } })
+            : Promise.resolve(null),
     ]);
 
-    const docsByOrg = new Map<string, typeof personalDocs>();
+    const activeTeams = teamMemberships.map(tm => tm.team).filter(t => !t.archivedAt);
+    const activeTeamIds = activeTeams.map(t => t.id);
+    const teamDocs = activeTeamIds.length > 0
+        ? await db.contextDocument.findMany({
+            where: { scope: 'team', scopeId: { in: activeTeamIds } },
+            orderBy: { slug: 'asc' },
+        })
+        : [];
+
+    const docsByOrg = new Map<string, Array<(typeof orgDocs)[number]>>();
     for (const d of orgDocs) {
         const list = docsByOrg.get(d.scopeId);
         if (list) list.push(d);
         else docsByOrg.set(d.scopeId, [d]);
+    }
+    const docsByTeam = new Map<string, Array<(typeof teamDocs)[number]>>();
+    for (const d of teamDocs) {
+        const list = docsByTeam.get(d.scopeId);
+        if (list) list.push(d);
+        else docsByTeam.set(d.scopeId, [d]);
     }
 
     let remainingOrgBudget = EFFECTIVE_CONTEXT_ORG_TOTAL_BYTES;
@@ -301,12 +392,76 @@ export async function getEffectiveContext(
         }
     }
 
+    let remainingTeamBudget = EFFECTIVE_CONTEXT_ORG_TOTAL_BYTES;
+    const teams: NonNullable<EffectiveContextResponse['teams']> = [];
+    for (const t of activeTeams) {
+        const docs = docsByTeam.get(t.id) ?? [];
+        const indexDoc = docs.find(d => d.slug === CONTEXT_INDEX_SLUG);
+        const subDocs = docs
+            .filter(d => d.slug !== CONTEXT_INDEX_SLUG)
+            .map(d => ({ slug: d.slug, title: d.title, version: d.version }));
+        const rawIndex = indexDoc?.content.trim() ?? '';
+        const allowedBytes = Math.min(EFFECTIVE_CONTEXT_ORG_EACH_BYTES, Math.max(0, remainingTeamBudget));
+        const clipped = rawIndex ? truncateUtf8(rawIndex, allowedBytes) : { text: '', truncated: false };
+        remainingTeamBudget = Math.max(0, remainingTeamBudget - Buffer.byteLength(clipped.text, 'utf8'));
+        if (clipped.text || subDocs.length > 0) {
+            teams.push({
+                teamId: t.id,
+                teamSlug: t.slug,
+                teamName: t.name,
+                orgSlug: orgSlugMap.get(t.orgId) ?? '',
+                indexContent: clipped.text,
+                indexVersion: indexDoc?.version ?? 0,
+                truncated: clipped.truncated,
+                subDocs,
+            });
+        }
+    }
+
     const personalIndex = personalDocs.find(d => d.slug === CONTEXT_INDEX_SLUG);
     const personalSubDocs = personalDocs
         .filter(d => d.slug !== CONTEXT_INDEX_SLUG)
         .map(d => ({ slug: d.slug, title: d.title, version: d.version }));
     const rawPersonal = personalIndex?.content.trim() ?? '';
     const clippedPersonal = rawPersonal ? truncateUtf8(rawPersonal, EFFECTIVE_CONTEXT_PERSONAL_BYTES) : { text: '', truncated: false };
+
+    let agent: EffectiveContextResponse['agent'];
+    if (agentRow) {
+        const clippedInst = agentRow.systemInstructions.trim()
+            ? truncateUtf8(agentRow.systemInstructions.trim(), EFFECTIVE_CONTEXT_PERSONAL_BYTES)
+            : { text: '', truncated: false };
+        const mountedRefs = Array.isArray(agentRow.mountedContextSlugs)
+            ? (agentRow.mountedContextSlugs as Array<{ scope?: string; scopeId?: string; slug?: string }>)
+            : [];
+        const mountedDocs: NonNullable<EffectiveContextResponse['agent']>['mountedDocs'] = [];
+        for (const ref of mountedRefs.slice(0, 12)) {
+            if (!ref || !ref.scope || !ref.slug) continue;
+            const resolvedScopeId = ref.scope === 'personal' ? accountId : String(ref.scopeId ?? '');
+            if (!resolvedScopeId) continue;
+            const doc = await db.contextDocument.findUnique({
+                where: { scope_scopeId_slug: { scope: ref.scope, scopeId: resolvedScopeId, slug: ref.slug } },
+            });
+            if (doc && doc.content.trim()) {
+                mountedDocs.push({
+                    scope: doc.scope,
+                    scopeId: doc.scopeId,
+                    slug: doc.slug,
+                    title: doc.title,
+                    content: truncateUtf8(doc.content.trim(), 2048).text,
+                });
+            }
+        }
+        agent = {
+            agentId: agentRow.id,
+            handle: agentRow.handle,
+            displayName: agentRow.displayName,
+            systemInstructions: clippedInst.text,
+            instructionsVersion: agentRow.instructionsVersion,
+            truncated: clippedInst.truncated,
+            delegated,
+            mountedDocs,
+        };
+    }
 
     let room: EffectiveContextResponse['room'];
     if (opts.roomId) {
@@ -327,8 +482,11 @@ export async function getEffectiveContext(
     }
 
     const hashInput = JSON.stringify({
+        delegated,
         orgs: orgs.map(o => [o.orgId, o.indexVersion, o.subDocs.map(s => [s.slug, s.version])]),
-        personal: [personalIndex?.version ?? 0, personalSubDocs.map(s => [s.slug, s.version])],
+        teams: teams.map(t => [t.teamId, t.indexVersion, t.subDocs.map(s => [s.slug, s.version])]),
+        personal: delegated ? null : [personalIndex?.version ?? 0, personalSubDocs.map(s => [s.slug, s.version])],
+        agent: agent ? [agent.agentId, agent.instructionsVersion, agent.mountedDocs.map(d => `${d.scope}:${d.slug}`)] : null,
         room: room ? [room.roomId, room.name, room.description] : null,
     });
     const versionHash = createHash('sha256').update(hashInput).digest('hex').slice(0, 16);
@@ -336,12 +494,14 @@ export async function getEffectiveContext(
     return {
         versionHash,
         orgs,
+        ...(teams.length > 0 ? { teams } : {}),
         personal: {
             indexContent: clippedPersonal.text,
-            indexVersion: personalIndex?.version ?? 0,
+            indexVersion: delegated ? 0 : (personalIndex?.version ?? 0),
             truncated: clippedPersonal.truncated,
-            subDocs: personalSubDocs,
+            subDocs: delegated ? [] : personalSubDocs,
         },
+        ...(agent ? { agent } : {}),
         ...(room ? { room } : {}),
     };
 }

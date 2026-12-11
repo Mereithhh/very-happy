@@ -14,6 +14,8 @@ import {
 const slugParam = z.object({ slug: z.string().min(1).max(64) });
 const orgIdParam = z.object({ orgId: z.string().min(1).max(128) });
 const orgSlugParam = z.object({ orgId: z.string().min(1).max(128), slug: z.string().min(1).max(64) });
+const teamIdParam = z.object({ teamId: z.string().min(1).max(128) });
+const teamSlugParam = z.object({ teamId: z.string().min(1).max(128), slug: z.string().min(1).max(64) });
 
 export function contextRoutes(app: Fastify) {
     const handle = async (reply: any, work: () => Promise<unknown>) => {
@@ -33,18 +35,24 @@ export function contextRoutes(app: Fastify) {
         docs: await listContextDocs(request.userId),
     })));
 
-    // Effective 3-layer merged context for daemon cross-harness injection
+    // Effective 5-layer merged context for daemon cross-harness injection (B-1041 privacy isolation)
     app.get('/v1/context/effective', {
         ...auth,
         schema: {
             querystring: z.object({
                 orgId: z.string().min(1).max(128).optional(),
                 roomId: z.string().min(1).max(128).optional(),
+                teamId: z.string().min(1).max(128).optional(),
+                agentId: z.string().min(1).max(128).optional(),
+                delegated: z.union([z.literal('1'), z.literal('true'), z.literal('0'), z.literal('false')]).optional(),
             }).optional(),
         },
     }, async (request, reply) => handle(reply, () => getEffectiveContext(request.userId, {
         orgId: request.query?.orgId,
         roomId: request.query?.roomId,
+        teamId: request.query?.teamId,
+        agentId: request.query?.agentId,
+        delegated: request.query?.delegated === '1' || request.query?.delegated === 'true',
     })));
 
     // Personal Global Context (index & sub-docs)
@@ -96,4 +104,25 @@ export function contextRoutes(app: Fastify) {
     app.get('/v1/context/orgs/:orgId/:slug/revisions', { ...auth, schema: { params: orgSlugParam } }, async (request, reply) => handle(reply, async () => ({
         revisions: await listContextRevisions(request.userId, 'org', request.params.orgId, request.params.slug),
     })));
+
+    // B-1041: Team Context (index & sub-docs)
+    app.get('/v1/context/teams/:teamId', { ...auth, schema: { params: teamIdParam } }, async (request, reply) => handle(reply, async () => ({
+        doc: await getContextDoc(request.userId, 'team', request.params.teamId, CONTEXT_INDEX_SLUG),
+    })));
+    app.put('/v1/context/teams/:teamId', { ...auth, schema: { params: teamIdParam, body: ContextDocPutSchema } }, async (request, reply) => handle(reply, async () => ({
+        doc: await putContextDoc(request.userId, 'team', request.params.teamId, CONTEXT_INDEX_SLUG, request.body),
+    })));
+    app.get('/v1/context/teams/:teamId/revisions', { ...auth, schema: { params: teamIdParam } }, async (request, reply) => handle(reply, async () => ({
+        revisions: await listContextRevisions(request.userId, 'team', request.params.teamId, CONTEXT_INDEX_SLUG),
+    })));
+    app.get('/v1/context/teams/:teamId/:slug', { ...auth, schema: { params: teamSlugParam } }, async (request, reply) => handle(reply, async () => ({
+        doc: await getContextDoc(request.userId, 'team', request.params.teamId, request.params.slug),
+    })));
+    app.put('/v1/context/teams/:teamId/:slug', { ...auth, schema: { params: teamSlugParam, body: ContextDocPutSchema } }, async (request, reply) => handle(reply, async () => ({
+        doc: await putContextDoc(request.userId, 'team', request.params.teamId, request.params.slug, request.body),
+    })));
+    app.delete('/v1/context/teams/:teamId/:slug', { ...auth, schema: { params: teamSlugParam } }, async (request, reply) => handle(reply, async () => {
+        await deleteContextDoc(request.userId, 'team', request.params.teamId, request.params.slug);
+        return { ok: true };
+    }));
 }

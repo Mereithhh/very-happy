@@ -1,21 +1,26 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
     AlertCircle,
     ArrowRight,
-    Bot,
     ChevronDown,
     ChevronRight,
     Columns2,
+    Copy,
     ExternalLink,
     HelpCircle,
     RotateCw,
     Square,
 } from 'lucide-react';
-import type { OrgRoomDispatchPhase, OrgRoomDispatchView } from '@slopus/happy-wire';
+import type { OrgAgentHarness, OrgRoomDispatchPhase, OrgRoomDispatchView } from '@slopus/happy-wire';
+import { ActionContextMenu, type MenuItemDef } from '@/ui/Menu';
+import { ProviderLogo } from '@/ui/ProviderLogo';
+import { toast } from '@/ui';
 
 interface AgentWorkCardProps {
     dispatch: OrgRoomDispatchView;
+    agentHarness?: OrgAgentHarness;
+    agentModel?: string | null;
     resolvedSessionId: string | null;
     hostName: string | null;
     elapsed: string;
@@ -56,6 +61,8 @@ function formatStepClock(ts: number): string {
  */
 export function AgentWorkCard({
     dispatch: d,
+    agentHarness,
+    agentModel,
     resolvedSessionId,
     hostName,
     elapsed,
@@ -68,6 +75,7 @@ export function AgentWorkCard({
     onRetry,
 }: AgentWorkCardProps) {
     const [stepsOpen, setStepsOpen] = useState(false);
+    const navigate = useNavigate();
 
     const isFailed = d.status === 'failed';
     const isCancelled = d.status === 'cancelled';
@@ -93,7 +101,47 @@ export function AgentWorkCard({
         ? `@${d.triggeredByHandle}`
         : (d.triggeredByName || (zh ? '上游 Agent' : 'peer agent'));
 
+    const workCardMenu: MenuItemDef[] = [
+        ...(resolvedSessionId && isDesktop ? [{
+            key: 'split-watch',
+            label: zh ? '在右侧分屏旁观' : 'Watch in Split Peek',
+            icon: Columns2,
+            onSelect: () => onSplitPeek(resolvedSessionId, d.agentHandle),
+        }] : []),
+        ...(resolvedSessionId ? [{
+            key: 'open-tab',
+            label: zh ? '在新标签页打开会话' : 'Open session in tab',
+            icon: ExternalLink,
+            onSelect: () => navigate(`/session/${encodeURIComponent(resolvedSessionId)}`),
+        }, {
+            key: 'copy-sid',
+            label: zh ? '复制 Session ID' : 'Copy Session ID',
+            icon: Copy,
+            onSelect: () => {
+                navigator.clipboard?.writeText(resolvedSessionId).catch(() => {});
+                toast.success(zh ? '已复制 Session ID' : 'Session ID copied');
+            },
+        }] : []),
+        ...(isLive ? [{
+            key: 'stop',
+            label: zh ? '停止执行' : 'Stop dispatch',
+            icon: Square,
+            danger: true,
+            separatorBefore: true,
+            onSelect: () => onCancel(d.id, d.agentHandle),
+        }] : []),
+        ...((isFailed || isCancelled) ? [{
+            key: 'retry',
+            label: zh ? '重新派发' : 'Retry dispatch',
+            icon: RotateCw,
+            separatorBefore: true,
+            onSelect: () => onRetry(d.id, d.agentHandle),
+        }] : []),
+    ];
+
     return (
+        /* touch-parity-allow: all work card actions are visibly rendered as inline buttons on the card */
+        <ActionContextMenu items={workCardMenu} sheetTitle={`@${d.agentHandle}`}>
         <div
             className={`org-work-card ${stateClass}`}
             data-agent-work-card={d.id}
@@ -109,8 +157,9 @@ export function AgentWorkCard({
                     ) : isLive ? (
                         <span className="org-pulse" aria-hidden />
                     ) : (
-                        <Bot size={14} className="org-faint" aria-hidden />
+                        <ProviderLogo harness={agentHarness} model={agentModel} size={14} />
                     )}
+                    {isLive && <ProviderLogo harness={agentHarness} model={agentModel} size={13} />}
                     <strong className="org-work-card-handle">@{d.agentHandle}</strong>
                     <span className={`org-work-phase-pill ${stateClass}`}>{phaseLabelOf(d, zh)}</span>
                     {showHandoff && (
@@ -211,5 +260,6 @@ export function AgentWorkCard({
                 </div>
             )}
         </div>
+        </ActionContextMenu>
     );
 }

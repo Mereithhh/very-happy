@@ -47,7 +47,8 @@ import {
 } from '@/sync/apiOrgs';
 import { useIsDesktop } from '@/app/useMediaQuery';
 import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
-import { Button, EmptyState, Spinner, toast } from '@/ui';
+import { ActionContextMenu, Button, EmptyState, Spinner, toast, type MenuItemDef } from '@/ui';
+import { ProviderLogo } from '@/ui/ProviderLogo';
 import { UserAvatar } from '@/ui/UserAvatar';
 import { AgentWorkCard } from './AgentWorkCard';
 import { MemberProfileCard, type ProfileCardTarget } from './MemberProfileCard';
@@ -96,6 +97,7 @@ interface OrgRoomViewProps {
     onRecallMessage: (messageId: string) => Promise<void>;
     onPinMessage: (messageId: string | null) => Promise<void>;
     onSaveToContext: (messageId: string) => Promise<void>;
+    onConvertToIssue?: (messageId: string) => Promise<void>;
     onBatchInvite: (selection: { accountIds: string[]; agentIds: string[] }) => Promise<void>;
     onRemoveParticipant: (participantId: string) => Promise<void>;
     onUpdateRoom: (input: { name?: string; description?: string | null }) => Promise<void>;
@@ -187,6 +189,7 @@ export function OrgRoomView({
     onRecallMessage,
     onPinMessage,
     onSaveToContext,
+    onConvertToIssue,
     onBatchInvite,
     onRemoveParticipant,
     onUpdateRoom,
@@ -928,7 +931,64 @@ export function OrgRoomView({
                                                         {zh ? `${m.senderName} 撤回了一条消息` : `${m.senderName} recalled a message`}
                                                     </span>
                                                 </div>
-                                            ) : (
+                                            ) : (() => {
+                                                const senderAgent = m.senderAgentId ? agents.find((a) => a.id === m.senderAgentId) : undefined;
+                                                const msgCtxMenu: MenuItemDef[] = [
+                                                    {
+                                                        key: 'reply',
+                                                        label: c.reply,
+                                                        icon: CornerUpLeft,
+                                                        onSelect: () => { setReplyToMsg(m); composerRef.current?.focus(); },
+                                                    },
+                                                    {
+                                                        key: 'thread',
+                                                        label: zh ? '在话题抽屉回复' : 'Reply in thread',
+                                                        icon: MessageSquare,
+                                                        onSelect: () => { setThreadRootId(m.id); setRightDrawer('thread'); },
+                                                    },
+                                                    {
+                                                        key: 'react-up',
+                                                        label: zh ? '点赞 👍' : 'React 👍',
+                                                        icon: SmilePlus,
+                                                        onSelect: () => void onToggleReaction(m.id, '👍'),
+                                                    },
+                                                    {
+                                                        key: 'copy',
+                                                        label: c.copyText,
+                                                        icon: Copy,
+                                                        separatorBefore: true,
+                                                        onSelect: () => { void navigator.clipboard?.writeText(m.body); toast.success(c.copiedText); },
+                                                    },
+                                                    {
+                                                        key: 'pin',
+                                                        label: roomDetail.pinnedMessage?.id === m.id ? (zh ? '取消置顶' : 'Unpin message') : (zh ? '置顶到群顶' : 'Pin message'),
+                                                        icon: Pin,
+                                                        onSelect: () => void onPinMessage(roomDetail.pinnedMessage?.id === m.id ? null : m.id),
+                                                    },
+                                                    {
+                                                        key: 'save-ctx',
+                                                        label: zh ? '沉淀到组织上下文' : 'Save to Org Context',
+                                                        icon: BookmarkPlus,
+                                                        onSelect: () => void onSaveToContext(m.id),
+                                                    },
+                                                    ...(onConvertToIssue ? [{
+                                                        key: 'to-issue',
+                                                        label: zh ? '转为团队 Issue' : 'Convert to Team Issue',
+                                                        icon: Sparkles,
+                                                        onSelect: () => void onConvertToIssue(m.id),
+                                                    }] : []),
+                                                    ...(canRecall ? [{
+                                                        key: 'recall',
+                                                        label: zh ? '撤回消息' : 'Recall message',
+                                                        icon: Undo2,
+                                                        danger: true,
+                                                        separatorBefore: true,
+                                                        onSelect: () => void onRecallMessage(m.id),
+                                                    }] : []),
+                                                ];
+                                                return (
+                                                /* touch-parity-allow: all actions are also rendered on the message hover/action bar */
+                                                <ActionContextMenu items={msgCtxMenu} sheetTitle={m.senderName}>
                                                 <div
                                                     data-room-msg-id={m.id}
                                                     className={`org-im-msg ${grouped ? 'org-im-msg--grouped' : ''} ${m.senderKind === 'agent' ? 'org-im-msg--agent' : ''} ${highlightedMsgId === m.id ? 'org-im-msg--flash' : ''} ${reactionPickerMsgId === m.id ? 'is-menu-open' : ''}`}
@@ -952,6 +1012,9 @@ export function OrgRoomView({
                                                             >
                                                                 <span className="org-avatar org-avatar--bot">
                                                                     <Bot size={16} />
+                                                                    <span className="org-avatar-corner">
+                                                                        <ProviderLogo harness={senderAgent?.harness} model={senderAgent?.model} size={10} />
+                                                                    </span>
                                                                 </span>
                                                             </button>
                                                         ) : (
@@ -1243,6 +1306,17 @@ export function OrgRoomView({
                                                         >
                                                             <BookmarkPlus size={13} />
                                                         </button>
+                                                        {onConvertToIssue && (
+                                                            <button
+                                                                type="button"
+                                                                className="org-im-hover-btn"
+                                                                data-convert-issue-msg={m.id}
+                                                                title={zh ? '转为团队 Issue' : 'Convert to Team Issue'}
+                                                                onClick={() => void onConvertToIssue(m.id)}
+                                                            >
+                                                                <Sparkles size={13} />
+                                                            </button>
+                                                        )}
                                                         <button
                                                             type="button"
                                                             className="org-im-hover-btn"
@@ -1281,7 +1355,9 @@ export function OrgRoomView({
                                                         </div>
                                                     )}
                                                 </div>
-                                            )}
+                                                </ActionContextMenu>
+                                                );
+                                            })()}
                                         </div>
                                     );
                                 })
@@ -1299,10 +1375,13 @@ export function OrgRoomView({
                                                 || myMachines.find((m) => m.id === d.targetMachineId)?.metadata?.host
                                                 || d.targetMachineId)
                                             : null;
+                                        const matchedAgent = agents.find((a) => a.id === d.agentId);
                                         return (
                                             <AgentWorkCard
                                                 key={d.id}
                                                 dispatch={d}
+                                                agentHarness={matchedAgent?.harness}
+                                                agentModel={matchedAgent?.model}
                                                 resolvedSessionId={resolvedSessionId}
                                                 hostName={hostName}
                                                 elapsed={formatElapsed(d.createdAt, nowMs)}

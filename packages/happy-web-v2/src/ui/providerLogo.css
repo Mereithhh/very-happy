@@ -1,0 +1,39 @@
+.vh-provider-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 1;
+  color: var(--text-dim);
+}
+
+.vh-provider-logo.is-framed {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--fill-soft);
+}
+
+.vh-provider-logo--claude { color: var(--brand-claude); }
+.vh-provider-logo--claude.is-framed { background: var(--brand-claude-dim); }
+
+.vh-provider-logo--openai { color: var(--brand-openai); }
+.vh-provider-logo--openai.is-framed { background: var(--brand-openai-dim); }
+
+.vh-provider-logo--gemini { color: var(--brand-gemini); }
+.vh-provider-logo--gemini.is-framed { background: var(--brand-gemini-dim); }
+
+.vh-provider-logo--agy { color: var(--brand-agy); }
+.vh-provider-logo--agy.is-framed { background: var(--brand-agy-dim); }
+
+.vh-provider-logo--deepseek { color: var(--brand-deepseek); }
+.vh-provider-logo--deepseek.is-framed { background: var(--brand-deepseek-dim); }
+
+.vh-provider-logo--kimi { color: var(--brand-kimi); }
+.vh-provider-logo--kimi.is-framed { background: var(--brand-kimi-dim); }
+
+.vh-provider-logo--qwen { color: var(--brand-qwen); }
+.vh-provider-logo--qwen.is-framed { background: var(--brand-qwen-dim); }
+
+.vh-provider-logo--pi { color: var(--brand-pi); }
+.vh-provider-logo--pi.is-framed { background: var(--brand-pi-dim); }

@@ -1,6 +1,7 @@
 import { ProjectPicker } from '@/screens/projects/ProjectPicker';
 import { projectSettingsPath } from '@/screens/projects/projectSettings';
 import { isHarnessInstallId, type HarnessInstallId } from '@slopus/happy-wire';
+import { ProviderLogo } from '@/ui/ProviderLogo';
 import { harnessInstallSupported } from '@/app/harnessInstall';
 import { readAgentVersions } from '@/app/agentVersions';
 import { codexOutdatedNotice } from '@/app/agentAutoUpdate';
@@ -434,6 +435,7 @@ export function NewSessionModal({
                     else if (a !== 'claude') setSetupAgent(showingSetup ? null : a);
                   }}
                 >
+                  <ProviderLogo harness={a} size={14} />
                   <span>{a}</span>
                   {suffix && <span className="ns-agent-status">{suffix}</span>}
                 </button>

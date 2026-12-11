@@ -2,6 +2,9 @@ import type {
     ContextDocView,
     ContextDocSummaryView,
     EffectiveContextResponse,
+    OrgAgentHandoffCreate,
+    OrgAgentHandoffView,
+    OrgDiscoverableAgentView,
     OrgRoomDispatchPhase,
     OrgRoomDispatchView,
     OrgRoomMessageView,
@@ -91,32 +94,52 @@ export function createContextClient(deps: ContextClientDeps = {}) {
 
     return {
         isDisabled: () => now() < disabledUntil,
-        effective: (opts: { roomId?: string } = {}, timeoutMs = 1500) => {
-            const qs = opts.roomId ? `?roomId=${enc(opts.roomId)}` : '';
+        effective: (opts: { roomId?: string; teamId?: string; agentId?: string; delegated?: boolean } = {}, timeoutMs = 1500) => {
+            const params = new URLSearchParams();
+            if (opts.roomId) params.set('roomId', opts.roomId);
+            if (opts.teamId) params.set('teamId', opts.teamId);
+            if (opts.agentId) params.set('agentId', opts.agentId);
+            if (opts.delegated) params.set('delegated', '1');
+            const qs = params.toString() ? `?${params.toString()}` : '';
             return request<EffectiveContextResponse>(`/v1/context/effective${qs}`, 'GET', undefined, timeoutMs);
         },
         list: () => request<{ docs: ContextDocSummaryView[] }>('/v1/context', 'GET'),
-        read: (scope: 'personal' | 'org', scopeId: string, slug: string) => {
+        read: (scope: 'personal' | 'org' | 'team', scopeId: string, slug: string) => {
             const path = scope === 'personal'
                 ? `/v1/context/personal/${enc(slug)}`
-                : `/v1/context/orgs/${enc(scopeId)}/${enc(slug)}`;
+                : scope === 'team'
+                    ? `/v1/context/teams/${enc(scopeId)}/${enc(slug)}`
+                    : `/v1/context/orgs/${enc(scopeId)}/${enc(slug)}`;
             return request<{ doc: ContextDocView }>(path, 'GET');
         },
         write: (
-            scope: 'personal' | 'org',
+            scope: 'personal' | 'org' | 'team',
             scopeId: string,
             slug: string,
             input: { title?: string; content: string; expectedVersion?: number; summary?: string },
         ) => {
             const path = scope === 'personal'
                 ? `/v1/context/personal/${enc(slug)}`
-                : `/v1/context/orgs/${enc(scopeId)}/${enc(slug)}`;
+                : scope === 'team'
+                    ? `/v1/context/teams/${enc(scopeId)}/${enc(slug)}`
+                    : `/v1/context/orgs/${enc(scopeId)}/${enc(slug)}`;
             return request<{ doc: ContextDocView }>(path, 'PUT', input);
         },
         postOrgRoomMessage: (sessionId: string, input: { roomId?: string; body: string; replyToMessageId?: string }) =>
             request<{ message: OrgRoomMessageView }>(`/v1/orgs/session/${enc(sessionId)}/room-post`, 'POST', input),
         postOrgRoomStatus: (sessionId: string, input: { roomId?: string; statusText: string; phase?: OrgRoomDispatchPhase }) =>
             request<{ ok: true; dispatch: OrgRoomDispatchView | null }>(`/v1/orgs/session/${enc(sessionId)}/room-status`, 'POST', input),
+        discoverAgents: (opts: { orgId?: string; teamId?: string; q?: string; capability?: string } = {}) => {
+            const params = new URLSearchParams();
+            if (opts.orgId) params.set('orgId', opts.orgId);
+            if (opts.teamId) params.set('teamId', opts.teamId);
+            if (opts.q) params.set('q', opts.q);
+            if (opts.capability) params.set('capability', opts.capability);
+            const qs = params.toString() ? `?${params.toString()}` : '';
+            return request<{ agents: OrgDiscoverableAgentView[] }>(`/v1/orgs/discover/agents${qs}`, 'GET');
+        },
+        createAgentHandoff: (orgId: string, input: OrgAgentHandoffCreate) =>
+            request<{ handoff: OrgAgentHandoffView }>(`/v1/orgs/${enc(orgId)}/handoffs`, 'POST', input),
     };
 }
 

@@ -1027,7 +1027,9 @@ model Project {
     folders                Json      @default("[]")
     /// B-1034: optional Organization ownership for org-scoped projects (null = personal project).
     orgId                  String?
-    /// B-1034: 'private' | 'org' when orgId is set.
+    /// B-1041: optional OrgTeam ownership inside an Organization.
+    teamId                 String?
+    /// B-1034: 'private' | 'org' | 'team' when orgId is set.
     orgVisibility          String?
     /// [ProjectDefaults]
     defaults               Json      @default("{}")
@@ -1047,7 +1049,25 @@ model Project {
     automations            Automation[]
     issues                 Issue[]
     grants                 ProjectGrant[]
+    localMappings          ProjectLocalMapping[]
+    orgTeamIssues          OrgTeamIssue[]
     @@index([accountId, archivedAt])
+    @@index([orgId, teamId])
+}
+
+/// B-1041: Per-member / per-machine local filesystem path mapping for shared Org/Team projects.
+model ProjectLocalMapping {
+    id        String   @id @default(cuid())
+    projectId String
+    project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+    accountId String
+    machineId String
+    localPath String
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@unique([projectId, accountId, machineId])
+    @@index([accountId, machineId])
 }
 
 model ProjectInstructionsRevision {
@@ -1605,9 +1625,74 @@ model Organization {
     members            OrganizationMember[]
     domains            OrganizationDomain[]
     invites            OrganizationInvite[]
+    teams              OrgTeam[]
     agents             OrgAgent[]
     rooms              OrgRoom[]
     sessionShares      OrgSessionShare[]
+    teamIssues         OrgTeamIssue[]
+    handoffs           OrgAgentHandoff[]
+    auditEvents        OrgAuditEvent[]
+}
+
+/// B-1041: Two-level org governance — Team inside an Organization.
+model OrgTeam {
+    id                 String          @id @default(cuid())
+    orgId              String
+    org                Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+    slug               String
+    name               String
+    description        String?
+    keyPrefix          String          @default("TM")
+    issueSeq           Int             @default(0)
+    settings           Json            @default("{}")
+    createdByAccountId String
+    archivedAt         DateTime?
+    createdAt          DateTime        @default(now())
+    updatedAt          DateTime        @updatedAt
+    members            OrgTeamMember[]
+    agents             OrgTeamAgent[]
+    rooms              OrgRoom[]
+    issues             OrgTeamIssue[]
+    handoffs           OrgAgentHandoff[]
+
+    @@unique([orgId, slug])
+    @@index([orgId, archivedAt])
+}
+
+model OrgTeamMember {
+    id                  String   @id @default(cuid())
+    teamId              String
+    team                OrgTeam  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+    orgId               String
+    accountId           String
+    /// lead | member
+    role                String   @default("member")
+    /// active | pending | removed
+    status              String   @default("active")
+    approvedByAccountId String?
+    joinedAt            DateTime @default(now())
+
+    @@unique([teamId, accountId])
+    @@index([orgId, accountId])
+    @@index([teamId, status])
+}
+
+model OrgTeamAgent {
+    id                  String   @id @default(cuid())
+    teamId              String
+    team                OrgTeam  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+    orgId               String
+    agentId             String
+    agent               OrgAgent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+    /// approved | pending | rejected
+    approvalStatus      String   @default("approved")
+    approvedByAccountId String?
+    addedByAccountId    String
+    addedAt             DateTime @default(now())
+
+    @@unique([teamId, agentId])
+    @@index([orgId, agentId])
+    @@index([teamId, approvalStatus])
 }
 
 model OrganizationMember {
@@ -1699,28 +1784,55 @@ model ContextDocumentRevision {
 }
 
 model OrgAgent {
-    id             String               @id @default(cuid())
-    orgId          String
-    org            Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
-    ownerAccountId String
-    handle         String
-    displayName    String
-    description    String?
+    id                  String               @id @default(cuid())
+    orgId               String
+    org                 Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+    ownerAccountId      String
+    handle              String
+    displayName         String
+    description         String?
     /// claude | codex | gemini | pi | agy
-    harness        String               @default("claude")
-    model          String?
-    directory      String?
+    harness             String               @default("claude")
+    model               String?
+    directory           String?
     /// Ordered priority list of machineIds
-    machineIds     Json                 @default("[]")
+    machineIds          Json                 @default("[]")
     /// fallback | queue
-    offlinePolicy  String               @default("fallback")
+    offlinePolicy       String               @default("fallback")
     /// readonly | owner_gated | autonomous
-    permissionTier String               @default("owner_gated")
-    enabled        Boolean              @default(true)
-    createdAt      DateTime             @default(now())
-    updatedAt      DateTime             @updatedAt
-    participants   OrgRoomParticipant[]
-    dispatches     OrgRoomDispatch[]
+    permissionTier      String               @default("owner_gated")
+    /// B-1041: Bot-dedicated persona & instructions (Markdown, versioned)
+    systemInstructions  String               @default("")
+    instructionsVersion Int                  @default(1)
+    /// Explicit allowlist of { scope, scopeId, slug } context docs mounted on delegated turns
+    mountedContextSlugs Json                 @default("[]")
+    /// Explicit tool allowlist for delegated execution (empty = safe default)
+    allowedTools        Json                 @default("[]")
+    /// Chroot-like allowed directory prefixes for delegated execution
+    allowedDirectories  Json                 @default("[]")
+    /// auto | disabled
+    worktreePolicy      String               @default("auto")
+    /// owner_only | team_members | org_members | allowlist
+    callerScope         String               @default("team_members")
+    allowedCallerIds    Json                 @default("[]")
+    /// auto | team_auto_cross_approve | owner_approve_first
+    acceptMode          String               @default("team_auto_cross_approve")
+    trustedTeamIds      Json                 @default("[]")
+    capabilities        String[]             @default([])
+    maxConcurrency      Int                  @default(2)
+    /// Instant owner kill switch for external/delegated intake
+    paused              Boolean              @default(false)
+    /// approved | pending | rejected (for autonomous / admin-gated bots)
+    approvalStatus      String               @default("approved")
+    pendingConfig       Json?
+    policyConfigured    Boolean              @default(false)
+    enabled             Boolean              @default(true)
+    createdAt           DateTime             @default(now())
+    updatedAt           DateTime             @updatedAt
+    teamMemberships     OrgTeamAgent[]
+    participants        OrgRoomParticipant[]
+    dispatches          OrgRoomDispatch[]
+    handoffs            OrgAgentHandoff[]
 
     @@unique([orgId, handle])
     @@index([orgId, enabled])
@@ -1731,11 +1843,17 @@ model OrgRoom {
     id                 String               @id @default(cuid())
     orgId              String
     org                Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+    teamId             String?
+    team               OrgTeam?             @relation(fields: [teamId], references: [id], onDelete: SetNull)
     slug               String
     name               String
     description        String?
     /// org | private
     visibility         String               @default("org")
+    /// channel | issue | handoff
+    kind               String               @default("channel")
+    linkedIssueId      String?
+    linkedHandoffId    String?
     lastMessageSeq     Int                  @default(0)
     pinnedMessageId    String?
     createdByAccountId String
@@ -1748,6 +1866,7 @@ model OrgRoom {
 
     @@unique([orgId, slug])
     @@index([orgId, archivedAt])
+    @@index([orgId, teamId])
 }
 
 model OrgRoomParticipant {
@@ -1847,4 +1966,123 @@ model OrgSessionShare {
     @@unique([orgId, sessionId])
     @@index([orgId, revokedAt])
     @@index([sessionId, revokedAt])
+}
+
+/// B-1041: Team-scoped Issue with Bot Claim -> Auto War Room -> Follow-up -> Human Review closed loop.
+model OrgTeamIssue {
+    id                  String                @id @default(cuid())
+    orgId               String
+    org                 Organization          @relation(fields: [orgId], references: [id], onDelete: Cascade)
+    teamId              String
+    team                OrgTeam               @relation(fields: [teamId], references: [id], onDelete: Cascade)
+    projectId           String?
+    project             Project?              @relation(fields: [projectId], references: [id], onDelete: SetNull)
+    number              Int
+    issueKey            String
+    title               String
+    description         String                @default("")
+    /// triage | open | claimed | in_progress | awaiting_input | in_review | done | cancelled
+    status              String                @default("open")
+    /// urgent | high | medium | low | none
+    priority            String                @default("medium")
+    labels              String[]              @default([])
+    reporterAccountId   String
+    assigneeAccountId   String?
+    assigneeAgentId     String?
+    /// none | pending_approval | claimed
+    claimStatus         String                @default("none")
+    pendingClaimAgentId String?
+    pendingClaimNote    String?
+    linkedRoomId        String?
+    sourceRoomId        String?
+    sourceMessageId     String?
+    prUrl               String?
+    deliverySummary     String?
+    reviewRequestedAt   DateTime?
+    reviewedByAccountId String?
+    completedAt         DateTime?
+    archivedAt          DateTime?
+    createdAt           DateTime              @default(now())
+    updatedAt           DateTime              @updatedAt
+    comments            OrgTeamIssueComment[]
+
+    @@unique([teamId, number])
+    @@index([orgId, teamId, status])
+    @@index([teamId, updatedAt])
+}
+
+model OrgTeamIssueComment {
+    id              String       @id @default(cuid())
+    issueId         String
+    issue           OrgTeamIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+    /// comment | claim_proposal | status_change | milestone | review_request | review_decision
+    kind            String       @default("comment")
+    /// human | agent | system
+    authorKind      String       @default("human")
+    authorAccountId String?
+    authorAgentId   String?
+    body            String
+    metadata        Json         @default("{}")
+    createdAt       DateTime     @default(now())
+
+    @@index([issueId, createdAt])
+}
+
+/// B-1041: Direct cross-session Bot Handoff with approval gate, privilege attenuation & room escalation.
+model OrgAgentHandoff {
+    id                String       @id @default(cuid())
+    orgId             String
+    org               Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+    teamId            String?
+    team              OrgTeam?     @relation(fields: [teamId], references: [id], onDelete: SetNull)
+    fromAccountId     String
+    fromSessionId     String?
+    originActorId     String
+    callerTier        String       @default("owner_gated")
+    effectiveTier     String       @default("readonly")
+    toAgentId         String
+    toAgent           OrgAgent     @relation(fields: [toAgentId], references: [id], onDelete: Cascade)
+    toOwnerAccountId  String
+    /// ask | delegate | room
+    mode              String       @default("ask")
+    /// pending_approval | queued | running | awaiting_input | completed | rejected | failed | cancelled
+    status            String       @default("pending_approval")
+    intent            String
+    verifiedFacts     String       @default("")
+    artifacts         Json         @default("[]")
+    expectedOutput    String       @default("")
+    boundaries        String       @default("")
+    targetMachineId   String?
+    resultSessionId   String?
+    resultSummary     String?
+    error             String?
+    linkedRoomId      String?
+    approvalDecidedBy String?
+    approvalDecidedAt DateTime?
+    createdAt         DateTime     @default(now())
+    updatedAt         DateTime     @updatedAt
+
+    @@index([orgId, status])
+    @@index([toOwnerAccountId, status])
+    @@index([fromAccountId, createdAt])
+    @@index([targetMachineId, status])
+}
+
+/// B-1041: Security & governance audit log across an Organization.
+model OrgAuditEvent {
+    id             String       @id @default(cuid())
+    orgId          String
+    org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+    teamId         String?
+    actorAccountId String
+    originActorId  String?
+    action         String
+    targetType     String
+    targetId       String
+    summary        String
+    metadata       Json         @default("{}")
+    createdAt      DateTime     @default(now())
+
+    @@index([orgId, createdAt])
+    @@index([orgId, teamId, createdAt])
 }

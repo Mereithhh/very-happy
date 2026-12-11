@@ -271,6 +271,25 @@ export type EphemeralEvent = {
     machineId: string;
     sessionId?: string | null;
     timestamp: number;
+} | {
+    /** B-1041: wake target machine daemon for a direct cross-session Bot Handoff. */
+    type: 'org-handoff-dispatch';
+    handoffId: string;
+    orgId: string;
+    agentId: string;
+    machineId: string;
+    timestamp: number;
+} | {
+    /** B-1041: live handoff approval/progress/completion event for caller & owner. */
+    type: 'org-handoff-event';
+    orgId: string;
+    handoffId: string;
+    status: string;
+    fromSessionId?: string | null;
+    resultSessionId?: string | null;
+    resultSummary?: string | null;
+    agentHandle?: string;
+    timestamp: number;
 };
 
 // === EVENT PAYLOAD TYPES ===

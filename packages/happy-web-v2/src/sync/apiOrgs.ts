@@ -4,15 +4,23 @@ import type {
     ContextDocView,
     EffectiveContextResponse,
     OrgAgentCreate,
+    OrgAgentHandoffApproval,
+    OrgAgentHandoffCreate,
+    OrgAgentHandoffView,
     OrgAgentUpdate,
     OrgAgentView,
+    OrgAuditEventView,
     OrgCreate,
+    OrgDiscoverableAgentView,
     OrgInviteCreate,
     OrgInviteView,
     OrgJoin,
     OrgJoinPreviewView,
     OrgMemberUpdate,
     OrgMemberView,
+    OrgProjectCreate,
+    OrgProjectPromote,
+    OrgProjectView,
     OrgRoomCreate,
     OrgRoomDetailView,
     OrgRoomDispatchView,
@@ -22,9 +30,25 @@ import type {
     OrgRoomParticipantsBatchAdd,
     OrgRoomSummaryView,
     OrgRoomUpdate,
+    OrgSecuritySettings,
     OrgServiceMemberAdd,
     OrgSessionShareView,
     OrgSummaryView,
+    OrgTeamAgentView,
+    OrgTeamCreate,
+    OrgTeamIssueClaim,
+    OrgTeamIssueCommentCreate,
+    OrgTeamIssueCommentView,
+    OrgTeamIssueCreate,
+    OrgTeamIssuePriority,
+    OrgTeamIssueReview,
+    OrgTeamIssueUpdate,
+    OrgTeamIssueView,
+    OrgTeamMemberUpsert,
+    OrgTeamMemberView,
+    OrgTeamSummaryView,
+    OrgTeamUpdate,
+    ProjectLocalMappingUpsert,
 } from '@slopus/happy-wire';
 import { TokenStorage } from '@/auth/tokenStorage';
 import { getServerUrl } from './serverConfig';
@@ -87,10 +111,10 @@ const enc = (s: string) => encodeURIComponent(s);
 const MAX_ROOM_IMAGE_CACHE = 60;
 const roomImageBlobCache = new Map<string, string>();
 
-function contextDocPath(scope: 'personal' | 'org', scopeId: string, slug: string): string {
-    return scope === 'personal'
-        ? `/v1/context/personal/${enc(slug)}`
-        : `/v1/context/orgs/${enc(scopeId)}/${enc(slug)}`;
+function contextDocPath(scope: 'personal' | 'org' | 'team', scopeId: string, slug: string): string {
+    if (scope === 'personal') return `/v1/context/personal/${enc(slug)}`;
+    if (scope === 'team') return `/v1/context/teams/${enc(scopeId)}/${enc(slug)}`;
+    return `/v1/context/orgs/${enc(scopeId)}/${enc(slug)}`;
 }
 
 export const apiOrgs = {
@@ -238,16 +262,111 @@ export const apiOrgs = {
     // Global Context Stack (aligned 1:1 with contextRoutes.ts)
     getEffectiveContext: () => req<EffectiveContextResponse>('/v1/context/effective'),
     listContextDocs: () => req<{ docs: ContextDocSummaryView[] }>('/v1/context'),
-    getContextDoc: (scope: 'personal' | 'org', scopeId: string, slug: string) =>
+    getContextDoc: (scope: 'personal' | 'org' | 'team', scopeId: string, slug: string) =>
         req<{ doc: ContextDocView }>(contextDocPath(scope, scopeId, slug)),
     putContextDoc: (
-        scope: 'personal' | 'org',
+        scope: 'personal' | 'org' | 'team',
         scopeId: string,
         slug: string,
         input: { title?: string; content: string; expectedVersion?: number; summary?: string },
     ) => req<{ doc: ContextDocView }>(contextDocPath(scope, scopeId, slug), 'PUT', input),
-    listContextRevisions: (scope: 'personal' | 'org', scopeId: string, slug: string) =>
+    listContextRevisions: (scope: 'personal' | 'org' | 'team', scopeId: string, slug: string) =>
         req<{ revisions: ContextDocRevisionView[] }>(`${contextDocPath(scope, scopeId, slug)}/revisions`),
-    deleteContextDoc: (scope: 'personal' | 'org', scopeId: string, slug: string) =>
+    deleteContextDoc: (scope: 'personal' | 'org' | 'team', scopeId: string, slug: string) =>
         req<{ ok: true }>(contextDocPath(scope, scopeId, slug), 'DELETE'),
+
+    // ---- B-1041: Teams, Team Issues, Team Projects + Local Mappings, Cross-Session Handoffs, Security & Audit ----
+    listTeams: (orgId: string) => req<{ teams: OrgTeamSummaryView[] }>(`/v1/orgs/${enc(orgId)}/teams`),
+    createTeam: (orgId: string, input: OrgTeamCreate) => req<{ team: OrgTeamSummaryView }>(`/v1/orgs/${enc(orgId)}/teams`, 'POST', input),
+    getTeamDetail: (orgId: string, teamId: string) =>
+        req<{ team: OrgTeamSummaryView; members: OrgTeamMemberView[]; agents: OrgTeamAgentView[] }>(`/v1/orgs/${enc(orgId)}/teams/${enc(teamId)}`),
+    updateTeam: (orgId: string, teamId: string, input: OrgTeamUpdate) =>
+        req<{ team: OrgTeamSummaryView }>(`/v1/orgs/${enc(orgId)}/teams/${enc(teamId)}`, 'PATCH', input),
+    upsertTeamMember: (orgId: string, teamId: string, input: OrgTeamMemberUpsert) =>
+        req<{ ok: true }>(`/v1/orgs/${enc(orgId)}/teams/${enc(teamId)}/members`, 'POST', input),
+    removeTeamMember: (orgId: string, teamId: string, accountId: string) =>
+        req<{ ok: true }>(`/v1/orgs/${enc(orgId)}/teams/${enc(teamId)}/members/${enc(accountId)}`, 'DELETE'),
+    addTeamAgent: (orgId: string, teamId: string, agentId: string) =>
+        req<{ approvalStatus: string }>(`/v1/orgs/${enc(orgId)}/teams/${enc(teamId)}/agents`, 'POST', { agentId }),
+    decideTeamAgentApproval: (orgId: string, teamId: string, agentId: string, decision: 'approve' | 'reject') =>
+        req<{ ok: true }>(`/v1/orgs/${enc(orgId)}/teams/${enc(teamId)}/agents/${enc(agentId)}/approval`, 'POST', { decision }),
+    removeTeamAgent: (orgId: string, teamId: string, agentId: string) =>
+        req<{ ok: true }>(`/v1/orgs/${enc(orgId)}/teams/${enc(teamId)}/agents/${enc(agentId)}`, 'DELETE'),
+    decideAgentPendingConfig: (orgId: string, agentId: string, decision: 'approve' | 'reject') =>
+        req<{ ok: true }>(`/v1/orgs/${enc(orgId)}/agents/${enc(agentId)}/approval`, 'POST', { decision }),
+
+    listOrgProjectsDetailed: (orgId: string, teamId?: string) => {
+        const qs = teamId ? `?teamId=${enc(teamId)}` : '';
+        return req<{ projects: OrgProjectView[] }>(`/v1/orgs/${enc(orgId)}/projects/detailed${qs}`);
+    },
+    createOrgProject: (orgId: string, input: OrgProjectCreate) =>
+        req<{ project: OrgProjectView }>(`/v1/orgs/${enc(orgId)}/projects`, 'POST', input),
+    promoteProjectToOrg: (orgId: string, projectId: string, input: OrgProjectPromote) =>
+        req<{ project: OrgProjectView }>(`/v1/orgs/${enc(orgId)}/projects/${enc(projectId)}/promote`, 'POST', input),
+    upsertProjectLocalMapping: (orgId: string, projectId: string, input: ProjectLocalMappingUpsert) =>
+        req<{ mapping: { id: string; machineId: string; localPath: string } }>(`/v1/orgs/${enc(orgId)}/projects/${enc(projectId)}/local-mapping`, 'PUT', input),
+    deleteProjectLocalMapping: (orgId: string, projectId: string, machineId: string) =>
+        req<{ ok: true }>(`/v1/orgs/${enc(orgId)}/projects/${enc(projectId)}/local-mapping/${enc(machineId)}`, 'DELETE'),
+
+    listTeamIssues: (orgId: string, opts: { teamId?: string; status?: string; attentionOnly?: boolean } = {}) => {
+        const params = new URLSearchParams();
+        if (opts.teamId) params.set('teamId', opts.teamId);
+        if (opts.status) params.set('status', opts.status);
+        if (opts.attentionOnly) params.set('attentionOnly', '1');
+        const qs = params.toString() ? `?${params.toString()}` : '';
+        return req<{ issues: OrgTeamIssueView[] }>(`/v1/orgs/${enc(orgId)}/issues${qs}`);
+    },
+    createTeamIssue: (orgId: string, teamId: string, input: OrgTeamIssueCreate) =>
+        req<{ issue: OrgTeamIssueView }>(`/v1/orgs/${enc(orgId)}/teams/${enc(teamId)}/issues`, 'POST', input),
+    getTeamIssueDetail: (orgId: string, issueId: string) =>
+        req<{ issue: OrgTeamIssueView; comments: OrgTeamIssueCommentView[] }>(`/v1/orgs/${enc(orgId)}/issues/${enc(issueId)}`),
+    updateTeamIssue: (orgId: string, issueId: string, input: OrgTeamIssueUpdate) =>
+        req<{ issue: OrgTeamIssueView }>(`/v1/orgs/${enc(orgId)}/issues/${enc(issueId)}`, 'PATCH', input),
+    claimTeamIssue: (orgId: string, issueId: string, input: OrgTeamIssueClaim) =>
+        req<{ issue: OrgTeamIssueView; mode: 'auto_claimed' | 'pending_approval' }>(`/v1/orgs/${enc(orgId)}/issues/${enc(issueId)}/claim`, 'POST', input),
+    decideTeamIssueClaim: (orgId: string, issueId: string, decision: 'approve' | 'reject', note?: string) =>
+        req<{ issue: OrgTeamIssueView }>(`/v1/orgs/${enc(orgId)}/issues/${enc(issueId)}/claim/decision`, 'POST', { decision, ...(note ? { note } : {}) }),
+    reviewTeamIssue: (orgId: string, issueId: string, input: OrgTeamIssueReview) =>
+        req<{ issue: OrgTeamIssueView }>(`/v1/orgs/${enc(orgId)}/issues/${enc(issueId)}/review`, 'POST', input),
+    addTeamIssueComment: (orgId: string, issueId: string, input: OrgTeamIssueCommentCreate) =>
+        req<{ comment: OrgTeamIssueCommentView }>(`/v1/orgs/${enc(orgId)}/issues/${enc(issueId)}/comments`, 'POST', input),
+    convertRoomMessageToIssue: (
+        roomId: string,
+        messageId: string,
+        opts: { teamId?: string; title?: string; priority?: OrgTeamIssuePriority; assigneeAgentId?: string | null } = {},
+    ) => req<{ issue: OrgTeamIssueView }>(`/v1/orgs/rooms/${enc(roomId)}/messages/${enc(messageId)}/to-issue`, 'POST', opts),
+
+    discoverAgents: (opts: { orgId?: string; teamId?: string; q?: string; capability?: string } = {}) => {
+        const params = new URLSearchParams();
+        if (opts.orgId) params.set('orgId', opts.orgId);
+        if (opts.teamId) params.set('teamId', opts.teamId);
+        if (opts.q) params.set('q', opts.q);
+        if (opts.capability) params.set('capability', opts.capability);
+        const qs = params.toString() ? `?${params.toString()}` : '';
+        return req<{ agents: OrgDiscoverableAgentView[] }>(`/v1/orgs/discover/agents${qs}`);
+    },
+    listHandoffs: (orgId: string, opts: { role?: 'incoming' | 'outgoing' | 'all'; status?: string } = {}) => {
+        const params = new URLSearchParams();
+        if (opts.role) params.set('role', opts.role);
+        if (opts.status) params.set('status', opts.status);
+        const qs = params.toString() ? `?${params.toString()}` : '';
+        return req<{ handoffs: OrgAgentHandoffView[] }>(`/v1/orgs/${enc(orgId)}/handoffs${qs}`);
+    },
+    createHandoff: (orgId: string, input: OrgAgentHandoffCreate) =>
+        req<{ handoff: OrgAgentHandoffView }>(`/v1/orgs/${enc(orgId)}/handoffs`, 'POST', input),
+    decideHandoffApproval: (orgId: string, handoffId: string, input: OrgAgentHandoffApproval) =>
+        req<{ handoff: OrgAgentHandoffView }>(`/v1/orgs/${enc(orgId)}/handoffs/${enc(handoffId)}/approval`, 'POST', input),
+    escalateHandoffToRoom: (orgId: string, handoffId: string) =>
+        req<{ roomId: string; handoff: OrgAgentHandoffView }>(`/v1/orgs/${enc(orgId)}/handoffs/${enc(handoffId)}/escalate`, 'POST', {}),
+
+    getSecuritySettings: (orgId: string) => req<{ security: OrgSecuritySettings }>(`/v1/orgs/${enc(orgId)}/security`),
+    updateSecuritySettings: (orgId: string, patch: Partial<OrgSecuritySettings>) =>
+        req<{ security: OrgSecuritySettings }>(`/v1/orgs/${enc(orgId)}/security`, 'PATCH', patch),
+    listAuditEvents: (orgId: string, opts: { teamId?: string; limit?: number } = {}) => {
+        const params = new URLSearchParams();
+        if (opts.teamId) params.set('teamId', opts.teamId);
+        if (opts.limit) params.set('limit', String(opts.limit));
+        const qs = params.toString() ? `?${params.toString()}` : '';
+        return req<{ events: OrgAuditEventView[] }>(`/v1/orgs/${enc(orgId)}/audit${qs}`);
+    },
 };

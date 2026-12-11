@@ -779,15 +779,15 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
     ],
   },
   {
-    slug: 'organizations', label: 'Organizations, global context & rooms', summary: 'Claim personal accounts into an organization in place, share 3-layer cross-machine context, and collaborate in mixed human-agent rooms.',
+    slug: 'organizations', label: 'Organizations, teams, issues & rooms', summary: 'Two-level Org → Team governance, Team Issues closed loop, cross-session Bot Handoffs, 5-layer privacy-isolated context, and security controls.',
     sections: [
-      { heading: 'In-place account claiming', blocks: [
-        { type: 'p', text: 'Open your organization join link (/join/<slug>) or invite link to attach your existing personal account without switching accounts, merging encrypted history, or interrupting running daemons.' },
-        { type: 'list', items: ['Personal sessions, connected machines, and private projects stay private unless explicitly shared.', 'Verified company-domain accounts join in one click; personal-email accounts verify a work email via OTP.', 'By default (VH_ORG_CREATION_MODE=admin), only instance admins can create organizations and register company email domains; public consumer email domains are blocked.'] },
+      { heading: 'In-place account claiming & two-level Teams', blocks: [
+        { type: 'p', text: 'Open your organization join link (/join/<slug>) or invite link to attach your existing personal account without switching accounts, merging encrypted history, or interrupting running daemons. Divide organizations into Teams with their own key prefix (e.g. INF-1), Team Context, Team Projects, and per-machine local directory mappings.' },
+        { type: 'list', items: ['Personal sessions, connected machines, and private projects stay private unless explicitly shared or promoted to a Team Project.', 'Team Issues closed loop: create issues (or right-click a Room message to convert it), let bots propose or auto-claim per Team setting, spin up a linked Issue War Room automatically, and gate completion on human review.', 'By default (VH_ORG_CREATION_MODE=admin), only instance admins can create organizations and register company email domains; public consumer email domains are blocked.'] },
       ] },
-      { heading: '3-layer global context & mixed rooms', blocks: [
-        { type: 'p', text: 'Configure Org Context (org admins) and Personal Global Context (Settings → Global Context) once in Markdown. Very Happy injects the index automatically on turn 1 across Claude Code, Codex, Gemini CLI, pi, and Antigravity CLI, with on-demand context_list / context_read MCP tools.' },
-        { type: 'list', items: ['Register named @handle Org Agents backed by an ordered multi-machine host pool (fallback to backup machines or queue while offline) with readonly, owner_gated, or autonomous permission tiers.', 'In Org Rooms, type @handle to dispatch agents (code blocks and email addresses are ignored), follow progress live, and click read-only session work-cards to inspect traces.', 'Agent-to-agent @mention chains stop automatically at depth 3 (20 dispatches/min per room), with unread badges, NotificationBell entries, and throttled device Push.'] },
+      { heading: 'Cross-session Handoffs, 5-layer context & security', blocks: [
+        { type: 'p', text: 'Configure Org, Team, Project/Room, Bot Persona, and Personal Global Context once in Markdown. Delegated runs (Org Rooms, Issue War Rooms, and peer Handoffs) strip Personal Global Context by default and inject only explicit mountedContextSlugs.' },
+        { type: 'list', items: ['3-step Agent Policy Wizard: set Bot Persona instructions, caller scope, accept mode (ask every time / trust team / auto readonly / auto full), allowed directories, and allowed tools.', 'Cross-session direct Handoff: discover teammate bots via team_agents_discover and delegate structured briefs via agent_handoff with owner approval cards, Confused Deputy privilege attenuation, and one-click escalation to a Collaboration Room.', '5-layer security: per-turn cryptographic nonce tags against prompt injection, code-layer directory & tool guards, dual-side outbound secret redaction, Owner/Admin Kill Switches, and an immutable Security & Audit trail.'] },
         { type: 'link', href: `${GITHUB_URL}/blob/main/docs/org-collaboration.md`, label: 'Open the full Organization Collaboration guide ↗' },
       ] },
     ],

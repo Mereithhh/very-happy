@@ -1,9 +1,10 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronDown, ChevronRight, PenLine, Plus, SlidersHorizontal, Zap } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, PenLine, Plus, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { EffortEnergy, EffortSegments, isMaximumEffort } from '@/components/EffortSegments';
 import type { ModeOption } from '@/components/modelModeOptions';
+import { ProviderLogo } from '@/ui/ProviderLogo';
 import { listedModelKey, type ModelPickerLayout } from './modelPickerLayout';
 import './modemenu.css';
 import './modelEffortMenu.css';
@@ -119,7 +120,7 @@ export function ModelEffortMenu({ label, modelLabel, options, layout, value, onC
     const trigger = (
         <button type="button" className="mm-trigger me-trigger" aria-label={label} aria-haspopup="dialog" aria-expanded={open}
             onClick={sheet ? () => setOpenAndNotify(!open) : undefined}>
-            <Zap size={13} aria-hidden="true" />
+            <ProviderLogo model={current?.key ?? value} label={triggerLabel ?? current?.name} size={14} />
             <span className="mm-v">{triggerPrefix ? `${triggerPrefix} · ` : ''}{triggerLabel ?? current?.name}</span>
             {strength && <span className={`me-strength${atMax ? ' me-strength--max' : ''}`}><span>{strength}</span>{atMax && <EffortEnergy />}</span>}
             <ChevronDown size={12} className="mm-caret" aria-hidden="true" />
@@ -181,6 +182,7 @@ function ModelEffortBody({ modelLabel, layout, selectedKey, onChoose, subtitle, 
         const disabled = !!option.disabled && !selected;
         const button = <button key={option.key} type="button" role="radio" aria-checked={selected} aria-disabled={disabled || undefined}
             className={`me-model${selected ? ' me-model--on' : ''}${disabled ? ' me-model--off' : ''}`} onClick={disabled ? undefined : () => onChoose(option.key)}>
+            <ProviderLogo model={option.key} label={option.name} size={14} />
             <span className="me-model-text">
                 <span className="me-model-name">{option.name}</span>
                 {option.description && <span className="me-model-desc">{option.description}</span>}

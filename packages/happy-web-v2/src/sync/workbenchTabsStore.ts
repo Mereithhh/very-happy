@@ -152,6 +152,7 @@ interface WorkbenchTabsState {
     openTab: (tab: Omit<WorkbenchTab, 'lastActiveAt'>) => void;
     closeTab: (id: string) => WorkbenchTab | null;
     closeOtherTabs: (id: string) => void;
+    closeTabsToRight: (id: string) => void;
     togglePinTab: (id: string) => void;
     updateTabTitle: (id: string, title: string) => void;
     openSplitPeek: (target: SplitPeekTarget) => void;
@@ -232,6 +233,20 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>((set, get) => ({
         const nextTabs = prev.filter((t) => t.id === id || t.pinned);
         persistTabs(nextTabs);
         set({ tabs: nextTabs });
+    },
+
+    closeTabsToRight: (id) => {
+        const prev = get().tabs;
+        const idx = prev.findIndex((t) => t.id === id);
+        if (idx < 0) return;
+        const nextTabs = prev.filter((t, i) => i <= idx || t.pinned);
+        const curActive = get().activeTabId;
+        const stillHasActive = curActive ? nextTabs.some((t) => t.id === curActive) : false;
+        persistTabs(nextTabs);
+        set({
+            tabs: nextTabs,
+            ...(!stillHasActive ? { activeTabId: id } : {}),
+        });
     },
 
     togglePinTab: (id) => {

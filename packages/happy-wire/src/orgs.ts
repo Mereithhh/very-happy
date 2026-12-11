@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import type {
+    MountedContextRef,
+    OrgAgentAcceptMode,
+    OrgAgentCallerScope,
+    OrgAgentWorktreePolicy,
+    OrgApprovalStatus,
+    OrgRoomKind,
+} from './orgTeams';
 
 /**
  * B-1034: Organizations, 3-Layer Global Context (Org + Personal + Room/Project),
@@ -120,7 +128,7 @@ export const OrgRoomDispatchCancelSchema = z.object({
 });
 export type OrgRoomDispatchCancel = z.infer<typeof OrgRoomDispatchCancelSchema>;
 
-export const ContextScopeSchema = z.enum(['personal', 'org']);
+export const ContextScopeSchema = z.enum(['personal', 'org', 'team', 'agent']);
 export type ContextScope = z.infer<typeof ContextScopeSchema>;
 
 /** Maps OrgAgent permissionTier to the wrapper's permissionMode. */
@@ -196,6 +204,24 @@ export const OrgAgentCreateSchema = z.object({
     machineIds: z.array(z.string().trim().min(1).max(128)).max(16).optional(),
     offlinePolicy: OrgAgentOfflinePolicySchema.optional(),
     permissionTier: OrgAgentPermissionTierSchema.optional(),
+    systemInstructions: z.string().max(16_000).optional(),
+    mountedContextSlugs: z.array(z.object({
+        scope: z.enum(['personal', 'org', 'team']),
+        scopeId: z.string().trim().min(1).max(128),
+        slug: z.string().trim().toLowerCase().regex(CONTEXT_SLUG_PATTERN),
+    })).max(32).optional(),
+    allowedTools: z.array(z.string().trim().min(1).max(80)).max(64).optional(),
+    allowedDirectories: z.array(z.string().trim().min(1).max(512)).max(16).optional(),
+    worktreePolicy: z.enum(['auto', 'disabled']).optional(),
+    callerScope: z.enum(['owner_only', 'team_members', 'org_members', 'allowlist']).optional(),
+    allowedCallerIds: z.array(z.string().trim().min(1).max(128)).max(100).optional(),
+    acceptMode: z.enum(['auto', 'team_auto_cross_approve', 'owner_approve_first']).optional(),
+    trustedTeamIds: z.array(z.string().trim().min(1).max(128)).max(32).optional(),
+    capabilities: z.array(z.string().trim().min(1).max(40)).max(24).optional(),
+    maxConcurrency: z.number().int().min(1).max(10).optional(),
+    paused: z.boolean().optional(),
+    policyConfigured: z.boolean().optional(),
+    teamIds: z.array(z.string().trim().min(1).max(128)).max(16).optional(),
 });
 export type OrgAgentCreate = z.infer<typeof OrgAgentCreateSchema>;
 
@@ -208,6 +234,23 @@ export const OrgAgentUpdateSchema = z.object({
     machineIds: z.array(z.string().trim().min(1).max(128)).max(16).optional(),
     offlinePolicy: OrgAgentOfflinePolicySchema.optional(),
     permissionTier: OrgAgentPermissionTierSchema.optional(),
+    systemInstructions: z.string().max(16_000).optional(),
+    mountedContextSlugs: z.array(z.object({
+        scope: z.enum(['personal', 'org', 'team']),
+        scopeId: z.string().trim().min(1).max(128),
+        slug: z.string().trim().toLowerCase().regex(CONTEXT_SLUG_PATTERN),
+    })).max(32).optional(),
+    allowedTools: z.array(z.string().trim().min(1).max(80)).max(64).optional(),
+    allowedDirectories: z.array(z.string().trim().min(1).max(512)).max(16).optional(),
+    worktreePolicy: z.enum(['auto', 'disabled']).optional(),
+    callerScope: z.enum(['owner_only', 'team_members', 'org_members', 'allowlist']).optional(),
+    allowedCallerIds: z.array(z.string().trim().min(1).max(128)).max(100).optional(),
+    acceptMode: z.enum(['auto', 'team_auto_cross_approve', 'owner_approve_first']).optional(),
+    trustedTeamIds: z.array(z.string().trim().min(1).max(128)).max(32).optional(),
+    capabilities: z.array(z.string().trim().min(1).max(40)).max(24).optional(),
+    maxConcurrency: z.number().int().min(1).max(10).optional(),
+    paused: z.boolean().optional(),
+    policyConfigured: z.boolean().optional(),
     enabled: z.boolean().optional(),
 });
 export type OrgAgentUpdate = z.infer<typeof OrgAgentUpdateSchema>;
@@ -217,6 +260,10 @@ export const OrgRoomCreateSchema = z.object({
     name: z.string().trim().min(1).max(80),
     description: z.string().trim().max(400).optional(),
     visibility: OrgRoomVisibilitySchema.optional(),
+    teamId: z.string().trim().min(1).max(128).nullable().optional(),
+    kind: z.enum(['channel', 'issue', 'handoff']).optional(),
+    linkedIssueId: z.string().trim().min(1).max(128).optional(),
+    linkedHandoffId: z.string().trim().min(1).max(128).optional(),
     agentIds: z.array(z.string().trim().min(1).max(128)).max(16).optional(),
     memberAccountIds: z.array(z.string().trim().min(1).max(128)).max(100).optional(),
 });
@@ -389,11 +436,31 @@ export interface EffectiveContextResponse {
         truncated: boolean;
         subDocs: Array<{ slug: string; title: string; version: number }>;
     }>;
+    teams?: Array<{
+        teamId: string;
+        teamSlug: string;
+        teamName: string;
+        orgSlug: string;
+        indexContent: string;
+        indexVersion: number;
+        truncated: boolean;
+        subDocs: Array<{ slug: string; title: string; version: number }>;
+    }>;
     personal: {
         indexContent: string;
         indexVersion: number;
         truncated: boolean;
         subDocs: Array<{ slug: string; title: string; version: number }>;
+    };
+    agent?: {
+        agentId: string;
+        handle: string;
+        displayName: string;
+        systemInstructions: string;
+        instructionsVersion: number;
+        truncated: boolean;
+        delegated: boolean;
+        mountedDocs: Array<{ scope: string; scopeId: string; slug: string; title: string; content: string }>;
     };
     room?: {
         roomId: string;
@@ -417,6 +484,23 @@ export interface OrgAgentView {
     machineIds: string[];
     offlinePolicy: OrgAgentOfflinePolicy;
     permissionTier: OrgAgentPermissionTier;
+    systemInstructions?: string;
+    instructionsVersion?: number;
+    mountedContextSlugs?: MountedContextRef[];
+    allowedTools?: string[];
+    allowedDirectories?: string[];
+    worktreePolicy?: OrgAgentWorktreePolicy;
+    callerScope?: OrgAgentCallerScope;
+    allowedCallerIds?: string[];
+    acceptMode?: OrgAgentAcceptMode;
+    trustedTeamIds?: string[];
+    capabilities?: string[];
+    maxConcurrency?: number;
+    paused?: boolean;
+    approvalStatus?: OrgApprovalStatus;
+    hasPendingConfig?: boolean;
+    policyConfigured?: boolean;
+    teamIds?: string[];
     enabled: boolean;
     online: boolean;
     activeMachineId: string | null;
@@ -444,6 +528,10 @@ export interface OrgRoomParticipantView {
 export interface OrgRoomSummaryView {
     id: string;
     orgId: string;
+    teamId?: string | null;
+    kind?: OrgRoomKind;
+    linkedIssueId?: string | null;
+    linkedHandoffId?: string | null;
     slug: string;
     name: string;
     description: string | null;
@@ -570,6 +658,13 @@ export interface OrgDaemonDispatchPayload {
     }>;
     roomRoster?: OrgDaemonRosterEntry[];
     chainDepth: number;
+    /** B-1041: Delegated security & persona fields passed to daemon worker */
+    delegated?: boolean;
+    originActorId?: string | null;
+    systemInstructions?: string;
+    allowedDirectories?: string[];
+    allowedTools?: string[];
+    worktreePolicy?: OrgAgentWorktreePolicy;
 }
 
 export interface OrgSessionShareView {

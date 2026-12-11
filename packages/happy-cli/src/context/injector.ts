@@ -30,12 +30,33 @@ export function formatGlobalContextBlock(ctx: EffectiveContextResponse): string 
         sections.push([header, body, subLine].filter(Boolean).join('\n'));
     }
 
+    for (const team of ctx.teams ?? []) {
+        const body = team.indexContent.trim();
+        const subLine = team.subDocs.length > 0
+            ? `Sub-docs (use mcp__happy__context_read with scope="team", scopeId="${team.teamId}"): ${team.subDocs.map(d => `${d.slug} ("${d.title}")`).join(', ')}`
+            : '';
+        if (!body && !subLine) continue;
+        const header = `## Team Context: ${team.teamName} (${team.orgSlug}/${team.teamSlug})${team.truncated ? ' [truncated]' : ''}`;
+        sections.push([header, body, subLine].filter(Boolean).join('\n'));
+    }
+
+    if (ctx.agent) {
+        const agentParts: string[] = [];
+        if (ctx.agent.systemInstructions.trim()) {
+            agentParts.push(`## Agent Persona & Instructions (@${ctx.agent.handle})${ctx.agent.truncated ? ' [truncated]' : ''}\n${ctx.agent.systemInstructions.trim()}`);
+        }
+        for (const doc of ctx.agent.mountedDocs) {
+            agentParts.push(`### Mounted Context (${doc.scope}:${doc.slug} — ${doc.title})\n${doc.content}`);
+        }
+        if (agentParts.length > 0) sections.push(agentParts.join('\n\n'));
+    }
+
     const personalBody = ctx.personal?.indexContent?.trim() ?? '';
     const personalSubs = ctx.personal?.subDocs ?? [];
     const personalSubLine = personalSubs.length > 0
         ? `Sub-docs (use mcp__happy__context_read with scope="personal", scopeId="me"): ${personalSubs.map(d => `${d.slug} ("${d.title}")`).join(', ')}`
         : '';
-    if (personalBody || personalSubLine) {
+    if (!ctx.agent?.delegated && (personalBody || personalSubLine)) {
         const header = `## Personal Global Context${ctx.personal?.truncated ? ' [truncated]' : ''}`;
         sections.push([header, personalBody, personalSubLine].filter(Boolean).join('\n'));
     }
@@ -85,7 +106,10 @@ export function createGlobalContextInjector(deps: GlobalContextInjectorDeps = {}
             }
             lastCheckedAt = t;
             try {
-                const ctx = await client.effective({ roomId: getRoomId() }, timeoutMs);
+                const agentId = process.env.VH_ORG_AGENT_ID || undefined;
+                const teamId = process.env.VH_ORG_TEAM_ID || undefined;
+                const delegated = process.env.VH_ORG_DELEGATED === '1';
+                const ctx = await client.effective({ roomId: getRoomId(), teamId, agentId, delegated }, timeoutMs);
                 if (injectedHash === null) {
                     injectedHash = ctx.versionHash;
                     const block = formatGlobalContextBlock(ctx);

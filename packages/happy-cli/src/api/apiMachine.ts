@@ -1771,7 +1771,7 @@ export class ApiMachineClient {
         });
 
         socket.on('ephemeral', (data) => {
-            if (data && data.type === 'org-room-dispatch') {
+            if (data && (data.type === 'org-room-dispatch' || data.type === 'org-handoff-dispatch')) {
                 this.orgRoomDispatchHandler?.();
             } else if (data && data.type === 'org-room-dispatch-cancel' && typeof data.dispatchId === 'string') {
                 this.orgRoomDispatchCancelHandler?.(data.dispatchId);

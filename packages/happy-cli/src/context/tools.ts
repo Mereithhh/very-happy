@@ -18,6 +18,8 @@ export const CONTEXT_TOOL_NAMES = [
     'org_room_post',
     'org_room_status',
     'org_room_handoff',
+    'team_agents_discover',
+    'agent_handoff',
 ] as const;
 
 export type ContextToolResult = { text: string; isError?: boolean };
@@ -28,24 +30,24 @@ const CONTEXT_TOOLS = {
         title: 'List Global Context Docs',
         description: 'List your Personal global context documents and your Organizations\' shared context documents (cross-machine, cross-harness).',
         inputSchema: {
-            scope: z.enum(['all', 'personal', 'org']).optional().describe('Filter by scope (default: all).'),
+            scope: z.enum(['all', 'personal', 'org', 'team']).optional().describe('Filter by scope (default: all).'),
         },
     },
     context_read: {
         title: 'Read Global Context Doc',
-        description: 'Read a Personal or Organization global context Markdown document by scope, scopeId ("me" for personal, or orgId/orgSlug for org), and slug (e.g. "index").',
+        description: 'Read a Personal, Organization, or Team global context Markdown document by scope, scopeId ("me" for personal, or orgId/teamId), and slug (e.g. "index").',
         inputSchema: {
-            scope: z.enum(['personal', 'org']).describe('Document scope: "personal" or "org".'),
-            scopeId: z.string().min(1).describe('For personal use "me"; for org use the orgId or org slug.'),
+            scope: z.enum(['personal', 'org', 'team']).describe('Document scope: "personal", "org", or "team".'),
+            scopeId: z.string().min(1).describe('For personal use "me"; for org/team use the orgId or teamId.'),
             slug: z.string().min(1).describe('Document slug, e.g. "index" or a sub-doc slug from context_list.'),
         },
     },
     context_write: {
         title: 'Write Global Context Doc',
-        description: 'Create or update a Personal or Organization global context document. Only allowed in direct owner sessions (refused in Org Room turns).',
+        description: 'Create or update a Personal, Organization, or Team context document. Only allowed in direct owner sessions (refused in delegated/Org Room turns).',
         inputSchema: {
-            scope: z.enum(['personal', 'org']).describe('Document scope: "personal" or "org".'),
-            scopeId: z.string().min(1).describe('For personal use "me"; for org use the orgId or org slug (requires org admin).'),
+            scope: z.enum(['personal', 'org', 'team']).describe('Document scope: "personal", "org", or "team".'),
+            scopeId: z.string().min(1).describe('For personal use "me"; for org/team use orgId or teamId.'),
             slug: z.string().min(1).describe('Document slug, e.g. "index" or "coding-style".'),
             title: z.string().max(120).optional().describe('Optional human-readable document title.'),
             content: z.string().describe('Full Markdown content of the document.'),
@@ -84,6 +86,30 @@ const CONTEXT_TOOLS = {
             roomId: z.string().optional().describe('Optional roomId if bound to a specific Org Room.'),
         },
     },
+    team_agents_discover: {
+        title: 'Discover Org & Team Agents',
+        description: 'List discoverable @agents across your Organizations and Teams (with online status, capabilities, permission tier, and whether owner approval is required).',
+        inputSchema: {
+            orgId: z.string().optional().describe('Optional organization ID filter.'),
+            teamId: z.string().optional().describe('Optional team ID filter.'),
+            query: z.string().max(120).optional().describe('Optional keyword filter across handle, name, description, capabilities.'),
+            capability: z.string().max(64).optional().describe('Optional capability tag filter (e.g. "k8s", "frontend").'),
+        },
+    },
+    agent_handoff: {
+        title: 'Direct Cross-Session Agent Handoff',
+        description: 'Directly hand off a structured task from ANY session to a colleague\'s @agent in your Organization/Team without manually opening a room. Respects owner approval gates and privilege attenuation.',
+        inputSchema: {
+            orgId: z.string().min(1).describe('Organization ID (from team_agents_discover).'),
+            toHandle: z.string().min(1).max(64).describe('Target peer @agent handle.'),
+            teamId: z.string().optional().describe('Optional Team ID context for the handoff.'),
+            mode: z.enum(['ask', 'delegate', 'room']).optional().describe('"ask" for lightweight Q&A/investigation, "delegate" for implementation, "room" to collaborate in a room.'),
+            intent: z.string().min(1).max(2000).describe('Clear goal and acceptance criteria for the peer agent.'),
+            verifiedFacts: z.string().max(4000).optional().describe('Already verified facts/logs (avoid dumping noisy transcripts).'),
+            expectedOutput: z.string().max(1000).optional().describe('Exact deliverable expected back.'),
+            boundaries: z.string().max(1000).optional().describe('Explicit out-of-scope boundaries / what NOT to modify.'),
+        },
+    },
 } as const;
 
 export function createContextToolExecutor(
@@ -93,6 +119,14 @@ export function createContextToolExecutor(
 ): ContextToolExecutor {
     return async (name, args) => {
         try {
+            // B-1041: Code-layer delegated tool allowlist enforcement (cannot be bypassed by prompt injection)
+            const rawAllowlist = process.env.VH_ORG_ALLOWED_TOOLS?.trim();
+            if (rawAllowlist && process.env.VH_ORG_DELEGATED === '1') {
+                const allowed = new Set(rawAllowlist.split(',').map((s) => s.trim()).filter(Boolean));
+                if (allowed.size > 0 && !allowed.has(name) && !allowed.has(`mcp__happy__${name}`)) {
+                    return { text: `tool_not_allowed_in_delegated_mode: "${name}" is blocked by this agent's allowedTools policy.`, isError: true };
+                }
+            }
             if (name === 'context_list') {
                 const { docs } = await client.list();
                 const filter = typeof args.scope === 'string' && args.scope !== 'all' ? args.scope : null;
@@ -107,7 +141,13 @@ export function createContextToolExecutor(
             }
 
             if (name === 'context_read') {
-                const scope = args.scope === 'org' ? 'org' : 'personal';
+                const scope = args.scope === 'org' ? 'org' : args.scope === 'team' ? 'team' : 'personal';
+                if (scope === 'personal' && process.env.VH_ORG_DELEGATED === '1') {
+                    return {
+                        text: 'context_read_refused: Personal global context cannot be read during delegated colleague/external turns.',
+                        isError: true,
+                    };
+                }
                 const scopeId = String(args.scopeId ?? 'me');
                 const slug = String(args.slug ?? 'index');
                 const { doc } = await client.read(scope, scopeId, slug);
@@ -117,13 +157,13 @@ export function createContextToolExecutor(
             }
 
             if (name === 'context_write') {
-                if (isOrgRoomSession()) {
+                if (isOrgRoomSession() || process.env.VH_ORG_DELEGATED === '1') {
                     return {
-                        text: 'context_write_refused: Global context cannot be modified from an Org Room session turn.',
+                        text: 'context_write_refused: Global context cannot be modified from an Org Room or delegated turn.',
                         isError: true,
                     };
                 }
-                const scope = args.scope === 'org' ? 'org' : 'personal';
+                const scope = args.scope === 'org' ? 'org' : args.scope === 'team' ? 'team' : 'personal';
                 const scopeId = String(args.scopeId ?? 'me');
                 const slug = String(args.slug ?? 'index');
                 const content = String(args.content ?? '');
@@ -194,6 +234,50 @@ export function createContextToolExecutor(
                     ...(replyToMessageId ? { replyToMessageId } : {}),
                 });
                 return { text: `Handed off to @${rawHandle} in Org Room (seq #${message.seq}, id=${message.id}).` };
+            }
+
+            if (name === 'team_agents_discover') {
+                const { agents } = await client.discoverAgents({
+                    orgId: typeof args.orgId === 'string' ? args.orgId : undefined,
+                    teamId: typeof args.teamId === 'string' ? args.teamId : undefined,
+                    q: typeof args.query === 'string' ? args.query : undefined,
+                    capability: typeof args.capability === 'string' ? args.capability : undefined,
+                });
+                if (agents.length === 0) {
+                    return { text: 'No discoverable Org/Team agents matched your filter.' };
+                }
+                const lines = agents.map((a) => {
+                    const status = a.paused ? 'paused' : a.online ? 'online' : 'offline';
+                    const teams = a.teamNames.length > 0 ? ` teams=[${a.teamNames.join(', ')}]` : '';
+                    const caps = a.capabilities.length > 0 ? ` caps=[${a.capabilities.join(', ')}]` : '';
+                    const approval = a.requiresApprovalForMe ? ' (owner approval required)' : ' (direct)';
+                    return `- @${a.handle} (${a.displayName}, orgId=${a.orgId}, ${a.harness}, ${status}, tier=${a.permissionTier}${approval})${teams}${caps}${a.description ? ` — ${a.description}` : ''}`;
+                });
+                return { text: `Discoverable Org/Team agents (${agents.length}):\n${lines.join('\n')}` };
+            }
+
+            if (name === 'agent_handoff') {
+                const orgId = String(args.orgId ?? '').trim();
+                const toHandle = String(args.toHandle ?? '').trim().replace(/^@+/, '').toLowerCase();
+                const intent = String(args.intent ?? '').trim();
+                if (!orgId || !toHandle || !intent) {
+                    return { text: 'orgId, toHandle, and intent are required for agent_handoff.', isError: true };
+                }
+                const originActorId = process.env.VH_ORG_ORIGIN_ACTOR || undefined;
+                const { handoff } = await client.createAgentHandoff(orgId, {
+                    toHandle,
+                    teamId: typeof args.teamId === 'string' && args.teamId ? args.teamId : undefined,
+                    fromSessionId: sessionId() ?? undefined,
+                    originActorId,
+                    mode: args.mode === 'delegate' || args.mode === 'room' ? args.mode : 'ask',
+                    intent,
+                    verifiedFacts: typeof args.verifiedFacts === 'string' ? args.verifiedFacts : undefined,
+                    expectedOutput: typeof args.expectedOutput === 'string' ? args.expectedOutput : undefined,
+                    boundaries: typeof args.boundaries === 'string' ? args.boundaries : undefined,
+                });
+                return {
+                    text: `Handoff ${handoff.id} to @${handoff.toAgentHandle} created (status=${handoff.status}, effectiveTier=${handoff.effectiveTier}).${handoff.status === 'pending_approval' ? ' Waiting for the agent owner to approve.' : ' Dispatched to target agent.'}`,
+                };
             }
 
             return { text: `Unknown context tool: ${String(name)}`, isError: true };

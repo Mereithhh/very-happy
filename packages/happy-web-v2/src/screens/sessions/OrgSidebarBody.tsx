@@ -1,8 +1,9 @@
-import { BellOff, BookOpen, Bot, Copy, Hash, Lock, Pin, Plus, Share2, Users } from 'lucide-react';
+import { ArrowRightLeft, Bell, BellOff, BookOpen, Bot, Copy, ExternalLink, Hash, Layers, Lock, Pin, PinOff, Plus, Share2, Users } from 'lucide-react';
 import type { OrgAgentView, OrgRoomSummaryView, OrgSessionShareView, OrgSummaryView } from '@slopus/happy-wire';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useRoomPrefsStore } from '@/sync/roomPrefsStore';
-import { Spinner, toast } from '@/ui';
+import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
+import { ActionContextMenu, Spinner, toast, type MenuItemDef } from '@/ui';
 
 interface OrgSidebarBodyProps {
     org: OrgSummaryView;
@@ -55,6 +56,9 @@ export function OrgSidebarBody({
     const zh = lang.toLowerCase().startsWith('zh');
     const pinnedRoomIds = useRoomPrefsStore((s) => s.pinnedRoomIds);
     const mutedRoomIds = useRoomPrefsStore((s) => s.mutedRoomIds);
+    const togglePinRoom = useRoomPrefsStore((s) => s.togglePin);
+    const toggleMuteRoom = useRoomPrefsStore((s) => s.toggleMute);
+    const openTab = useWorkbenchTabsStore((s) => s.openTab);
 
     const base = `/org/${encodeURIComponent(org.slug)}`;
     const params = new URLSearchParams(search);
@@ -120,33 +124,58 @@ export function OrgSidebarBody({
             <div className="sb-org-space-pills" role="navigation" aria-label={zh ? '组织空间' : 'Organization views'}>
                 <button
                     type="button"
-                    className={`sb-org-space-pill${pathname === base && activeTab === 'shared' ? ' is-current' : ''}`}
-                    aria-current={pathname === base && activeTab === 'shared' ? 'page' : undefined}
-                    onClick={() => onNavigate(`${base}?tab=shared`)}
-                    title={zh ? '共享会话与项目' : 'Shared sessions & projects'}
+                    className={`sb-org-space-pill${pathname === base && activeTab === 'teams' ? ' is-current' : ''}`}
+                    aria-current={pathname === base && activeTab === 'teams' ? 'page' : undefined}
+                    data-sb-org-tab="teams"
+                    onClick={() => onNavigate(`${base}?tab=teams`)}
+                    title={zh ? '团队与需求闭环 (Teams & Issues)' : 'Teams & Issues'}
                 >
-                    <Share2 size={12} aria-hidden />
-                    <span>{zh ? '共享' : 'Shared'}</span>
+                    <Layers size={12} aria-hidden />
+                    <span>{zh ? '团队' : 'Teams'}</span>
+                </button>
+                <button
+                    type="button"
+                    className={`sb-org-space-pill${pathname === base && activeTab === 'handoffs' ? ' is-current' : ''}`}
+                    aria-current={pathname === base && activeTab === 'handoffs' ? 'page' : undefined}
+                    data-sb-org-tab="handoffs"
+                    onClick={() => onNavigate(`${base}?tab=handoffs`)}
+                    title={zh ? '跨会话 Bot 交接与审批' : 'Cross-session Handoffs & Approvals'}
+                >
+                    <ArrowRightLeft size={12} aria-hidden />
+                    <span>{zh ? '交接' : 'Handoff'}</span>
                 </button>
                 <button
                     type="button"
                     className={`sb-org-space-pill${pathname === base && activeTab === 'people' ? ' is-current' : ''}`}
                     aria-current={pathname === base && activeTab === 'people' ? 'page' : undefined}
+                    data-sb-org-tab="people"
                     onClick={() => onNavigate(`${base}?tab=people`)}
-                    title={zh ? '成员与 Agent 池' : 'Members & Agents'}
+                    title={zh ? '成员、Agent 与策略配置' : 'Members, Agents & Policies'}
                 >
                     <Users size={12} aria-hidden />
                     <span>{zh ? '成员' : 'People'}</span>
                 </button>
                 <button
                     type="button"
+                    className={`sb-org-space-pill${pathname === base && activeTab === 'shared' ? ' is-current' : ''}`}
+                    aria-current={pathname === base && activeTab === 'shared' ? 'page' : undefined}
+                    data-sb-org-tab="shared"
+                    onClick={() => onNavigate(`${base}?tab=shared`)}
+                    title={zh ? '组织项目与共享会话' : 'Org Projects & Shared Sessions'}
+                >
+                    <Share2 size={12} aria-hidden />
+                    <span>{zh ? '项目' : 'Projects'}</span>
+                </button>
+                <button
+                    type="button"
                     className={`sb-org-space-pill${pathname === base && activeTab === 'context' ? ' is-current' : ''}`}
                     aria-current={pathname === base && activeTab === 'context' ? 'page' : undefined}
+                    data-sb-org-tab="context"
                     onClick={() => onNavigate(`${base}?tab=context`)}
-                    title={zh ? '组织上下文' : 'Organization Context'}
+                    title={zh ? '上下文与安全审计' : 'Context & Security Audit'}
                 >
                     <BookOpen size={12} aria-hidden />
-                    <span>{zh ? '上下文' : 'Context'}</span>
+                    <span>{zh ? '治理' : 'Context'}</span>
                 </button>
             </div>
 
@@ -176,18 +205,54 @@ export function OrgSidebarBody({
                     const previewLine = r.lastMessagePreview
                         ? (r.lastMessageSenderName ? `${r.lastMessageSenderName}: ${r.lastMessagePreview}` : r.lastMessagePreview)
                         : (zh ? `${r.participantCount} 位成员` : `${r.participantCount} members`);
+                    const roomPath = `${base}/rooms/${encodeURIComponent(r.id)}`;
+                    const roomMenuItems: MenuItemDef[] = [
+                        {
+                            key: 'open-tab',
+                            label: zh ? '在新标签页打开' : 'Open in new tab',
+                            icon: ExternalLink,
+                            onSelect: () => {
+                                openTab({ id: `room:${r.id}`, kind: 'room', path: roomPath, title: r.name, orgSlug: org.slug, roomId: r.id });
+                                onNavigate(roomPath);
+                            },
+                        },
+                        {
+                            key: 'pin-room',
+                            label: isPinned ? (zh ? '取消置顶群聊' : 'Unpin room') : (zh ? '置顶群聊' : 'Pin room'),
+                            icon: isPinned ? PinOff : Pin,
+                            onSelect: () => togglePinRoom(r.id),
+                        },
+                        {
+                            key: 'mute-room',
+                            label: isMuted ? (zh ? '取消免打扰' : 'Unmute notifications') : (zh ? '消息免打扰' : 'Mute notifications'),
+                            icon: isMuted ? Bell : BellOff,
+                            onSelect: () => toggleMuteRoom(r.id),
+                        },
+                        {
+                            key: 'copy-room-link',
+                            label: zh ? '复制群聊链接' : 'Copy room link',
+                            icon: Copy,
+                            separatorBefore: true,
+                            onSelect: () => {
+                                const url = `${window.location.origin}${roomPath}`;
+                                navigator.clipboard?.writeText(url).catch(() => {});
+                                toast.success(zh ? '已复制群聊链接' : 'Room link copied');
+                            },
+                        },
+                    ];
                     return (
+                        /* touch-parity-allow: pin/mute/settings are also available inside the room info drawer on touch */
+                        <ActionContextMenu key={r.id} items={roomMenuItems} sheetTitle={r.name}>
                         <button
-                            key={r.id}
                             type="button"
                             className={`sb-org-room-row${isCurrent ? ' is-current' : ''}${isPinned ? ' is-pinned' : ''}${unread > 0 ? ' has-unread' : ''}`}
                             data-org-room={r.id}
                             data-room-pinned={isPinned ? '1' : undefined}
                             data-room-muted={isMuted ? '1' : undefined}
                             aria-current={isCurrent ? 'page' : undefined}
-                            onClick={() => onNavigate(`${base}/rooms/${encodeURIComponent(r.id)}`)}
+                            onClick={() => onNavigate(roomPath)}
                         >
-                            <span className={`sb-org-room-avatar${r.visibility === 'private' ? ' is-private' : ''}`} aria-hidden>
+                            <span className={`sb-org-room-avatar${r.visibility === 'private' ? ' is-private' : ''}${r.kind === 'issue' ? ' is-issue' : ''}`} aria-hidden>
                                 {r.visibility === 'private' ? <Lock size={14} /> : <Hash size={14} />}
                             </span>
                             <span className="sb-org-room-main">
@@ -216,6 +281,7 @@ export function OrgSidebarBody({
                                 </span>
                             </span>
                         </button>
+                        </ActionContextMenu>
                     );
                 })}
             </div>

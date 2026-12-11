@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
+    ArrowRightLeft,
     BookOpen,
     Building2,
     Copy,
     ExternalLink,
     FolderKanban,
+    Layers,
     MessageSquare,
+    PauseCircle,
     Pencil,
+    PlayCircle,
     Plus,
     RefreshCw,
     Share2,
+    Shield,
     Trash2,
     UserPlus,
     Users,
@@ -28,6 +33,7 @@ import type {
     OrgRoomSummaryView,
     OrgSessionShareView,
     OrgSummaryView,
+    OrgTeamSummaryView,
 } from '@slopus/happy-wire';
 import { BackButton } from '@/app/BackButton';
 import { useTranslation } from '@/i18n/useTranslation';
@@ -42,15 +48,18 @@ import {
     setActiveOrgRoomId,
     subscribeOrgRoomEvents,
 } from '@/sync/apiOrgs';
-import { Button, Input, Spinner, toast } from '@/ui';
+import { ActionContextMenu, Button, Input, Spinner, toast, type MenuItemDef } from '@/ui';
+import { ProviderLogo } from '@/ui/ProviderLogo';
 import { SelectMenu } from '@/ui/SelectMenu';
+import { AgentPolicyWizardModal } from './AgentPolicyWizardModal';
 import { ContextDocsEditor } from './ContextDocsEditor';
 import { CreateRoomModal } from './CreateRoomModal';
 import { OrgRoomView } from './OrgRoomView';
+import { TeamWorkspacePanel } from './TeamWorkspacePanel';
 import { orgCopy } from './orgCopy';
 import './orgs.css';
 
-type HubTab = 'rooms' | 'people' | 'shared' | 'context';
+type HubTab = 'rooms' | 'teams' | 'handoffs' | 'people' | 'shared' | 'context';
 
 export function OrgHubScreen() {
     const { slug = '', roomId: routeRoomId } = useParams();
@@ -66,11 +75,14 @@ export function OrgHubScreen() {
     const [loading, setLoading] = useState(true);
     const [tab, setTab] = useState<HubTab>(() => {
         const t = searchParams.get('tab');
-        return (t === 'people' || t === 'shared' || t === 'context') ? t : 'rooms';
+        return (t === 'teams' || t === 'handoffs' || t === 'people' || t === 'shared' || t === 'context') ? t : 'rooms';
     });
 
     const [members, setMembers] = useState<OrgMemberView[]>([]);
     const [agents, setAgents] = useState<OrgAgentView[]>([]);
+    const [teams, setTeams] = useState<OrgTeamSummaryView[]>([]);
+    const [wizardOpen, setWizardOpen] = useState(false);
+    const [wizardAgent, setWizardAgent] = useState<OrgAgentView | null>(null);
     const [rooms, setRooms] = useState<OrgRoomSummaryView[]>([]);
     const [shares, setShares] = useState<OrgSessionShareView[]>([]);
     const [projects, setProjects] = useState<Array<{ id: string; name: string; goal: string | null; updatedAt: number }>>([]);
@@ -121,18 +133,20 @@ export function OrgHubScreen() {
         try {
             const { org: loaded } = await apiOrgs.getOrg(slug);
             setOrg(loaded);
-            const [mRes, aRes, rRes, sRes, pRes] = await Promise.all([
+            const [mRes, aRes, rRes, sRes, pRes, tRes] = await Promise.all([
                 apiOrgs.listMembers(loaded.id, loaded.role === 'owner' || loaded.role === 'admin'),
                 apiOrgs.listAgents(loaded.id),
                 apiOrgs.listRooms(loaded.id),
                 apiOrgs.listSharedSessions(loaded.id),
                 apiOrgs.listOrgProjects(loaded.id),
+                apiOrgs.listTeams(loaded.id).catch(() => ({ teams: [] })),
             ]);
             setMembers(mRes.members);
             setAgents(aRes.agents);
             setRooms(rRes.rooms);
             setShares(sRes.shares);
             setProjects(pRes.projects);
+            setTeams(tRes.teams);
             useWorkspaceStore.getState().setOrgRooms(loaded.id, rRes.rooms);
             useWorkspaceStore.getState().setOrgAgents(loaded.id, aRes.agents);
             // B-1036: Never auto-select an unread room on landing so unread badges stay trustworthy.
@@ -177,7 +191,7 @@ export function OrgHubScreen() {
     // Sync ?tab=, ?newRoom=1, ?newAgent=1 shortcuts from OrgSidebarBody
     useEffect(() => {
         const qTab = searchParams.get('tab');
-        if (qTab === 'people' || qTab === 'shared' || qTab === 'context' || qTab === 'rooms') {
+        if (qTab === 'teams' || qTab === 'handoffs' || qTab === 'people' || qTab === 'shared' || qTab === 'context' || qTab === 'rooms') {
             setTab(qTab);
         }
         if (searchParams.get('newRoom') === '1') {
@@ -715,6 +729,21 @@ export function OrgHubScreen() {
         }
     };
 
+    const handleConvertMessageToIssue = async (messageId: string) => {
+        if (!selectedRoomId || !org) return;
+        try {
+            const { issue } = await apiOrgs.convertRoomMessageToIssue(selectedRoomId, messageId);
+            toast.success(c.zh ? `已转为团队 Issue ${issue.issueKey}` : `Converted to Team Issue ${issue.issueKey}`);
+        } catch (err) {
+            const code = err instanceof OrgApiError ? err.code : '';
+            if (code === 'team_required_for_issue') {
+                toast.error(c.zh ? '请先在「团队」页创建至少一个 Team' : 'Create a Team first under Teams');
+            } else {
+                toast.error(c.zh ? '转为 Issue 失败' : 'Failed to convert to Issue');
+            }
+        }
+    };
+
     const copyJoinLink = () => {
         if (!org) return;
         const url = `${window.location.origin}/join/${org.slug}`;
@@ -742,6 +771,18 @@ export function OrgHubScreen() {
 
     return (
         <div className={`org-page ${isRoomsTab ? 'org-page--fixed org-page--im' : ''}`}>
+            {wizardOpen && (
+                <AgentPolicyWizardModal
+                    orgId={org.id}
+                    zh={c.zh}
+                    editingAgent={wizardAgent}
+                    teams={teams}
+                    myMachines={myMachines}
+                    onClose={() => { setWizardOpen(false); setWizardAgent(null); }}
+                    onSaved={loadOrgData}
+                />
+            )}
+
             {/* B-1038: Feishu Dual-Pane Create Room Modal (smart auto-name + batch invite) */}
             {showNewRoom && (
                 <CreateRoomModal
@@ -825,6 +866,7 @@ export function OrgHubScreen() {
                         onRecallMessage={handleRecallMessage}
                         onPinMessage={handlePinMessage}
                         onSaveToContext={handleSaveMessageToContext}
+                        onConvertToIssue={handleConvertMessageToIssue}
                         onBatchInvite={handleBatchInviteToRoom}
                         onRemoveParticipant={handleRemoveParticipant}
                         onUpdateRoom={handleUpdateRoom}
@@ -850,7 +892,7 @@ export function OrgHubScreen() {
                             </div>
                             <div className="org-subtitle">
                                 {c.membersCount(org.memberCount)} · {c.agentsCount(org.agentCount)} · {c.roomsCount(org.roomCount)}
-                                {org.domains.length > 0 ? ` · ${org.domains.map(d => `@${d}`).join(', ')}` : ''}
+                                {(org.domains ?? []).length > 0 ? ` · ${(org.domains ?? []).map(d => `@${d}`).join(', ')}` : ''}
                             </div>
                         </div>
                     </div>
@@ -864,21 +906,57 @@ export function OrgHubScreen() {
                     </div>
                 </div>
 
-                <div className="org-tabs org-tabs--mobile-only">
+                <div className="org-tabs">
                     <button type="button" className="org-tab" onClick={() => setTab('rooms')}>
                         <MessageSquare size={14} /> {c.tabRooms} ({rooms.length})
                         {totalRoomUnread > 0 && <span className="org-badge org-badge--danger">{totalRoomUnread}</span>}
                     </button>
-                    <button type="button" className={`org-tab ${tab === 'people' ? 'org-tab--active' : ''}`} onClick={() => setTab('people')}>
+                    <button type="button" className={`org-tab ${tab === 'teams' ? 'org-tab--active' : ''}`} data-hub-tab="teams" onClick={() => setTab('teams')}>
+                        <Layers size={14} /> {c.zh ? `团队 & Issues (${teams.length})` : `Teams & Issues (${teams.length})`}
+                    </button>
+                    <button type="button" className={`org-tab ${tab === 'handoffs' ? 'org-tab--active' : ''}`} data-hub-tab="handoffs" onClick={() => setTab('handoffs')}>
+                        <ArrowRightLeft size={14} /> {c.zh ? '跨会话交接' : 'Handoffs'}
+                    </button>
+                    <button type="button" className={`org-tab ${tab === 'people' ? 'org-tab--active' : ''}`} data-hub-tab="people" onClick={() => setTab('people')}>
                         <Users size={14} /> {c.tabPeople} ({members.length} / {agents.length})
                     </button>
-                    <button type="button" className={`org-tab ${tab === 'shared' ? 'org-tab--active' : ''}`} onClick={() => setTab('shared')}>
-                        <Share2 size={14} /> {c.tabShared} ({shares.length + projects.length})
+                    <button type="button" className={`org-tab ${tab === 'shared' ? 'org-tab--active' : ''}`} data-hub-tab="shared" onClick={() => setTab('shared')}>
+                        <Share2 size={14} /> {c.zh ? '项目 & 共享' : 'Projects & Shared'} ({shares.length + projects.length})
                     </button>
-                    <button type="button" className={`org-tab ${tab === 'context' ? 'org-tab--active' : ''}`} onClick={() => setTab('context')}>
-                        <BookOpen size={14} /> {c.tabContext}
+                    <button type="button" className={`org-tab ${tab === 'context' ? 'org-tab--active' : ''}`} data-hub-tab="context" onClick={() => setTab('context')}>
+                        <BookOpen size={14} /> {c.zh ? '上下文 & 安全' : 'Context & Security'}
                     </button>
                 </div>
+
+                {/* B-1041: TEAMS & TEAM ISSUES CLOSED LOOP */}
+                {tab === 'teams' && (
+                    <TeamWorkspacePanel
+                        orgId={org.id}
+                        orgSlug={org.slug}
+                        mode="teams"
+                        zh={c.zh}
+                        isAdmin={isAdmin}
+                        myAccountId={myAccountId}
+                        agents={agents}
+                        myMachines={myMachines}
+                        onRefreshOrg={loadOrgData}
+                    />
+                )}
+
+                {/* B-1041: CROSS-SESSION DIRECT BOT HANDOFFS */}
+                {tab === 'handoffs' && (
+                    <TeamWorkspacePanel
+                        orgId={org.id}
+                        orgSlug={org.slug}
+                        mode="handoffs"
+                        zh={c.zh}
+                        isAdmin={isAdmin}
+                        myAccountId={myAccountId}
+                        agents={agents}
+                        myMachines={myMachines}
+                        onRefreshOrg={loadOrgData}
+                    />
+                )}
 
                 {/* TAB 2: PEOPLE & NAMED ORG AGENTS */}
                 {tab === 'people' && (
@@ -889,9 +967,14 @@ export function OrgHubScreen() {
                                     <div style={{ fontWeight: 600, fontSize: 15 }}>{c.agentsHeading}</div>
                                     <div className="org-subtitle">{c.agentsSub}</div>
                                 </div>
-                                <Button size="sm" onClick={() => showAgentForm ? setShowAgentForm(false) : openCreateAgentForm()}>
-                                    <Plus size={14} /> {c.registerAgent}
-                                </Button>
+                                <div className="org-actions">
+                                    <Button size="sm" variant="primary" data-open-policy-wizard onClick={() => { setWizardAgent(null); setWizardOpen(true); }}>
+                                        <Shield size={14} /> {c.zh ? '向导注册 Bot' : 'Bot Policy Wizard'}
+                                    </Button>
+                                    <Button size="sm" onClick={() => showAgentForm ? setShowAgentForm(false) : openCreateAgentForm()}>
+                                        <Plus size={14} /> {c.registerAgent}
+                                    </Button>
+                                </div>
                             </div>
 
                             {showAgentForm && (
@@ -1026,16 +1109,74 @@ export function OrgHubScreen() {
                                 <div className="org-muted">{c.zh ? '组织内尚未注册命名 Agent。' : 'No named org agents registered yet.'}</div>
                             ) : agents.map((a) => {
                                 const canManageAgent = isAdmin || (myAccountId && a.ownerAccountId === myAccountId);
+                                const togglePause = async () => {
+                                    try {
+                                        const { agent } = await apiOrgs.updateAgent(org.id, a.id, { paused: !a.paused });
+                                        setAgents((prev) => prev.map((x) => (x.id === agent.id ? agent : x)));
+                                        toast.success(agent.paused
+                                            ? (c.zh ? `已暂停 @${a.handle} 外部接单 (Kill Switch)` : `Paused @${a.handle} intake`)
+                                            : (c.zh ? `已恢复 @${a.handle} 接单` : `Resumed @${a.handle}`));
+                                    } catch (err) {
+                                        toast.error(err instanceof OrgApiError ? err.code : 'Update failed');
+                                    }
+                                };
+                                const agentMenu: MenuItemDef[] = [
+                                    {
+                                        key: 'copy-handle',
+                                        label: c.zh ? `复制 @${a.handle}` : `Copy @${a.handle}`,
+                                        icon: Copy,
+                                        onSelect: () => {
+                                            navigator.clipboard?.writeText(`@${a.handle}`).catch(() => {});
+                                            toast.success(`@${a.handle}`);
+                                        },
+                                    },
+                                    ...(canManageAgent ? [{
+                                        key: 'policy-wizard',
+                                        label: c.zh ? '配置人设与安全策略向导' : 'Persona & Security Policy Wizard',
+                                        icon: Shield,
+                                        onSelect: () => { setWizardAgent(a); setWizardOpen(true); },
+                                    }, {
+                                        key: 'pause',
+                                        label: a.paused ? (c.zh ? '恢复外部接单' : 'Resume intake') : (c.zh ? '暂停外部接单 (Kill Switch)' : 'Pause intake (Kill Switch)'),
+                                        icon: a.paused ? PlayCircle : PauseCircle,
+                                        onSelect: () => void togglePause(),
+                                    }, {
+                                        key: 'edit',
+                                        label: c.edit,
+                                        icon: Pencil,
+                                        onSelect: () => openEditAgentForm(a),
+                                    }, {
+                                        key: 'delete',
+                                        label: c.zh ? '删除 Agent' : 'Delete Agent',
+                                        icon: Trash2,
+                                        danger: true,
+                                        separatorBefore: true,
+                                        onSelect: async () => {
+                                            try {
+                                                await apiOrgs.deleteAgent(org.id, a.id);
+                                                setAgents(prev => prev.filter(x => x.id !== a.id));
+                                                toast.success(c.zh ? `已删除 @${a.handle}` : `Deleted @${a.handle}`);
+                                            } catch (err) {
+                                                toast.error(err instanceof OrgApiError ? err.code : 'Delete failed');
+                                            }
+                                        },
+                                    }] : []),
+                                ];
                                 return (
-                                    <div key={a.id} className="org-card-row">
+                                    /* touch-parity-allow: policy, edit, pause and delete actions are rendered as inline buttons on the row */
+                                    <ActionContextMenu key={a.id} items={agentMenu} sheetTitle={`@${a.handle}`}>
+                                    <div className="org-card-row" data-org-agent-row={a.handle}>
                                         <div>
                                             <div className="org-row-title">
-                                                <span className={`org-dot ${a.online ? 'org-dot--live' : ''}`} />
+                                                <span className={`org-dot ${a.online && !a.paused ? 'org-dot--live' : ''}`} />
+                                                <ProviderLogo harness={a.harness} model={a.model} size={15} framed />
                                                 <span style={{ fontWeight: 600 }}>@{a.handle}</span>
                                                 <span>{a.displayName}</span>
                                                 <span className="org-badge">{a.harness}</span>
                                                 <span className="org-badge">{a.permissionTier}</span>
-                                                <span className="org-badge">{a.offlinePolicy}</span>
+                                                {a.acceptMode && <span className="org-badge">{a.acceptMode}</span>}
+                                                {a.paused && <span className="org-badge org-badge--warn">{c.zh ? '已熔断暂停' : 'paused'}</span>}
+                                                {a.approvalStatus === 'pending' && <span className="org-badge org-badge--warn">{c.zh ? '待管理员审批' : 'pending approval'}</span>}
                                                 {!a.enabled && <span className="org-badge org-badge--warn">{c.zh ? '已停用' : 'disabled'}</span>}
                                             </div>
                                             <div className="org-faint">
@@ -1047,6 +1188,12 @@ export function OrgHubScreen() {
                                         </div>
                                         {canManageAgent && (
                                             <div className="org-actions">
+                                                <Button variant="ghost" size="sm" data-agent-policy-btn={a.handle} onClick={() => { setWizardAgent(a); setWizardOpen(true); }}>
+                                                    <Shield size={13} /> {c.zh ? '策略' : 'Policy'}
+                                                </Button>
+                                                <Button variant="ghost" size="sm" onClick={() => void togglePause()} title={a.paused ? (c.zh ? '恢复接单' : 'Resume') : (c.zh ? '暂停接单' : 'Pause')}>
+                                                    {a.paused ? <PlayCircle size={13} /> : <PauseCircle size={13} />}
+                                                </Button>
                                                 <Button variant="ghost" size="sm" onClick={() => openEditAgentForm(a)}>
                                                     <Pencil size={13} /> {c.edit}
                                                 </Button>
@@ -1068,6 +1215,7 @@ export function OrgHubScreen() {
                                             </div>
                                         )}
                                     </div>
+                                    </ActionContextMenu>
                                 );
                             })}
                         </div>
@@ -1200,9 +1348,20 @@ export function OrgHubScreen() {
                     </div>
                 )}
 
-                {/* TAB 3: SHARED SESSIONS & ORG PROJECTS */}
+                {/* TAB 3: SHARED SESSIONS & ORG / TEAM PROJECTS */}
                 {tab === 'shared' && (
                     <div className="org-stack">
+                        <TeamWorkspacePanel
+                            orgId={org.id}
+                            orgSlug={org.slug}
+                            mode="projects"
+                            zh={c.zh}
+                            isAdmin={isAdmin}
+                            myAccountId={myAccountId}
+                            agents={agents}
+                            myMachines={myMachines}
+                            onRefreshOrg={loadOrgData}
+                        />
                         <div className="org-card">
                             <div style={{ fontWeight: 600, fontSize: 15 }}>
                                 {c.zh ? `共享给组织的会话 (${shares.length})` : `Sessions shared with org (${shares.length})`}
@@ -1270,17 +1429,30 @@ export function OrgHubScreen() {
                     </div>
                 )}
 
-                {/* TAB 4: ORG CONTEXT */}
+                {/* TAB 4: ORG CONTEXT & SECURITY AUDIT */}
                 {tab === 'context' && (
-                    <ContextDocsEditor
-                        scope="org"
-                        scopeId={org.id}
-                        canEdit={isAdmin}
-                        heading={c.zh ? `${org.name} 组织上下文` : `${org.name} Org Context`}
-                        description={c.zh
-                            ? '自动注入所有组织成员的跨机器、跨 Harness 会话首轮（管理员可编辑，全员只读）。'
-                            : 'Injects automatically on turn 1 across all members\' machines and harnesses (editable by org admins).'}
-                    />
+                    <div className="org-stack">
+                        <ContextDocsEditor
+                            scope="org"
+                            scopeId={org.id}
+                            canEdit={isAdmin}
+                            heading={c.zh ? `${org.name} 组织上下文` : `${org.name} Org Context`}
+                            description={c.zh
+                                ? '自动注入所有组织成员的跨机器、跨 Harness 会话首轮（管理员可编辑，全员只读）。'
+                                : 'Injects automatically on turn 1 across all members\' machines and harnesses (editable by org admins).'}
+                        />
+                        <TeamWorkspacePanel
+                            orgId={org.id}
+                            orgSlug={org.slug}
+                            mode="security"
+                            zh={c.zh}
+                            isAdmin={isAdmin}
+                            myAccountId={myAccountId}
+                            agents={agents}
+                            myMachines={myMachines}
+                            onRefreshOrg={loadOrgData}
+                        />
+                    </div>
                 )}
             </div>
             )}
