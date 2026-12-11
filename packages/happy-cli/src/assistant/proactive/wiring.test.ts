@@ -7,7 +7,7 @@ const src = (path: string) => readFileSync(join(__dirname, '..', '..', path), 'u
 describe('B-925 wiring', () => {
     it('the daemon feeds turn / state / exit events to the proactive engine and lets B-069 step aside on its machine', () => {
         const run = src('daemon/run.ts')
-        expect(run).toContain('onSessionTurnEvent: (sessionId, event) => { turnActivity.apply(sessionId, event); mainAgentProactive?.onTurnEvent(sessionId, event); },')
+        expect(run).toContain('onSessionTurnEvent: (sessionId, event) => { turnActivity.apply(sessionId, event); mainAgentProactive?.onTurnEvent(sessionId, event); orgRoomWorker?.onTurnEvent(sessionId, event); },')
         expect(run).toContain("if (event === 'needs_input') mainAgentProactive?.onNeedsInput(sessionId);")
         expect(run).toContain('mainAgentProactive?.onSessionExit({')
         expect(run).toContain('if (mainAgentProactive?.active()) return;')
