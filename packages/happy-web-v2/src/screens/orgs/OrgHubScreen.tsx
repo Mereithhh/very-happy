@@ -32,6 +32,7 @@ import type {
     OrgRoomDetailView,
     OrgRoomMentionTarget,
     OrgRoomSummaryView,
+    OrgRoomVisibility,
     OrgSessionShareView,
     OrgSummaryView,
     OrgTeamIssuePriority,
@@ -125,6 +126,7 @@ export function OrgHubScreen() {
 
     // Create Room modal
     const [showNewRoom, setShowNewRoom] = useState(false);
+    const [newRoomDefaultTeamId, setNewRoomDefaultTeamId] = useState<string | null>(null);
     const [creatingRoom, setCreatingRoom] = useState(false);
 
     // B-1042: 1-step Convert Message to Issue dialog
@@ -613,7 +615,8 @@ export function OrgHubScreen() {
     const handleCreateRoom = async (input: {
         name: string;
         description?: string;
-        visibility: 'org' | 'private';
+        visibility: OrgRoomVisibility;
+        teamId?: string | null;
         memberAccountIds: string[];
         agentIds: string[];
     }) => {
@@ -624,6 +627,7 @@ export function OrgHubScreen() {
                 name: input.name.trim(),
                 description: input.description?.trim() || undefined,
                 visibility: input.visibility,
+                ...(input.teamId ? { teamId: input.teamId } : {}),
                 memberAccountIds: input.memberAccountIds,
                 agentIds: input.agentIds,
             });
@@ -633,6 +637,7 @@ export function OrgHubScreen() {
             setSelectedRoomId(room.id);
             setMobileRoomOpen(true);
             setShowNewRoom(false);
+            setNewRoomDefaultTeamId(null);
             navigate(`/org/${encodeURIComponent(org.slug)}/rooms/${encodeURIComponent(room.id)}`);
             toast.success(c.zh ? `已创建群聊 ${room.name}` : `Created #${room.name}`);
         } catch (err) {
@@ -971,7 +976,7 @@ export function OrgHubScreen() {
                 </div>
             )}
 
-            {/* B-1038: Feishu Dual-Pane Create Room Modal (smart auto-name + batch invite) */}
+            {/* B-1038/B-1044: Feishu Dual-Pane Create Room Modal (smart auto-name + batch invite + team isolation) */}
             {showNewRoom && (
                 <CreateRoomModal
                     zh={c.zh}
@@ -979,8 +984,10 @@ export function OrgHubScreen() {
                     myDisplayName={myDisplayName}
                     members={members}
                     agents={agents}
+                    teams={teams}
+                    defaultTeamId={newRoomDefaultTeamId}
                     submitting={creatingRoom}
-                    onClose={() => setShowNewRoom(false)}
+                    onClose={() => { setShowNewRoom(false); setNewRoomDefaultTeamId(null); }}
                     onCreate={handleCreateRoom}
                 />
             )}
@@ -1117,6 +1124,7 @@ export function OrgHubScreen() {
                         members={members}
                         agents={agents}
                         myMachines={myMachines}
+                        onCreateTeamRoom={(tid) => { setNewRoomDefaultTeamId(tid); setShowNewRoom(true); }}
                         onRefreshOrg={loadOrgData}
                     />
                 )}

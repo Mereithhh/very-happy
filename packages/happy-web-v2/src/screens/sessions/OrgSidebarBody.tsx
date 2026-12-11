@@ -244,8 +244,8 @@ export function OrgSidebarBody({
                     aria-current={isCurrent ? 'page' : undefined}
                     onClick={() => onNavigate(roomPath)}
                 >
-                    <span className={`sb-org-room-avatar${r.visibility === 'private' ? ' is-private' : ''}${r.kind === 'issue' ? ' is-issue' : ''}`} aria-hidden>
-                        {r.visibility === 'private' ? <Lock size={14} /> : <Hash size={14} />}
+                    <span className={`sb-org-room-avatar${r.visibility === 'private' || r.visibility === 'team' ? ' is-private' : ''}${r.kind === 'issue' ? ' is-issue' : ''}`} aria-hidden>
+                        {r.visibility === 'private' ? <Lock size={14} /> : r.visibility === 'team' ? <Users size={14} /> : <Hash size={14} />}
                     </span>
                     <span className="sb-org-room-main">
                         <span className="sb-org-room-top">
@@ -364,7 +364,7 @@ export function OrgSidebarBody({
                         <Plus size={14} aria-hidden />
                         <span className="sb-org-nav-label">{zh ? '创建第一个 Team' : 'Create first team'}</span>
                     </button>
-                ) : teams.map((tm) => {
+                ) : teams.filter((tm) => tm.myRole !== null || org.role === 'owner' || org.role === 'admin').map((tm) => {
                     const teamWarRooms = warRoomsByTeamId.get(tm.id) ?? [];
                     const isTeamActive = pathname === base && activeTab === 'teams' && (activeTeamParam === tm.id || (!activeTeamParam && teams[0]?.id === tm.id));
                     const isExpanded = expandedTeamIds[tm.id] ?? (teamWarRooms.length > 0 && (tm.myRole !== null || teamWarRooms.some((r) => r.id === activeRoomId)));
@@ -379,6 +379,7 @@ export function OrgSidebarBody({
                             >
                                 <span className="sb-org-team-prefix">{tm.keyPrefix}</span>
                                 <span className="sb-org-nav-label">{tm.name}</span>
+                                {tm.myRole === null && <Lock size={11} style={{ color: 'var(--text-faint)' }} aria-hidden />}
                                 {tm.openIssueCount > 0 && <span className="sb-org-count">{tm.openIssueCount}</span>}
                                 {teamWarRooms.length > 0 && (
                                     <span

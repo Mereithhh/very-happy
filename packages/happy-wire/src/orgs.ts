@@ -86,7 +86,7 @@ export type OrgAgentOfflinePolicy = z.infer<typeof OrgAgentOfflinePolicySchema>;
 export const OrgAgentPermissionTierSchema = z.enum(['readonly', 'owner_gated', 'autonomous']);
 export type OrgAgentPermissionTier = z.infer<typeof OrgAgentPermissionTierSchema>;
 
-export const OrgRoomVisibilitySchema = z.enum(['org', 'private']);
+export const OrgRoomVisibilitySchema = z.enum(['org', 'team', 'private']);
 export type OrgRoomVisibility = z.infer<typeof OrgRoomVisibilitySchema>;
 
 export const OrgRoomDispatchStatusSchema = z.enum([

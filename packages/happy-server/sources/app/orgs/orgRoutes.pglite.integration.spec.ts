@@ -464,5 +464,75 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
         const adminRow = (membersAfter.json().members as any[]).find((m) => m.accountId === adminId);
         expect(adminRow?.profileMeta?.title).toBe('Principal Engineer');
         expect(adminRow?.profileMeta?.avatarUrl).toBe(avatarUrl);
+
+        // B-1044: Empty /complete MUST fail explicitly (never silently vanish with null reply!)
+        const silentTrigger = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/messages`,
+            headers: asMember,
+            payload: { body: '@ops-bot check silent failure guard' },
+        });
+        expect(silentTrigger.statusCode).toBe(200);
+        const silentDispatchId = silentTrigger.json().dispatches[0].id as string;
+
+        const claimEmpty = await app.inject({
+            method: 'GET',
+            url: `/v1/orgs/dispatches/claim?machineId=${machine.id}`,
+            headers: asAdmin,
+        });
+        expect(claimEmpty.statusCode).toBe(200);
+        expect(claimEmpty.json().dispatches.some((d: any) => d.dispatchId === silentDispatchId)).toBe(true);
+
+        const emptyComplete = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/dispatches/${silentDispatchId}/complete`,
+            headers: asAdmin,
+            payload: { linkedSessionId: 'sess-empty-1' },
+        });
+        expect(emptyComplete.statusCode).toBe(200);
+        const failedDispatchRow = await db.orgRoomDispatch.findUnique({ where: { id: silentDispatchId } });
+        expect(failedDispatchRow?.status).toBe('failed');
+        expect(failedDispatchRow?.error).toContain('without posting a room reply');
+
+        // B-1044: If agent ALREADY posted via /v1/orgs/session/:id/room-post (MCP org_room_post),
+        // an empty daemon /complete links that reply cleanly without double-posting or failing.
+        const mcpTrigger = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/messages`,
+            headers: asMember,
+            payload: { body: '@ops-bot reply via mcp' },
+        });
+        expect(mcpTrigger.statusCode).toBe(200);
+        const mcpDispatchId = mcpTrigger.json().dispatches[0].id as string;
+
+        await db.session.create({
+            data: { id: 'sess-mcp-1', accountId: adminId, tag: 'mcp', metadata: '{}', active: true },
+        });
+        await app.inject({ method: 'GET', url: `/v1/orgs/dispatches/claim?machineId=${machine.id}`, headers: asAdmin });
+        await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/dispatches/${mcpDispatchId}/bind`,
+            headers: asAdmin,
+            payload: { sessionId: 'sess-mcp-1', machineId: machine.id },
+        });
+        const mcpPost = await app.inject({
+            method: 'POST',
+            url: '/v1/orgs/session/sess-mcp-1/room-post',
+            headers: asAdmin,
+            payload: { roomId, body: 'Posted directly via MCP org_room_post!' },
+        });
+        expect(mcpPost.statusCode).toBe(200);
+        const mcpMsgId = mcpPost.json().message.id as string;
+
+        const mcpComplete = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/dispatches/${mcpDispatchId}/complete`,
+            headers: asAdmin,
+            payload: { linkedSessionId: 'sess-mcp-1' },
+        });
+        expect(mcpComplete.statusCode).toBe(200);
+        const linkedDispatchRow = await db.orgRoomDispatch.findUnique({ where: { id: mcpDispatchId } });
+        expect(linkedDispatchRow?.status).toBe('completed');
+        expect(linkedDispatchRow?.replyMessageId).toBe(mcpMsgId);
     });
 });

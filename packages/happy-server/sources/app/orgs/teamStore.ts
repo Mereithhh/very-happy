@@ -143,10 +143,27 @@ export async function listOrgAuditEvents(
     orgId: string,
     opts: { teamId?: string; limit?: number } = {},
 ): Promise<OrgAuditEventView[]> {
-    await requireActiveOrgMember(accountId, orgId);
+    const member = await requireActiveOrgMember(accountId, orgId);
     const take = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+    let whereTeam: Record<string, unknown> = {};
+    if (isOrgAdminRole(member.role)) {
+        if (opts.teamId) whereTeam = { teamId: opts.teamId };
+    } else {
+        const myTeamIds = await getActiveTeamIds(accountId, orgId);
+        if (opts.teamId) {
+            requireOrg(myTeamIds.has(opts.teamId), 'team_access_denied', 403);
+            whereTeam = { teamId: opts.teamId };
+        } else {
+            whereTeam = {
+                OR: [
+                    { teamId: null },
+                    ...(myTeamIds.size > 0 ? [{ teamId: { in: [...myTeamIds] } }] : []),
+                ],
+            };
+        }
+    }
     const rows = await db.orgAuditEvent.findMany({
-        where: { orgId, ...(opts.teamId ? { teamId: opts.teamId } : {}) },
+        where: { orgId, ...whereTeam },
         orderBy: { createdAt: 'desc' },
         take,
     });
@@ -206,6 +223,21 @@ export async function updateOrgSecuritySettings(
 }
 
 // ---- Org Teams (Two-level Governance) ----
+
+async function getActiveTeamIds(accountId: string, orgId: string): Promise<Set<string>> {
+    const rows = await db.orgTeamMember.findMany({
+        where: { orgId, accountId, status: 'active' },
+        select: { teamId: true },
+    });
+    return new Set(rows.map((r) => r.teamId));
+}
+
+async function requireActiveTeamMember(accountId: string, orgId: string, teamId: string) {
+    await requireActiveOrgMember(accountId, orgId);
+    const tm = await db.orgTeamMember.findUnique({ where: { teamId_accountId: { teamId, accountId } } });
+    requireOrg(tm && tm.status === 'active', 'team_access_denied', 403);
+    return tm;
+}
 
 export async function requireTeamLeadOrOrgAdmin(accountId: string, orgId: string, teamId: string) {
     const orgMember = await requireActiveOrgMember(accountId, orgId);
@@ -312,9 +344,13 @@ export async function listOrgTeams(accountId: string, orgId: string): Promise<Or
 
     return teams.map((t) => {
         const myMembership = t.members.find((m) => m.accountId === accountId);
-        const attentionCount = t.issues.filter(
-            (i) => i.status === 'awaiting_input' || i.status === 'in_review' || i.claimStatus === 'pending_approval',
-        ).length + t.agents.filter((a) => a.approvalStatus === 'pending').length;
+        // B-1044: Strict Team isolation — do not leak private team issue/room/attention counts to non-members.
+        const isMember = Boolean(myMembership);
+        const attentionCount = isMember
+            ? t.issues.filter(
+                (i) => i.status === 'awaiting_input' || i.status === 'in_review' || i.claimStatus === 'pending_approval',
+            ).length + t.agents.filter((a) => a.approvalStatus === 'pending').length
+            : 0;
         return {
             id: t.id,
             orgId: t.orgId,
@@ -326,9 +362,9 @@ export async function listOrgTeams(accountId: string, orgId: string): Promise<Or
             myRole: (myMembership?.role as OrgTeamMemberRole) ?? null,
             memberCount: t.members.length,
             agentCount: t.agents.filter((a) => a.approvalStatus === 'approved').length,
-            openIssueCount: t.issues.length,
+            openIssueCount: isMember ? t.issues.length : 0,
             attentionCount,
-            roomCount: t.rooms.length,
+            roomCount: isMember ? t.rooms.length : 0,
             archivedAt: t.archivedAt ? t.archivedAt.getTime() : null,
             createdAt: t.createdAt.getTime(),
         };
@@ -340,7 +376,7 @@ export async function getOrgTeamDetail(accountId: string, orgId: string, teamId:
     members: OrgTeamMemberView[];
     agents: OrgTeamAgentView[];
 }> {
-    await requireActiveOrgMember(accountId, orgId);
+    const orgMember = await requireActiveOrgMember(accountId, orgId);
     const teamRow = await db.orgTeam.findFirst({
         where: { id: teamId, orgId },
         include: {
@@ -349,6 +385,9 @@ export async function getOrgTeamDetail(accountId: string, orgId: string, teamId:
         },
     });
     requireOrg(teamRow, 'team_not_found', 404);
+    // B-1044: Non-members cannot inspect a private team's roster/agents (org admins can still govern membership).
+    const isActiveTeamMember = teamRow.members.some((m) => m.accountId === accountId && m.status === 'active');
+    requireOrg(isActiveTeamMember || isOrgAdminRole(orgMember.role), 'team_access_denied', 403);
 
     const [teams, names, onlineMap] = await Promise.all([
         listOrgTeams(accountId, orgId),
@@ -614,6 +653,7 @@ export async function createOrgProject(accountId: string, orgId: string, input: 
     if (input.teamId) {
         const team = await db.orgTeam.findFirst({ where: { id: input.teamId, orgId, archivedAt: null }, select: { id: true } });
         requireOrg(team, 'team_not_found', 404);
+        await requireActiveTeamMember(accountId, orgId, team.id);
     }
     const id = `proj_${randomBytes(10).toString('hex')}`;
     const created = await db.project.create({
@@ -644,6 +684,11 @@ export async function createOrgProject(accountId: string, orgId: string, input: 
 
 export async function listOrgProjectsDetailed(accountId: string, orgId: string, teamId?: string): Promise<OrgProjectView[]> {
     await requireActiveOrgMember(accountId, orgId);
+    const myTeamIds = await getActiveTeamIds(accountId, orgId);
+    // B-1044: Strict Team Project isolation — non-members cannot list another team's projects.
+    if (teamId) {
+        requireOrg(myTeamIds.has(teamId), 'team_access_denied', 403);
+    }
     const [projects, teams] = await Promise.all([
         db.project.findMany({
             where: {
@@ -659,8 +704,16 @@ export async function listOrgProjectsDetailed(accountId: string, orgId: string, 
         }),
         db.orgTeam.findMany({ where: { orgId }, select: { id: true, name: true } }),
     ]);
+    const visibleProjects = projects.filter((p) => {
+        if (p.accountId === accountId) return true;
+        if (p.orgVisibility === 'private') return false;
+        if (p.teamId != null && p.orgVisibility !== 'org') {
+            return myTeamIds.has(p.teamId);
+        }
+        return true;
+    });
     const teamMap = new Map(teams.map((t) => [t.id, t.name]));
-    return projects.map((p) => ({
+    return visibleProjects.map((p) => ({
         id: p.id,
         orgId: p.orgId!,
         teamId: p.teamId,
@@ -694,6 +747,7 @@ export async function promoteProjectToOrgTeam(
     if (input.teamId) {
         const team = await db.orgTeam.findFirst({ where: { id: input.teamId, orgId, archivedAt: null }, select: { id: true } });
         requireOrg(team, 'team_not_found', 404);
+        await requireActiveTeamMember(accountId, orgId, team.id);
     }
     await db.project.update({
         where: { id: proj.id },
@@ -724,11 +778,14 @@ export async function upsertProjectLocalMapping(
 ): Promise<{ id: string; machineId: string; localPath: string }> {
     await requireActiveOrgMember(accountId, orgId);
     const [proj, machine] = await Promise.all([
-        db.project.findFirst({ where: { id: projectId, orgId }, select: { id: true } }),
+        db.project.findFirst({ where: { id: projectId, orgId }, select: { id: true, teamId: true, orgVisibility: true, accountId: true } }),
         db.machine.findFirst({ where: { id: input.machineId, accountId }, select: { id: true } }),
     ]);
     requireOrg(proj, 'project_not_found', 404);
     requireOrg(machine, 'machine_not_found', 404);
+    if (proj.accountId !== accountId && proj.teamId && proj.orgVisibility !== 'org') {
+        await requireActiveTeamMember(accountId, orgId, proj.teamId);
+    }
     const saved = await db.projectLocalMapping.upsert({
         where: { projectId_accountId_machineId: { projectId, accountId, machineId: input.machineId } },
         create: { projectId, accountId, machineId: input.machineId, localPath: input.localPath },
@@ -844,7 +901,7 @@ async function ensureIssueWarRoom(params: {
                 slug,
                 name: roomName,
                 description: `Issue war room for ${params.issue.issueKey}: ${params.issue.title}`,
-                visibility: 'org',
+                visibility: 'team',
                 kind: 'issue',
                 linkedIssueId: params.issue.id,
                 createdByAccountId: params.actorAccountId,
@@ -897,6 +954,7 @@ export async function createOrgTeamIssue(
     await requireActiveOrgMember(accountId, orgId);
     const team = await db.orgTeam.findFirst({ where: { id: teamId, orgId, archivedAt: null } });
     requireOrg(team, 'team_not_found', 404);
+    await requireActiveTeamMember(accountId, orgId, team.id);
     const settings = normalizeOrgTeamSettings(team.settings);
 
     const sanitizedDesc = redactOrgSecrets(input.description ?? '').text;
@@ -975,11 +1033,18 @@ export async function listOrgTeamIssues(
     opts: { teamId?: string; status?: string; attentionOnly?: boolean } = {},
 ): Promise<OrgTeamIssueView[]> {
     await requireActiveOrgMember(accountId, orgId);
+    const myTeamIds = await getActiveTeamIds(accountId, orgId);
+    // B-1044: Strict Team Issue isolation — only return issues from teams where caller is an active member.
+    if (opts.teamId) {
+        requireOrg(myTeamIds.has(opts.teamId), 'team_access_denied', 403);
+    } else if (myTeamIds.size === 0) {
+        return [];
+    }
     const rows = await db.orgTeamIssue.findMany({
         where: {
             orgId,
             archivedAt: null,
-            ...(opts.teamId ? { teamId: opts.teamId } : {}),
+            ...(opts.teamId ? { teamId: opts.teamId } : { teamId: { in: [...myTeamIds] } }),
             ...(opts.status ? { status: opts.status } : {}),
             ...(opts.attentionOnly
                 ? {
@@ -1021,6 +1086,7 @@ export async function getOrgTeamIssueDetail(accountId: string, orgId: string, is
         },
     });
     requireOrg(row, 'issue_not_found', 404);
+    await requireActiveTeamMember(accountId, orgId, row.teamId);
     const [issue] = await hydrateTeamIssues([row]);
     const accountIds = row.comments.map((c) => c.authorAccountId).filter((v): v is string => !!v);
     const agentIds = row.comments.map((c) => c.authorAgentId).filter((v): v is string => !!v);
@@ -1062,6 +1128,7 @@ export async function updateOrgTeamIssue(
         include: { team: true },
     });
     requireOrg(issue, 'issue_not_found', 404);
+    await requireActiveTeamMember(accountId, orgId, issue.teamId);
     const settings = normalizeOrgTeamSettings(issue.team.settings);
 
     const nextStatus = input.status ?? (issue.status as OrgTeamIssueStatus);
@@ -1136,6 +1203,7 @@ export async function claimOrgTeamIssue(
         db.orgAgent.findFirst({ where: { id: input.agentId, orgId, enabled: true } }),
     ]);
     requireOrg(issue, 'issue_not_found', 404);
+    await requireActiveTeamMember(accountId, orgId, issue.teamId);
     requireOrg(agent, 'agent_not_found', 404);
     requireOrg(!agent.paused, 'agent_paused', 409);
     requireOrg(!issue.assigneeAgentId, 'issue_already_claimed', 409);
@@ -1242,6 +1310,7 @@ export async function decideOrgTeamIssueClaim(
     await requireActiveOrgMember(accountId, orgId);
     const issue = await db.orgTeamIssue.findFirst({ where: { id: issueId, orgId }, include: { team: true } });
     requireOrg(issue, 'issue_not_found', 404);
+    await requireActiveTeamMember(accountId, orgId, issue.teamId);
     requireOrg(issue.claimStatus === 'pending_approval' && issue.pendingClaimAgentId, 'no_pending_claim', 400);
 
     const settings = normalizeOrgTeamSettings(issue.team.settings);
@@ -1322,6 +1391,7 @@ export async function reviewOrgTeamIssue(
     await requireActiveOrgMember(accountId, orgId);
     const issue = await db.orgTeamIssue.findFirst({ where: { id: issueId, orgId } });
     requireOrg(issue, 'issue_not_found', 404);
+    await requireActiveTeamMember(accountId, orgId, issue.teamId);
 
     if (input.decision === 'approve') {
         await db.orgTeamIssue.update({
@@ -1411,6 +1481,7 @@ export async function addOrgTeamIssueComment(
     await requireActiveOrgMember(accountId, orgId);
     const issue = await db.orgTeamIssue.findFirst({ where: { id: issueId, orgId } });
     requireOrg(issue, 'issue_not_found', 404);
+    await requireActiveTeamMember(accountId, orgId, issue.teamId);
     const redacted = redactOrgSecrets(input.body);
     const created = await db.orgTeamIssueComment.create({
         data: {
@@ -1451,20 +1522,30 @@ export async function convertRoomMessageToIssue(
     opts: { teamId?: string; title?: string; priority?: OrgTeamIssuePriority; assigneeAgentId?: string | null } = {},
 ): Promise<OrgTeamIssueView> {
     const room = await db.orgRoom.findUnique({ where: { id: roomId } });
-    requireOrg(room, 'room_not_found', 404);
-    await requireActiveOrgMember(accountId, room.orgId);
+    requireOrg(room && !room.archivedAt, 'room_not_found', 404);
+    const orgMember = await requireActiveOrgMember(accountId, room.orgId);
+    if (room.visibility === 'private' && !isOrgAdminRole(orgMember.role)) {
+        const part = await db.orgRoomParticipant.findUnique({ where: { roomId_accountId: { roomId: room.id, accountId } }, select: { id: true } });
+        requireOrg(part, 'room_access_denied', 403);
+    } else if (room.visibility === 'team' || (room.teamId != null && room.visibility !== 'private')) {
+        const [tm, part] = await Promise.all([
+            room.teamId ? db.orgTeamMember.findUnique({ where: { teamId_accountId: { teamId: room.teamId, accountId } }, select: { status: true } }) : Promise.resolve(null),
+            db.orgRoomParticipant.findUnique({ where: { roomId_accountId: { roomId: room.id, accountId } }, select: { id: true } }),
+        ]);
+        requireOrg(tm?.status === 'active' || Boolean(part), 'room_access_denied', 403);
+    }
     const msg = await db.orgRoomMessage.findFirst({ where: { id: messageId, roomId } });
     requireOrg(msg, 'message_not_found', 404);
 
     let teamId = opts.teamId ?? room.teamId ?? null;
     if (!teamId) {
-        const firstTeam = await db.orgTeam.findFirst({
-            where: { orgId: room.orgId, archivedAt: null },
-            orderBy: { createdAt: 'asc' },
-            select: { id: true },
+        const myFirstTeam = await db.orgTeamMember.findFirst({
+            where: { orgId: room.orgId, accountId, status: 'active', team: { archivedAt: null } },
+            orderBy: { joinedAt: 'asc' },
+            select: { teamId: true },
         });
-        requireOrg(firstTeam, 'team_required_for_issue', 400);
-        teamId = firstTeam.id;
+        requireOrg(myFirstTeam, 'team_required_for_issue', 400);
+        teamId = myFirstTeam.teamId;
     }
 
     const firstLine = msg.body.split('\n')[0].replace(/^#+\s*/, '').trim();
@@ -1507,6 +1588,7 @@ export async function discoverOrgAgents(
         }),
     ]);
     const myTeamSet = new Set(myTeams.map((t) => t.teamId));
+    if (opts.teamId && !myTeamSet.has(opts.teamId)) return [];
     const [names, onlineMap] = await Promise.all([
         lookupNames(agents.map((a) => a.ownerAccountId)),
         onlineMachinesByOwner(agents.map((a) => a.ownerAccountId)),
@@ -1637,6 +1719,7 @@ export async function createOrgAgentHandoff(
 
     const myTeams = await db.orgTeamMember.findMany({ where: { orgId, accountId, status: 'active' }, select: { teamId: true } });
     const myTeamSet = new Set(myTeams.map((t) => t.teamId));
+    if (input.teamId) requireOrg(myTeamSet.has(input.teamId), 'team_access_denied', 403);
     const sharedTeamIds = agent.teamMemberships.map((tm) => tm.teamId).filter((id) => myTeamSet.has(id));
 
     const sec = readOrgSecuritySettings(org.settings);
@@ -2030,6 +2113,7 @@ export async function escalateHandoffToRoom(
         include: { toAgent: true, team: { select: { name: true } } },
     });
     requireOrg(handoff, 'handoff_not_found', 404);
+    requireOrg(handoff.fromAccountId === accountId || handoff.toOwnerAccountId === accountId, 'forbidden', 403);
     if (handoff.linkedRoomId) {
         return { roomId: handoff.linkedRoomId, handoff: (await hydrateHandoffs([handoff]))[0] };
     }

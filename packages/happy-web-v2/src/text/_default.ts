@@ -3802,6 +3802,13 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec12cbotiso: {
+                title: 'Reliable @Bot Room Replies & Strict Team Isolation',
+                summary: 'Fixed Org Room @bot replies silently dropping when Claude/Codex sessions use the session-protocol envelope, preserved room bindings across CLI auto-restarts, and enforced strict Team-level isolation across Projects, Context, Rooms/War Rooms, WebSocket events, Issues, and Audit logs.',
+                botRoomReplyFix: 'Reliable @bot replies in Org Rooms (CLI v0.2.257): daemon now extracts canonical role="session" replies (joining multi-chunk turns while skipping thinking/subagent noise), preserves VH_ORG_* room env across auto-restarts, and the server explicitly flags empty completions instead of silently swallowing them.',
+                strictTeamIsolation: 'Strict Team isolation: Team Projects, Team Context, Team Issues, Issue War Rooms, WebSocket room broadcasts, and linked Bot sessions are now restricted strictly to active members of that Team — non-members in the same organization cannot see or query them.',
+                teamScopedRooms: 'Team-only group chats: Create Room now supports "Org / Team / Private" visibility so teams can create dedicated Team-only channels (also 1-click from inside any Team workspace).',
+            },
             dec12bux: {
                 title: 'Org Todos Action Center, Full-Screen Org Context, First-Class Org Projects & Cmd+W Tab Closing',
                 summary: 'Added a unified Organization Todos page closing the loop across Bot handoffs, Issue claims/reviews, and Bot approvals; promoted Org Projects to top-level navigation and inside Teams; expanded Org Context into a full-screen editor; switched Cmd+W / Opt+W to close Workbench Tabs with Cmd+Shift+T / Opt+Shift+T reopen; and aligned iPad/mobile layouts.',

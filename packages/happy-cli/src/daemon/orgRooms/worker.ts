@@ -134,9 +134,44 @@ export function formatOrgHandoffPrompt(h: OrgDaemonHandoffPayload): string {
     return sections.join('\n');
 }
 
+function extractSessionEnvelope(record: Record<string, unknown>): Record<string, unknown> | null {
+    const content = record.content as Record<string, unknown> | undefined;
+    if (!content || typeof content !== 'object') return null;
+    if (content.ev && typeof content.ev === 'object') return content;
+    if (content.type === 'session' && content.data && typeof content.data === 'object') {
+        const data = content.data as Record<string, unknown>;
+        if (data.ev && typeof data.ev === 'object') return data;
+    }
+    return null;
+}
+
+/**
+ * Extracts visible assistant reply text from a decrypted `/v3/sessions/:id/messages` record.
+ *
+ * Supports ALL Very Happy wire formats across harnesses:
+ * - Canonical Session Protocol (`role: 'session'`, direct `content.ev` or wrapped `content.type === 'session'`),
+ *   used by Claude, Codex, and ACP/Gemini/Agy — skipping user messages, thinking blocks, and subagent chatter.
+ * - Legacy raw Claude (`role: 'agent'`, `content.type === 'output'`, `data.type === 'assistant' | 'result'`).
+ * - ACP / Codex / direct text (`role: 'agent' | 'assistant'`, `content.type === 'acp' | 'codex' | 'text'`).
+ */
 export function extractAssistantTextFromRecord(record: unknown): string | null {
     if (!record || typeof record !== 'object') return null;
     const obj = record as Record<string, unknown>;
+
+    // B-1044: Canonical Session Protocol envelope ({ role: 'session', content: { role: 'agent', ev: { t: 'text', text } } })
+    if (obj.role === 'session') {
+        const env = extractSessionEnvelope(obj);
+        if (!env) return null;
+        if (env.role === 'user') return null;
+        // Skip internal background subagent output — only surface the main room agent's reply.
+        if (typeof env.subagent === 'string' && env.subagent.length > 0) return null;
+        const ev = env.ev as Record<string, unknown>;
+        if (ev.t === 'text' && !ev.thinking && typeof ev.text === 'string' && ev.text.trim()) {
+            return ev.text.trim();
+        }
+        return null;
+    }
+
     if (obj.role !== 'agent' && obj.role !== 'assistant') return null;
     const content = obj.content as Record<string, unknown> | undefined;
     if (!content || typeof content !== 'object') return null;
@@ -162,6 +197,7 @@ export function extractAssistantTextFromRecord(record: unknown): string | null {
     // ACP / direct text format: { type: 'acp', data: { type: 'message', message: '...' } } or { type: 'text', text: '...' }
     if (content.type === 'acp' && content.data && typeof content.data === 'object') {
         const data = content.data as Record<string, unknown>;
+        if (data.type === 'thinking' || data.type === 'reasoning' || data.thinking) return null;
         if (typeof data.message === 'string' && data.message.trim()) return data.message.trim();
         if (typeof data.text === 'string' && data.text.trim()) return data.text.trim();
     }
@@ -175,6 +211,42 @@ export function extractAssistantTextFromRecord(record: unknown): string | null {
         return content.text.trim();
     }
     return null;
+}
+
+/**
+ * Extracts the assistant's final reply from a chronological list of decrypted records
+ * occurring after a dispatch trigger. When a single turn streams multiple text chunks
+ * (sharing the same `turn` id), joins them in chronological order; falls back to the
+ * latest assistant text record for non-turn-tagged formats.
+ */
+export function extractLatestTurnReplyFromRecords(records: readonly unknown[]): string | null {
+    let targetTurn: string | null = null;
+    const chunks: string[] = [];
+
+    for (let i = records.length - 1; i >= 0; i--) {
+        const rec = records[i];
+        const text = extractAssistantTextFromRecord(rec);
+        if (!text) continue;
+
+        const obj = rec as Record<string, unknown>;
+        const env = obj.role === 'session' ? extractSessionEnvelope(obj) : null;
+        const turnId = typeof env?.turn === 'string' && env.turn.length > 0 ? env.turn : null;
+
+        if (chunks.length === 0) {
+            targetTurn = turnId;
+            chunks.push(text);
+            // Non-turn-tagged legacy formats: take the newest assistant message.
+            if (!targetTurn) break;
+        } else if (turnId && turnId === targetTurn) {
+            chunks.push(text);
+        } else {
+            break;
+        }
+    }
+
+    if (chunks.length === 0) return null;
+    chunks.reverse();
+    return chunks.join('\n\n');
 }
 
 export interface OrgRoomWorkerDeps {
@@ -221,7 +293,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
     const pollMs = deps.pollMs ?? ORG_ROOM_FALLBACK_POLL_MS;
     const idleTimeoutMs = deps.dispatchTimeoutMs ?? ORG_ROOM_DISPATCH_TIMEOUT_MS;
     const hardTimeoutMs = deps.hardTimeoutMs ?? ORG_ROOM_HARD_TIMEOUT_MS;
-    const settleDelaysMs = deps.settleDelaysMs ?? [0, 800, 1_800];
+    const settleDelaysMs = deps.settleDelaysMs ?? [0, 800, 2_000, 4_000];
 
     let running = false;
     let closed = false;
@@ -239,12 +311,15 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
 
     const readLatestReply = deps.readLatestReply ?? (async (sessionId: string, sinceMs: number, localId?: string): Promise<string | null> => {
         const persisted: PersistedSession | undefined = readPersistedSessions()[sessionId];
-        if (!persisted) return null;
+        if (!persisted) {
+            deps.log(`OrgRoom readLatestReply: no persisted encryption key for session ${sessionId}`);
+            return null;
+        }
         try {
-            // B-1038: before_seq=INT32_MAX fetches the NEWEST messages (newest-first),
-            // never the oldest seq 1..20!
+            // B-1038/B-1044: before_seq=INT32_MAX fetches the NEWEST messages (newest-first).
+            // Limit 120 handles tool-heavy turns (many tool-call-start/end/subagent envelopes).
             const res = await http.get(`/v3/sessions/${encodeURIComponent(sessionId)}/messages`, {
-                params: { before_seq: LATEST_SEQ_CURSOR, limit: 60 },
+                params: { before_seq: LATEST_SEQ_CURSOR, limit: 120 },
             });
             const raw = Array.isArray(res.data?.messages) ? [...res.data.messages] : [];
             // Flip newest-first page to chronological order so we can anchor strictly after our trigger localId.
@@ -255,20 +330,19 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
                 if (triggerIdx >= 0) startIdx = triggerIdx + 1;
             }
             const key = decodeBase64(persisted.encryptionKey);
-            // Walk newest-first strictly after our trigger message
-            for (let i = raw.length - 1; i >= startIdx; i--) {
+            const candidateRecords: unknown[] = [];
+            for (let i = startIdx; i < raw.length; i++) {
                 const row = raw[i];
                 if (startIdx === 0 && typeof row?.createdAt === 'number' && row.createdAt + 2_000 < sinceMs) continue;
                 const cipher = row?.content?.c;
                 if (typeof cipher !== 'string') continue;
                 try {
-                    const plain = decrypt(key, persisted.encryptionVariant, decodeBase64(cipher));
-                    const text = extractAssistantTextFromRecord(plain);
-                    if (text) return text;
+                    candidateRecords.push(decrypt(key, persisted.encryptionVariant, decodeBase64(cipher)));
                 } catch {
                     // Skip undecryptable entries cleanly.
                 }
             }
+            return extractLatestTurnReplyFromRecords(candidateRecords);
         } catch (error) {
             deps.log(`OrgRoom readLatestReply failed for ${sessionId}: ${String(error)}`);
         }
@@ -356,6 +430,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         entry.settling = true;
         clearTimeout(entry.timer);
         const reply = await readReplyWithSettle(entry);
+        deps.log(`OrgRoom settling ${entry.kind} ${entry.dispatchId} (session=${entry.sessionId}): ${reply ? `extracted ${reply.length} chars` : 'no reply text found'}`);
         await finishDispatch(entry.dispatchId, {
             ...(reply ? { replyBody: reply } : {}),
             linkedSessionId: entry.sessionId,
@@ -364,6 +439,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
 
     async function handleDispatch(d: OrgDaemonDispatchPayload) {
         let sessionId = d.boundSessionId && deps.live(d.boundSessionId) ? d.boundSessionId : null;
+        deps.log(`OrgRoom claimed dispatch ${d.dispatchId} (room=${d.roomId}, agent=@${d.agentHandle}, reused=${Boolean(sessionId)})`);
         const permissionMode = ORG_AGENT_PERMISSION_MODE_MAP[d.permissionTier] ?? 'plan';
 
         try {

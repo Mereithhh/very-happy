@@ -59,7 +59,7 @@ export async function listContextDocs(accountId: string): Promise<ContextDocSumm
     const orgMap = new Map(memberships.map(m => [m.orgId, m.org]));
     const orgIds = memberships.map(m => m.orgId);
 
-    const [personalDocs, orgDocs, teamMemberships] = await Promise.all([
+    const [personalDocs, orgDocs, myTeamMemberships] = await Promise.all([
         db.contextDocument.findMany({
             where: { scope: 'personal', scopeId: accountId },
             orderBy: [{ slug: 'asc' }],
@@ -71,12 +71,14 @@ export async function listContextDocs(accountId: string): Promise<ContextDocSumm
             })
             : Promise.resolve([]),
         orgIds.length > 0
-            ? db.orgTeam.findMany({
-                where: { orgId: { in: orgIds }, archivedAt: null },
-                select: { id: true, orgId: true, slug: true, name: true },
+            ? db.orgTeamMember.findMany({
+                where: { accountId, orgId: { in: orgIds }, status: 'active' },
+                include: { team: { select: { id: true, orgId: true, slug: true, name: true, archivedAt: true } } },
             })
             : Promise.resolve([]),
     ]);
+    // B-1044: Strict Team isolation — only list Team Context for teams where caller is an active member.
+    const teamMemberships = myTeamMemberships.map(m => m.team).filter(t => !t.archivedAt);
     const teamIds = teamMemberships.map(t => t.id);
     const teamMap = new Map(teamMemberships.map(t => [t.id, t]));
     const teamDocs = teamIds.length > 0
@@ -136,9 +138,12 @@ async function assertContextReadAccess(accountId: string, scope: ContextScope, s
         return;
     }
     if (scope === 'team') {
-        const team = await db.orgTeam.findUnique({ where: { id: scopeId }, select: { orgId: true } });
-        requireOrg(team, 'team_not_found', 404);
+        const team = await db.orgTeam.findUnique({ where: { id: scopeId }, select: { id: true, orgId: true, archivedAt: true } });
+        requireOrg(team && !team.archivedAt, 'team_not_found', 404);
         await requireActiveOrgMember(accountId, team.orgId);
+        // B-1044: Strict Team isolation — non-members cannot read Team Context.
+        const tm = await db.orgTeamMember.findUnique({ where: { teamId_accountId: { teamId: team.id, accountId } } });
+        requireOrg(tm && tm.status === 'active', 'team_access_denied', 403);
         return;
     }
     requireOrg(scopeId === accountId, 'forbidden', 403);
@@ -434,10 +439,15 @@ export async function getEffectiveContext(
             ? (agentRow.mountedContextSlugs as Array<{ scope?: string; scopeId?: string; slug?: string }>)
             : [];
         const mountedDocs: NonNullable<EffectiveContextResponse['agent']>['mountedDocs'] = [];
+        const orgIdSet = new Set(orgIds);
+        const activeTeamIdSet = new Set(activeTeamIds);
         for (const ref of mountedRefs.slice(0, 12)) {
             if (!ref || !ref.scope || !ref.slug) continue;
             const resolvedScopeId = ref.scope === 'personal' ? accountId : String(ref.scopeId ?? '');
             if (!resolvedScopeId) continue;
+            // B-1044: Never allow mountedContextSlugs to bypass Org/Team membership boundaries.
+            if (ref.scope === 'org' && !orgIdSet.has(resolvedScopeId)) continue;
+            if (ref.scope === 'team' && !activeTeamIdSet.has(resolvedScopeId)) continue;
             const doc = await db.contextDocument.findUnique({
                 where: { scope_scopeId_slug: { scope: ref.scope, scopeId: resolvedScopeId, slug: ref.slug } },
             });
