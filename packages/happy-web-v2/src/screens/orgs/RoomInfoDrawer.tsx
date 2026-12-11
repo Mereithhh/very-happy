@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { AtSign, Bot, Check, Copy, Hash, Lock, LogOut, Pencil, Search, UserPlus, Users, X } from 'lucide-react';
+import { AtSign, BellOff, Bot, Check, Copy, Hash, Lock, LogOut, Pencil, Pin, Search, UserPlus, Users, X } from 'lucide-react';
 import type { OrgRoomDetailView, OrgRoomParticipantView } from '@slopus/happy-wire';
+import { useRoomPrefsStore } from '@/sync/roomPrefsStore';
 import { Button, Input } from '@/ui';
 
 interface RoomInfoDrawerProps {
@@ -46,6 +47,12 @@ export function RoomInfoDrawer({
     const [editName, setEditName] = useState(roomDetail.room.name);
     const [editDesc, setEditDesc] = useState(roomDetail.room.description ?? '');
     const [saving, setSaving] = useState(false);
+
+    const roomId = roomDetail.room.id;
+    const isPinned = useRoomPrefsStore((s) => s.pinnedRoomIds.includes(roomId));
+    const isMuted = useRoomPrefsStore((s) => s.mutedRoomIds.includes(roomId));
+    const togglePin = useRoomPrefsStore((s) => s.togglePin);
+    const toggleMute = useRoomPrefsStore((s) => s.toggleMute);
 
     const agents = useMemo(
         () => roomDetail.participants.filter((p) => p.kind === 'agent'),
@@ -151,6 +158,38 @@ export function RoomInfoDrawer({
                             </div>
                         </div>
                     )}
+                </div>
+
+                {/* B-1038: Feishu-style Pin & Mute toggles */}
+                <div className="org-drawer-section">
+                    <div className="org-drawer-toggle-list">
+                        <button
+                            type="button"
+                            className={`org-drawer-toggle-row ${isPinned ? 'is-on' : ''}`}
+                            data-drawer-toggle-pin
+                            aria-pressed={isPinned}
+                            onClick={() => togglePin(roomId)}
+                        >
+                            <span className="org-drawer-toggle-label">
+                                <Pin size={13} />
+                                <span>{zh ? '置顶群聊' : 'Pin room'}</span>
+                            </span>
+                            <span className={`org-switch ${isPinned ? 'is-on' : ''}`} aria-hidden />
+                        </button>
+                        <button
+                            type="button"
+                            className={`org-drawer-toggle-row ${isMuted ? 'is-on' : ''}`}
+                            data-drawer-toggle-mute
+                            aria-pressed={isMuted}
+                            onClick={() => toggleMute(roomId)}
+                        >
+                            <span className="org-drawer-toggle-label">
+                                <BellOff size={13} />
+                                <span>{zh ? '消息免打扰' : 'Mute notifications'}</span>
+                            </span>
+                            <span className={`org-switch ${isMuted ? 'is-on' : ''}`} aria-hidden />
+                        </button>
+                    </div>
                 </div>
 
                 {/* Agents in room */}

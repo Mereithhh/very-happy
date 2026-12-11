@@ -371,6 +371,7 @@ export interface OrgRoomParticipantView {
     handle: string | null;
     boundSessionId: string | null;
     boundMachineId: string | null;
+    lastReadSeq?: number;
     online: boolean;
     permissionTier?: OrgAgentPermissionTier;
     harness?: OrgAgentHarness;

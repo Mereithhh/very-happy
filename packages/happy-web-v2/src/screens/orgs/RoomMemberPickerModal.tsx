@@ -25,9 +25,9 @@ function initialsOf(name: string): string {
 }
 
 /**
- * B-1037: Feishu-style dual-pane batch invite modal.
- * Left pane: search + "Select all org members" + checkable Humans & Org Agents.
- * Right pane: live selected list with instant removal and single batch submit.
+ * B-1037 / B-1038: Feishu-style dual-pane batch invite modal.
+ * Shows ALL active org members & enabled agents: uninvited ones are checkable at the top,
+ * while already-in-room entries remain visible in disabled state with an "已在群中" badge.
  */
 export function RoomMemberPickerModal({
     zh,
@@ -45,32 +45,47 @@ export function RoomMemberPickerModal({
     const [pickedHumans, setPickedHumans] = useState<string[]>([]);
     const [pickedAgents, setPickedAgents] = useState<string[]>([]);
 
-    const eligibleMembers = useMemo(
-        () => members.filter((m) => m.status === 'active' && !existingHumanIds.has(m.accountId)),
+    const activeMembers = useMemo(
+        () => [...members.filter((m) => m.status === 'active')].sort((a, b) => {
+            const aIn = existingHumanIds.has(a.accountId) ? 1 : 0;
+            const bIn = existingHumanIds.has(b.accountId) ? 1 : 0;
+            if (aIn !== bIn) return aIn - bIn;
+            return a.displayName.localeCompare(b.displayName);
+        }),
         [members, existingHumanIds],
     );
-    const eligibleAgents = useMemo(
-        () => agents.filter((a) => a.enabled && !existingAgentIds.has(a.id)),
+    const enabledAgents = useMemo(
+        () => [...agents.filter((a) => a.enabled)].sort((a, b) => {
+            const aIn = existingAgentIds.has(a.id) ? 1 : 0;
+            const bIn = existingAgentIds.has(b.id) ? 1 : 0;
+            if (aIn !== bIn) return aIn - bIn;
+            return a.handle.localeCompare(b.handle);
+        }),
         [agents, existingAgentIds],
+    );
+
+    const eligibleMembers = useMemo(
+        () => activeMembers.filter((m) => !existingHumanIds.has(m.accountId)),
+        [activeMembers, existingHumanIds],
     );
 
     const q = query.trim().toLowerCase();
     const filteredMembers = useMemo(() => {
-        if (!q) return eligibleMembers;
-        return eligibleMembers.filter((m) =>
+        if (!q) return activeMembers;
+        return activeMembers.filter((m) =>
             m.displayName.toLowerCase().includes(q) ||
             (m.verifiedEmail ?? '').toLowerCase().includes(q) ||
             (m.username ?? '').toLowerCase().includes(q),
         );
-    }, [eligibleMembers, q]);
+    }, [activeMembers, q]);
 
     const filteredAgents = useMemo(() => {
-        if (!q) return eligibleAgents;
-        return eligibleAgents.filter((a) =>
+        if (!q) return enabledAgents;
+        return enabledAgents.filter((a) =>
             a.handle.toLowerCase().includes(q) ||
             a.displayName.toLowerCase().includes(q),
         );
-    }, [eligibleAgents, q]);
+    }, [enabledAgents, q]);
 
     const allEligibleHumansPicked = eligibleMembers.length > 0 && eligibleMembers.every((m) => pickedHumans.includes(m.accountId));
 
@@ -83,10 +98,12 @@ export function RoomMemberPickerModal({
     };
 
     const toggleHuman = (accountId: string) => {
+        if (existingHumanIds.has(accountId)) return;
         setPickedHumans((prev) => prev.includes(accountId) ? prev.filter((id) => id !== accountId) : [...prev, accountId]);
     };
 
     const toggleAgent = (agentId: string) => {
+        if (existingAgentIds.has(agentId)) return;
         setPickedAgents((prev) => prev.includes(agentId) ? prev.filter((id) => id !== agentId) : [...prev, agentId]);
     };
 
@@ -108,7 +125,7 @@ export function RoomMemberPickerModal({
                 </div>
 
                 <div className="org-picker-body">
-                    {/* Left pane: Search + checkable Humans & Agents */}
+                    {/* Left pane: Search + checkable Humans & Agents (with already-in-room marked disabled) */}
                     <div className="org-picker-left">
                         <div className="org-picker-search">
                             <Search size={14} className="org-picker-search-icon" />
@@ -123,34 +140,39 @@ export function RoomMemberPickerModal({
                         </div>
 
                         <div className="org-picker-list">
-                            {eligibleMembers.length > 0 && (
+                            {filteredMembers.length > 0 && (
                                 <div className="org-picker-group">
                                     <div className="org-picker-group-head">
                                         <span>
                                             <Users size={12} /> {zh ? `组织成员 (${filteredMembers.length})` : `Members (${filteredMembers.length})`}
                                         </span>
-                                        <button
-                                            type="button"
-                                            className="org-link-btn"
-                                            data-picker-select-all
-                                            onClick={toggleAllHumans}
-                                        >
-                                            {allEligibleHumansPicked
-                                                ? (zh ? '取消全选' : 'Clear all')
-                                                : (zh ? `全选全员 (${eligibleMembers.length})` : `Select all (${eligibleMembers.length})`)}
-                                        </button>
+                                        {eligibleMembers.length > 0 && (
+                                            <button
+                                                type="button"
+                                                className="org-link-btn"
+                                                data-picker-select-all
+                                                onClick={toggleAllHumans}
+                                            >
+                                                {allEligibleHumansPicked
+                                                    ? (zh ? '取消全选' : 'Clear all')
+                                                    : (zh ? `全选未入群 (${eligibleMembers.length})` : `Select all (${eligibleMembers.length})`)}
+                                            </button>
+                                        )}
                                     </div>
                                     {filteredMembers.map((m) => {
-                                        const checked = pickedHumans.includes(m.accountId);
+                                        const alreadyIn = existingHumanIds.has(m.accountId);
+                                        const checked = alreadyIn || pickedHumans.includes(m.accountId);
                                         return (
                                             <button
                                                 key={m.accountId}
                                                 type="button"
-                                                className={`org-picker-item ${checked ? 'is-checked' : ''}`}
+                                                disabled={alreadyIn}
+                                                className={`org-picker-item ${checked ? 'is-checked' : ''} ${alreadyIn ? 'is-already-in' : ''}`}
                                                 data-picker-human={m.accountId}
+                                                data-already-in={alreadyIn ? '1' : undefined}
                                                 onClick={() => toggleHuman(m.accountId)}
                                             >
-                                                <span className={`org-checkbox ${checked ? 'is-checked' : ''}`}>
+                                                <span className={`org-checkbox ${checked ? 'is-checked' : ''} ${alreadyIn ? 'is-disabled' : ''}`}>
                                                     {checked && <Check size={11} />}
                                                 </span>
                                                 <span className="org-avatar org-avatar--sm">{initialsOf(m.displayName)}</span>
@@ -158,13 +180,16 @@ export function RoomMemberPickerModal({
                                                     <span className="org-picker-item-name">{m.displayName}</span>
                                                     {m.verifiedEmail && <span className="org-picker-item-sub">{m.verifiedEmail}</span>}
                                                 </span>
+                                                {alreadyIn && (
+                                                    <span className="org-badge org-picker-in-badge">{zh ? '已在群中' : 'In room'}</span>
+                                                )}
                                             </button>
                                         );
                                     })}
                                 </div>
                             )}
 
-                            {eligibleAgents.length > 0 && (
+                            {filteredAgents.length > 0 && (
                                 <div className="org-picker-group">
                                     <div className="org-picker-group-head">
                                         <span>
@@ -172,16 +197,19 @@ export function RoomMemberPickerModal({
                                         </span>
                                     </div>
                                     {filteredAgents.map((a) => {
-                                        const checked = pickedAgents.includes(a.id);
+                                        const alreadyIn = existingAgentIds.has(a.id);
+                                        const checked = alreadyIn || pickedAgents.includes(a.id);
                                         return (
                                             <button
                                                 key={a.id}
                                                 type="button"
-                                                className={`org-picker-item ${checked ? 'is-checked' : ''}`}
+                                                disabled={alreadyIn}
+                                                className={`org-picker-item ${checked ? 'is-checked' : ''} ${alreadyIn ? 'is-already-in' : ''}`}
                                                 data-picker-agent={a.id}
+                                                data-already-in={alreadyIn ? '1' : undefined}
                                                 onClick={() => toggleAgent(a.id)}
                                             >
-                                                <span className={`org-checkbox ${checked ? 'is-checked' : ''}`}>
+                                                <span className={`org-checkbox ${checked ? 'is-checked' : ''} ${alreadyIn ? 'is-disabled' : ''}`}>
                                                     {checked && <Check size={11} />}
                                                 </span>
                                                 <span className="org-avatar org-avatar--sm org-avatar--bot">
@@ -194,6 +222,9 @@ export function RoomMemberPickerModal({
                                                     </span>
                                                     <span className="org-picker-item-sub">{a.displayName} · {a.harness}</span>
                                                 </span>
+                                                {alreadyIn && (
+                                                    <span className="org-badge org-picker-in-badge">{zh ? '已在群中' : 'In room'}</span>
+                                                )}
                                             </button>
                                         );
                                     })}
@@ -202,9 +233,7 @@ export function RoomMemberPickerModal({
 
                             {filteredMembers.length === 0 && filteredAgents.length === 0 && (
                                 <div className="org-picker-empty">
-                                    {eligibleMembers.length === 0 && eligibleAgents.length === 0
-                                        ? (zh ? '所有组织成员和 Agent 都已在群里了' : 'Everyone in this org is already in the room')
-                                        : (zh ? '没有匹配的结果' : 'No matching members or agents')}
+                                    {zh ? '没有匹配的结果' : 'No matching members or agents'}
                                 </div>
                             )}
                         </div>

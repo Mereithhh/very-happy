@@ -32,6 +32,7 @@ import { getHappyClientId } from './apiSocket';
 
 export {
     bumpOrgUnreadTotal,
+    computeMessageReadStatus,
     dispatchOrgRoomRealtimeEvent,
     extractActiveMentionQuery,
     getActiveOrgRoomId,
@@ -42,6 +43,7 @@ export {
     setOrgUnreadTotal,
     subscribeOrgRoomEvents,
     subscribeOrgUnreadTotal,
+    type MessageReadStatus,
     type OrgRoomRealtimeEvent,
 } from './orgRoomHelpers';
 
@@ -82,6 +84,8 @@ async function req<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | '
 }
 
 const enc = (s: string) => encodeURIComponent(s);
+const MAX_ROOM_IMAGE_CACHE = 60;
+const roomImageBlobCache = new Map<string, string>();
 
 function contextDocPath(scope: 'personal' | 'org', scopeId: string, slug: string): string {
     return scope === 'personal'
@@ -187,6 +191,39 @@ export const apiOrgs = {
         req<{ ok: true }>(`/v1/orgs/rooms/${enc(roomId)}/participants/${enc(participantId)}`, 'DELETE'),
     retryRoomDispatch: (roomId: string, dispatchId: string) =>
         req<{ dispatch: OrgRoomDispatchView }>(`/v1/orgs/rooms/${enc(roomId)}/dispatches/${enc(dispatchId)}/retry`, 'POST', {}),
+    searchRoomMessages: (roomId: string, q: string, senderAccountId?: string, limit = 30) => {
+        const params = new URLSearchParams({ q, limit: String(limit) });
+        if (senderAccountId) params.set('senderAccountId', senderAccountId);
+        return req<{ messages: OrgRoomMessageView[] }>(`/v1/orgs/rooms/${enc(roomId)}/messages/search?${params.toString()}`);
+    },
+    uploadRoomImage: (roomId: string, dataBase64: string, filename?: string) =>
+        req<{ fileKey: string; url: string; mimeType: string; size: number }>(
+            `/v1/orgs/rooms/${enc(roomId)}/images`,
+            'POST',
+            { dataBase64, ...(filename ? { filename } : {}) },
+        ),
+    fetchRoomImageBlobUrl: async (relativeUrl: string): Promise<string> => {
+        const cached = roomImageBlobCache.get(relativeUrl);
+        if (cached) return cached;
+        const headers = await authHeaders(false);
+        const fullUrl = relativeUrl.startsWith('http://') || relativeUrl.startsWith('https://')
+            ? relativeUrl
+            : `${getServerUrl()}${relativeUrl}`;
+        const res = await fetch(fullUrl, { headers });
+        if (!res.ok) throw new OrgApiError(res.status, `http_${res.status}`);
+        const blob = await res.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        if (roomImageBlobCache.size >= MAX_ROOM_IMAGE_CACHE) {
+            const oldestKey = roomImageBlobCache.keys().next().value;
+            if (oldestKey) {
+                const oldUrl = roomImageBlobCache.get(oldestKey);
+                if (oldUrl) URL.revokeObjectURL(oldUrl);
+                roomImageBlobCache.delete(oldestKey);
+            }
+        }
+        roomImageBlobCache.set(relativeUrl, objectUrl);
+        return objectUrl;
+    },
 
     // Global Context Stack (aligned 1:1 with contextRoutes.ts)
     getEffectiveContext: () => req<EffectiveContextResponse>('/v1/context/effective'),

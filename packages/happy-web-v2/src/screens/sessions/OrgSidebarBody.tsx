@@ -1,6 +1,7 @@
-import { BookOpen, Copy, Hash, Lock, Plus, Share2, Users } from 'lucide-react';
+import { BellOff, BookOpen, Copy, Hash, Lock, Pin, Plus, Share2, Users } from 'lucide-react';
 import type { OrgAgentView, OrgRoomSummaryView, OrgSummaryView } from '@slopus/happy-wire';
 import { useTranslation } from '@/i18n/useTranslation';
+import { useRoomPrefsStore } from '@/sync/roomPrefsStore';
 import { Spinner, toast } from '@/ui';
 
 interface OrgSidebarBodyProps {
@@ -36,9 +37,9 @@ function formatShortTime(ts: number | null | undefined, zh: boolean): string {
 }
 
 /**
- * B-1037: Feishu / Slack-style Organization Workspace sidebar body.
- * Gives full height to active Rooms (sorted by activity, with last message preview,
- * relative time, unread count & [有人@你] indicator), plus compact Org Space views.
+ * B-1037 / B-1038: Feishu-style Organization Workspace sidebar body.
+ * Sorts pinned rooms first, shows muted/pin badges, unread counts & [有人@你],
+ * and keeps Org Space links compact so the live Session List fits comfortably below.
  */
 export function OrgSidebarBody({
     org,
@@ -50,6 +51,9 @@ export function OrgSidebarBody({
 }: OrgSidebarBodyProps) {
     const { lang } = useTranslation();
     const zh = lang.toLowerCase().startsWith('zh');
+    const pinnedRoomIds = useRoomPrefsStore((s) => s.pinnedRoomIds);
+    const mutedRoomIds = useRoomPrefsStore((s) => s.mutedRoomIds);
+
     const base = `/org/${encodeURIComponent(org.slug)}`;
     const params = new URLSearchParams(search);
     const activeTab = params.get('tab') ?? 'rooms';
@@ -62,9 +66,14 @@ export function OrgSidebarBody({
         toast.success(zh ? `已复制加入链接：${url}` : `Copied join link: ${url}`);
     };
 
-    const sortedRooms = [...rooms].sort(
-        (a, b) => (b.lastMessageAt ?? b.createdAt) - (a.lastMessageAt ?? a.createdAt),
-    );
+    const pinnedSet = new Set(pinnedRoomIds);
+    const mutedSet = new Set(mutedRoomIds);
+    const sortedRooms = [...rooms].sort((a, b) => {
+        const aPin = pinnedSet.has(a.id) ? 1 : 0;
+        const bPin = pinnedSet.has(b.id) ? 1 : 0;
+        if (aPin !== bPin) return bPin - aPin;
+        return (b.lastMessageAt ?? b.createdAt) - (a.lastMessageAt ?? a.createdAt);
+    });
 
     return (
         <div className="sb-org-body" data-org-sidebar={org.slug}>
@@ -72,6 +81,7 @@ export function OrgSidebarBody({
                 <button
                     type="button"
                     className="sb-nav-btn sb-org-primary-btn"
+                    data-sb-new-room-btn
                     onClick={() => onNavigate(`${base}?newRoom=1`)}
                 >
                     <Plus size={15} />
@@ -88,7 +98,42 @@ export function OrgSidebarBody({
                 </button>
             </div>
 
-            {/* Section 1: Feishu-style Room Chat List */}
+            {/* Compact Org Space 3-pill strip so Sessions stay immediately visible below */}
+            <div className="sb-org-space-pills" role="navigation" aria-label={zh ? '组织空间' : 'Organization views'}>
+                <button
+                    type="button"
+                    className={`sb-org-space-pill${pathname === base && activeTab === 'shared' ? ' is-current' : ''}`}
+                    aria-current={pathname === base && activeTab === 'shared' ? 'page' : undefined}
+                    onClick={() => onNavigate(`${base}?tab=shared`)}
+                    title={zh ? '共享会话与项目' : 'Shared sessions & projects'}
+                >
+                    <Share2 size={13} aria-hidden />
+                    <span>{zh ? '共享' : 'Shared'}</span>
+                </button>
+                <button
+                    type="button"
+                    className={`sb-org-space-pill${pathname === base && activeTab === 'people' ? ' is-current' : ''}`}
+                    aria-current={pathname === base && activeTab === 'people' ? 'page' : undefined}
+                    onClick={() => onNavigate(`${base}?tab=people`)}
+                    title={zh ? '成员与 Agent 池' : 'Members & Agents'}
+                >
+                    <Users size={13} aria-hidden />
+                    <span>{zh ? '成员' : 'People'}</span>
+                    <span className="mono sb-org-pill-count">{org.memberCount}</span>
+                </button>
+                <button
+                    type="button"
+                    className={`sb-org-space-pill${pathname === base && activeTab === 'context' ? ' is-current' : ''}`}
+                    aria-current={pathname === base && activeTab === 'context' ? 'page' : undefined}
+                    onClick={() => onNavigate(`${base}?tab=context`)}
+                    title={zh ? '组织上下文' : 'Organization Context'}
+                >
+                    <BookOpen size={13} aria-hidden />
+                    <span>{zh ? '上下文' : 'Context'}</span>
+                </button>
+            </div>
+
+            {/* Feishu-style Room Chat List (pinned first, muted dot, [有人@你]) */}
             <div className="sb-org-section sb-org-section--rooms">
                 <div className="sb-org-section-head">
                     <span>{zh ? '协作群' : 'Rooms'}</span>
@@ -107,6 +152,8 @@ export function OrgSidebarBody({
                     </button>
                 ) : sortedRooms.map((r) => {
                     const isCurrent = activeRoomId === r.id;
+                    const isPinned = pinnedSet.has(r.id);
+                    const isMuted = mutedSet.has(r.id);
                     const unread = r.unreadCount ?? 0;
                     const timeStr = formatShortTime(r.lastMessageAt, zh);
                     const previewLine = r.lastMessagePreview
@@ -116,8 +163,10 @@ export function OrgSidebarBody({
                         <button
                             key={r.id}
                             type="button"
-                            className={`sb-org-room-row${isCurrent ? ' is-current' : ''}${unread > 0 ? ' has-unread' : ''}`}
+                            className={`sb-org-room-row${isCurrent ? ' is-current' : ''}${isPinned ? ' is-pinned' : ''}${unread > 0 ? ' has-unread' : ''}`}
                             data-org-room={r.id}
+                            data-room-pinned={isPinned ? '1' : undefined}
+                            data-room-muted={isMuted ? '1' : undefined}
                             aria-current={isCurrent ? 'page' : undefined}
                             onClick={() => onNavigate(`${base}/rooms/${encodeURIComponent(r.id)}`)}
                         >
@@ -126,8 +175,14 @@ export function OrgSidebarBody({
                             </span>
                             <span className="sb-org-room-main">
                                 <span className="sb-org-room-top">
-                                    <span className="sb-org-room-title">{r.name}</span>
-                                    {timeStr && <span className="sb-org-room-time mono">{timeStr}</span>}
+                                    <span className="sb-org-room-title-wrap">
+                                        {isPinned && <Pin size={10} className="sb-org-room-pin-icon" aria-hidden />}
+                                        <span className="sb-org-room-title">{r.name}</span>
+                                    </span>
+                                    <span className="sb-org-room-meta-right">
+                                        {isMuted && <BellOff size={10} className="sb-org-room-mute-icon" aria-hidden />}
+                                        {timeStr && <span className="sb-org-room-time mono">{timeStr}</span>}
+                                    </span>
                                 </span>
                                 <span className="sb-org-room-sub">
                                     {r.hasUnreadMention && unread > 0 && (
@@ -136,47 +191,16 @@ export function OrgSidebarBody({
                                         </span>
                                     )}
                                     <span className="sb-org-room-preview">{previewLine}</span>
-                                    {unread > 0 && <span className="sb-nav-attn mono">{unread > 99 ? '99+' : unread}</span>}
+                                    {unread > 0 && (
+                                        isMuted && !r.hasUnreadMention
+                                            ? <span className="sb-org-quiet-dot" aria-label={zh ? '有未读消息' : 'Unread'} />
+                                            : <span className="sb-nav-attn mono">{unread > 99 ? '99+' : unread}</span>
+                                    )}
                                 </span>
                             </span>
                         </button>
                     );
                 })}
-            </div>
-
-            {/* Section 2: Compact Org Space Views */}
-            <div className="sb-org-section">
-                <div className="sb-org-section-head">
-                    <span>{zh ? '组织空间' : 'Organization'}</span>
-                </div>
-                <button
-                    type="button"
-                    className={`sb-cap-row${pathname === base && activeTab === 'shared' ? ' is-current' : ''}`}
-                    aria-current={pathname === base && activeTab === 'shared' ? 'page' : undefined}
-                    onClick={() => onNavigate(`${base}?tab=shared`)}
-                >
-                    <Share2 size={15} aria-hidden />
-                    <span className="sb-cap-name">{zh ? '共享会话与项目' : 'Shared'}</span>
-                </button>
-                <button
-                    type="button"
-                    className={`sb-cap-row${pathname === base && activeTab === 'people' ? ' is-current' : ''}`}
-                    aria-current={pathname === base && activeTab === 'people' ? 'page' : undefined}
-                    onClick={() => onNavigate(`${base}?tab=people`)}
-                >
-                    <Users size={15} aria-hidden />
-                    <span className="sb-cap-name">{zh ? '成员与 Agent 池' : 'Members & Agents'}</span>
-                    <span className="sb-org-meta mono">{org.memberCount}</span>
-                </button>
-                <button
-                    type="button"
-                    className={`sb-cap-row${pathname === base && activeTab === 'context' ? ' is-current' : ''}`}
-                    aria-current={pathname === base && activeTab === 'context' ? 'page' : undefined}
-                    onClick={() => onNavigate(`${base}?tab=context`)}
-                >
-                    <BookOpen size={15} aria-hidden />
-                    <span className="sb-cap-name">{zh ? '组织上下文' : 'Org Context'}</span>
-                </button>
             </div>
         </div>
     );

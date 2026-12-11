@@ -56,12 +56,15 @@ import {
     markOrgRoomRead,
     postOrgRoomMessage,
     postOrgRoomMessageFromSession,
+    readOrgRoomImage,
     recallOrgRoomMessage,
     removeOrgRoomParticipant,
     retryOrgRoomDispatch,
+    searchOrgRoomMessages,
     toggleOrgRoomMessageReaction,
     updateOrgAgent,
     updateOrgRoom,
+    uploadOrgRoomImage,
 } from '@/app/orgs/roomStore';
 
 const idParam = z.object({ id: z.string().min(1).max(128) });
@@ -163,6 +166,49 @@ export function orgRoutes(app: Fastify) {
         ...auth,
         schema: { params: idParam, body: OrgRoomMessagePostSchema },
     }, async (request, reply) => handle(reply, () => postOrgRoomMessage(request.userId, request.params.id, request.body)));
+
+    app.get('/v1/orgs/rooms/:id/messages/search', {
+        ...auth,
+        schema: {
+            params: idParam,
+            querystring: z.object({
+                q: z.string().trim().min(1).max(120),
+                senderAccountId: z.string().trim().min(1).max(128).optional(),
+                limit: z.coerce.number().int().min(1).max(50).optional(),
+            }),
+        },
+    }, async (request, reply) => handle(reply, async () => ({
+        messages: await searchOrgRoomMessages(request.userId, request.params.id, request.query.q, {
+            senderAccountId: request.query.senderAccountId,
+            limit: request.query.limit,
+        }),
+    })));
+
+    app.post('/v1/orgs/rooms/:id/images', {
+        ...auth,
+        bodyLimit: 12 * 1024 * 1024,
+        schema: {
+            params: idParam,
+            body: z.object({ dataBase64: z.string().min(16).max(12 * 1024 * 1024) }),
+        },
+    }, async (request, reply) => handle(reply, () => uploadOrgRoomImage(request.userId, request.params.id, request.body.dataBase64)));
+
+    app.get('/v1/orgs/rooms/:id/images/:fileKey', {
+        ...auth,
+        schema: {
+            params: z.object({ id: z.string().min(1).max(128), fileKey: z.string().min(1).max(64) }),
+        },
+    }, async (request, reply) => {
+        try {
+            const { data, mime } = await readOrgRoomImage(request.userId, request.params.id, request.params.fileKey);
+            return reply.header('Content-Type', mime).header('Cache-Control', 'private, max-age=86400').send(data);
+        } catch (error) {
+            if (error instanceof OrgError) {
+                return reply.code(error.status).send({ error: error.code });
+            }
+            throw error;
+        }
+    });
 
     app.delete('/v1/orgs/rooms/:id/messages/:messageId', {
         ...auth,

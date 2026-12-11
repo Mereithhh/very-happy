@@ -1,3 +1,6 @@
+import { randomBytes } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import {
     MAX_ORG_ROOM_CHAIN_DEPTH,
     ORG_ROOM_MAX_DISPATCHES_PER_MINUTE,
@@ -30,6 +33,7 @@ import { inTx, type Tx } from '@/storage/inTx';
 import { displayNameOf, identitiesOf } from '@/app/social/accountDirectory';
 import { eventRouter } from '@/app/events/eventRouter';
 import { dispatchDeviceEventPush } from '@/app/push/pushDispatch';
+import { getLocalFilesDir, isLocalStorage, putLocalFile, s3bucket, s3client } from '@/storage/files';
 import { OrgError, requireOrg } from './errors';
 import { isOrgAdminRole, requireActiveOrgMember } from './orgStore';
 
@@ -171,7 +175,7 @@ async function broadcastRoomEvent(
     orgId: string,
     roomId: string,
     visibility: string,
-    kind: 'message' | 'message_updated' | 'dispatch' | 'participant' | 'reaction',
+    kind: 'message' | 'message_updated' | 'dispatch' | 'participant' | 'reaction' | 'read',
     payload: unknown,
     meta?: { orgSlug?: string; roomName?: string },
 ) {
@@ -391,6 +395,17 @@ export async function createOrgRoom(accountId: string, orgId: string, input: Org
     const agentIds = [...new Set(input.agentIds ?? [])];
     const memberAccountIds = [...new Set([accountId, ...(input.memberAccountIds ?? [])])];
 
+    // Pre-fetch display names outside the transaction so single-connection PGlite never deadlocks
+    const nameLookupIds = memberAccountIds;
+    const [preAccts, preIdents] = nameLookupIds.length > 1 || agentIds.length > 0
+        ? await Promise.all([
+            db.account.findMany({ where: { id: { in: nameLookupIds } }, select: { id: true, firstName: true, lastName: true, username: true } }),
+            identitiesOf(nameLookupIds),
+        ])
+        : [[], new Map()];
+    const preAcctMap = new Map(preAccts.map(a => [a.id, a]));
+    const nameOf = (uid: string) => displayNameOf(preAcctMap.get(uid) ?? { firstName: null, lastName: null, username: null }, preIdents.get(uid));
+
     const room = await inTx(async (tx) => {
         const created = await tx.orgRoom.create({
             data: {
@@ -402,20 +417,40 @@ export async function createOrgRoom(accountId: string, orgId: string, input: Org
                 createdByAccountId: accountId,
             },
         });
+        const addedHumanIds: string[] = [];
         for (const uid of memberAccountIds) {
             const m = await tx.organizationMember.findUnique({ where: { orgId_accountId: { orgId, accountId: uid } } });
             if (!m || m.status !== 'active') continue;
             await tx.orgRoomParticipant.create({
                 data: { roomId: created.id, kind: 'human', accountId: uid, addedByAccountId: accountId },
             });
+            if (uid !== accountId) addedHumanIds.push(uid);
         }
+        const addedAgentHandles: string[] = [];
         if (agentIds.length > 0) {
             const agents = await tx.orgAgent.findMany({ where: { id: { in: agentIds }, orgId, enabled: true } });
             for (const a of agents) {
                 await tx.orgRoomParticipant.create({
                     data: { roomId: created.id, kind: 'agent', agentId: a.id, addedByAccountId: accountId },
                 });
+                addedAgentHandles.push(`@${a.handle}`);
             }
+        }
+        if (addedHumanIds.length > 0 || addedAgentHandles.length > 0) {
+            const invited = [...addedHumanIds.map(nameOf), ...addedAgentHandles];
+            await tx.orgRoomMessage.create({
+                data: {
+                    roomId: created.id,
+                    seq: 1,
+                    senderKind: 'system',
+                    body: `${nameOf(accountId)} created the room and invited ${invited.join(', ')}`,
+                    mentions: [],
+                    mentionTargets: [],
+                    chainDepth: 0,
+                },
+            });
+            await tx.orgRoom.update({ where: { id: created.id }, data: { lastMessageSeq: 1 } });
+            await tx.orgRoomParticipant.updateMany({ where: { roomId: created.id, accountId }, data: { lastReadSeq: 1 } });
         }
         return created;
     });
@@ -546,12 +581,14 @@ export async function markOrgRoomRead(accountId: string, roomId: string, seq?: n
         select: { id: true, lastReadSeq: true },
     });
     const nextSeq = Math.max(existing?.lastReadSeq ?? 0, targetSeq);
+    let advanced = false;
     if (existing) {
         if (nextSeq > existing.lastReadSeq) {
             await db.orgRoomParticipant.update({
                 where: { id: existing.id },
                 data: { lastReadSeq: nextSeq },
             });
+            advanced = true;
         }
     } else {
         await db.orgRoomParticipant.create({
@@ -563,6 +600,17 @@ export async function markOrgRoomRead(accountId: string, roomId: string, seq?: n
                 lastReadSeq: nextSeq,
             },
         });
+        advanced = nextSeq > 0;
+    }
+    if (advanced) {
+        void broadcastRoomEvent(
+            room.orgId,
+            room.id,
+            room.visibility,
+            'read',
+            { accountId, lastReadSeq: nextSeq },
+            { orgSlug: room.org.slug, roomName: room.name },
+        );
     }
     return { ok: true, lastReadSeq: nextSeq };
 }
@@ -739,6 +787,7 @@ export async function getOrgRoomDetail(accountId: string, roomId: string, limit 
             handle: acct.username ?? ident?.handle ?? null,
             boundSessionId: null,
             boundMachineId: null,
+            lastReadSeq: p.lastReadSeq,
             online: true,
             joinedAt: p.joinedAt.getTime(),
         };
@@ -1621,7 +1670,7 @@ export async function completeOrgRoomDispatch(
         });
         await tx.orgRoomDispatch.update({
             where: { id: dispatch.id },
-            data: { status: 'completed', replyMessageId: msg.id, sessionId: linkedSessionId, finishedAt: new Date() },
+            data: { status: 'completed', error: null, replyMessageId: msg.id, sessionId: linkedSessionId, finishedAt: new Date() },
         });
 
         // Agent-to-agent @mention chaining (guarded by MAX_ORG_ROOM_CHAIN_DEPTH)
@@ -1808,4 +1857,119 @@ export async function postOrgRoomMessageFromSession(
         }
     }
     return { message: hydrated };
+}
+
+// ---- B-1038: In-Room Message Search & Auth-Gated Room Images ----
+
+export async function searchOrgRoomMessages(
+    accountId: string,
+    roomId: string,
+    query: string,
+    opts?: { senderAccountId?: string; limit?: number },
+): Promise<OrgRoomMessageView[]> {
+    const { room } = await resolveRoomAccess(accountId, roomId);
+    const q = query.trim();
+    if (!q) return [];
+    const limit = Math.min(50, Math.max(1, opts?.limit ?? 30));
+    const rows = await db.orgRoomMessage.findMany({
+        where: {
+            roomId: room.id,
+            deletedAt: null,
+            body: { contains: q, mode: 'insensitive' },
+            ...(opts?.senderAccountId ? { senderAccountId: opts.senderAccountId } : {}),
+        },
+        include: {
+            reactions: {
+                select: { accountId: true, emoji: true, createdAt: true },
+                orderBy: { createdAt: 'asc' },
+            },
+        },
+        orderBy: { seq: 'desc' },
+        take: limit,
+    });
+    return hydrateMessages(rows);
+}
+
+const ORG_ROOM_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+const ORG_ROOM_IMAGE_KEY_RE = /^[a-f0-9]{24}\.(png|jpg|webp|gif)$/;
+
+function detectImageType(buf: Buffer): { ext: 'png' | 'jpg' | 'webp' | 'gif'; mime: string } | null {
+    if (buf.length < 12) return null;
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+        return { ext: 'png', mime: 'image/png' };
+    }
+    // JPEG: FF D8 FF
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+        return { ext: 'jpg', mime: 'image/jpeg' };
+    }
+    // GIF: GIF87a / GIF89a
+    if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) {
+        return { ext: 'gif', mime: 'image/gif' };
+    }
+    // WEBP: RIFF....WEBP
+    if (
+        buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 &&
+        buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50
+    ) {
+        return { ext: 'webp', mime: 'image/webp' };
+    }
+    return null;
+}
+
+export async function uploadOrgRoomImage(
+    accountId: string,
+    roomId: string,
+    base64Data: string,
+): Promise<{ fileKey: string; url: string; mime: string; sizeBytes: number }> {
+    const { room } = await resolveRoomAccess(accountId, roomId);
+    const stripped = base64Data.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '').trim();
+    const buf = Buffer.from(stripped, 'base64');
+    requireOrg(buf.length > 0 && buf.length <= ORG_ROOM_IMAGE_MAX_BYTES, 'image_too_large', 400);
+    const detected = detectImageType(buf);
+    requireOrg(detected, 'unsupported_image_type', 400);
+
+    const fileKey = `${randomBytes(12).toString('hex')}.${detected.ext}`;
+    const storagePath = `org-rooms/${room.id}/${fileKey}`;
+    if (isLocalStorage()) {
+        await putLocalFile(storagePath, buf);
+    } else {
+        await s3client.putObject(s3bucket, storagePath, buf, buf.length, { 'Content-Type': detected.mime });
+    }
+    return {
+        fileKey,
+        url: `/v1/orgs/rooms/${encodeURIComponent(room.id)}/images/${encodeURIComponent(fileKey)}`,
+        mime: detected.mime,
+        sizeBytes: buf.length,
+    };
+}
+
+export async function readOrgRoomImage(
+    accountId: string,
+    roomId: string,
+    fileKey: string,
+): Promise<{ data: Buffer; mime: string }> {
+    const { room } = await resolveRoomAccess(accountId, roomId);
+    const match = ORG_ROOM_IMAGE_KEY_RE.exec(fileKey);
+    requireOrg(match, 'image_not_found', 404);
+    const ext = match[1];
+    const mime = ext === 'png' ? 'image/png' : ext === 'jpg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/gif';
+    const storagePath = `org-rooms/${room.id}/${fileKey}`;
+
+    if (isLocalStorage()) {
+        const root = path.resolve(getLocalFilesDir()) + path.sep;
+        const full = path.resolve(getLocalFilesDir(), storagePath);
+        requireOrg(full.startsWith(root) && fs.existsSync(full), 'image_not_found', 404);
+        return { data: fs.readFileSync(full), mime };
+    }
+    try {
+        const stream = await s3client.getObject(s3bucket, storagePath);
+        const chunks: Buffer[] = [];
+        for await (const chunk of stream) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        }
+        return { data: Buffer.concat(chunks), mime };
+    } catch {
+        throw new OrgError('image_not_found', 404);
+    }
 }

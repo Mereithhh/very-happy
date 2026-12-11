@@ -1720,6 +1720,24 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
       />
       {/* B-974d: 「插件」 group — one row per plugin with a sidebar entry (hidden when none) */}
       <PluginSidebarGroup />
+      </>
+      )}
+
+      {/* B-1038: Keep the live Session List visible directly below Org rooms in Organization workspace */}
+      {activeOrg && (
+        <div className="sb-org-sessions-head" data-org-sessions-section>
+          <span>{lang.toLowerCase().startsWith('zh') ? '会话' : 'Sessions'}</span>
+          <button
+            type="button"
+            className="sb-org-sessions-add"
+            title={lang.toLowerCase().startsWith('zh') ? '新建会话' : 'New chat'}
+            aria-label={lang.toLowerCase().startsWith('zh') ? '新建会话' : 'New chat'}
+            onClick={() => void createChatOrConfigure(navigate, configureNew, { location })}
+          >
+            <Plus size={13} />
+          </button>
+        </div>
+      )}
 
       <div className="sb-list-controls" ref={stickyRef}>
       <div className="sb-filter vh-segmented" role="tablist">
@@ -2143,8 +2161,6 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
           </div>
         )}
       </div>
-      </>
-      )}
       </div>
 
       {/* B-992: 多选 → hand the picked sessions to the main agent */}
