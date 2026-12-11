@@ -374,11 +374,11 @@ export function OrgTodosPanel({
                                                     <span className="org-status-pill is-warn">{zh ? '待审批' : 'Pending'}</span>
                                                 </div>
                                             </div>
-                                            <div style={{ fontSize: 13 }}>{h.intent}</div>
+                                            <div className="org-desc">{h.intent}</div>
                                             {h.verifiedFacts && <div className="org-faint">{h.verifiedFacts}</div>}
                                             {(isAdmin || (myAccountId && h.toOwnerAccountId === myAccountId)) ? (
                                                 <div className="org-inline-btns">
-                                                    <Button size="sm" variant="primary" onClick={async () => {
+                                                    <Button size="sm" onClick={async () => {
                                                         await apiOrgs.decideHandoffApproval(orgId, h.id, { decision: 'approve_once' });
                                                         toast.success(zh ? '已批准并开始派发' : 'Approved and dispatched');
                                                         await loadAll();
@@ -433,7 +433,7 @@ export function OrgTodosPanel({
                                                 <div className="org-inline-btns">
                                                     {i.pendingClaimAgentId && (
                                                         <>
-                                                            <Button size="sm" variant="primary" onClick={async () => {
+                                                            <Button size="sm" onClick={async () => {
                                                                 await apiOrgs.decideTeamIssueClaim(orgId, i.id, 'approve');
                                                                 toast.success(zh ? `已批准认领并拉起 ${i.issueKey} 作战群` : `Approved claim for ${i.issueKey}`);
                                                                 await loadAll();
@@ -450,7 +450,7 @@ export function OrgTodosPanel({
                                                     )}
                                                     {i.status === 'in_review' && (
                                                         <>
-                                                            <Button size="sm" variant="primary" onClick={async () => {
+                                                            <Button size="sm" onClick={async () => {
                                                                 await apiOrgs.reviewTeamIssue(orgId, i.id, { decision: 'approve', archiveRoom: true });
                                                                 toast.success(zh ? `已验收通过 ${i.issueKey}` : `Approved ${i.issueKey}`);
                                                                 await loadAll();
@@ -499,7 +499,7 @@ export function OrgTodosPanel({
                                                 <span className="org-agent-spec-line">{a.displayName} · {a.permissionTier} · {a.ownerDisplayName}</span>
                                             </div>
                                             <div className="org-inline-btns">
-                                                <Button size="sm" variant="primary" onClick={async () => {
+                                                <Button size="sm" onClick={async () => {
                                                     await apiOrgs.decideAgentPendingConfig(orgId, a.id, 'approve');
                                                     toast.success(zh ? `已批准 @${a.handle}` : `Approved @${a.handle}`);
                                                     await onRefreshOrg();
