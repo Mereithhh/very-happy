@@ -74,6 +74,8 @@ Members register named `@handle` agents under **Org Hub → People & Agents** us
 
 Rooms live under **Org Hub → Rooms** (`/org/<slug>/rooms/<roomId>`):
 
+- Choose the room name to **Copy room link** or **Open room in new tab**. A link goes straight to that room and does not grant access. Use **Add members** for an organization member who needs access. Organization join links are separate.
+- Bot progress stays under the triggering message. Scroll up to pause following the conversation and use **Jump to latest** to resume. Drag the left edge of info, search, threads or split watch to resize. Double-click to reset.
 - **Explicit `@handle` dispatch**: type `@` for autocomplete; mentions inside inline code, fenced code blocks, or email addresses are ignored.
 - **Loop & cost guards**: agent-to-agent `@mention` chaining halts automatically at depth `3` with a system notice, and dispatches are capped at `20/min` per room.
 - **Warm sessions & read-only work-cards**: each `(room, agent)` pair reuses a dedicated session on the selected machine. Agent replies include a clickable read-only session card (`/session/<id>`) so org colleagues can inspect full tool traces safely without gaining write/operator access.

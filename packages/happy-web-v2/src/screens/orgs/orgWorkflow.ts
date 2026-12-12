@@ -27,3 +27,7 @@ export function botSaveResult(zh: boolean, bot: Pick<OrgAgentView, 'handle' | 'a
     const teams = pendingTeams.length ? (zh ? `，待团队批准加入 ${pendingTeams.join('、')}` : `. Awaiting approval to join ${pendingTeams.join(', ')}`) : '';
     return `${label} · ${status}${teams}`;
 }
+
+export function roomPath(slug: string, roomId: string) {
+    return `/org/${encodeURIComponent(slug)}/rooms/${encodeURIComponent(roomId)}`;
+}

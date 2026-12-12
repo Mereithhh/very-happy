@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { OrgRoomDetailView, OrgRoomParticipantView } from '@slopus/happy-wire';
-import { computeMessageReadStatus, reduceOrgRoomEvent } from './orgRoomHelpers';
+import type { OrgRoomDetailView, OrgRoomDispatchView, OrgRoomParticipantView } from '@slopus/happy-wire';
+import { computeMessageReadStatus, indexRoomDispatches, reconcileRoomSnapshot, reduceOrgRoomEvent, roomActivity, type OrgRoomRealtimeEvent } from './orgRoomHelpers';
 
 const mkHuman = (id: string, accountId: string, displayName: string, lastReadSeq?: number): OrgRoomParticipantView => ({
     id,
@@ -167,5 +167,62 @@ describe('orgRoomHelpers (B-1038 read receipts)', () => {
         });
         expect(cancelled?.activeDispatches).toHaveLength(1);
         expect(cancelled?.activeDispatches[0].status).toBe('cancelled');
+    });
+});
+
+describe('room work anchored to the triggering message', () => {
+    const job = (id: string, updatedAt: number, status: OrgRoomDispatchView['status'] = 'running'): OrgRoomDispatchView => ({
+        id, orgId: 'o', roomId: 'r', triggerMessageId: 'ask', agentId: id, agentDisplayName: id,
+        agentHandle: id, ownerAccountId: 'me', sessionId: null, targetMachineId: null, status,
+        chainDepth: 1, error: null, replyMessageId: null, createdAt: 1, updatedAt,
+    });
+    const event = (payload: OrgRoomDispatchView): OrgRoomRealtimeEvent => ({
+        type: 'org-room-event', orgId: 'o', roomId: 'r', kind: 'dispatch', payload,
+    });
+    const view = (): OrgRoomDetailView => ({
+        room: {
+            id: 'r', orgId: 'o', name: 'Research', slug: 'research', description: null, visibility: 'org',
+            participantCount: 2, agentHandles: ['a', 'b'], lastMessageSeq: 2, unreadCount: 0,
+            lastMessageAt: null, lastMessagePreview: null, createdAt: 1,
+        },
+        participants: [],
+        messages: ['ask', 'other'].map((id, index) => ({
+            id, roomId: 'r', seq: index + 1, senderKind: 'human', senderAccountId: 'me', senderAgentId: null,
+            senderName: 'Alex', senderHandle: null, body: id, mentions: [], replyToMessageId: null,
+            linkedSessionId: null, chainDepth: 0, createdAt: index + 1,
+        })),
+        activeDispatches: [job('b', 2), job('a', 2)],
+    });
+
+    it('keeps siblings stable across progress, timestamp corrections and later messages', () => {
+        const next = reduceOrgRoomEvent(view(), event({ ...job('b', 3), createdAt: 0 }))!;
+        const last = reduceOrgRoomEvent(next, event(job('a', 4)))!;
+        const cards = indexRoomDispatches(last.messages, last.activeDispatches);
+        expect(cards.get('ask')?.map(d => d.id)).toEqual(['a', 'b']);
+        expect(cards.has('other')).toBe(false);
+        expect(indexRoomDispatches([], last.activeDispatches).get(null)).toHaveLength(2);
+        expect(reduceOrgRoomEvent(last, event(job('a', 1, 'queued')))).toBe(last);
+    });
+
+    it('replays progress during a slow fetch, preserving loaded history and removing completed work once', () => {
+        const prev = view();
+        const done = event(job('a', 4, 'completed'));
+        const live = reduceOrgRoomEvent(prev, done)!;
+        const olderPage = { ...prev, messages: prev.messages.slice(1) };
+        const merged = reconcileRoomSnapshot(olderPage, live, [done, event(job('b', 5, 'awaiting_input'))])!;
+        expect(merged.messages.map(m => m.id)).toEqual(['ask', 'other']);
+        expect(merged.activeDispatches.map(d => d.id)).toEqual(['b']);
+        expect(roomActivity(live.activeDispatches)).toBe('working');
+        expect(roomActivity(merged.activeDispatches)).toBe('awaiting_input');
+        expect(reduceOrgRoomEvent(merged, event(job('a', 1, 'queued')))).toBe(merged);
+    });
+
+    it('leaves timed-out work available for an explicit retry', () => {
+        const current = { ...view(), activeDispatches: [] };
+        const timedOut = reduceOrgRoomEvent(current, event(job('a', 4, 'timed_out')))!;
+        expect(roomActivity(timedOut.activeDispatches)).toBe('failed');
+        const retry = reduceOrgRoomEvent(timedOut, event(job('a', 5, 'queued')))!;
+        expect(roomActivity(retry.activeDispatches)).toBe('working');
+        expect(retry.activeDispatches).toHaveLength(1);
     });
 });

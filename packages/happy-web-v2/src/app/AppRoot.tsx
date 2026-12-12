@@ -528,6 +528,7 @@ export const appRoutes: RouteObject[] = [{ errorElement: <RouteError />, childre
       element: <RequireAuth />,
       children: [
         { path: 'terminal/connect', element: <TerminalConnectScreen /> },
+        { path: 'org/:slug/rooms/:roomId/standalone', element: <Lazy><OrgHubScreen standalone /></Lazy> },
         // B-993: the old full-screen voice form is folded into the main agent
         // (hold-to-talk in its composer) — old links and home-screen shortcuts land there.
         { path: '/assistant', element: <Navigate to="/main-agent" replace /> },

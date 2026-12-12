@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
-import { AtSign, BellOff, Bot, Camera, Check, Copy, ImagePlus, Layers, Lock, LogOut, Pencil, Pin, RotateCcw, Search, Sparkles, UserPlus, Users, X } from 'lucide-react';
+import { Link, useHref } from 'react-router-dom';
+import { ExternalLink, AtSign, BellOff, Bot, Camera, Check, Copy, ImagePlus, Layers, Lock, LogOut, Pencil, Pin, RotateCcw, Search, Sparkles, UserPlus, Users, X } from 'lucide-react';
 import type { OrgRoomBotReplyMode, OrgRoomDetailView, OrgRoomParticipantView } from '@slopus/happy-wire';
 import { apiOrgs, OrgApiError } from '@/sync/apiOrgs';
 import { useRoomPrefsStore } from '@/sync/roomPrefsStore';
@@ -15,7 +16,8 @@ interface RoomInfoDrawerProps {
     onClose: () => void;
     onOpenBatchInvite: () => void;
     onOpenSearch?: () => void;
-    onCopyJoinLink: () => void;
+    path: string;
+    standalone: boolean;
     onUpdateRoom: (input: {
         name?: string;
         description?: string | null;
@@ -51,12 +53,25 @@ export function RoomInfoDrawer({
     onClose,
     onOpenBatchInvite,
     onOpenSearch,
-    onCopyJoinLink,
+    path,
+    standalone,
     onUpdateRoom,
     onMentionParticipant,
     onInspectParticipant,
     onRemoveParticipant,
 }: RoomInfoDrawerProps) {
+    const roomHref = useHref(path);
+    const [manualLink, setManualLink] = useState('');
+    const copyRoomLink = async () => {
+        const link = new URL(roomHref, window.location.origin).href;
+        try {
+            await navigator.clipboard.writeText(link);
+            setManualLink('');
+            toast.success(zh ? '已复制群聊链接，仅有访问权限的成员可打开' : 'Room link copied. Only people with access can open it.');
+        } catch {
+            setManualLink(link);
+        }
+    };
     const [search, setSearch] = useState('');
     const [editing, setEditing] = useState(false);
     const [avatarEditorOpen, setAvatarEditorOpen] = useState(false);
@@ -343,10 +358,21 @@ export function RoomInfoDrawer({
                                         <Search size={13} /> {zh ? '搜索消息' : 'Search'}
                                     </Button>
                                 )}
-                                <Button size="sm" variant="ghost" onClick={onCopyJoinLink}>
-                                    <Copy size={13} /> {zh ? '邀请链接' : 'Invite link'}
+                                <Button size="sm" variant="ghost" data-copy-room-link onClick={() => void copyRoomLink()}>
+                                    <Copy size={13} /> {zh ? '复制群聊链接' : 'Copy room link'}
                                 </Button>
+                                {!standalone && (
+                                    <Link className="org-drawer-popout" to={`${path}/standalone`} target="_blank" rel="noopener">
+                                        <ExternalLink size={13} /> {zh ? '在新标签页打开群聊' : 'Open room in new tab'}
+                                    </Link>
+                                )}
                             </div>
+                            {manualLink && (
+                                <label className="org-field">
+                                    <span role="status">{zh ? '无法写入剪贴板，选中链接后手动复制。' : 'Clipboard unavailable. Select and copy this room link.'}</span>
+                                    <Input readOnly value={manualLink} onFocus={(e) => e.currentTarget.select()} />
+                                </label>
+                            )}
                         </div>
                     )}
                 </div>
