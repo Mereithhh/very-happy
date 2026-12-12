@@ -4,7 +4,8 @@ import { Eye, Maximize2, X } from 'lucide-react';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useMainAgentStore } from '@/assistant/mainAgentStore';
 import { setNotesPanelOpen } from '@/screens/notes/notesPanelState';
-import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
+import { useWorkspaceStore } from '@/sync/workspaceStore';
+import { orgSessionPath, useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { RecoverableBoundary } from '@/ui/RecoverableBoundary';
 import { RouteLoading } from './RouteLoading';
 
@@ -55,7 +56,8 @@ export function SplitPeekPane() {
                         onClick={() => {
                             const sid = splitPeek.sessionId;
                             closeSplitPeek();
-                            navigate(`/session/${encodeURIComponent(sid)}`);
+                            const ws = useWorkspaceStore.getState().activeWorkspace;
+                            navigate(ws.kind === 'org' ? orgSessionPath(ws.slug, sid) : `/session/${encodeURIComponent(sid)}`);
                         }}
                     >
                         <Maximize2 size={13} />

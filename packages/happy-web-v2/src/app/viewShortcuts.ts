@@ -1,16 +1,7 @@
 /**
- * Close-the-SESSION shortcut: ⌘W (PWA) / ⌥W (normal-tab fallback), plus the
- * tab-close guard.
- *
- * Semantics (B-089 — the old "close the view, go home" reading was wrong):
- * ⌘W means "I'm done with this session". On a chat session view it runs the
- * row-menu archive flow (rowActions.confirmArchiveSession → kill-first
- * archive); on an open terminal view it runs the row-menu close flow
- * (rowActions.confirmCloseTerminal → ends the tmux session, B-083 neutral
- * copy). After the session is gone we navigate home — the same place the
- * sidebar row actions leave you. On every other route (home, /board,
- * /assistant, settings…) the chord is NOT handled at all: there is nothing to
- * archive, so the browser keeps its native ⌘W and ⌥W still types "∑".
+ * ⌘W (installed) / ⌥W (browser) closes a view, preserving the running
+ * session or terminal. The explicit Shift variant runs the guarded archive
+ * or terminal stop action. Automatic landings must not wake sessions.
  *
  * Two layers, covering different scenarios:
  *
@@ -40,6 +31,7 @@
  * Pure decisions live in ./closeGuard.ts (this module can't be imported from a
  * node test — see that file's header).
  */
+import { navigateAfterTabClose } from './closeLanding';
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { isImeGuardedEvent } from '@/utils/ime';
@@ -63,7 +55,7 @@ import {
   type CloseViewTarget,
 } from '@/app/closeGuard';
 import { DESKTOP_SHELL_MQ } from '@/app/useMediaQuery';
-import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
+import { parseTrackableRoute, tabBelongsToWorkspace, useWorkbenchTabsStore, workspaceHome } from '@/sync/workbenchTabsStore';
 import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { isProgrammaticReloadPending } from '@/app/programmaticReload';
 import {
@@ -147,7 +139,9 @@ async function archiveOrCloseTarget(
     if (target.kind === 'session') {
       const session = storage.getState().sessions[target.sessionId];
       if (!session) return; // stale route / not loaded yet — nothing to archive
-      // B-591: ⌘W is the easiest archive to hit by accident — ask first
+      const activeWorkspace = useWorkspaceStore.getState().activeWorkspace;
+      const current = parseTrackableRoute(window.location.pathname, window.location.search);
+      // B-591: ⌘⇧W is the easiest archive to hit by accident — ask first
       // (closeViewConfirm ON, the default); OFF archives at once.
       if (confirmFirst) {
         const archived = await confirmArchiveSession(session);
@@ -160,7 +154,12 @@ async function archiveOrCloseTarget(
       }
       // B-111: land on the next session (most recently active other visible
       // one) — same rule as the command palette's archive action.
-      navigate(nextSessionPathAfterClose(target.sessionId));
+      if (current?.kind === 'session' && current.orgSlug) {
+        useWorkbenchTabsStore.getState().closeTab(current.id);
+        navigateAfterTabClose(navigate, workspaceHome(activeWorkspace));
+      } else {
+        navigate(nextSessionPathAfterClose(target.sessionId));
+      }
     } else {
       // Navigate BEFORE the kill: a still-mounted terminal screen would
       // re-open the id and recreate the killed tmux session (see
@@ -207,24 +206,23 @@ export function useCloseViewShortcuts(): void {
     if (targetRef.current.key !== currentKey) targetRef.current = { key: currentKey, changedAt: Date.now(), held: false };
   }, [currentKey]);
   useEffect(() => {
-    const syncWorkspaceForTab = (tab: { orgSlug?: string; workspaceScope?: 'personal' | 'org' } | null) => {
-      if (!tab) return;
-      const ws = useWorkspaceStore.getState();
-      if (tab.orgSlug) ws.selectOrg(tab.orgSlug);
-      else if (tab.workspaceScope !== 'org') ws.selectPersonal();
-    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (isImeGuardedEvent(e)) return;
+
+      if (confirmOpenRef.current && (matchCloseViewChord(e) || matchArchiveSessionChord(e) || matchReopenTabChord(e))) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
 
       // B-1043: ⌘⇧T (PWA) / ⌥⇧T (normal tab) reopens the most recently closed Workbench Tab
       if (matchReopenTabChord(e)) {
         const desktop = typeof window !== 'undefined' && window.matchMedia?.(DESKTOP_SHELL_MQ).matches;
         if (desktop) {
-          const restored = useWorkbenchTabsStore.getState().reopenClosedTab();
+          const restored = useWorkbenchTabsStore.getState().reopenClosedTab(useWorkspaceStore.getState().activeWorkspace);
           if (restored) {
             e.preventDefault();
             e.stopPropagation();
-            syncWorkspaceForTab(restored);
             navigate(restored.path);
           }
           return;
@@ -244,7 +242,9 @@ export function useCloseViewShortcuts(): void {
           const activeTab = tabState.activeTabId
             ? tabState.tabs.find((tb) => tb.id === tabState.activeTabId) ?? null
             : null;
-          if (activeTab) {
+          const ws = useWorkspaceStore.getState().activeWorkspace;
+          const route = parseTrackableRoute(window.location.pathname, window.location.search);
+          if (activeTab && activeTab.id === route?.id && tabBelongsToWorkspace(activeTab, ws)) {
             e.preventDefault();
             e.stopPropagation();
             if (activeTab.pinned) {
@@ -253,11 +253,18 @@ export function useCloseViewShortcuts(): void {
               return;
             }
             const fallback = tabState.closeTab(activeTab.id);
-            syncWorkspaceForTab(fallback);
-            navigate(fallback ? fallback.path : '/');
+            navigateAfterTabClose(navigate, fallback?.path ?? workspaceHome(ws));
             return;
           }
         }
+        // A plain close must never fall through to archive/kill, including on a
+        // tablet keyboard or before the tab bar has finished tracking a route.
+        if (closeViewTarget(window.location.pathname, window.location.search)) {
+          e.preventDefault();
+          e.stopPropagation();
+          navigateAfterTabClose(navigate, workspaceHome(useWorkspaceStore.getState().activeWorkspace));
+        }
+        return;
       }
 
       const target = closeViewTarget(window.location.pathname, window.location.search);

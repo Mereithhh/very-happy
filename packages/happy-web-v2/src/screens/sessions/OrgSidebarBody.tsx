@@ -30,7 +30,7 @@ import { useTranslation } from '@/i18n/useTranslation';
 import { useRoomPrefsStore } from '@/sync/roomPrefsStore';
 import { useSessions } from '@/sync/storage';
 import type { Session } from '@/sync/storageTypes';
-import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
+import { orgSessionPath, useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { getSessionName } from '@/utils/sessionUtils';
 import { ActionContextMenu, Spinner, toast, type MenuItemDef } from '@/ui';
 import { RoomAvatar } from '@/screens/orgs/RoomAvatar';
@@ -350,7 +350,7 @@ export function OrgSidebarBody({
                         type="button"
                         className="sb-org-head-link"
                         data-sb-org-tab="teams"
-                        onClick={() => onNavigate(`${base}?tab=teams`)}
+                        onClick={() => onNavigate(teams.length ? `${base}?tab=teams` : `${base}?tab=teams&newTeam=1`)}
                     >
                         {teams.length > 0 ? String(teams.length) : (zh ? '+ 新建' : '+ New')}
                     </button>
@@ -359,10 +359,10 @@ export function OrgSidebarBody({
                     <button
                         type="button"
                         className={`sb-org-nav-row${pathname === base && activeTab === 'teams' ? ' is-active' : ''}`}
-                        onClick={() => onNavigate(`${base}?tab=teams`)}
+                        onClick={() => onNavigate(teams.length ? `${base}?tab=teams` : `${base}?tab=teams&newTeam=1`)}
                     >
                         <Plus size={14} aria-hidden />
-                        <span className="sb-org-nav-label">{zh ? '创建第一个 Team' : 'Create first team'}</span>
+                        <span className="sb-org-nav-label">{zh ? '创建第一个组织团队' : 'Create first team'}</span>
                     </button>
                 ) : teams.filter((tm) => tm.myRole !== null || org.role === 'owner' || org.role === 'admin').map((tm) => {
                     const teamWarRooms = warRoomsByTeamId.get(tm.id) ?? [];
@@ -452,15 +452,7 @@ export function OrgSidebarBody({
                                 type="button"
                                 className={`sb-org-shared-row${isCur ? ' is-current' : ''}`}
                                 onClick={() => {
-                                    openTab({
-                                        id: `session:${s.sessionId}`,
-                                        kind: 'session',
-                                        path: `/session/${encodeURIComponent(s.sessionId)}`,
-                                        title: label,
-                                        sessionId: s.sessionId,
-                                        workspaceScope: 'org',
-                                    });
-                                    onNavigate(`/session/${encodeURIComponent(s.sessionId)}`);
+                                    onNavigate(orgSessionPath(org.slug, s.sessionId));
                                 }}
                             >
                                 <span className={`sb-org-dot${s.active ? ' is-live' : ''}`} aria-hidden />

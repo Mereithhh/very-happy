@@ -28,11 +28,14 @@ import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { getSessionName } from '@/utils/sessionUtils';
 import { isImeGuardedEvent } from '@/utils/ime';
 import {
+    parseTrackableRoute,
     tabBelongsToWorkspace,
+    workspaceHome,
     useWorkbenchTabsStore,
     type WorkbenchTab,
     type RoomDispatchLiveState,
 } from '@/sync/workbenchTabsStore';
+import { navigateAfterTabClose } from './closeLanding';
 import './workbenchTabs.css';
 
 function tabIcon(tab: WorkbenchTab, session?: Session, roomEmoji?: string | null) {
@@ -84,6 +87,7 @@ export function WorkbenchTabBar() {
     const sessionsById = storage((s) => s.sessions);
     const terminals = useTerminalSessions((s) => s.terminals);
     const projects = useProjects().projects;
+    const loaded = useWorkspaceStore((s) => s.loaded);
     const orgs = useWorkspaceStore((s) => s.orgs);
     const activeWorkspace = useWorkspaceStore((s) => s.activeWorkspace);
     const roomsByOrgId = useWorkspaceStore((s) => s.roomsByOrgId);
@@ -96,8 +100,10 @@ export function WorkbenchTabBar() {
         () => tabs.filter((t) => tabBelongsToWorkspace(t, activeWorkspace)),
         [tabs, activeWorkspace],
     );
-    // Auto-hide TabBar when <= 1 tab in current workspace and no split peek is open, avoiding header duplication.
-    const shouldShowBar = visibleTabs.length > 1 || Boolean(splitPeek);
+    const canRestore = closedTabs.some((t) => tabBelongsToWorkspace(t, activeWorkspace)
+        && !visibleTabs.some((open) => open.id === t.id));
+    // Leave a way to undo a close on touch devices even when only one tab remains.
+    const shouldShowBar = visibleTabs.length > 1 || Boolean(splitPeek) || canRestore;
     useEffect(() => {
         setTabBarVisible(shouldShowBar);
         return () => setTabBarVisible(false);
@@ -121,15 +127,21 @@ export function WorkbenchTabBar() {
         const ro = new ResizeObserver(updateOverflow);
         ro.observe(el);
         return () => ro.disconnect();
-    }, [tabs.length, updateOverflow]);
+    }, [visibleTabs, shouldShowBar, updateOverflow]);
 
     // Keep the active tab scrolled cleanly into view when switching via sidebar or shortcuts
     useEffect(() => {
         if (!activeTabId || !scrollRef.current) return;
         const activeEl = scrollRef.current.querySelector<HTMLElement>(`[data-workbench-tab="${CSS.escape(activeTabId)}"]`);
-        activeEl?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+        if (activeEl) {
+            const strip = scrollRef.current;
+            const bounds = strip.getBoundingClientRect();
+            const rect = activeEl.getBoundingClientRect();
+            if (rect.left < bounds.left) strip.scrollLeft += rect.left - bounds.left;
+            else if (rect.right > bounds.right) strip.scrollLeft += rect.right - bounds.right;
+        }
         updateOverflow();
-    }, [activeTabId, updateOverflow]);
+    }, [activeTabId, shouldShowBar, updateOverflow]);
 
     const roomMap = useMemo(() => {
         const m = new Map<string, { name: string; unread: number; mention: boolean; avatarEmoji?: string | null }>();
@@ -169,8 +181,10 @@ export function WorkbenchTabBar() {
 
     // Sync route changes into the tab bar cleanly.
     useEffect(() => {
+        const route = parseTrackableRoute(location.pathname, location.search);
+        if (route?.kind === 'session' && route.orgSlug && (!loaded || !orgs.some((org) => org.slug === route.orgSlug))) return;
         touchRoute(location.pathname, location.search);
-    }, [location.pathname, location.search, touchRoute]);
+    }, [location.pathname, location.search, touchRoute, loaded, orgs]);
 
     // Alt+1..9 switches workbench tabs without colliding with browser Cmd+1..9.
     useEffect(() => {
@@ -273,45 +287,42 @@ export function WorkbenchTabBar() {
         navigate(tab.path);
     };
 
+    const closeAndNavigate = (tab: WorkbenchTab) => {
+        const fallback = closeTab(tab.id);
+        if (activeTabId === tab.id) navigateAfterTabClose(navigate, fallback?.path ?? workspaceHome(activeWorkspace));
+    };
+
     const handleCloseTab = (e: React.MouseEvent, tab: WorkbenchTab) => {
         e.stopPropagation();
         e.preventDefault();
-        const remainingInSpace = visibleTabs.filter((t) => t.id !== tab.id);
-        const closedIdx = visibleTabs.findIndex((t) => t.id === tab.id);
-        closeTab(tab.id);
-        if (activeTabId === tab.id) {
-            const fallback = remainingInSpace[closedIdx] ?? remainingInSpace[closedIdx - 1] ?? null;
-            if (fallback) navigate(fallback.path);
-            else if (activeWorkspace.kind === 'org') navigate(`/org/${encodeURIComponent(activeWorkspace.slug)}`);
-            else navigate('/');
-        }
+        closeAndNavigate(tab);
     };
 
     const barMenuItems: MenuItemDef[] = [
-        ...(closedTabs.length > 0 ? [{
+        ...(canRestore ? [{
             key: 'reopen-closed',
             label: zh ? '恢复刚关闭的标签页 (⌥⇧T)' : 'Reopen closed tab (⌥⇧T)',
             icon: RotateCcw,
             onSelect: () => {
-                const restored = reopenClosedTab();
+                const restored = reopenClosedTab(activeWorkspace);
                 if (restored) handleSelectTab(restored);
             },
         }] : []),
-        ...(activeTabId && tabs.some((t) => t.id !== activeTabId && !t.pinned) ? [{
+        ...(activeTabId && visibleTabs.some((t) => t.id === activeTabId) && visibleTabs.some((t) => t.id !== activeTabId && !t.pinned) ? [{
             key: 'close-others-bar',
             label: zh ? '关闭其他未固定标签' : 'Close other unpinned tabs',
             icon: X,
-            separatorBefore: closedTabs.length > 0,
+            separatorBefore: canRestore,
             onSelect: () => closeOtherTabs(activeTabId),
         }] : []),
-        ...(tabs.some((t) => !t.pinned) ? [{
+        ...(visibleTabs.some((t) => !t.pinned) ? [{
             key: 'close-all-unpinned',
             label: zh ? '关闭全部未固定标签' : 'Close all unpinned tabs',
             icon: X,
             onSelect: () => {
-                const fallback = closeAllUnpinned();
-                if (fallback) handleSelectTab(fallback);
-                else navigate('/');
+                const closingActive = visibleTabs.some((t) => t.id === activeTabId && !t.pinned);
+                const fallback = closeAllUnpinned(activeWorkspace);
+                if (closingActive) navigateAfterTabClose(navigate, fallback?.path ?? workspaceHome(activeWorkspace));
             },
         }] : []),
     ];
@@ -360,10 +371,7 @@ export function WorkbenchTabBar() {
                             label: zh ? '关闭标签页' : 'Close tab',
                             icon: X,
                             separatorBefore: true,
-                            onSelect: () => {
-                                const fallback = closeTab(tab.id);
-                                if (activeTabId === tab.id) navigate(fallback ? fallback.path : '/');
-                            },
+                            onSelect: () => closeAndNavigate(tab),
                         }] : []),
                         ...(hasOtherTabs ? [{
                             key: 'close-others',
@@ -371,14 +379,17 @@ export function WorkbenchTabBar() {
                             icon: X,
                             onSelect: () => {
                                 closeOtherTabs(tab.id);
-                                if (activeTabId !== tab.id) navigate(tab.path);
+                                if (activeTabId !== tab.id && visibleTabs.some((t) => t.id === activeTabId && !t.pinned)) navigateAfterTabClose(navigate, tab.path);
                             },
                         }] : []),
                         ...(hasRightTabs ? [{
                             key: 'close-right',
                             label: zh ? '关闭右侧标签页' : 'Close tabs to the right',
                             icon: X,
-                            onSelect: () => closeTabsToRight(tab.id),
+                            onSelect: () => {
+                                const fallback = closeTabsToRight(tab.id);
+                                if (fallback) navigateAfterTabClose(navigate, fallback.path);
+                            },
                         }] : []),
                     ];
                     return (
@@ -397,6 +408,7 @@ export function WorkbenchTabBar() {
                                     if (e.button === 1 && !tab.pinned) handleCloseTab(e, tab);
                                 }}
                                 onKeyDown={(e) => {
+                                    if (e.target !== e.currentTarget) return;
                                     if (e.key === 'Enter' || e.key === ' ') {
                                         e.preventDefault();
                                         handleSelectTab(tab);
@@ -425,6 +437,7 @@ export function WorkbenchTabBar() {
                                     <button
                                         type="button"
                                         className="wb-tab-close"
+                                        title={zh ? '关闭标签页，保留后台任务' : 'Close tab and keep work running'}
                                         aria-label={zh ? `关闭 ${title}` : `Close ${title}`}
                                         onClick={(e) => handleCloseTab(e, tab)}
                                     >

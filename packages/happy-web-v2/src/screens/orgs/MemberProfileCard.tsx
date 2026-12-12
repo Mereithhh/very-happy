@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { AtSign, Bot, Columns2, Copy, ExternalLink, Globe, Mail, Pencil, Shield, X } from 'lucide-react';
 import type { OrgAgentView, OrgMemberView, OrgRoomParticipantView } from '@slopus/happy-wire';
 import { useIsDesktop } from '@/app/useMediaQuery';
-import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
+import { orgSessionPath, useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { Button, toast } from '@/ui';
 import { UserAvatar } from '@/ui/UserAvatar';
 
@@ -47,6 +47,7 @@ function permLabel(tier: string | undefined, zh: boolean): string {
  * - Clicking an Agent shows Bot rounded-square badge, live/offline state, owner, harness/model, permission tier, bound session, & 1-click @summon.
  */
 export function MemberProfileCard({
+    orgSlug,
     zh,
     target,
     myAccountId,
@@ -125,7 +126,7 @@ export function MemberProfileCard({
                         <div className="org-profile-session-actions">
                             <Link
                                 className="org-profile-session-link"
-                                to={`/session/${encodeURIComponent(part.boundSessionId)}`}
+                                to={orgSessionPath(orgSlug, part.boundSessionId)}
                                 onClick={onClose}
                             >
                                 <ExternalLink size={13} />

@@ -781,6 +781,10 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
   {
     slug: 'organizations', label: 'Organizations, teams, issues & rooms', summary: 'Two-level Org → Team governance, Team Issues closed loop, cross-session Bot Handoffs, 5-layer privacy-isolated context, and security controls.',
     sections: [
+      { heading: 'Choose where to work', blocks: [
+        { type: 'p', text: 'Use the main agent for coordination and a session for one task. Switch to an organization in the sidebar for shared work. Close and restore tabs in the current space without stopping sessions.' },
+        { type: 'p', text: 'Choose Convert to issue on a room message and check the receiving team. The team sees a copy of the message. Only approved team Bots can claim work. When auto-claim is off, a member must approve each claim.' },
+      ] },
       { heading: 'In-place account claiming & two-level Teams', blocks: [
         { type: 'p', text: 'Open your organization join link (/join/<slug>) or invite link to attach your existing personal account without switching accounts, merging encrypted history, or interrupting running daemons. Divide organizations into Teams with their own key prefix (e.g. INF-1), Team Context, Team Projects, and per-machine local directory mappings.' },
         { type: 'list', items: ['Personal sessions, connected machines, and private projects stay private unless explicitly shared or promoted to a Team Project.', 'Team Issues closed loop: create issues (or right-click a Room message to convert it), let bots propose or auto-claim per Team setting, spin up a linked Issue War Room automatically, and gate completion on human review.', 'By default (VH_ORG_CREATION_MODE=admin), only instance admins can create organizations and register company email domains; public consumer email domains are blocked.'] },

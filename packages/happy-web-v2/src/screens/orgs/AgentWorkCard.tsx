@@ -1,3 +1,4 @@
+import { orgSessionPath } from '@/sync/workbenchTabsStore';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -18,6 +19,7 @@ import { ProviderLogo } from '@/ui/ProviderLogo';
 import { toast } from '@/ui';
 
 interface AgentWorkCardProps {
+    orgSlug: string;
     dispatch: OrgRoomDispatchView;
     agentHarness?: OrgAgentHarness;
     agentModel?: string | null;
@@ -61,6 +63,7 @@ function formatStepClock(ts: number): string {
  * handoff provenance, one-click Split Peek / Tab Watch, and Stop/Retry controls.
  */
 export function AgentWorkCard({
+    orgSlug,
     dispatch: d,
     agentHarness,
     agentModel,
@@ -113,7 +116,7 @@ export function AgentWorkCard({
             key: 'open-tab',
             label: zh ? '在新标签页打开会话' : 'Open session in tab',
             icon: ExternalLink,
-            onSelect: () => navigate(`/session/${encodeURIComponent(resolvedSessionId)}`),
+            onSelect: () => navigate(orgSessionPath(orgSlug, resolvedSessionId)),
         }, {
             key: 'copy-sid',
             label: zh ? '复制 Session ID' : 'Copy Session ID',
@@ -196,7 +199,7 @@ export function AgentWorkCard({
                         <Link
                             className="org-work-btn"
                             data-tab-watch={d.id}
-                            to={`/session/${encodeURIComponent(resolvedSessionId)}`}
+                            to={orgSessionPath(orgSlug, resolvedSessionId)}
                             title={zh ? '在标签页打开完整会话' : 'Open full session in tab'}
                         >
                             <ExternalLink size={12} aria-hidden />

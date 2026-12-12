@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 /**
- * B-933 mechanism regression (incident B-932): ⌘W archived a session, the web
+ * B-933 mechanism regression (incident B-932): ⌘⇧W archived a session, the web
  * landed on the next one (B-111) and the landing page's B-587 open-wake
- * resumed it; the next ⌘W archived that session before the user had seen it.
+ * resumed it; the next ⌘⇧W archived that session before the user had seen it.
  *
- * Real pieces: the ⌘W keydown handler (useCloseViewShortcuts), the confirm
+ * Real pieces: the ⌘⇧W keydown handler (useCloseViewShortcuts), the confirm
  * flow + landing (rowActions), the auto-wake hook, the session store, the
  * router. Stubbed: the network (archive POST, restore spawn) and the dialog.
  */
@@ -83,8 +83,8 @@ const wait = (ms: number) => { clockOffset += ms; };
 let toasts: string[];
 
 async function flush() { for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); }); }
-async function cmdW() {
-    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', metaKey: true, bubbles: true, cancelable: true })); });
+async function pressW(archive = true) {
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', metaKey: true, shiftKey: archive, bubbles: true, cancelable: true })); });
     await flush();
 }
 const shown = () => host.querySelector('[data-testid="screen"]')?.textContent ?? null;
@@ -120,9 +120,17 @@ function dailyGoesOffline() {
 }
 
 describe('B-933 archive landing does not wake the next session', () => {
-    it('⌘W archive lands on the next session and only SHOWS it — no resume, even once it reads hibernated', async () => {
+    it('plain close cannot archive even without a mounted tab bar', async () => {
         wait(1_500);
-        await cmdW();
+        await pressW(false);
+        expect(net.archived).toEqual([]);
+        expect(confirms).toHaveLength(0);
+        expect(net.restored).toEqual([]);
+    });
+
+    it('⌘⇧W archive lands on the next session and only SHOWS it — no resume, even once it reads hibernated', async () => {
+        wait(1_500);
+        await pressW();
         expect(net.archived).toEqual([CHAT]);
         expect(shown()).toBe(DAILY);
         dailyGoesOffline();
@@ -142,9 +150,9 @@ describe('B-933 archive landing does not wake the next session', () => {
     });
 });
 
-describe('B-998 confirms on the first ⌘W after switching sessions', () => {
-    it('names the current session and swallows another ⌘W until the dialog is answered', async () => {
-        await cmdW();
+describe('B-998 confirms on the first ⌘⇧W after switching sessions', () => {
+    it('names the current session and swallows another ⌘⇧W until the dialog is answered', async () => {
+        await pressW();
         expect(net.archived).toEqual([CHAT]);
         expect(shown()).toBe(DAILY);
 
@@ -154,12 +162,12 @@ describe('B-998 confirms on the first ⌘W after switching sessions', () => {
             return new Promise((resolve) => { answer = resolve; });
         });
 
-        await cmdW();
+        await pressW();
         expect(confirms).toEqual(['Archiving: “【周会】迁移确认”', 'Archiving: “每日健康日报”']);
         expect(toasts).toEqual([]);
         expect(net.archived).toEqual([CHAT]);
 
-        await cmdW();
+        await pressW();
         expect(confirms).toHaveLength(2);
         expect(net.archived).toEqual([CHAT]);
 
@@ -173,22 +181,22 @@ describe('B-933 settle guard with confirmation disabled', () => {
         act(() => storage.getState().applyLocalSettings({ closeViewConfirm: false }));
     });
 
-    it('the first ⌘W after landing names the new session and the second archives it', async () => {
+    it('the first ⌘⇧W after landing names the new session and the second archives it', async () => {
         wait(1_500);
-        await cmdW();
+        await pressW();
         expect(shown()).toBe(DAILY);
-        await cmdW();
+        await pressW();
         expect(net.archived).toEqual([CHAT]);
         expect(confirms).toEqual([]);
         expect(toasts).toEqual(['Now on “每日健康日报” — press again to archive it']);
-        await cmdW();
+        await pressW();
         expect(confirms).toEqual([]);
         expect(net.archived).toEqual([CHAT, DAILY]);
     });
 
-    it('a session that has settled archives on the first ⌘W without a dialog', async () => {
+    it('a session that has settled archives on the first ⌘⇧W without a dialog', async () => {
         wait(1_500);
-        await cmdW();
+        await pressW();
         expect(toasts).toEqual([]);
         expect(confirms).toEqual([]);
         expect(net.archived).toEqual([CHAT]);

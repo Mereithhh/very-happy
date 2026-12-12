@@ -43,7 +43,7 @@ const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
  * session screen, which has no sidebar entry, with no sign of the notes. Nothing
  * is decided while the page is hidden; coming back to it decides again.
  */
-export function ChangelogNotice() {
+export function ChangelogNotice({ preferHint = false }: { preferHint?: boolean }) {
   const { t, lang } = useTranslation();
   const toast = useToast();
   const machines = useAllMachines({ includeOffline: true });
@@ -70,7 +70,9 @@ export function ChangelogNotice() {
   // they leave the 「有 N 条更新说明」 bar instead, which stays until they are read.
   const decideAuto = () => changelogAutoShownThisVisit() ? 'none' : changelogAutoAction({
     pending: currentPendingChangelog().length,
-    deepLink: enteredByDeepLink(),
+    // Keep setup accessible before the first connection. The update hint
+    // remains available and the release is only marked read when opened.
+    deepLink: enteredByDeepLink() || preferHint,
     interacted: userHasInteracted(),
   });
   // B-976: a page loaded in the background decides once someone looks at it.

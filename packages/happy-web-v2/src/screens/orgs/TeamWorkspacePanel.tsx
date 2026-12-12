@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { canClaimIssue, claimResult } from './orgWorkflow';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
     AlertTriangle,
@@ -39,9 +40,9 @@ import type {
     OrgTeamMemberView,
     OrgTeamSummaryView,
 } from '@slopus/happy-wire';
-import { apiOrgs, subscribeOrgHandoffEvents } from '@/sync/apiOrgs';
+import { apiOrgs, OrgApiError, subscribeOrgHandoffEvents } from '@/sync/apiOrgs';
 import { useProjects } from '@/sync/projects';
-import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
+import { orgSessionPath, useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { useIsDesktop } from '@/app/useMediaQuery';
 import { Button, Checkbox, EmptyState, Input, Segmented, SelectMenu, Spinner, toast } from '@/ui';
@@ -55,6 +56,9 @@ interface TeamWorkspacePanelProps {
     isAdmin: boolean;
     myAccountId: string | null;
     initialTeamId?: string | null;
+    initialIssueId?: string | null;
+    onTeamChange?: (team: string) => void;
+    createTeam?: boolean;
     members?: readonly OrgMemberView[];
     agents: readonly OrgAgentView[];
     myMachines: ReadonlyArray<{ id: string; active?: boolean; metadata?: { displayName?: string; host?: string } | null }>;
@@ -107,6 +111,9 @@ export function TeamWorkspacePanel({
     isAdmin,
     myAccountId,
     initialTeamId,
+    initialIssueId,
+    onTeamChange,
+    createTeam,
     members = [],
     agents,
     myMachines,
@@ -140,7 +147,18 @@ export function TeamWorkspacePanel({
     const [auditEvents, setAuditEvents] = useState<OrgAuditEventView[]>([]);
 
     // Create Team form
-    const [showCreateTeam, setShowCreateTeam] = useState(false);
+    const [showCreateTeam, setShowCreateTeam] = useState(Boolean(createTeam));
+    const [pendingClaims, setPendingClaims] = useState<Set<string>>(new Set());
+    const [creatingIssue, setCreatingIssue] = useState(false);
+    const activeTeam = useRef(selectedTeamId);
+    activeTeam.current = selectedTeamId;
+    const latestLoad = useRef(0);
+    const issueRequest = useRef(0);
+    useEffect(() => { if (createTeam) setShowCreateTeam(true); }, [createTeam]);
+    const toggleCreateTeam = () => {
+        if (showCreateTeam && createTeam) onTeamChange?.(selectedTeamId);
+        setShowCreateTeam(!showCreateTeam);
+    };
     const [newTeamName, setNewTeamName] = useState('');
     const [newTeamSlug, setNewTeamSlug] = useState('');
     const [newTeamPrefix, setNewTeamPrefix] = useState('');
@@ -158,6 +176,7 @@ export function TeamWorkspacePanel({
 
     // Team settings drawer
     const [showTeamSettings, setShowTeamSettings] = useState(false);
+    const [contextState, setContextState] = useState<'loading' | 'ready' | 'failed'>('loading');
     const [teamCtxContent, setTeamCtxContent] = useState('');
 
     // New Direct Handoff form
@@ -179,7 +198,7 @@ export function TeamWorkspacePanel({
     const [mappingPath, setMappingPath] = useState('');
 
     const loadAll = useCallback(async () => {
-        setLoading(true);
+        const request = ++latestLoad.current;
         try {
             const [tRes, iRes, hRes, dRes, pRes, sRes, aRes] = await Promise.all([
                 apiOrgs.listTeams(orgId).catch(() => ({ teams: [] })),
@@ -190,6 +209,7 @@ export function TeamWorkspacePanel({
                 apiOrgs.getSecuritySettings(orgId).catch(() => ({ security: null })),
                 apiOrgs.listAuditEvents(orgId, { limit: 60 }).catch(() => ({ events: [] })),
             ]);
+            if (request !== latestLoad.current) return;
             setTeams(tRes.teams);
             setOrgTeamsWs(orgId, tRes.teams);
             setIssues(iRes.issues);
@@ -202,24 +222,38 @@ export function TeamWorkspacePanel({
             }
             setAuditEvents(aRes.events);
             setSelectedTeamId((cur) => {
-                if (initialTeamId && tRes.teams.some((t) => t.id === initialTeamId)) return initialTeamId;
                 if (cur && tRes.teams.some((t) => t.id === cur)) return cur;
-                return tRes.teams[0]?.id ?? '';
+                return tRes.teams.find((t) => t.myRole)?.id ?? tRes.teams[0]?.id ?? '';
             });
         } finally {
-            setLoading(false);
+            if (request === latestLoad.current) setLoading(false);
         }
-    }, [orgId, initialTeamId, setOrgTeamsWs, setOrgFreezeLocal]);
+    }, [orgId, setOrgTeamsWs, setOrgFreezeLocal]);
 
     useEffect(() => {
         void loadAll();
     }, [loadAll]);
 
     useEffect(() => {
-        if (initialTeamId && teams.some((t) => t.id === initialTeamId)) {
-            setSelectedTeamId(initialTeamId);
-        }
+        if (initialTeamId && teams.some((t) => t.id === initialTeamId)) setSelectedTeamId(initialTeamId);
     }, [initialTeamId, teams]);
+
+    useEffect(() => {
+        issueRequest.current++;
+        setActiveIssueDetail(null);
+        setIssueCommentBody('');
+        setShowCreateIssue(false);
+        setIssueTitle('');
+        setIssueDesc('');
+        setIssuePriority('medium');
+        setShowTeamSettings(false);
+        setIssueAgentId('');
+        setIssueProjectId('');
+        setAddMemberId('');
+        setAddBotId('');
+        setTeamMembers([]);
+        setTeamAgents([]);
+    }, [selectedTeamId]);
 
     useEffect(() => {
         return subscribeOrgHandoffEvents((evt) => {
@@ -231,9 +265,11 @@ export function TeamWorkspacePanel({
         if (!tid) return;
         try {
             const detail = await apiOrgs.getTeamDetail(orgId, tid);
+            if (activeTeam.current !== tid) return;
             setTeamMembers(detail.members ?? []);
             setTeamAgents(detail.agents ?? []);
         } catch {
+            if (activeTeam.current !== tid) return;
             setTeamMembers([]);
             setTeamAgents([]);
         }
@@ -248,11 +284,21 @@ export function TeamWorkspacePanel({
     const selectedTeam = useMemo(() => teams.find((t) => t.id === selectedTeamId) ?? null, [teams, selectedTeamId]);
 
     useEffect(() => {
-        if (!selectedTeamId || !showTeamSettings) return;
+        if (!selectedTeamId || !showTeamSettings || !selectedTeam?.myRole) return;
+        let live = true;
+        setTeamCtxContent('');
+        setContextState('loading');
         apiOrgs.getContextDoc('team', selectedTeamId, 'index')
-            .then((r) => setTeamCtxContent(r.doc.content))
-            .catch(() => setTeamCtxContent(''));
-    }, [selectedTeamId, showTeamSettings]);
+            .then((r) => {
+                if (!live) return;
+                setTeamCtxContent(r.doc.content);
+                setContextState('ready');
+            })
+            .catch((error) => {
+                if (live) setContextState(error instanceof OrgApiError && error.code === 'context_doc_not_found' ? 'ready' : 'failed');
+            });
+        return () => { live = false; };
+    }, [selectedTeamId, selectedTeam?.myRole, showTeamSettings]);
 
     const visibleIssues = useMemo(
         () => (selectedTeamId ? issues.filter((i) => i.teamId === selectedTeamId) : issues),
@@ -291,6 +337,7 @@ export function TeamWorkspacePanel({
             setNewTeamSlug('');
             setNewTeamPrefix('');
             setSelectedTeamId(team.id);
+            onTeamChange?.(team.id);
             await loadAll();
         } catch (err: any) {
             toast.error(err?.message || 'Failed to create team');
@@ -325,7 +372,8 @@ export function TeamWorkspacePanel({
     };
 
     const handleCreateIssue = async () => {
-        if (!selectedTeam || !issueTitle.trim()) return;
+        if (!selectedTeam?.myRole || !issueTitle.trim() || creatingIssue) return;
+        setCreatingIssue(true);
         try {
             const { issue } = await apiOrgs.createTeamIssue(orgId, selectedTeam.id, {
                 title: issueTitle.trim(),
@@ -347,38 +395,34 @@ export function TeamWorkspacePanel({
             await onRefreshOrg();
         } catch (err: any) {
             toast.error(err?.message || 'Failed to create issue');
+        } finally {
+            setCreatingIssue(false);
         }
     };
 
-    const handleClaimIssue = async (issueId: string, agentId: string) => {
+    const runClaim = async (issueId: string, action: () => Promise<string>) => {
+        if (pendingClaims.has(issueId)) return;
+        setPendingClaims((prev) => new Set(prev).add(issueId));
         try {
-            const res = await apiOrgs.claimTeamIssue(orgId, issueId, { agentId });
-            toast.success(
-                res.mode === 'auto_claimed'
-                    ? (zh ? `Bot 已自动抢单并拉起作战群！` : `Bot auto-claimed & opened War Room!`)
-                    : (zh ? `Bot 已发起认领申请，等待人类批准` : `Bot proposed claim — awaiting human approval`),
-            );
+            toast.success(await action());
             await loadAll();
             await onRefreshOrg();
-        } catch (err: any) {
-            toast.error(err?.message || 'Claim failed');
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : (zh ? '认领失败' : 'Claim failed'));
+        } finally {
+            setPendingClaims((prev) => { const next = new Set(prev); next.delete(issueId); return next; });
         }
     };
 
-    const handleDecideClaim = async (issueId: string, decision: 'approve' | 'reject') => {
-        try {
-            await apiOrgs.decideTeamIssueClaim(orgId, issueId, decision);
-            toast.success(
-                decision === 'approve'
-                    ? (zh ? '已批准认领，自动拉起作战群并派单' : 'Approved claim — War Room started')
-                    : (zh ? '已拒绝本次认领申请' : 'Rejected claim proposal'),
-            );
-            await loadAll();
-            await onRefreshOrg();
-        } catch (err: any) {
-            toast.error(err?.message || 'Decision failed');
-        }
-    };
+    const handleClaimIssue = (issueId: string, agentId: string) => runClaim(issueId, async () => {
+        const { mode, issue } = await apiOrgs.claimTeamIssue(orgId, issueId, { agentId });
+        return claimResult(zh, mode, issue.linkedRoomId);
+    });
+
+    const handleDecideClaim = (issueId: string, decision: 'approve' | 'reject') => runClaim(issueId, async () => {
+        const { issue } = await apiOrgs.decideTeamIssueClaim(orgId, issueId, decision);
+        return claimResult(zh, decision, issue.linkedRoomId);
+    });
 
     const handleReviewIssue = async (issueId: string, decision: 'approve' | 'request_changes', archiveRoom = false) => {
         try {
@@ -397,12 +441,25 @@ export function TeamWorkspacePanel({
     };
 
     const openIssueDetail = async (issueId: string) => {
+        const request = ++issueRequest.current;
         try {
             const detail = await apiOrgs.getTeamIssueDetail(orgId, issueId);
-            setActiveIssueDetail(detail);
+            if (issueRequest.current !== request) return;
+            if (detail.issue.teamId === activeTeam.current) setActiveIssueDetail(detail);
         } catch (err: any) {
-            toast.error(err?.message || 'Failed to load issue');
+            if (issueRequest.current === request) toast.error(err?.message || 'Failed to load issue');
         }
+    };
+
+    useEffect(() => {
+        if (initialIssueId && selectedTeamId === initialTeamId) void openIssueDetail(initialIssueId);
+    }, [initialIssueId, initialTeamId, selectedTeamId]);
+
+    const closeIssueDetail = () => {
+        issueRequest.current++;
+        setActiveIssueDetail(null);
+        setIssueCommentBody('');
+        if (initialIssueId) onTeamChange?.(selectedTeamId);
     };
 
     const handleAddIssueComment = async () => {
@@ -563,7 +620,8 @@ export function TeamWorkspacePanel({
 
     // ---- MODE 1: TEAMS & TEAM ISSUES CLOSED LOOP ----
     if (mode === 'teams') {
-        const myOwnedAgents = agents.filter((a) => a.enabled && !a.paused && (!myAccountId || a.ownerAccountId === myAccountId));
+        const canEditPolicy = isAdmin || selectedTeam?.myRole === 'lead';
+        const myOwnedAgents = agents.filter((a) => a.enabled && !a.paused && a.ownerAccountId === myAccountId && a.teamIds?.includes(selectedTeamId));
         const filteredIssues = visibleIssues.filter((i) => {
             if (issueFilter === 'active') return i.status !== 'done' && i.status !== 'cancelled';
             if (issueFilter === 'done') return i.status === 'done' || i.status === 'cancelled';
@@ -583,7 +641,7 @@ export function TeamWorkspacePanel({
                                 aria-selected={selectedTeamId === t.id}
                                 className={`org-team-pill${selectedTeamId === t.id ? ' is-active' : ''}`}
                                 data-team-pill={t.slug}
-                                onClick={() => setSelectedTeamId(t.id)}
+                                onClick={() => { setSelectedTeamId(t.id); onTeamChange?.(t.id); }}
                             >
                                 <Layers size={12} />
                                 <span>{t.name}</span>
@@ -620,8 +678,8 @@ export function TeamWorkspacePanel({
                                 <Settings2 size={13} /> {zh ? '策略 & 上下文' : 'Settings'}
                             </Button>
                         )}
-                        <Button size="sm" onClick={() => setShowCreateTeam((v) => !v)} data-new-team-btn>
-                            <Plus size={13} /> {zh ? '新建 Team' : 'New Team'}
+                        <Button size="sm" onClick={toggleCreateTeam} data-new-team-btn>
+                            <Plus size={13} /> {zh ? '新建团队' : 'New Team'}
                         </Button>
                         {selectedTeam && selectedTeam.myRole !== null && teamSubTab === 'issues' && (
                             <Button size="sm" variant="primary" onClick={() => setShowCreateIssue((v) => !v)} data-new-issue-btn>
@@ -644,10 +702,10 @@ export function TeamWorkspacePanel({
                             checked={newTeamAutoClaim}
                             onCheckedChange={(checked) => setNewTeamAutoClaim(checked)}
                         >
-                            {zh ? '允许 Bot 自动抢单直接开跑（关闭则默认「Bot 申请认领 → 人类点批准」）' : 'Allow bots to auto-claim open issues (off = propose & wait for approval)'}
+                            {zh ? '允许 Bot 直接认领，关闭后每次都要审批' : 'Allow bots to auto-claim open issues (off = propose & wait for approval)'}
                         </Checkbox>
                         <div className="org-card-actions">
-                            <Button size="sm" onClick={() => setShowCreateTeam(false)}>{zh ? '取消' : 'Cancel'}</Button>
+                            <Button size="sm" onClick={toggleCreateTeam}>{zh ? '取消' : 'Cancel'}</Button>
                             <Button size="sm" variant="primary" onClick={() => void handleCreateTeam()}>{zh ? '创建团队' : 'Create Team'}</Button>
                         </div>
                     </div>
@@ -656,20 +714,22 @@ export function TeamWorkspacePanel({
                 {selectedTeam && showTeamSettings && (
                     <div className="org-b1041-card" data-team-settings-panel>
                         <div className="org-card-head">
-                            <strong>{zh ? `「${selectedTeam.name}」治理开关与团队上下文` : `${selectedTeam.name} Governance & Team Context`}</strong>
+                            <strong>{zh ? `「${selectedTeam.name}」团队设置与上下文` : `${selectedTeam.name} Governance & Team Context`}</strong>
                             <button type="button" className="org-icon-btn" onClick={() => setShowTeamSettings(false)}><X size={14} /></button>
                         </div>
                         <div className="org-toggle-grid">
                             <Checkbox
                                 className="org-check-row"
                                 data-toggle-auto-claim=""
+                                disabled={!canEditPolicy}
                                 checked={selectedTeam.settings.autoClaimIssues}
                                 onCheckedChange={(checked) => void handleToggleTeamSetting('autoClaimIssues', checked)}
                             >
-                                {zh ? 'Bot 自动认领 Issue（原子锁防抢单，开启即抢单直跑）' : 'Auto-claim Issues (atomic CAS lock)'}
+                                {zh ? '允许 Bot 直接认领待办，无需逐次审批' : 'Let bots claim open issues without approval'}
                             </Checkbox>
                             <Checkbox
                                 className="org-check-row"
+                                disabled={!canEditPolicy}
                                 checked={selectedTeam.settings.autoCreateIssueRoom}
                                 onCheckedChange={(checked) => void handleToggleTeamSetting('autoCreateIssueRoom', checked)}
                             >
@@ -677,38 +737,42 @@ export function TeamWorkspacePanel({
                             </Checkbox>
                             <Checkbox
                                 className="org-check-row"
+                                disabled={!canEditPolicy}
                                 checked={selectedTeam.settings.requireIssueReview}
                                 onCheckedChange={(checked) => void handleToggleTeamSetting('requireIssueReview', checked)}
                             >
-                                {zh ? '强制人类 Review 验收后才可完结（禁止 Bot 自判 Done）' : 'Require human review before Done'}
+                                {zh ? '完成前需要人工验收' : 'Require human review before Done'}
                             </Checkbox>
                             <Checkbox
                                 className="org-check-row"
+                                disabled={!canEditPolicy}
                                 checked={selectedTeam.settings.requireBotApproval}
                                 onCheckedChange={(checked) => void handleToggleTeamSetting('requireBotApproval', checked)}
                             >
-                                {zh ? 'Autonomous 级 Bot 加入团队需 Lead 审批' : 'Require Lead approval for autonomous bots'}
+                                {zh ? '全权托管的 Bot 加入团队需负责人批准' : 'Require Lead approval for autonomous bots'}
                             </Checkbox>
                         </div>
-                        <label className="org-field">
-                            <span>{zh ? 'Team Context（自动注入本团队所有成员与 Bot 的第 2 层上下文）' : 'Team Context Markdown (Layer 2)'}</span>
+                        {selectedTeam.myRole && <label className="org-field">
+                            <span>{zh ? '团队上下文，供本团队成员与 Bot 使用' : 'Shared team context'}</span>
                             <textarea
                                 className="org-textarea"
                                 rows={3}
+                                readOnly={!canEditPolicy || contextState !== 'ready'}
                                 value={teamCtxContent}
                                 onChange={(e) => setTeamCtxContent(e.target.value)}
                                 placeholder={zh ? '写本团队仓库、发版流程、值班规则…' : 'Team architecture, repos, release rules...'}
                             />
-                        </label>
-                        <div className="org-card-actions">
-                            <Button size="sm" variant="primary" onClick={() => void handleSaveTeamContext()}>{zh ? '保存团队上下文' : 'Save Team Context'}</Button>
-                        </div>
+                        </label>}
+                        {selectedTeam.myRole && contextState === 'failed' && <span role="alert">{zh ? '上下文加载失败，请重新打开设置。' : 'Could not load context. Reopen settings to retry.'}</span>}
+                        {selectedTeam.myRole && canEditPolicy && <div className="org-card-actions">
+                            <Button disabled={contextState !== 'ready'} size="sm" variant="primary" onClick={() => void handleSaveTeamContext()}>{zh ? '保存团队上下文' : 'Save Team Context'}</Button>
+                        </div>}
                     </div>
                 )}
 
-                {selectedTeam && showCreateIssue && (
+                {selectedTeam?.myRole && showCreateIssue && (
                     <div className="org-b1041-card" data-create-issue-form>
-                        <h4>{zh ? `在「${selectedTeam.name}」新建需求 Issue` : `New Issue in ${selectedTeam.name}`}</h4>
+                        <h4>{zh ? `在「${selectedTeam.name}」新建 Issue` : `New Issue in ${selectedTeam.name}`}</h4>
                         <div className="org-form-grid">
                             <Input value={issueTitle} onChange={(e) => setIssueTitle(e.target.value)} placeholder={zh ? '需求标题，如：修复集群 OOM 告警' : 'Issue title'} />
                             <SelectMenu<OrgTeamIssuePriority>
@@ -727,7 +791,7 @@ export function TeamWorkspacePanel({
                                 value={issueAgentId}
                                 onChange={(v) => setIssueAgentId(v)}
                                 options={[
-                                    { value: '', label: zh ? '不指派（放入开放池等 Bot 认领）' : 'Open Pool (for Bot claim)' },
+                                    { value: '', label: zh ? '待认领' : 'Unassigned' },
                                     ...myOwnedAgents.map((a) => ({ value: a.id, label: `@${a.handle} (${a.displayName})` })),
                                 ]}
                             />
@@ -750,7 +814,7 @@ export function TeamWorkspacePanel({
                         />
                         <div className="org-card-actions">
                             <Button size="sm" onClick={() => setShowCreateIssue(false)}>{zh ? '取消' : 'Cancel'}</Button>
-                            <Button size="sm" variant="primary" onClick={() => void handleCreateIssue()}>{zh ? '提交 Issue' : 'Create Issue'}</Button>
+                            <Button size="sm" variant="primary" loading={creatingIssue} onClick={() => void handleCreateIssue()}>{zh ? '提交 Issue' : 'Create Issue'}</Button>
                         </div>
                     </div>
                 )}
@@ -758,7 +822,7 @@ export function TeamWorkspacePanel({
                 {teams.length === 0 ? (
                     <EmptyState
                         title={zh ? '还没有二级 Team' : 'No teams yet'}
-                        description={zh ? '创建公司下的第一个 Team（如 Infra / Product / AI Lab），即可开启团队级 Issue 池、Bot 认领闭环与 Team Context。' : 'Create your first team to unlock scoped Team Issues, Bot claim workflows, and Team Context.'}
+                        description={zh ? '创建团队后，就能一起跟进 Issue、让 Bot 认领任务和共享项目资料。' : 'Create your first team to unlock scoped Team Issues, Bot claim workflows, and Team Context.'}
                         actions={<Button variant="primary" onClick={() => setShowCreateTeam(true)}><Plus size={14} /> {zh ? '创建第一个 Team' : 'Create first team'}</Button>}
                     />
                 ) : (
@@ -775,13 +839,13 @@ export function TeamWorkspacePanel({
                                         <div key={i.id} className="org-attention-row">
                                             <span className="org-issue-key mono">{i.issueKey}</span>
                                             <span className="org-attention-title">{i.title}</span>
-                                            {i.claimStatus === 'pending_approval' && (
+                                            {i.claimStatus === 'pending_approval' && selectedTeam?.myRole && (
                                                 <div className="org-inline-btns">
                                                     <span className="org-chip is-warn">@{i.pendingClaimAgentHandle} {zh ? '申请认领' : 'proposes claim'}</span>
-                                                    <Button size="sm" variant="primary" data-approve-claim={i.id} onClick={() => void handleDecideClaim(i.id, 'approve')}>
-                                                        <Check size={12} /> {zh ? '批准并拉群' : 'Approve & Start'}
+                                                    <Button size="sm" variant="primary" data-approve-claim={i.id} disabled={pendingClaims.has(i.id)} onClick={() => void handleDecideClaim(i.id, 'approve')}>
+                                                        <Check size={12} /> {zh ? '批准认领' : 'Approve claim'}
                                                     </Button>
-                                                    <Button size="sm" onClick={() => void handleDecideClaim(i.id, 'reject')}>{zh ? '拒绝' : 'Reject'}</Button>
+                                                    <Button size="sm" disabled={pendingClaims.has(i.id)} onClick={() => void handleDecideClaim(i.id, 'reject')}>{zh ? '拒绝' : 'Reject'}</Button>
                                                 </div>
                                             )}
                                             {i.status === 'awaiting_input' && (
@@ -1018,11 +1082,11 @@ export function TeamWorkspacePanel({
                                     {filteredIssues.length === 0 ? (
                                         <EmptyState
                                             title={zh ? '暂无匹配的团队需求' : 'No matching team issues'}
-                                            description={zh ? '提一个 Issue 放进池子，让团队里的 Bot 认领、自动拉作战群并持续跟进。' : 'Create an issue and let a team bot claim it, open a War Room, and drive it to review.'}
+                                            description={zh ? '新建事项后，可让 Bot 认领。团队设置决定是否需要审批和创建任务群。' : 'Create an issue for a bot to claim. Team settings control approvals and issue rooms.'}
                                         />
                                     ) : filteredIssues.map((issue) => (
                                         <div key={issue.id} className="org-issue-row" data-team-issue-key={issue.issueKey}>
-                                            <div className="org-issue-main" onClick={() => void openIssueDetail(issue.id)}>
+                                            <button type="button" className="org-issue-main" onClick={() => void openIssueDetail(issue.id)}>
                                                 <span className="org-issue-key mono">{issue.issueKey}</span>
                                                 <span className={`org-chip${issue.priority === 'urgent' ? ' is-warn' : ''}`}>
                                                     {zh ? ISSUE_PRIORITY_LABELS[issue.priority]?.zh ?? issue.priority : ISSUE_PRIORITY_LABELS[issue.priority]?.en ?? issue.priority}
@@ -1038,15 +1102,16 @@ export function TeamWorkspacePanel({
                                                         @{issue.assigneeAgentHandle}
                                                     </span>
                                                 )}
-                                            </div>
+                                            </button>
                                             <div className="org-issue-actions">
-                                                {!issue.assigneeAgentId && issue.claimStatus !== 'pending_approval' && myOwnedAgents.length > 0 && (
+                                                {selectedTeam?.myRole && canClaimIssue(issue) && myOwnedAgents.length > 0 && (
                                                     <div data-claim-select={issue.issueKey}>
                                                         <SelectMenu
                                                             size="sm"
+                                                            disabled={pendingClaims.has(issue.id)}
                                                             label={zh ? 'Bot 认领' : 'Bot Claim'}
                                                             value=""
-                                                            placeholder={selectedTeam?.settings.autoClaimIssues ? (zh ? '派 Bot 立即抢单…' : 'Auto-claim with Bot…') : (zh ? '让 Bot 申请认领…' : 'Propose Bot claim…')}
+                                                            placeholder={selectedTeam?.settings.autoClaimIssues ? (zh ? '让 Bot 认领…' : 'Auto-claim with Bot…') : (zh ? '让 Bot 申请认领…' : 'Propose Bot claim…')}
                                                             onChange={(agentId) => {
                                                                 if (agentId) void handleClaimIssue(issue.id, agentId);
                                                             }}
@@ -1073,14 +1138,14 @@ export function TeamWorkspacePanel({
                 )}
 
                 {activeIssueDetail && (
-                    <div className="org-modal-backdrop" onClick={() => setActiveIssueDetail(null)}>
+                    <div className="org-modal-backdrop" onClick={closeIssueDetail}>
                         <div className="org-modal org-issue-drawer" onClick={(e) => e.stopPropagation()}>
                             <div className="org-modal-head">
                                 <div className="org-wizard-title-row">
                                     <span className="org-issue-key mono">{activeIssueDetail.issue.issueKey}</span>
                                     <strong>{activeIssueDetail.issue.title}</strong>
                                 </div>
-                                <button type="button" className="org-icon-btn" onClick={() => setActiveIssueDetail(null)}><X size={16} /></button>
+                                <button type="button" className="org-icon-btn" onClick={closeIssueDetail} aria-label={zh ? '关闭事项' : 'Close issue'}><X size={16} /></button>
                             </div>
                             <div className="org-wizard-body">
                                 <p className="org-issue-desc">{activeIssueDetail.issue.description || (zh ? '暂无描述' : 'No description')}</p>
@@ -1243,7 +1308,7 @@ export function TeamWorkspacePanel({
                                                 if (isDesktop) {
                                                     openSplitPeek({ sessionId: h.resultSessionId!, agentHandle: h.toAgentHandle });
                                                 } else {
-                                                    navigate(`/session/${encodeURIComponent(h.resultSessionId!)}`);
+                                                    navigate(orgSessionPath(orgSlug, h.resultSessionId!));
                                                 }
                                             }}
                                         >

@@ -123,9 +123,13 @@ export function navHubFor(pathname: string): BackOrigin | null {
  */
 export function backParentPath(
   pathname: string,
-  _search: string,
+  search: string,
   origin: BackOrigin | null,
 ): string | null {
+  if (inApp(pathname).startsWith('/session/')) {
+    const org = new URLSearchParams(search).get('org');
+    if (org && /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(org)) return onRoute(`/org/${org}`);
+  }
   const parent = backParentInApp(inApp(pathname), origin);
   return parent === null ? null : onRoute(parent);
 }

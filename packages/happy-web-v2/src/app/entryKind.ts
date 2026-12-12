@@ -10,7 +10,7 @@
  */
 
 /** Paths that are action links even without a query string. */
-const ACTION_PATHS = ['/terminal/connect', '/machine/connect'];
+const ACTION_PATHS = ['/terminal/connect', '/machine/connect', '/org', '/join', '/signup'];
 
 /**
  * B-842: params that only record what the screen shows — the session aside

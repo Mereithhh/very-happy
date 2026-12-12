@@ -161,7 +161,10 @@ export function PluginsSettings() {
               </ItemGroup>
             )}
             <ItemGroup settingId="plugins.list" title={t('plugins.listTitle')}>
-              {rest.length === 0 && waiting.length === 0 && <Item title={t('plugins.empty')} multiline />}
+              {rest.length === 0 && waiting.length === 0 && (
+                <Item title={t('plugins.setupGuide')} subtitle={t('plugins.empty')} multiline
+                  right={<ChevronRight size={16} />} onClick={() => navigate('/docs/plugins')} />
+              )}
               {rest.map((i) => row(i, false))}
             </ItemGroup>
           </>

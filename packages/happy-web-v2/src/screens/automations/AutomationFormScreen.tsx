@@ -7,7 +7,7 @@
  */
 import { useProjects } from '@/sync/projects';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { BackButton } from '@/app/BackButton';
 import { EmptyState, Spinner, toast } from '@/ui';
 import { Zap } from 'lucide-react';
@@ -94,6 +94,10 @@ export function AutomationFormScreen() {
   const machines = useAllMachines({ includeOffline: true });
   const recentPaths = useSetting('recentMachinePaths');
   const enabled = useAutomations((s) => s.enabled);
+  const refreshOverview = useAutomations((s) => s.refreshOverview);
+  useEffect(() => {
+    if (!editing && enabled === null) void refreshOverview();
+  }, [editing, enabled, refreshOverview]);
   const current = useAutomations((s) => (id ? s.automations.find((a) => a.id === id) ?? null : null));
   const refreshAutomation = useAutomations((s) => s.refreshAutomation);
   const create = useAutomations((s) => s.create);
@@ -194,7 +198,9 @@ export function AutomationFormScreen() {
             <input className="au-input mono" value={draft.name} onChange={(e) => set('name', e.target.value)} placeholder="daily-work-inventory" autoComplete="off" spellCheck={false} />
           </Field>
           <Field label={t('automations.fieldMachine') as string} hint={t('automations.fieldMachineHint') as string} error={err('machineId')} labelId="au-field-machine">
-            <Combobox
+            {machines.length === 0 && !editing ? (
+              <Link className="au-machine-link" to="/machine/connect">{t('connectMachine.title')}</Link>
+            ) : <Combobox
               size="md"
               className="au-picker"
               labelledBy="au-field-machine"
@@ -203,7 +209,7 @@ export function AutomationFormScreen() {
               value={draft.machineId}
               onChange={(v) => set('machineId', v)}
               options={machines.map((m) => ({ value: m.id, label: machineLabel(m), meta: isMachineOnline(m) ? undefined : (t('automations.offlineMachine') as string) }))}
-            />
+            />}
           </Field>
           {projectsSnap.status === 'ready' && (draft.actionKind === 'spawn' || draft.projectId) && (
             <Field label={zhCopy ? '项目' : 'Project'} hint={zhCopy ? '这个自动化新开的会话进入该项目（安静模式：只拿说明，不主动发消息、不写记录）' : 'Sessions this automation starts join the project (quiet: they get its instructions but do not message others or write notes)'} labelId="au-field-project">
@@ -426,7 +432,7 @@ export function AutomationFormScreen() {
           <button type="button" className="au-btn" onClick={() => navigate(editing && id ? `/automations/${encodeURIComponent(id)}` : '/automations')}>
             {t('automations.cancel')}
           </button>
-          <button type="submit" className="au-btn au-btn--primary" disabled={busy} aria-busy={busy}>
+          <button type="submit" className="au-btn au-btn--primary" disabled={busy || (!editing && machines.length === 0)} aria-busy={busy}>
             {busy ? <Spinner size={12} color="var(--bg-0)" /> : null} {editing ? t('automations.saveChanges') : t('automations.create')}
           </button>
         </div>

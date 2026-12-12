@@ -2541,6 +2541,10 @@
   background: var(--segmented-track);
 }
 
+.org-reply-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (pointer: coarse) {
+  .org-vis-seg-btn, .org-issue-main { min-height: 44px; }
+}
 .org-vis-seg-btn {
   display: inline-flex;
   align-items: center;
@@ -3813,6 +3817,11 @@
 }
 
 .org-issue-main {
+  text-align: start;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -4573,8 +4582,33 @@
 
 /* Interactive Org Onboarding Modal */
 .org-onboarding-modal {
-    max-width: 640px;
-    width: min(640px, calc(100vw - 24px));
+    display: flex;
+    flex-direction: column;
+    width: min(640px, 100%);
+    max-height: calc(100dvh - 32px - var(--sa-t) - var(--sa-b));
+    background: var(--bg-1);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-modal);
+    overflow: hidden;
+}
+
+.org-onboarding-modal .org-modal-head,
+.org-onboarding-modal .org-modal-foot,
+.org-onboarding-steps { flex: none; }
+.org-onboarding-modal .org-wizard-title-row { min-width: 0; }
+.org-onboarding-modal .org-wizard-title-row strong {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.org-onboarding-modal .org-icon-btn { flex: none; }
+@media (pointer: coarse) {
+    .org-onboarding-modal .org-icon-btn,
+    .org-onboarding-modal .org-onboarding-step { min-height: 44px; min-width: 44px; }
+}
+@media (max-height: 460px) {
+    .org-onboarding-modal .org-onboarding-steps { display: flex; overflow-x: auto; }
+    .org-onboarding-modal .org-onboarding-step { flex: none; }
 }
 
 .org-onboarding-steps {
@@ -4625,7 +4659,9 @@
 
 .org-onboarding-body {
     padding: 20px;
-    min-height: 240px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .org-onboarding-pane {
@@ -4782,4 +4818,10 @@
     .org-onboarding-callout {
         flex-wrap: wrap;
     }
+}
+
+.org-wizard-team-error {
+    color: var(--danger);
+    padding: 8px 16px;
+    overflow-wrap: anywhere;
 }

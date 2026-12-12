@@ -1,3 +1,4 @@
+import { claimResult, defaultIssueTeam } from './orgWorkflow';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -23,7 +24,7 @@ import type {
     OrgTeamSummaryView,
 } from '@slopus/happy-wire';
 import { apiOrgs, subscribeOrgHandoffEvents } from '@/sync/apiOrgs';
-import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
+import { orgSessionPath, useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { useIsDesktop } from '@/app/useMediaQuery';
 import { Button, EmptyState, Input, Segmented, SelectMenu, Spinner, toast } from '@/ui';
 import { ProviderLogo } from '@/ui/ProviderLogo';
@@ -97,7 +98,9 @@ export function OrgTodosPanel({
 
     // Quick Create Issue
     const [showNewIssue, setShowNewIssue] = useState(false);
-    const [issueTeamId, setIssueTeamId] = useState<string>(() => teams[0]?.id ?? '');
+    const eligibleTeams = useMemo(() => teams.filter((t) => t.myRole != null), [teams]);
+    const [issueTeamId, setIssueTeamId] = useState(() => defaultIssueTeam(teams));
+    const [deciding, setDeciding] = useState<string | null>(null);
     const [issueTitle, setIssueTitle] = useState('');
     const [issuePriority, setIssuePriority] = useState<OrgTeamIssuePriority>('medium');
     const [creatingIssue, setCreatingIssue] = useState(false);
@@ -111,8 +114,8 @@ export function OrgTodosPanel({
     const [sendingHo, setSendingHo] = useState(false);
 
     useEffect(() => {
-        if (!issueTeamId && teams[0]?.id) setIssueTeamId(teams[0].id);
-    }, [teams, issueTeamId]);
+        if (!eligibleTeams.some((t) => t.id === issueTeamId)) setIssueTeamId(defaultIssueTeam(eligibleTeams));
+    }, [eligibleTeams, issueTeamId]);
 
     const loadAll = useCallback(async () => {
         setLoading(true);
@@ -179,8 +182,23 @@ export function OrgTodosPanel({
     const activeCount = activeIssues.length + activeHandoffs.length;
     const doneCount = doneIssues.length + doneHandoffs.length;
 
+    const decideClaim = async (id: string, decision: 'approve' | 'reject') => {
+        if (deciding) return;
+        setDeciding(id);
+        try {
+            const { issue } = await apiOrgs.decideTeamIssueClaim(orgId, id, decision);
+            toast.success(claimResult(zh, decision, issue.linkedRoomId));
+            await loadAll();
+            await onRefreshOrg();
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : (zh ? '操作失败' : 'Could not update claim'));
+        } finally {
+            setDeciding(null);
+        }
+    };
+
     const handleCreateIssue = async () => {
-        if (!issueTeamId || !issueTitle.trim() || creatingIssue) return;
+        if (!eligibleTeams.some((t) => t.id === issueTeamId) || !issueTitle.trim() || creatingIssue) return;
         setCreatingIssue(true);
         try {
             const { issue } = await apiOrgs.createTeamIssue(orgId, issueTeamId, {
@@ -226,7 +244,7 @@ export function OrgTodosPanel({
         if (isDesktop) {
             openSplitPeek({ sessionId, agentHandle: handle });
         } else {
-            navigate(`/session/${encodeURIComponent(sessionId)}`);
+            navigate(orgSessionPath(orgSlug, sessionId));
         }
     };
 
@@ -249,7 +267,7 @@ export function OrgTodosPanel({
                     ]}
                 />
                 <div className="org-b1041-bar-actions">
-                    {teams.length > 0 && (
+                    {eligibleTeams.length > 0 && (
                         <Button size="sm" variant="primary" data-todo-new-issue-btn onClick={() => { setShowNewIssue((v) => !v); setShowNewHandoff(false); }}>
                             <Plus size={13} /> {zh ? '新建团队 Issue' : 'New Issue'}
                         </Button>
@@ -261,14 +279,15 @@ export function OrgTodosPanel({
             </div>
 
             {/* Inline Quick Create Issue */}
-            {showNewIssue && teams.length > 0 && (
+            {showNewIssue && eligibleTeams.length > 0 && (
                 <div className="org-b1041-card" data-todo-create-issue-form>
                     <div className="org-form-grid">
                         <SelectMenu
                             label={zh ? '归属团队' : 'Team'}
                             value={issueTeamId}
+                            placeholder={zh ? '选择团队' : 'Choose team'}
                             onChange={(v) => setIssueTeamId(v)}
-                            options={teams.map((t) => ({ value: t.id, label: `${t.keyPrefix} · ${t.name}` }))}
+                            options={eligibleTeams.map((t) => ({ value: t.id, label: `${t.keyPrefix} · ${t.name}` }))}
                         />
                         <SelectMenu<OrgTeamIssuePriority>
                             label={zh ? '优先级' : 'Priority'}
@@ -290,7 +309,7 @@ export function OrgTodosPanel({
                     />
                     <div className="org-actions" style={{ justifyContent: 'flex-end' }}>
                         <Button size="sm" variant="ghost" onClick={() => setShowNewIssue(false)}>{zh ? '取消' : 'Cancel'}</Button>
-                        <Button size="sm" variant="primary" disabled={!issueTitle.trim() || creatingIssue} onClick={() => void handleCreateIssue()}>
+                        <Button size="sm" variant="primary" disabled={!issueTeamId || !issueTitle.trim() || creatingIssue} onClick={() => void handleCreateIssue()}>
                             {zh ? '创建' : 'Create'}
                         </Button>
                     </div>
@@ -431,21 +450,12 @@ export function OrgTodosPanel({
                                                     </span>
                                                 </div>
                                                 <div className="org-inline-btns">
-                                                    {i.pendingClaimAgentId && (
+                                                    {i.pendingClaimAgentId && teamMap.get(i.teamId)?.myRole && (
                                                         <>
-                                                            <Button size="sm" onClick={async () => {
-                                                                await apiOrgs.decideTeamIssueClaim(orgId, i.id, 'approve');
-                                                                toast.success(zh ? `已批准认领并拉起 ${i.issueKey} 作战群` : `Approved claim for ${i.issueKey}`);
-                                                                await loadAll();
-                                                                await onRefreshOrg();
-                                                            }}>
+                                                            <Button size="sm" disabled={Boolean(deciding)} onClick={() => void decideClaim(i.id, 'approve')}>
                                                                 <Sparkles size={12} /> {zh ? `批准 @${i.pendingClaimAgentHandle ?? 'bot'} 认领` : 'Approve claim'}
                                                             </Button>
-                                                            <Button size="sm" variant="ghost" onClick={async () => {
-                                                                await apiOrgs.decideTeamIssueClaim(orgId, i.id, 'reject');
-                                                                await loadAll();
-                                                                await onRefreshOrg();
-                                                            }}>{zh ? '拒绝认领' : 'Reject'}</Button>
+                                                            <Button size="sm" variant="ghost" disabled={Boolean(deciding)} onClick={() => void decideClaim(i.id, 'reject')}>{zh ? '拒绝认领' : 'Reject'}</Button>
                                                         </>
                                                     )}
                                                     {i.status === 'in_review' && (

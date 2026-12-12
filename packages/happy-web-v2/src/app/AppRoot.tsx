@@ -22,7 +22,7 @@ import { LoginScreen } from '@/screens/auth/LoginScreen';
 import { AppLayout } from '@/screens/AppLayout';
 import { EmptyDetail } from '@/screens/sessions/EmptyDetail';
 import { HelpScreen } from '@/screens/help/HelpScreen';
-import { useAllMachines, useIsDataReady, useLocalSetting, useSessions } from '@/sync/storage';
+import { storage, useAllMachines, useIsDataReady, useLocalSetting, useSessions } from '@/sync/storage';
 import { useTerminalSessions } from '@/sync/terminalSessions';
 import { useGlobalBackNav } from '@/app/appBack';
 import { FirstRunScreen } from '@/screens/onboarding/FirstRunScreen';
@@ -174,7 +174,10 @@ function RootGate() {
 
 function DeferredChangelogNotice() {
   if (!useAfterFirstScreen()) return null;
-  return <Suspense fallback={null}><ChangelogNotice /></Suspense>;
+  const state = storage.getState();
+  const connecting = window.location.pathname === '/' && Object.keys(state.machines).length === 0
+    && Object.keys(state.sessions).length === 0;
+  return <Suspense fallback={null}><ChangelogNotice preferHint={connecting} /></Suspense>;
 }
 
 /** B-836: counts active days and now and then asks for a one-tap rating (notice level, after the first screen). */

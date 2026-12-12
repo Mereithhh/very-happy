@@ -84,6 +84,9 @@ export function PwaInstallPrompt() {
       window.clearTimeout(revealTimer);
       const revealWhenIdle = () => {
         if (!eligible()) return;
+        // Let the person finish connecting a computer. Keep the browser's
+        // install event available for a later visit.
+        if (document.querySelector('.fr-fast-path')) return;
         if (shouldDeferPwaInstall(document.activeElement)) {
           revealTimer = window.setTimeout(revealWhenIdle, 1_000);
           return;

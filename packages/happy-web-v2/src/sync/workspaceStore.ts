@@ -59,6 +59,7 @@ interface WorkspaceState {
     orgsSupported: boolean;
     canCreateOrg: boolean;
     loaded: boolean;
+    orgListFailed: boolean;
     roomsByOrgId: Record<string, OrgRoomSummaryView[]>;
     agentsByOrgId: Record<string, OrgAgentView[]>;
     teamsByOrgId: Record<string, OrgTeamSummaryView[]>;
@@ -90,6 +91,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     orgsSupported: false,
     canCreateOrg: false,
     loaded: false,
+    orgListFailed: false,
     roomsByOrgId: {},
     agentsByOrgId: {},
     teamsByOrgId: {},
@@ -131,6 +133,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
                 orgsSupported: true,
                 canCreateOrg: res.canCreateOrg === true,
                 loaded: true,
+                orgListFailed: false,
                 activeWorkspace: nextWs,
             });
             if (nextWs.kind === 'org') {
@@ -139,9 +142,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             }
         } catch (err) {
             if (err instanceof OrgApiError && err.status === 404) {
-                set({ orgsSupported: false, loaded: true, activeWorkspace: { kind: 'personal' } });
+                set({ orgsSupported: false, loaded: true, orgListFailed: false, activeWorkspace: { kind: 'personal' } });
             } else {
-                set({ loaded: true });
+                set({ loaded: true, orgListFailed: true });
             }
         }
     },

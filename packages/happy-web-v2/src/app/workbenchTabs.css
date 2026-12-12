@@ -314,3 +314,16 @@
   flex-direction: column;
   overflow: hidden;
 }
+
+/* Tablets keep the tab strip. Reserve distinct tap areas for select and close. */
+@media (pointer: coarse) {
+  .wb-tabbar, .wb-split-peek-head { height: 48px; }
+  .wb-tab, .wb-peek-pill { height: 44px; }
+  .wb-tab { min-width: 112px; gap: var(--sp-1); padding-inline: var(--sp-2) 0; }
+  .wb-tab.is-pinned { padding-inline-end: var(--sp-2); }
+  .wb-tab-close, .wb-tabbar-more, .wb-split-peek-btn { width: 44px; height: 44px; }
+  .wb-tab-close svg { width: 16px; height: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-tab-dot--working { animation: none; }
+}
