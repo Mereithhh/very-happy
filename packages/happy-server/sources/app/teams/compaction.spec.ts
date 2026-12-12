@@ -1,3 +1,4 @@
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { describe, it, expect } from 'vitest';
 import type { TeamAction, TeamMessage, TeamOperation, TeamState, TeamTask } from '@slopus/happy-wire';
 import { reduceTeam, teamBotRepository, teamView, type TeamActor } from './reducer';
@@ -308,7 +309,7 @@ describe('B-822 capacity', () => {
  */
 describe('B-822 long-running team', () => {
     const big = (label: string, n: number) => `${label} `.padEnd(n, 'x');
-    function run(cycles: number, compact: boolean) {
+    async function run(cycles: number, compact: boolean) {
         let state = base(); let next = 0; let now = 1;
         const id = () => `id-${++next}`;
         const act = (action: TeamAction, actor: TeamActor = owner) => {
@@ -330,6 +331,9 @@ describe('B-822 long-running team', () => {
         const peak = { bytes: 0, messages: 0, operations: 0, tasks: 0 };
         let total = { messages: 0, operations: 0, tasks: 0 };
         for (let cycle = 0; cycle < cycles; cycle++) {
+            // A synchronous run can block Vitest's result IPC for longer than its 60 s deadline
+            // across both cases on shared runners. Keep simulated time, actions and assertions intact.
+            if (cycle > 0 && cycle % 16 === 0) await yieldToEventLoop();
             now += 30 * 60 * 1000;
             const taskId = act({ type: 'delegate', goal: big(`Goal ${cycle}`, 1500), acceptance: ['tested'], parentTaskId: rootTask, botName: 'Worker', directory: '/repo' }, lead).taskId!;
             const spawn = state.operations.at(-1)!;
@@ -356,15 +360,15 @@ describe('B-822 long-running team', () => {
         return { state, peak, total, rootTask, stuckTask, stuckSpawn, leadId };
     }
 
-    it('B-966: without compaction the same run grows past the soft limits but no write is refused (the incident refused here)', () => {
-        const { peak, state } = run(240, false);
+    it('B-966: without compaction the same run grows past the soft limits but no write is refused (the incident refused here)', async () => {
+        const { peak, state } = await run(240, false);
         expect(peak.tasks).toBeGreaterThan(TEAM_SOFT_LIMITS.tasks);
         expect(peak.bytes).toBeGreaterThan(TEAM_SOFT_LIMITS.bytes);
         expect(state.capacityWarned).toEqual(expect.arrayContaining(['bytes', 'tasks']));
     }, 60_000);
 
-    it('2000+ messages, 1000+ operations and 520 tasks over 11 days never reach a limit and keep all open state', () => {
-        const { state, peak, total, rootTask, stuckTask, stuckSpawn, leadId } = run(520, true);
+    it('2000+ messages, 1000+ operations and 520 tasks over 11 days never reach a limit and keep all open state', async () => {
+        const { state, peak, total, rootTask, stuckTask, stuckSpawn, leadId } = await run(520, true);
         expect(total.messages).toBeGreaterThan(2000);
         expect(total.operations).toBeGreaterThan(1000);
         expect(total.tasks).toBeGreaterThan(200);
