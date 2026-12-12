@@ -4369,8 +4369,10 @@
   cursor: pointer;
   transition: background var(--dur-micro) var(--ease);
 }
-.org-im-room-identity-btn:hover {
-  background: var(--fill-hover);
+@media (hover: hover) and (pointer: fine) {
+  .org-im-room-identity-btn:hover {
+    background: var(--fill-hover);
+  }
 }
 
 .org-drawer-room-hero {
@@ -4458,8 +4460,10 @@
   align-items: center;
   justify-content: center;
 }
-.org-avatar-emoji-btn:hover {
-  background: var(--fill-hover);
+@media (hover: hover) and (pointer: fine) {
+  .org-avatar-emoji-btn:hover {
+    background: var(--fill-hover);
+  }
 }
 .org-avatar-emoji-btn.is-selected {
   border-color: var(--accent);
