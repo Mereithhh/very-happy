@@ -28,6 +28,7 @@ describe('backParentPath', () => {
     ['/board', '', 'board', '/'], // never points at itself
     ['/session/abc', '', null, '/'],
     ['/session/abc', '?org=alpha&panel=files', 'board', '/org/alpha'],
+    ['/org/alpha/rooms/r/standalone', '', null, '/org/alpha/rooms/r'],
     ['/session/abc', '?org=../alpha', null, '/'],
     ['/session/abc', '', 'home', '/'],
     ['/session/abc', '', 'board', '/board'],

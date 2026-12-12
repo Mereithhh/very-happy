@@ -84,12 +84,16 @@ export function shouldCollapseFilesPanel(rawWidth: number, canCollapse: boolean)
  * Returns null for keys the separator does not own.
  */
 export function filesPanelKeyboardWidth(current: number, key: string, shiftKey: boolean, viewportWidth: number): number | null {
+    return rightPanelKeyboardWidth(current, key, shiftKey, FILES_PANEL_MIN, filesPanelMaxWidth(viewportWidth));
+}
+
+export function rightPanelKeyboardWidth(current: number, key: string, shiftKey: boolean, min: number, max: number): number | null {
     const step = shiftKey ? FILES_PANEL_KEY_STEP_LARGE : FILES_PANEL_KEY_STEP;
     switch (key) {
-        case 'ArrowLeft': return clampFilesPanelWidth(current + step, viewportWidth);
-        case 'ArrowRight': return clampFilesPanelWidth(current - step, viewportWidth);
-        case 'Home': return FILES_PANEL_MIN;
-        case 'End': return filesPanelMaxWidth(viewportWidth);
+        case 'ArrowLeft': return Math.min(max, current + step);
+        case 'ArrowRight': return Math.max(min, current - step);
+        case 'Home': return min;
+        case 'End': return max;
         default: return null;
     }
 }

@@ -1,5 +1,5 @@
 import { createStore, useStore } from 'zustand';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
     ArrowDown,
@@ -50,14 +50,18 @@ import {
     insertMentionHandle,
     OrgApiError,
 } from '@/sync/apiOrgs';
+import { indexRoomDispatches } from '@/sync/orgRoomHelpers';
+import { RoomSidePane } from '@/app/RoomSidePane';
 import { useIsDesktop } from '@/app/useMediaQuery';
 import { orgSessionPath, useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { ActionContextMenu, ActionDropdownMenu, Button, EmptyState, Spinner, toast, type MenuItemDef } from '@/ui';
 import { ProviderLogo } from '@/ui/ProviderLogo';
 import { UserAvatar } from '@/ui/UserAvatar';
+import { useRoomScroll } from './useRoomScroll';
 import { AgentWorkCard } from './AgentWorkCard';
 import { MemberProfileCard, type ProfileCardTarget } from './MemberProfileCard';
 import { QUICK_REACTIONS, RoomEmojiPicker } from './RoomEmojiPicker';
+import { roomPath } from './orgWorkflow';
 import { RoomInfoDrawer } from './RoomInfoDrawer';
 import { RoomAvatar } from './RoomAvatar';
 import { RoomMemberPickerModal } from './RoomMemberPickerModal';
@@ -86,7 +90,7 @@ export type RoomDrafts = Map<string, ReturnType<typeof newComposer>>;
 interface OrgRoomViewProps {
     drafts: RoomDrafts;
     canEditReplyMode: boolean;
-    roomError: boolean;
+    roomError: 'access' | 'load' | null;
     onRetryRoom: () => void;
     c: ReturnType<typeof orgCopy>;
     orgSlug: string;
@@ -107,7 +111,7 @@ interface OrgRoomViewProps {
     onQuickRegisterAgent: () => Promise<void>;
     onDismissQuickAgent: () => void;
     onMobileBack: () => void;
-    onCopyJoinLink: () => void;
+    standalone: boolean;
     onSendMessage: (body: string, replyToMessageId?: string, mentionTargets?: OrgRoomMentionTarget[]) => Promise<void>;
     onToggleReaction: (messageId: string, emoji: string) => Promise<void>;
     onRecallMessage: (messageId: string) => Promise<void>;
@@ -213,7 +217,7 @@ export function OrgRoomView({
     onQuickRegisterAgent,
     onDismissQuickAgent,
     onMobileBack,
-    onCopyJoinLink,
+    standalone,
     onSendMessage,
     onToggleReaction,
     onRecallMessage,
@@ -283,14 +287,14 @@ export function OrgRoomView({
     const [uploadingImage, setUploadingImage] = useState(false);
     const [nowMs, setNowMs] = useState(() => Date.now());
 
-    const [isNearBottom, setIsNearBottom] = useState(true);
-    const [unseenCount, setUnseenCount] = useState(0);
-
     const composerRef = useRef<HTMLTextAreaElement | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
-    const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-    const messagesEndRef = useRef<HTMLDivElement | null>(null);
-    const prevMsgCountRef = useRef<number>(0);
+    const { scrollContainerRef, contentRef, handleScroll, scrollToBottom, isNearBottom, unseenCount } =
+        useRoomScroll(roomDetail?.messages);
+    const workByMessage = useMemo(
+        () => indexRoomDispatches(roomDetail?.messages ?? [], roomDetail?.activeDispatches ?? []),
+        [roomDetail?.messages, roomDetail?.activeDispatches],
+    );
 
     const hasLiveDispatch = useMemo(
         () => (roomDetail?.activeDispatches ?? []).some(
@@ -317,35 +321,6 @@ export function OrgRoomView({
         window.addEventListener('click', onDocClick);
         return () => window.removeEventListener('click', onDocClick);
     }, [showComposerEmoji, reactionPickerMsgId, readPopoverMsgId]);
-
-    // Auto-scroll on initial load or when already near bottom; otherwise show unseen pill
-    const msgLen = roomDetail?.messages.length ?? 0;
-    useEffect(() => {
-        if (msgLen === 0) return;
-        const prev = prevMsgCountRef.current;
-        prevMsgCountRef.current = msgLen;
-        if (prev === 0 || isNearBottom) {
-            messagesEndRef.current?.scrollIntoView({ behavior: prev === 0 ? 'auto' : 'smooth', block: 'end' });
-            setUnseenCount(0);
-        } else if (msgLen > prev) {
-            setUnseenCount((n) => n + (msgLen - prev));
-        }
-    }, [msgLen, isNearBottom]);
-
-    const handleScroll = useCallback(() => {
-        const el = scrollContainerRef.current;
-        if (!el) return;
-        const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-        const near = distance < 140;
-        setIsNearBottom(near);
-        if (near) setUnseenCount(0);
-    }, []);
-
-    const scrollToBottom = () => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-        setIsNearBottom(true);
-        setUnseenCount(0);
-    };
 
     const roomAgents = useMemo(
         () => (roomDetail?.participants ?? []).filter((p) => p.kind === 'agent' && p.handle),
@@ -691,6 +666,14 @@ export function OrgRoomView({
         }
     };
 
+    const roomName = roomDetail?.room.name;
+    useEffect(() => {
+        if (!standalone || !roomName) return;
+        const previous = document.title;
+        document.title = `${roomName} · ${orgName} · Very Happy`;
+        return () => { document.title = previous; };
+    }, [standalone, roomName, orgName]);
+
     const threadRootMsg = threadRootId ? messagesById.get(threadRootId) ?? null : null;
 
     // Group mention candidates for clean section headers in popover
@@ -711,6 +694,9 @@ export function OrgRoomView({
     if (roomError && !roomDetail) {
         return <div className="org-room-shell"><EmptyState
             title={zh ? '无法打开群聊' : 'Cannot open room'}
+            description={roomError === 'access'
+                ? (zh ? '群聊不存在或你没有访问权限。可联系群成员把你加入群聊。' : 'This room is unavailable or restricted. Ask a room member to add you.')
+                : undefined}
             actions={<>
                 <Button onClick={onRetryRoom}>{zh ? '重试' : 'Retry'}</Button>
                 <Button onClick={onMobileBack}>{zh ? '返回组织' : 'Back to organization'}</Button>
@@ -726,6 +712,46 @@ export function OrgRoomView({
     }
 
     if (!roomDetail) return null;
+    const path = roomPath(orgSlug, roomDetail.room.id);
+    const renderWork = (anchor: string | null) => {
+        const cards = workByMessage.get(anchor);
+        if (!cards?.length) return null;
+        return (
+            <div className="org-dispatch-strip" data-org-work-cards>
+                {cards.map((d) => {
+                    const matchedAgentPart = roomDetail.participants.find(
+                        (p) => p.kind === 'agent' && p.agentId === d.agentId,
+                    );
+                    const resolvedSessionId = d.sessionId || matchedAgentPart?.boundSessionId || null;
+                    const hostName = d.targetMachineId
+                        ? (myMachines.find((m) => m.id === d.targetMachineId)?.metadata?.displayName
+                            || myMachines.find((m) => m.id === d.targetMachineId)?.metadata?.host
+                            || d.targetMachineId)
+                        : null;
+                    const matchedAgent = agents.find((a) => a.id === d.agentId);
+                    return (
+                        <AgentWorkCard
+                            orgSlug={orgSlug}
+                            key={d.id}
+                            dispatch={d}
+                            agentHarness={matchedAgent?.harness}
+                            agentModel={matchedAgent?.model}
+                            resolvedSessionId={resolvedSessionId}
+                            hostName={hostName}
+                            elapsed={formatElapsed(d.createdAt, nowMs)}
+                            zh={zh}
+                            isDesktop={isDesktop}
+                            retrying={retryingDispatchId === d.id}
+                            cancelling={cancellingDispatchId === d.id}
+                            onSplitPeek={(sid, handle) => openSplitPeek({ sessionId: sid, agentHandle: handle })}
+                            onCancel={(id, handle) => void onCancelDispatch(id, handle)}
+                            onRetry={(id, handle) => void onRetryDispatch(id, handle)}
+                        />
+                    );
+                })}
+            </div>
+        );
+    };
 
     return (
         <div className="org-room-shell" data-org-room-view={roomDetail.room.id}>
@@ -735,8 +761,10 @@ export function OrgRoomView({
                     <Button
                         variant="ghost"
                         size="sm"
-                        className="org-room-mobile-back"
-                        onClick={onMobileBack}
+                        className={standalone ? 'org-room-return' : 'org-room-mobile-back'}
+                        aria-label={standalone ? (zh ? '在工作台打开' : 'Open in workspace') : (zh ? '返回群列表' : 'Back to rooms')}
+                        title={standalone ? (zh ? '在工作台打开' : 'Open in workspace') : undefined}
+                        onClick={standalone ? () => navigate(path, { replace: true }) : onMobileBack}
                     >
                         <ArrowLeft size={15} />
                     </Button>
@@ -753,7 +781,7 @@ export function OrgRoomView({
                                 <h1 className="org-im-title">{roomDetail.room.name}</h1>
                                 {(roomDetail.room.visibility === 'team' || roomDetail.room.teamId) && (
                                     <span className="org-badge org-badge--subtle" data-room-team-isolated title={zh ? '仅所属团队成员可见' : 'Visible only to team members'}>
-                                        <Lock size={10} /> {zh ? '仅团队可见' : 'Team only'}
+                                        <Lock size={10} /> <span>{zh ? '仅团队可见' : 'Team only'}</span>
                                     </span>
                                 )}
                                 {linkedIssue && (
@@ -877,11 +905,19 @@ export function OrgRoomView({
                         variant="secondary"
                         size="sm"
                         data-room-batch-invite-btn
+                        aria-label={zh ? '拉人' : 'Add members'}
                         onClick={() => setShowBatchPicker(true)}
                     >
                         <UserPlus size={14} />
                         <span className="org-hide-xs">{zh ? '拉人' : 'Add'}</span>
                     </Button>
+                    {!standalone && (
+                        <Link className="org-icon-btn org-room-popout" to={`${path}/standalone`} target="_blank" rel="noopener"
+                            title={zh ? '在新标签页打开群聊' : 'Open room in new tab'}
+                            aria-label={zh ? '在新标签页打开群聊' : 'Open room in new tab'}>
+                            <ExternalLink size={15} />
+                        </Link>
+                    )}
                     <button
                         type="button"
                         className={`org-icon-btn ${rightDrawer === 'search' ? 'is-active' : ''}`}
@@ -970,6 +1006,8 @@ export function OrgRoomView({
                             className="org-im-messages"
                             onScroll={handleScroll}
                         >
+                            <div ref={contentRef} className="org-im-timeline">
+                            {renderWork(null)}
                             {roomDetail.messages.length === 0 ? (
                                 <div className="org-im-empty-chat">
                                     <div className="org-im-empty-icon">
@@ -1003,7 +1041,7 @@ export function OrgRoomView({
                                     const canRecall = !isRecalled && !isSystem && (isMine || isAdmin);
                                     const grouped = !isSystem && !isRecalled && !showTimeDivider && !showUnreadLine &&
                                         !m.replyToMessageId &&
-                                        prev !== null && !prev.deletedAt &&
+                                        prev !== null && !prev.deletedAt && !workByMessage.has(prev.id) &&
                                         isSameSender(prev, m) &&
                                         (m.createdAt - prev.createdAt <= 3 * 60_000);
                                     const quoted = m.replyToMessageId ? messagesById.get(m.replyToMessageId) ?? null : null;
@@ -1013,7 +1051,7 @@ export function OrgRoomView({
                                         : null;
 
                                     return (
-                                        <div key={m.id} className="org-im-item-block">
+                                        <div key={m.id} className="org-im-item-block" data-room-row={m.id}>
                                             {showTimeDivider && (
                                                 <div className="org-im-time-divider">
                                                     <span>{formatDividerTime(m.createdAt, zh)}</span>
@@ -1490,47 +1528,12 @@ export function OrgRoomView({
                                                 </ActionContextMenu>
                                                 );
                                             })()}
+                                            {renderWork(m.id)}
                                         </div>
                                     );
                                 })
                             )}
-
-                            {roomDetail.activeDispatches.length > 0 && (
-                                <div className="org-dispatch-strip" data-org-work-cards>
-                                    {roomDetail.activeDispatches.map((d) => {
-                                        const matchedAgentPart = roomDetail.participants.find(
-                                            (p) => p.kind === 'agent' && p.agentId === d.agentId,
-                                        );
-                                        const resolvedSessionId = d.sessionId || matchedAgentPart?.boundSessionId || null;
-                                        const hostName = d.targetMachineId
-                                            ? (myMachines.find((m) => m.id === d.targetMachineId)?.metadata?.displayName
-                                                || myMachines.find((m) => m.id === d.targetMachineId)?.metadata?.host
-                                                || d.targetMachineId)
-                                            : null;
-                                        const matchedAgent = agents.find((a) => a.id === d.agentId);
-                                        return (
-                                            <AgentWorkCard
-                                                orgSlug={orgSlug}
-                                                key={d.id}
-                                                dispatch={d}
-                                                agentHarness={matchedAgent?.harness}
-                                                agentModel={matchedAgent?.model}
-                                                resolvedSessionId={resolvedSessionId}
-                                                hostName={hostName}
-                                                elapsed={formatElapsed(d.createdAt, nowMs)}
-                                                zh={zh}
-                                                isDesktop={isDesktop}
-                                                retrying={retryingDispatchId === d.id}
-                                                cancelling={cancellingDispatchId === d.id}
-                                                onSplitPeek={(sid, handle) => openSplitPeek({ sessionId: sid, agentHandle: handle })}
-                                                onCancel={(id, handle) => void onCancelDispatch(id, handle)}
-                                                onRetry={(id, handle) => void onRetryDispatch(id, handle)}
-                                            />
-                                        );
-                                    })}
-                                </div>
-                            )}
-                            <div ref={messagesEndRef} />
+                            </div>
                         </div>
 
                         {/* Floating Scroll-to-Bottom / Unseen Messages Button */}
@@ -1806,73 +1809,67 @@ export function OrgRoomView({
                     </div>
                 </div>
 
-                {/* Mobile scrim behind right drawer */}
-                {rightDrawer !== null && (
-                    <div
-                        className="org-room-drawer-scrim"
-                        data-room-drawer-scrim
-                        aria-hidden
-                        onClick={() => setRightDrawer(null)}
-                    />
-                )}
-
-                {/* Feishu Right-side Group Info, Message Search, or Thread Drawer */}
-                {rightDrawer === 'thread' && threadRootMsg && (
-                    <RoomThreadDrawer
-                        zh={zh}
-                        rootMessage={threadRootMsg}
-                        replies={repliesByRootId.get(threadRootMsg.id) ?? []}
-                        participants={roomDetail.participants}
-                        myAccountId={myAccountId}
-                        onClose={() => setRightDrawer(null)}
-                        onSendReply={async (body, rootId) => {
-                            await onSendMessage(body, rootId, []);
-                        }}
-                    />
-                )}
-                {rightDrawer === 'search' && (
-                    <RoomSearchDrawer
-                        zh={zh}
-                        roomId={roomDetail.room.id}
-                        participants={roomDetail.participants}
-                        onClose={() => setRightDrawer(null)}
-                        onJumpToMessage={jumpToMessage}
-                    />
-                )}
-                {rightDrawer === 'info' && (
-                    <RoomInfoDrawer
-                        canEditReplyMode={canEditReplyMode}
-                        zh={zh}
-                        roomDetail={roomDetail}
-                        myAccountId={myAccountId}
-                        isAdmin={isAdmin}
-                        onClose={() => setRightDrawer(null)}
-                        onOpenBatchInvite={() => setShowBatchPicker(true)}
-                        onOpenSearch={() => setRightDrawer('search')}
-                        onCopyJoinLink={onCopyJoinLink}
-                        onUpdateRoom={onUpdateRoom}
-                        onRemoveParticipant={onRemoveParticipant}
-                        onInspectParticipant={(p: OrgRoomParticipantView) => {
-                            if (p.kind === 'agent' && p.agentId) {
-                                setProfileTarget({ kind: 'agent', agentId: p.agentId, displayName: p.displayName, handle: p.handle });
-                            } else if (p.accountId) {
-                                setProfileTarget({ kind: 'human', accountId: p.accountId, displayName: p.displayName, handle: p.handle });
-                            }
-                        }}
-                        onMentionParticipant={(p: OrgRoomParticipantView) => {
-                            if (p.kind === 'agent') {
-                                insertAtDirect(
-                                    { kind: 'agent', id: p.agentId ?? undefined, handle: p.handle ?? undefined, displayName: p.displayName },
-                                    p.handle ?? p.displayName,
-                                );
-                            } else if (p.accountId) {
-                                insertAtDirect(
-                                    { kind: 'human', id: p.accountId, ...(p.handle ? { handle: p.handle } : {}), displayName: p.displayName },
-                                    p.displayName,
-                                );
-                            }
-                        }}
-                    />
+                {rightDrawer && (rightDrawer !== 'thread' || threadRootMsg) && (
+                    <RoomSidePane kind="drawer" onClose={() => setRightDrawer(null)}>
+                        {rightDrawer === 'thread' && threadRootMsg && (
+                            <RoomThreadDrawer
+                                zh={zh}
+                                rootMessage={threadRootMsg}
+                                replies={repliesByRootId.get(threadRootMsg.id) ?? []}
+                                participants={roomDetail.participants}
+                                myAccountId={myAccountId}
+                                onClose={() => setRightDrawer(null)}
+                                onSendReply={async (body, rootId) => {
+                                    await onSendMessage(body, rootId, []);
+                                }}
+                            />
+                        )}
+                        {rightDrawer === 'search' && (
+                            <RoomSearchDrawer
+                                zh={zh}
+                                roomId={roomDetail.room.id}
+                                participants={roomDetail.participants}
+                                onClose={() => setRightDrawer(null)}
+                                onJumpToMessage={jumpToMessage}
+                            />
+                        )}
+                        {rightDrawer === 'info' && (
+                            <RoomInfoDrawer
+                                canEditReplyMode={canEditReplyMode}
+                                zh={zh}
+                                roomDetail={roomDetail}
+                                myAccountId={myAccountId}
+                                isAdmin={isAdmin}
+                                onClose={() => setRightDrawer(null)}
+                                onOpenBatchInvite={() => setShowBatchPicker(true)}
+                                onOpenSearch={() => setRightDrawer('search')}
+                                path={path}
+                                standalone={standalone}
+                                onUpdateRoom={onUpdateRoom}
+                                onRemoveParticipant={onRemoveParticipant}
+                                onInspectParticipant={(p: OrgRoomParticipantView) => {
+                                    if (p.kind === 'agent' && p.agentId) {
+                                        setProfileTarget({ kind: 'agent', agentId: p.agentId, displayName: p.displayName, handle: p.handle });
+                                    } else if (p.accountId) {
+                                        setProfileTarget({ kind: 'human', accountId: p.accountId, displayName: p.displayName, handle: p.handle });
+                                    }
+                                }}
+                                onMentionParticipant={(p: OrgRoomParticipantView) => {
+                                    if (p.kind === 'agent') {
+                                        insertAtDirect(
+                                            { kind: 'agent', id: p.agentId ?? undefined, handle: p.handle ?? undefined, displayName: p.displayName },
+                                            p.handle ?? p.displayName,
+                                        );
+                                    } else if (p.accountId) {
+                                        insertAtDirect(
+                                            { kind: 'human', id: p.accountId, ...(p.handle ? { handle: p.handle } : {}), displayName: p.displayName },
+                                            p.displayName,
+                                        );
+                                    }
+                                }}
+                            />
+                        )}
+                    </RoomSidePane>
                 )}
             </div>
 

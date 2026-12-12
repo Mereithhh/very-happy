@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { botSaveResult, canClaimIssue, claimResult, defaultIssueTeam } from './orgWorkflow';
+import { botSaveResult, canClaimIssue, claimResult, defaultIssueTeam, roomPath } from './orgWorkflow';
 
 describe('team issue workflow', () => {
     it('never guesses a recipient across teams or when the source is inaccessible', () => {
@@ -28,4 +28,9 @@ describe('team issue workflow', () => {
         expect(botSaveResult(false, bot, ['Ops'])).toContain('Permission changes await approval. Awaiting approval to join Ops');
         expect(botSaveResult(true, { ...bot, hasPendingConfig: false, paused: true }, [])).toContain('已暂停');
     });
+});
+
+it('room links address a particular room, never the organization join screen', () => {
+    expect(roomPath('alpha', 'release')).toBe('/org/alpha/rooms/release');
+    expect(roomPath('design & qa', 'a/b?c')).toBe('/org/design%20%26%20qa/rooms/a%2Fb%3Fc');
 });

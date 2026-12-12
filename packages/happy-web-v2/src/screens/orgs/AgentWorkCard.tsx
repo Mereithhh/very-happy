@@ -81,7 +81,7 @@ export function AgentWorkCard({
     const [stepsOpen, setStepsOpen] = useState(false);
     const navigate = useNavigate();
 
-    const isFailed = d.status === 'failed';
+    const isFailed = d.status === 'failed' || d.status === 'timed_out';
     const isCancelled = d.status === 'cancelled';
     const isAwaiting = d.status === 'awaiting_input' || d.phase === 'awaiting_input';
     const isLive =

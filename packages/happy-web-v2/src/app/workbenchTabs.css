@@ -237,10 +237,60 @@
   }
 }
 
+.app-detail-body:has(> .room-side-pane--overlay) { position: relative; }
+.room-side-pane {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: none;
+}
+.room-side-pane--overlay {
+  position: absolute;
+  inset: 0 0 0 auto;
+  max-width: 100%;
+  z-index: 40;
+  box-shadow: var(--shadow-popover);
+}
+.room-pane-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  background: var(--scrim);
+}
+.room-pane-resize {
+  position: absolute;
+  inset: 0 auto 0 -5px;
+  width: 11px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+.room-pane-resize::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 1px;
+}
+.room-pane-resize:focus-visible::before,
+.room-pane-resize[data-dragging]::before { background: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .room-pane-resize:hover::before { background: var(--accent); }
+}
+@media (pointer: coarse) {
+  /* Keep a full touch target at the grip without covering actions in both headers. */
+  .room-pane-resize { left: -8px; width: 16px; }
+  .room-pane-resize::after {
+    content: '';
+    position: absolute;
+    inset: calc(50% - 32px) -14px;
+    background: linear-gradient(var(--line-2), var(--line-2)) center / 4px 32px no-repeat;
+  }
+}
+
 /* Split Peek right-side pane */
 .wb-split-peek {
-  width: min(46%, 620px);
-  min-width: 340px;
+  width: 100%;
+  min-width: 0;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;

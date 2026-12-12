@@ -144,6 +144,7 @@ function backParentInApp(p: string, origin: BackOrigin | null): string | null {
   if (p === '/board') return '/';
   if (p === '/assistant' || p === '/main-agent') return '/';
   if (p === '/orgs') return '/';
+  if (/^\/org\/[^/]+\/rooms\/[^/]+\/standalone$/.test(p)) return p.slice(0, -'/standalone'.length);
   const orgRoomMatch = /^(\/org\/[^/]+)\/rooms\/[^/]+$/.exec(p);
   if (orgRoomMatch) return orgRoomMatch[1];
   if (/^\/org\/[^/]+$/.test(p)) return '/';

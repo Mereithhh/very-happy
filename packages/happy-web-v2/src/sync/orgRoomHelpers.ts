@@ -63,11 +63,58 @@ export function dispatchOrgRoomRealtimeEvent(evt: OrgRoomRealtimeEvent): void {
     }
 }
 
+// Local, bounded tombstones keep delayed POST results from resurrecting a finished card.
+// Failed and cancelled IDs are reusable on explicit retry. Completed IDs are not.
+export type LiveRoom = OrgRoomDetailView & { completedDispatchIds?: readonly string[] };
+
+function compareDispatches(a: OrgRoomDispatchView, b: OrgRoomDispatchView) {
+    return a.createdAt - b.createdAt || a.id.localeCompare(b.id);
+}
+
+export function indexRoomDispatches(messages: readonly OrgRoomMessageView[], dispatches: readonly OrgRoomDispatchView[]) {
+    const groups = new Map<string | null, OrgRoomDispatchView[]>();
+    const ids = new Set(messages.map(m => m.id));
+    for (const d of [...dispatches].sort(compareDispatches)) {
+        // The server only returns the latest page. Do not drop work triggered before it.
+        const anchor = ids.has(d.triggerMessageId) ? d.triggerMessageId : null;
+        const group = groups.get(anchor) ?? [];
+        group.push(d);
+        groups.set(anchor, group);
+    }
+    return groups;
+}
+
+// Reconcile the latest page without discarding older, already loaded rows or
+// letting an in-flight request bring back work that has since completed.
+export function reconcileRoomSnapshot(snapshot: OrgRoomDetailView, previous: LiveRoom | null, events: OrgRoomRealtimeEvent[]) {
+    const prior = previous?.room.id === snapshot.room.id ? previous : null;
+    const completed = prior?.completedDispatchIds ?? [];
+    const before = snapshot.messages[0]?.seq ?? 0;
+    const history = prior?.messages.filter(m => m.seq < before) ?? [];
+    const base: LiveRoom = {
+        ...snapshot,
+        messages: [...history, ...snapshot.messages],
+        completedDispatchIds: completed,
+        activeDispatches: snapshot.activeDispatches.filter(d => !completed.includes(d.id)).map(d => {
+            const known = prior?.activeDispatches.find(item => item.id === d.id);
+            return known ? { ...d, createdAt: known.createdAt } : d;
+        }),
+    };
+    return events.reduce<LiveRoom | null>(reduceOrgRoomEvent, base);
+}
+
+export function roomActivity(dispatches: readonly OrgRoomDispatchView[]) {
+    if (dispatches.some(d => d.status === 'awaiting_input' || d.phase === 'awaiting_input')) return 'awaiting_input';
+    if (dispatches.some(d => ['queued', 'offline_queued', 'claimed', 'running'].includes(d.status))) return 'working';
+    if (dispatches.some(d => d.status === 'failed' || d.status === 'timed_out')) return 'failed';
+    return 'idle';
+}
+
 /** Pure reducer to fold incoming WS room events into the current room detail view. */
 export function reduceOrgRoomEvent(
-    current: OrgRoomDetailView | null,
+    current: LiveRoom | null,
     evt: OrgRoomRealtimeEvent,
-): OrgRoomDetailView | null {
+): LiveRoom | null {
     if (!current || current.room.id !== evt.roomId) return current;
     if (evt.kind === 'message' && evt.payload && typeof evt.payload === 'object') {
         const msg = evt.payload as OrgRoomMessageView;
@@ -130,19 +177,19 @@ export function reduceOrgRoomEvent(
     }
     if (evt.kind === 'dispatch' && evt.payload && typeof evt.payload === 'object') {
         const d = evt.payload as OrgRoomDispatchView;
+        const completed = current.completedDispatchIds ?? [];
+        if (!d.id || completed.includes(d.id)) return current;
+        const prev = current.activeDispatches.find(x => x.id === d.id);
+        if (prev && (prev.updatedAt > d.updatedAt || (prev.updatedAt === d.updatedAt &&
+            (d.status === 'queued' || d.status === 'offline_queued') && prev.status !== d.status))) return current;
         const others = current.activeDispatches.filter(x => x.id !== d.id);
-        const keepActive =
-            d.status === 'queued' ||
-            d.status === 'claimed' ||
-            d.status === 'running' ||
-            d.status === 'awaiting_input' ||
-            d.status === 'offline_queued' ||
-            d.status === 'failed' ||
-            d.status === 'cancelled';
-        return {
-            ...current,
-            activeDispatches: keepActive ? [d, ...others] : others,
-        };
+        if (d.status === 'completed') {
+            return { ...current, activeDispatches: others, completedDispatchIds: [...completed.slice(-99), d.id] };
+        }
+        // The queued frame uses the send time while progress uses the DB timestamp.
+        // Freeze the first observed creation time so parallel jobs never trade places.
+        const next = prev ? { ...d, createdAt: prev.createdAt } : d;
+        return { ...current, activeDispatches: [...others, next].sort(compareDispatches) };
     }
     return current;
 }

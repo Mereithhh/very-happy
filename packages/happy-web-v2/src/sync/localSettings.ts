@@ -36,6 +36,8 @@ export const LocalSettingsSchema = z.object({
     // BOTH hosts (session FilesPanel sidebar + terminal file browser, B-088).
     // null = responsive default. Per-device (local) like sidebarWidth: panel
     // width is a screen-geometry preference, not account state.
+    roomDrawerWidth: z.number().nullable(),
+    roomPeekWidth: z.number().nullable(),
     filesPanelWidth: z.number().nullable().describe('User-dragged files panel width in px, shared by session and terminal hosts (null = responsive default)'),
     // What `/` shows when nothing is open: the classic empty-detail placeholder
     // ('normal') or the global Task Board ('board'). Device-local on purpose.
@@ -206,6 +208,8 @@ export const localSettingsDefaults: LocalSettings = {
     acknowledgedCliVersions: {},
     dismissedHints: {},
     sidebarWidth: null,
+    roomDrawerWidth: null,
+    roomPeekWidth: null,
     filesPanelWidth: null,
     // Safe default: existing users keep the current home screen.
     homeView: 'normal',

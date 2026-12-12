@@ -26,7 +26,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocalSettingMutable } from '@/sync/storage';
 import { useTranslation } from '@/i18n/useTranslation';
 import {
-    FILES_PANEL_MIN, filesPanelKeyboardWidth, filesPanelMaxWidth, filesPanelPastDeadZone, filesPanelWidthFromPointer,
+    FILES_PANEL_MIN, rightPanelKeyboardWidth, filesPanelMaxWidth, filesPanelPastDeadZone,
     resolveFilesPanelWidth, shouldCollapseFilesPanel,
 } from './filesPanelWidth';
 
@@ -50,10 +50,25 @@ export function useFilesPanelWidth(opts?: Options) {
         window.addEventListener('resize', resize);
         return () => window.removeEventListener('resize', resize);
     }, []);
-    const restingWidth = resolveFilesPanelWidth(stored, viewportWidth);
+    return useRightPanelResize({
+        ...opts, setStored, restingWidth: resolveFilesPanelWidth(stored, viewportWidth),
+        minWidth: FILES_PANEL_MIN, maxWidth: filesPanelMaxWidth(viewportWidth),
+        labels: lang?.startsWith('zh') ? copy.zh : copy.en,
+    });
+}
+
+type ResizeOptions = Options & {
+    minWidth: number; maxWidth: number; restingWidth: number;
+    setStored: (value: number | null) => void;
+    labels: { label: string; hint: string };
+};
+
+/** Right-anchored panel, with bounds and persistence supplied by the host. */
+export function useRightPanelResize(opts: ResizeOptions) {
+    const { minWidth, maxWidth, restingWidth, setStored, labels } = opts;
     // Live drag state; null when idle. Persisted only on release.
     const [live, setLive] = useState<{ width: number; collapse: boolean } | null>(null);
-    const width = live?.width ?? restingWidth;
+    const width = Math.max(minWidth, Math.min(maxWidth, live?.width ?? restingWidth));
 
     const dragRef = useRef<Drag | null>(null);
     // Latest callbacks / values via refs so the window listeners bind once.
@@ -82,7 +97,8 @@ export function useFilesPanelWidth(opts?: Options) {
             document.body.classList.add('vh-col-resizing');
             optsRef.current?.onDragStart?.();
         }
-        drag.width = filesPanelWidthFromPointer(clientX, drag.edge, window.innerWidth);
+        const { minWidth, maxWidth } = optsRef.current;
+        drag.width = Math.min(maxWidth, Math.max(minWidth, Math.round(drag.edge - clientX)));
         drag.collapse = shouldCollapseFilesPanel(drag.edge - clientX, !!optsRef.current?.onCollapse);
         setLive({ width: drag.width, collapse: drag.collapse });
     }, []);
@@ -143,15 +159,13 @@ export function useFilesPanelWidth(opts?: Options) {
         begin(e.currentTarget, e.clientX, e.clientY, e.pointerId);
     };
     const own = (e: React.PointerEvent) => dragRef.current !== null && dragRef.current.pointerId === e.pointerId;
-    const labels = lang?.startsWith('zh') ? copy.zh : copy.en;
-    const maxWidth = filesPanelMaxWidth(viewportWidth);
 
     const handleProps = {
         role: 'separator' as const,
         'aria-orientation': 'vertical' as const,
         'aria-label': labels.label,
         'aria-valuenow': Math.round(width),
-        'aria-valuemin': FILES_PANEL_MIN,
+        'aria-valuemin': minWidth,
         'aria-valuemax': maxWidth,
         title: labels.hint,
         tabIndex: 0,
@@ -167,7 +181,7 @@ export function useFilesPanelWidth(opts?: Options) {
             setStored(null); // null = responsive default, persisted
         },
         onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
-            const next = filesPanelKeyboardWidth(width, e.key, e.shiftKey, viewportWidth);
+            const next = rightPanelKeyboardWidth(width, e.key, e.shiftKey, minWidth, maxWidth);
             if (next === null) return;
             e.preventDefault();
             setStored(next);

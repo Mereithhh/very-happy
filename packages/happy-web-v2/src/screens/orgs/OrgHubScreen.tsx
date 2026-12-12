@@ -31,7 +31,7 @@ import type {
     OrgMemberRole,
     OrgMemberView,
     OrgRoomBotReplyMode,
-    OrgRoomDetailView,
+    OrgRoomDispatchView,
     OrgRoomMentionTarget,
     OrgRoomSummaryView,
     OrgRoomVisibility,
@@ -41,10 +41,13 @@ import type {
     OrgTeamIssueView,
     OrgTeamSummaryView,
 } from '@slopus/happy-wire';
+import { useRootScrollLock } from '@/app/viewportVars';
+import { SplitPeekPane } from '@/app/SplitPeekPane';
 import { BackButton } from '@/app/BackButton';
 import { useIsDesktop } from '@/app/useMediaQuery';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useAllMachines, storage } from '@/sync/storage';
+import { type LiveRoom, type OrgRoomRealtimeEvent, reconcileRoomSnapshot, roomActivity } from '@/sync/orgRoomHelpers';
 import { apiSocket } from '@/sync/apiSocket';
 import { sync } from '@/sync/sync';
 import { useRoomPrefsStore } from '@/sync/roomPrefsStore';
@@ -82,13 +85,22 @@ function normalizeHubTab(v: string | null): HubTab | null {
     return null;
 }
 
-export function OrgHubScreen() {
+export function OrgHubScreen({ standalone = false }: { standalone?: boolean }) {
+    useRootScrollLock();
     const { slug } = useParams();
     // A new organization owns a fresh set of members, dialogs and requests.
-    return <OrgHub key={slug} />;
+    const isDesktop = useIsDesktop();
+    const hub = <OrgHub key={slug} standalone={standalone} />;
+    if (!standalone) return hub;
+    return (
+        <div className="app-detail-body org-room-standalone" data-room-standalone>
+            <div className="app-detail-primary">{hub}</div>
+            {isDesktop && <SplitPeekPane orgSlug={slug} />}
+        </div>
+    );
 }
 
-function OrgHub() {
+function OrgHub({ standalone }: { standalone: boolean }) {
     const location = useLocation();
     const { slug = '', roomId: routeRoomId } = useParams();
     const [searchParams, setSearchParams] = useSearchParams();
@@ -112,7 +124,7 @@ function OrgHub() {
 
     const [org, setOrg] = useState<OrgSummaryView | null>(null);
     const [loading, setLoading] = useState(true);
-    const [tab, setTab] = useState<HubTab>(() => normalizeHubTab(searchParams.get('tab')) ?? 'rooms');
+    const [tab, setTab] = useState<HubTab>(() => standalone ? 'rooms' : normalizeHubTab(searchParams.get('tab')) ?? 'rooms');
 
     const [members, setMembers] = useState<OrgMemberView[]>([]);
     const [agents, setAgents] = useState<OrgAgentView[]>([]);
@@ -132,23 +144,30 @@ function OrgHub() {
     const drafts = useRef<RoomDrafts>(new Map());
     const roomRequest = useRef(0);
     const currentRoom = useRef<string | null>(null);
+    const duringFetch = useRef<OrgRoomRealtimeEvent[] | null>(null);
+    const applyEvent = useCallback((evt: OrgRoomRealtimeEvent) => {
+        if (evt.roomId !== currentRoom.current) return;
+        duringFetch.current?.push(evt);
+        setRoomDetail((prev) => reduceOrgRoomEvent(prev, evt));
+    }, []);
     const orgRequest = useRef(0);
     const [loadError, setLoadError] = useState('');
-    const [roomError, setRoomError] = useState(false);
+    const [roomError, setRoomError] = useState<'access' | 'load' | null>(null);
     useLayoutEffect(() => {
         currentRoom.current = selectedRoomId;
-        setRoomError(false);
+        setRoomError(null);
         setRoomDetail(null);
         setInitialUnreadSeq(null);
         setConvertMsg(null);
         return () => {
             currentRoom.current = null;
             roomRequest.current++;
+            duringFetch.current = null;
         };
     }, [selectedRoomId]);
     useLayoutEffect(() => () => { orgRequest.current++; }, []);
     const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
-    const [loadedRoom, setRoomDetail] = useState<OrgRoomDetailView | null>(null);
+    const [loadedRoom, setRoomDetail] = useState<LiveRoom | null>(null);
     const roomDetail = loadedRoom?.room.id === selectedRoomId && loadedRoom.room.orgId === org?.id ? loadedRoom : null;
     const [roomLoading, setRoomLoading] = useState(false);
     const [initialUnreadSeq, setInitialUnreadSeq] = useState<number | null>(null);
@@ -187,7 +206,7 @@ function OrgHub() {
     const issueTeams = teams.filter((team) => team.myRole != null);
 
     const selectTab = useCallback((nextTab: HubTab, opts?: { team?: string | null; issue?: string }) => {
-        setTab(nextTab);
+        if (!standalone) setTab(nextTab);
         setMobileMoreOpen(false);
         if (!slug) return;
         const params = new URLSearchParams();
@@ -201,7 +220,7 @@ function OrgHub() {
         } else {
             setSearchParams(params, { replace: true });
         }
-    }, [slug, routeRoomId, navigate, setSearchParams]);
+    }, [slug, routeRoomId, navigate, setSearchParams, standalone]);
 
     const loadOrgData = useCallback(async (opts?: { silent?: boolean }) => {
         if (!slug) return;
@@ -213,7 +232,7 @@ function OrgHub() {
                 apiOrgs.listMembers(loaded.id, loaded.role === 'owner' || loaded.role === 'admin'),
                 apiOrgs.listAgents(loaded.id),
                 apiOrgs.listRooms(loaded.id),
-                apiOrgs.listSharedSessions(loaded.id),
+                standalone ? { shares: [] } : apiOrgs.listSharedSessions(loaded.id),
                 apiOrgs.listTeams(loaded.id).catch(() => ({ teams: [] })),
                 apiOrgs.getSecuritySettings(loaded.id).catch(() => null),
             ]);
@@ -237,26 +256,35 @@ function OrgHub() {
                 const read = rRes.rooms.filter((r) => r.unreadCount === 0);
                 return read.find((r) => r.id === prev)?.id ?? read[0]?.id ?? null;
             });
-            if (loaded.role === 'owner' || loaded.role === 'admin') {
+            if (!standalone && (loaded.role === 'owner' || loaded.role === 'admin')) {
                 const iRes = await apiOrgs.listInvites(loaded.id);
                 if (request === orgRequest.current) setInvites(iRes.invites);
             }
         } catch (err) {
             if (request !== orgRequest.current) return;
-            const message = err instanceof OrgApiError ? err.code : (c.zh ? '加载组织失败' : 'Failed to load organization');
+            const denied = err instanceof OrgApiError && (err.status === 403 || err.status === 404);
+            const message = denied
+                ? (c.zh ? '组织不存在或你不是该组织的成员。可向组织管理员索取邀请。' : 'Organization unavailable or membership required. Ask an administrator for an invitation.')
+                : (c.zh ? '组织加载失败，稍后重试。' : 'Unable to load this organization. Try again.');
+            if (denied) {
+                setOrg(null);
+                setRoomDetail(null);
+                roomRequest.current++;
+                duringFetch.current = null;
+            }
             setLoadError(message);
             if (opts?.silent) toast.error(message);
         } finally {
             if (request === orgRequest.current) setLoading(false);
         }
-    }, [slug, c.zh]);
+    }, [slug, c.zh, standalone]);
 
     // Reset stale room state and keep Workspace Switcher in sync (even on mobile where Sidebar is unmounted)
     useEffect(() => {
         const ws = useWorkspaceStore.getState();
         if (!ws.loaded) void ws.loadOrgs();
-        if (slug) ws.syncFromPath(`/org/${encodeURIComponent(slug)}`);
-    }, [slug]);
+        if (slug && !standalone) ws.syncFromPath(`/org/${encodeURIComponent(slug)}`);
+    }, [slug, standalone]);
 
     useEffect(() => {
         void loadOrgData();
@@ -270,6 +298,7 @@ function OrgHub() {
 
     // Sync ?tab=, ?newRoom=1, ?newAgent=1 shortcuts from OrgSidebarBody
     useEffect(() => {
+        if (standalone) return;
         const qTab = normalizeHubTab(searchParams.get('tab'));
         if (qTab) {
             setTab(qTab);
@@ -294,7 +323,7 @@ function OrgHub() {
         if (searchParams.get('guide') === '1') {
             setGuideOpen(true);
         }
-    }, [searchParams, setSearchParams, routeRoomId]);
+    }, [searchParams, setSearchParams, routeRoomId, standalone]);
 
     // B-1047: Offer the tour in an empty workspace. Existing rooms remain directly accessible.
     useEffect(() => {
@@ -340,7 +369,9 @@ function OrgHub() {
     const loadRoomDetail = useCallback(async (rid: string) => {
         if (!org || currentRoom.current !== rid) return;
         const request = ++roomRequest.current;
-        setRoomError(false);
+        const events: OrgRoomRealtimeEvent[] = [];
+        duringFetch.current = events;
+        setRoomError(null);
         setRoomLoading(true);
         try {
             const summary = roomsRef.current.find((r) => r.id === rid);
@@ -348,16 +379,23 @@ function OrgHub() {
             const detail = await apiOrgs.getRoom(rid, 100);
             if (request !== roomRequest.current || currentRoom.current !== rid) return;
             if (detail.room.orgId !== org.id || detail.room.id !== rid) throw new Error('Room outside workspace');
-            setRoomDetail(detail);
+            // The snapshot may have been taken before a newer live frame or send receipt.
+            setRoomDetail((prev) => reconcileRoomSnapshot(detail, prev, events));
             const lastSeq = detail.messages[detail.messages.length - 1]?.seq ?? detail.room.lastMessageSeq ?? 0;
             setInitialUnreadSeq(unreadBefore > 0 && lastSeq >= unreadBefore ? lastSeq - unreadBefore : null);
             if (routeRoomId === rid && typeof lastSeq === 'number' && lastSeq > 0) {
                 void markCurrentRoomRead(rid, lastSeq);
             }
-        } catch {
-            if (request === roomRequest.current) setRoomError(true);
+        } catch (error) {
+            if (request !== roomRequest.current) return;
+            const denied = error instanceof OrgApiError && (error.status === 403 || error.status === 404);
+            if (denied) setRoomDetail(null);
+            setRoomError(denied ? 'access' : 'load');
         } finally {
-            if (request === roomRequest.current) setRoomLoading(false);
+            if (request === roomRequest.current) {
+                duringFetch.current = null;
+                setRoomLoading(false);
+            }
         }
     }, [org, routeRoomId, markCurrentRoomRead]);
 
@@ -367,47 +405,37 @@ function OrgHub() {
         }
     }, [tab, selectedRoomId, loadRoomDetail]);
 
-    // Sync active room's live dispatch state to WorkbenchTabBar so background Room tabs glow when agents work or need input
+    // Background tabs can have multiple Bots in flight. One completion cannot clear the others.
+    const knownWork = useRef(new Map<string, OrgRoomDispatchView[]>());
     useEffect(() => {
         if (!roomDetail) return;
-        const dispatches = roomDetail.activeDispatches;
-        const state = dispatches.some((d) => d.status === 'awaiting_input' || d.phase === 'awaiting_input')
-            ? 'awaiting_input'
-            : dispatches.some((d) => d.status === 'queued' || d.status === 'claimed' || d.status === 'running')
-                ? 'working'
-                : dispatches.some((d) => d.status === 'failed')
-                    ? 'failed'
-                    : 'idle';
-        useWorkbenchTabsStore.getState().setRoomLiveState(roomDetail.room.id, state);
+        const { room, activeDispatches } = roomDetail;
+        knownWork.current.set(room.id, activeDispatches);
+        useWorkbenchTabsStore.getState().setRoomLiveState(room.id, roomActivity(activeDispatches));
     }, [roomDetail]);
 
     // Real-time room updates from WS ephemeral events (canonical `evt.kind`)
     useEffect(() => {
         return subscribeOrgRoomEvents((evt) => {
             if (org && evt.orgId !== org.id) return;
-            if (evt.kind === 'dispatch' && evt.payload && typeof evt.payload === 'object') {
-                const d = evt.payload as { status?: string; phase?: string };
-                const liveState =
-                    d.status === 'awaiting_input' || d.phase === 'awaiting_input'
-                        ? 'awaiting_input'
-                        : d.status === 'queued' || d.status === 'claimed' || d.status === 'running'
-                            ? 'working'
-                            : d.status === 'failed'
-                                ? 'failed'
-                                : 'idle';
-                useWorkbenchTabsStore.getState().setRoomLiveState(evt.roomId, liveState);
+            if (evt.roomId !== selectedRoomId && evt.kind === 'dispatch' && evt.payload && typeof evt.payload === 'object') {
+                const d = evt.payload as OrgRoomDispatchView;
+                const rest = (knownWork.current.get(evt.roomId) ?? []).filter(item => item.id !== d.id);
+                const active = d.status === 'completed' ? rest : [...rest, d];
+                knownWork.current.set(evt.roomId, active);
+                useWorkbenchTabsStore.getState().setRoomLiveState(evt.roomId, roomActivity(active));
             }
             if (evt.roomId === selectedRoomId && tab === 'rooms') {
                 if (evt.kind === 'participant') {
                     const p = evt.payload && typeof evt.payload === 'object' ? (evt.payload as { action?: string }) : null;
                     if (p?.action === 'bound') {
-                        setRoomDetail((prev) => reduceOrgRoomEvent(prev, evt));
+                        applyEvent(evt);
                     } else {
                         void loadRoomDetail(evt.roomId);
                     }
                     return;
                 }
-                setRoomDetail((prev) => reduceOrgRoomEvent(prev, evt));
+                applyEvent(evt);
                 if (evt.roomId === routeRoomId) {
                     if (evt.kind === 'message' && evt.payload && typeof evt.payload === 'object') {
                         const msg = evt.payload as { seq?: number };
@@ -429,7 +457,7 @@ function OrgHub() {
                 }
             }
         });
-    }, [org, routeRoomId, selectedRoomId, tab, myAccountId, loadRoomDetail, markCurrentRoomRead]);
+    }, [org, routeRoomId, selectedRoomId, tab, myAccountId, loadRoomDetail, markCurrentRoomRead, applyEvent]);
 
     // B-1046: Re-sync active room & org list after WebSocket reconnect or tab resume so missed ephemeral frames are recovered.
     useEffect(() => {
@@ -447,6 +475,10 @@ function OrgHub() {
         };
     }, [loadOrgData, loadRoomDetail, selectedRoomId, tab]);
 
+    const applyDispatch = (dispatch: OrgRoomDispatchView) => {
+        applyEvent({ type: 'org-room-event', orgId: dispatch.orgId, roomId: dispatch.roomId, kind: 'dispatch', payload: dispatch });
+    };
+
     const handleSendMessage = async (
         body: string,
         replyToMessageId?: string,
@@ -455,16 +487,10 @@ function OrgHub() {
         if (!body || !selectedRoomId) return;
         try {
             const res = await apiOrgs.postRoomMessage(selectedRoomId, body, replyToMessageId, mentionTargets);
-            setRoomDetail((prev) => {
-                if (!prev || prev.room.id !== selectedRoomId) return prev;
-                const exists = prev.messages.some(m => m.id === res.message.id);
-                const msgs = exists ? prev.messages : [...prev.messages, res.message].sort((a, b) => a.seq - b.seq);
-                const mergedDispatches = [
-                    ...res.dispatches,
-                    ...prev.activeDispatches.filter(d => !res.dispatches.some(nd => nd.id === d.id)),
-                ];
-                return { ...prev, messages: msgs, activeDispatches: mergedDispatches };
-            });
+            if (org) {
+                applyEvent({ type: 'org-room-event', orgId: org.id, roomId: selectedRoomId, kind: 'message', payload: res.message });
+                res.dispatches.forEach(applyDispatch);
+            }
             // Keep sidebar preview & timestamp live immediately
             if (org) {
                 const updatedRooms = roomsRef.current.map((r) => r.id === selectedRoomId
@@ -628,13 +654,7 @@ function OrgHub() {
         setRetryingDispatchId(dispatchId);
         try {
             const { dispatch } = await apiOrgs.retryRoomDispatch(selectedRoomId, dispatchId);
-            setRoomDetail((prev) => {
-                if (!prev || prev.room.id !== selectedRoomId) return prev;
-                return {
-                    ...prev,
-                    activeDispatches: prev.activeDispatches.map((d) => d.id === dispatch.id ? dispatch : d),
-                };
-            });
+            applyDispatch(dispatch);
             toast.success(c.retriedDispatch(handle));
         } catch (err) {
             toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '重试失败' : 'Retry failed'));
@@ -648,13 +668,7 @@ function OrgHub() {
         setCancellingDispatchId(dispatchId);
         try {
             const { dispatch } = await apiOrgs.cancelRoomDispatch(selectedRoomId, dispatchId);
-            setRoomDetail((prev) => {
-                if (!prev || prev.room.id !== selectedRoomId) return prev;
-                return {
-                    ...prev,
-                    activeDispatches: prev.activeDispatches.map((d) => d.id === dispatch.id ? dispatch : d),
-                };
-            });
+            applyDispatch(dispatch);
             toast.success(c.cancelledDispatch(handle));
         } catch (err) {
             toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '停止失败' : 'Failed to stop'));
@@ -1133,7 +1147,7 @@ function OrgHub() {
             {isRoomsTab ? (
                 <div className={`org-rooms-layout org-rooms-layout--single org-rooms-layout--bleed ${mobileRoomOpen && selectedRoomId ? 'org-rooms-layout--room-open' : ''}`}>
                     {/* Mobile-only room list (<=979px); hidden on desktop where left global sidebar lists rooms */}
-                    <div className="org-rooms-sidebar">
+                    {!standalone && <div className="org-rooms-sidebar">
                         {rooms.length === 0 ? (
                             <div className="org-muted" style={{ padding: 12 }}>{c.emptyRoomList}</div>
                         ) : rooms.map((r) => (
@@ -1161,7 +1175,7 @@ function OrgHub() {
                                 </span>
                             </button>
                         ))}
-                    </div>
+                    </div>}
 
                     <OrgRoomView
                         key={selectedRoomId ?? 'list'}
@@ -1181,7 +1195,7 @@ function OrgHub() {
                         myMachines={myMachines}
                         myAccountId={myAccountId}
                         isAdmin={isAdmin}
-                        showQuickAgentBanner={showQuickAgentBanner}
+                        showQuickAgentBanner={!standalone && showQuickAgentBanner}
                         quickAgentHostLabel={quickAgentHostLabel}
                         suggestedQuickHandle={suggestedQuickHandle}
                         quickRegistering={quickRegistering}
@@ -1192,7 +1206,7 @@ function OrgHub() {
                             else if (location.state?.roomList === org.slug) navigate(-1);
                             else navigate(`/org/${encodeURIComponent(org.slug)}`, { replace: true });
                         }}
-                        onCopyJoinLink={copyJoinLink}
+                        standalone={standalone}
                         onSendMessage={handleSendMessage}
                         onToggleReaction={handleToggleReaction}
                         onRecallMessage={handleRecallMessage}
