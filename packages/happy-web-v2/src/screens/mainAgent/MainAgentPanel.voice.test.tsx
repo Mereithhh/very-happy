@@ -6,6 +6,7 @@
  * permission, a failed or empty transcription and a mis-tap leave the draft
  * alone with the right notice.
  */
+import { flushPendingDrafts } from '@/app/draftFlush';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
@@ -17,8 +18,12 @@ const transcribeAudio = vi.fn<(...a: unknown[]) => Promise<string>>();
 const toastError = vi.fn();
 const toastShow = vi.fn();
 
+const sessionBuffer = vi.hoisted(() => ({ draft: '' }));
 vi.mock('@/sync/storage', () => ({
-    useSession: () => ({ id: 's1', thinking: false, agentState: null }),
+    storage: { getState: () => ({ updateSessionDraft: (id: string, text: string | null) => {
+        if (id === 's1') sessionBuffer.draft = text ?? '';
+    } }) },
+    useSession: () => ({ id: 's1', thinking: false, agentState: null, draft: sessionBuffer.draft }),
     useSessionMessages: () => ({ messages: [], isLoaded: true }),
     useLocalSetting: () => null,
     useSetting: (k: string) => (k === 'voicePttSound' ? false : null),
@@ -48,12 +53,10 @@ const track = { stop: vi.fn(), onmute: null as null | (() => void) };
 const getUserMedia = vi.fn();
 
 let MainAgentPanel: typeof import('./MainAgentPanel').MainAgentPanel;
-let store: typeof import('@/assistant/mainAgentStore').useMainAgentStore;
 beforeAll(async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, MediaRecorder: FakeRecorder });
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
     ({ MainAgentPanel } = await import('./MainAgentPanel'));
-    ({ useMainAgentStore: store } = await import('@/assistant/mainAgentStore'));
 });
 
 let host: HTMLDivElement | null = null;
@@ -61,7 +64,7 @@ let root: Root | null = null;
 let now = 1_000_000;
 beforeEach(() => {
     vi.clearAllMocks();
-    store.getState().setComposerDraft('');
+    sessionBuffer.draft = '';
     getUserMedia.mockResolvedValue({ getTracks: () => [track], getAudioTracks: () => [track] });
     now = 1_000_000;
     vi.spyOn(Date, 'now').mockImplementation(() => now);
@@ -97,14 +100,15 @@ async function hold(btn: HTMLButtonElement, ms: number) {
 
 it('puts the transcript into the draft and does not send it', async () => {
     transcribeAudio.mockResolvedValue('check last night’s runs');
-    store.getState().setComposerDraft('please');
+    sessionBuffer.draft = 'please';
     const ui = await mount();
     expect(ui.btn().dataset.state).toBe('idle');
     await hold(ui.btn(), 1200);
     expect(transcribeAudio).toHaveBeenCalledTimes(1);
     expect(transcribeAudio.mock.calls[0][2]).toBe('audio/webm;codecs=opus');
     expect(ui.input().value).toBe('please check last night’s runs');
-    expect(store.getState().composerDraft).toBe('please check last night’s runs');
+    flushPendingDrafts();
+    expect(sessionBuffer.draft).toBe('please check last night’s runs');
     expect(sendMessage).not.toHaveBeenCalled();
     expect(track.stop).toHaveBeenCalled();
     expect(ui.btn().dataset.state).toBe('idle');
@@ -126,7 +130,7 @@ it('shows the live state while held', async () => {
 
 it('a refused microphone shows the permission notice and leaves the draft alone', async () => {
     getUserMedia.mockRejectedValue(new DOMException('denied', 'NotAllowedError'));
-    store.getState().setComposerDraft('typed');
+    sessionBuffer.draft = 'typed';
     const ui = await mount();
     await hold(ui.btn(), 1200);
     expect(toastError).toHaveBeenCalledTimes(1);
@@ -146,7 +150,7 @@ it('a missing device gets the generic microphone notice', async () => {
 
 it('a failed transcription says so, keeps the draft, and the button works again', async () => {
     transcribeAudio.mockRejectedValueOnce(new Error('Transcription failed: 502'));
-    store.getState().setComposerDraft('typed');
+    sessionBuffer.draft = 'typed';
     const ui = await mount();
     await hold(ui.btn(), 1200);
     expect(toastShow).toHaveBeenCalledWith(expect.stringMatching(/transcribe|识别/), 'error');

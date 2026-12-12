@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useStore } from 'zustand';
+import { acknowledge, type Composer } from './roomDrafts';
 import { Bot, MessageSquare, Send, X } from 'lucide-react';
 import type { OrgRoomMessageView, OrgRoomParticipantView } from '@slopus/happy-wire';
 import { Button } from '@/ui';
@@ -8,6 +9,7 @@ import { RoomMessageBody } from './RoomMessageBody';
 interface RoomThreadDrawerProps {
     zh: boolean;
     rootMessage: OrgRoomMessageView;
+    composer: Composer;
     replies: readonly OrgRoomMessageView[];
     participants: readonly OrgRoomParticipantView[];
     myAccountId: string | null;
@@ -25,14 +27,14 @@ function formatClock(ts: number): string {
 export function RoomThreadDrawer({
     zh,
     rootMessage,
+    composer,
     replies,
     participants,
     myAccountId,
     onClose,
     onSendReply,
 }: RoomThreadDrawerProps) {
-    const [draft, setDraft] = useState('');
-    const [sending, setSending] = useState(false);
+    const { draft, sending } = useStore(composer);
 
     const metaByAccountId = new Map(
         participants
@@ -41,14 +43,17 @@ export function RoomThreadDrawer({
     );
 
     const handleSend = async () => {
-        const text = draft.trim();
-        if (!text || sending) return;
-        setSending(true);
+        const sent = composer.getState();
+        const text = sent.draft.trim();
+        if (!text || sent.sending) return;
+        composer.setState({ sending: true });
         try {
             await onSendReply(text, rootMessage.id);
-            setDraft('');
+            acknowledge(composer, sent);
+        } catch {
+            // The room reports the error. Keep this thread's reply for retry.
         } finally {
-            setSending(false);
+            composer.setState({ sending: false });
         }
     };
 
@@ -112,7 +117,7 @@ export function RoomThreadDrawer({
                     data-thread-composer-input
                     value={draft}
                     placeholder={zh ? '回复此话题（Enter 发送）…' : 'Reply in thread (Enter to send)…'}
-                    onChange={(e) => setDraft(e.target.value)}
+                    onChange={(e) => composer.setState({ draft: e.target.value })}
                     onKeyDown={(e) => {
                         const composing = e.nativeEvent.isComposing || e.keyCode === 229;
                         if (composing) return;

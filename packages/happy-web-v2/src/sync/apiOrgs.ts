@@ -185,8 +185,11 @@ export const apiOrgs = {
     listRooms: (orgId: string) => req<{ rooms: OrgRoomSummaryView[] }>(`/v1/orgs/${enc(orgId)}/rooms`),
     createRoom: (orgId: string, input: OrgRoomCreate) =>
         req<{ room: OrgRoomSummaryView }>(`/v1/orgs/${enc(orgId)}/rooms`, 'POST', input),
-    getRoom: (roomId: string, limit = 80) =>
-        req<OrgRoomDetailView>(`/v1/orgs/rooms/${enc(roomId)}?limit=${limit}`),
+    getRoom: (roomId: string, limit = 80, anchorMessageId?: string) =>
+        req<OrgRoomDetailView>(`/v1/orgs/rooms/${enc(roomId)}?limit=${limit}` +
+            (anchorMessageId ? '&anchorMessageId=' + enc(anchorMessageId) : '')),
+    roomHistory: (roomId: string, afterSeq: number, limit: number) =>
+        req<OrgRoomDetailView>(`/v1/orgs/rooms/${enc(roomId)}?limit=${limit}&afterSeq=${afterSeq}`),
     updateRoom: (roomId: string, input: OrgRoomUpdate) =>
         req<{ room: { id: string; name: string; description: string | null; avatarUrl?: string | null; avatarEmoji?: string | null; avatarColor?: string | null; botReplyMode?: OrgRoomBotReplyMode } }>(`/v1/orgs/rooms/${enc(roomId)}`, 'PATCH', input),
     markRoomRead: (roomId: string, seq?: number) =>

@@ -1870,3 +1870,15 @@
     background: var(--fill-hover);
   }
 }
+
+.sb-org-section-head .sb-room-browser {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--text-dim);
+}
+@media (pointer: coarse) {
+  .sb-org-section-head .sb-room-browser { width: 44px; height: 44px; }
+}

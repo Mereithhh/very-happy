@@ -12,8 +12,12 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { AttentionItem } from '@slopus/happy-wire';
 import type { MainAgentState } from '@/assistant/mainAgent';
 
+const sessionBuffer = vi.hoisted(() => ({ draft: '' }));
 vi.mock('@/sync/storage', () => ({
-    useSession: () => ({ id: 's1', thinking: false, agentState: null }),
+    storage: { getState: () => ({ updateSessionDraft: (id: string, text: string | null) => {
+        if (id === 's1') sessionBuffer.draft = text ?? '';
+    } }) },
+    useSession: () => ({ id: 's1', thinking: false, agentState: null, draft: sessionBuffer.draft }),
     useSessionMessages: () => ({ messages: [], isLoaded: true }),
     useLocalSetting: () => null,
 }));

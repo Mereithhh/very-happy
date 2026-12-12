@@ -3810,9 +3810,16 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec12iroom: {
+                title: 'Switch rooms while you chat',
+                summary: 'Search rooms or filter unread messages and mentions in the chat tab. Drag the divider to resize or hide the list to focus.',
+                context: 'See search results in context and jump between issues and their original messages. Background tabs leave messages unread.',
+                drafts: 'Rooms and threads keep separate drafts while you switch. The main agent shares one draft across the dock and full session.',
+                done: 'Finishing a task keeps its sessions running by default. If you also stop and archive them, you can retry just the ones that failed.',
+            },
             dec12hroom: {
                 title: 'Open a room in its own browser tab',
-                summary: 'Choose the room name to open just that conversation without leaving your workspace.',
+                summary: 'Choose the room name to open chat without leaving your workspace.',
                 progress: 'Bot progress stays with the message that started it. New messages keep your place while you read earlier posts.',
                 links: 'Copy a room link from Group info. Anyone with access lands in the room. Use Add members to grant access.',
                 width: 'Drag the left edge of room info, search, threads or split watch to resize. Double-click to reset. The sidebar footer has one divider.',
@@ -6551,7 +6558,7 @@ export const en = {
         // reap-band badge: agent finished, not marked done yet
         readyToReview: 'ready to collect',
         taskDoneSessionsPrompt: ({ count }: { count: number }) =>
-            `Also mark ${count} session${count === 1 ? '' : 's'} on this task as done? Marking done archives them.`,
+            `Also stop and archive ${count} session${count === 1 ? '' : 's'}. Running processes will end.`,
         // ended terminal whose machine dropped off
         machineOffline: 'machine offline',
         endedTag: 'ended',

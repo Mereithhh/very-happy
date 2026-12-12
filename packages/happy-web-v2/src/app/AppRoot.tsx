@@ -1,5 +1,5 @@
 import { RouteError } from './RouteError';
-import { useEffect, useState, lazy, Suspense, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, lazy, Suspense, type ReactNode } from 'react';
 import {
   createBrowserRouter,
   type RouteObject,
@@ -194,6 +194,14 @@ function DeferredGlobalNotice() {
 
 function DeferredPwaInstallPrompt() {
   if (!useAfterFirstScreen()) return null;
+  return <WorkspaceInstallPrompt />;
+}
+
+function WorkspaceInstallPrompt() {
+  // A delayed install invitation can cover the active composer or thread actions.
+  const inRoom = useSyncExternalStore(router.subscribe, () =>
+    /\/org\/[^/]+\/rooms(?:\/|$)/.test(router.state.location.pathname));
+  if (inRoom) return null;
   return <Suspense fallback={null}><PwaInstallPrompt /></Suspense>;
 }
 
@@ -528,6 +536,7 @@ export const appRoutes: RouteObject[] = [{ errorElement: <RouteError />, childre
       element: <RequireAuth />,
       children: [
         { path: 'terminal/connect', element: <TerminalConnectScreen /> },
+        { path: 'org/:slug/rooms', element: <Lazy><OrgHubScreen standalone /></Lazy> },
         { path: 'org/:slug/rooms/:roomId/standalone', element: <Lazy><OrgHubScreen standalone /></Lazy> },
         // B-993: the old full-screen voice form is folded into the main agent
         // (hold-to-talk in its composer) — old links and home-screen shortcuts land there.

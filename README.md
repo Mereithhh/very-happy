@@ -82,7 +82,8 @@ It is neither a browser repaint of one vendor's CLI nor a bare remote shell. Ver
   <tr>
     <td colspan="2" valign="top">
       <h3>07 · Organizations, Mixed Human×Agent Rooms &amp; 3-Layer Global Context</h3>
-      Choose the room name to copy a link for people with access or to open just the room in a new browser tab.
+      Choose the room name to copy a link for people with access or to open chat in a new browser tab.
+      Search rooms or filter by unread messages and mentions on the left. Drag the divider to resize, collapse the list to focus, or tap Back on phones to switch rooms.
       Switch spaces in the sidebar. Close or restore tabs independently in each space without stopping running sessions. Turn a room message into an issue by choosing the receiving team. Only approved team Bots can claim its issues.<br/>
       Claim personal accounts into an organization in place via <code>/join/&lt;slug&gt;</code> (private sessions, machines, and projects stay isolated), switch cleanly between Personal and Organization workspaces from the top-left <strong>Workspace Switcher</strong>, collaborate with colleagues and multi-machine <code>@agent</code> host pools in mixed rooms, and auto-inject <strong>Org → Personal → Project</strong> global context across every machine and harness. See the <a href="docs/org-collaboration.md">Organization Collaboration guide</a>.
     </td>
