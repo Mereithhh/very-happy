@@ -4367,7 +4367,7 @@
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background var(--dur-micro) var(--ease);
+  transition: background var(--dur-micro) var(--ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
   .org-im-room-identity-btn:hover {
