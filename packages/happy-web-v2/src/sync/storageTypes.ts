@@ -392,6 +392,7 @@ export const MachineMetadataSchema = z.object({
   modelConfigVersion: z.number().int().positive().optional(),
   /** B-719: daemon serves `harness-install` (Install / Update for coding-agent CLIs). */
   harnessInstallVersion: z.number().int().positive().optional(),
+  officialPluginsVersion: z.number().int().positive().optional(),
     host: z.string(),
     platform: z.string(),
     happyCliVersion: z.string(),

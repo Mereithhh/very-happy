@@ -161,6 +161,7 @@ createServer((req, res) => {
         send(res, 404, { error: 'not found' });
     });
 }).listen(PORT, '127.0.0.1', async () => {
+    if (process.env.VH_PLUGIN_MANAGED === '1') process.send?.('listening');
     console.log(`Hello Board on http://127.0.0.1:${PORT} (session widget: ${SESSION_ID ?? 'off'}, events: ${PULL ? 'pull' : 'push'})`);
     const info = await vh('GET', '/info');
     if (info.status === 200) console.log(`[vh] install ${info.body.installId} ${info.body.state}; grants: ${info.body.grants.join(', ')}`);

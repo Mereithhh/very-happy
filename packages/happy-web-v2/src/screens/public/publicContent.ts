@@ -614,7 +614,7 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
         { type: 'list', items: ['Sidebar entry and badge: a row in the sidebar’s Plugins group with an icon, a name and a count.', 'Full-page panel: the plugin’s own web page inside Very Happy, full screen on phones. It is forwarded through the computer, so it needs neither HTTPS nor access to your network.', 'Decision cards: cards in Needs my decision with 2–4 buttons, a text box, or just “Got it”, always marked “Plugin · name”. A button only calls back into the plugin; it never triggers a Very Happy action.', 'Session widget: a status chip in the header of sessions on the same computer, with a short text and up to 2 actions.'] },
       ] },
       { heading: 'Install and approve', blocks: [
-        { type: 'p', text: 'Start the plugin, then register it on the computer it runs on. add accepts a local file or a loopback URL and prints the review link. A card also appears in Needs my decision.' },
+        { type: 'p', text: 'For official plugins, choose a machine in Settings → Plugins, check permissions and select Install and enable (CLI 0.2.261+). For manual installation, start the plugin and register it on the computer it runs on. add accepts a local file or a loopback URL and prints the review link. A card also appears in Needs my decision.' },
         { type: 'code', code: 'very-happy plugin add ./vh-plugin.json\nvery-happy plugin list\nvery-happy plugin doctor <id>' },
         { type: 'list', items: ['The review page shows the name, version, publisher (marked unverified), computer, local addresses and one row per permission. Approve all or some of them, or reject.', 'Approval is bound to the manifest you were shown. New permissions, changed addresses, a new name or a new icon need approval again; the approved version keeps running until then.', 'An agent may register a plugin, but only a signed-in person can approve it.'] },
       ] },
@@ -641,7 +641,7 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
         { type: 'link', href: `${GITHUB_URL}/blob/main/docs/plugin-api-v1.md`, label: 'Read the plugin API v1 contract ↗' },
       ] },
       { heading: 'Featured official plugins', blocks: [
-        { type: 'p', text: 'Because plugin processes run with your local OS user rights, Very Happy maintains a transparent, source-first directory rather than a hosted binary store. Inspect or fork any starter directly on GitHub:' },
+        { type: 'p', text: 'The CLI bundles four reviewed plugins. They run as your local OS user. Disable or remove a managed plugin to stop its process. GitHub PR Watch uses the selected computer’s gh login and needs a repository name.' },
         { type: 'list', items: [
           'Hello Board (port 4310): minimal reference counter covering all four extension points plus HMAC test vectors.',
           'GitHub PR Watch (port 4311): tracks open pull requests and CI checks via gh, adds a session header status widget, and pushes failing-check decision cards.',

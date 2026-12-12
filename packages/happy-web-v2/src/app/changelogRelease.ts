@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-13-official-install',
+    date: '2026-12-13',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.261',
+    titleKey: 'changelog.releases.dec13c.title',
+    summaryKey: 'changelog.releases.dec13c.summary',
+    itemKeys: ['changelog.releases.dec13c.access'],
+  },
+  {
     id: '2026-12-13-chat-workspace',
     date: '2026-12-13',
     buildVersion: __APP_VERSION__,

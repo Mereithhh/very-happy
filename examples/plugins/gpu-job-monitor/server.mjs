@@ -582,6 +582,7 @@ if (isDirectEntry(process.argv[1])) {
     const intervalMs = Number.isFinite(rawInterval) ? Math.max(5_000, rawInterval) : 15_000;
     const app = createApp();
     app.server.listen(port, '127.0.0.1', () => {
+        if (process.env.VH_PLUGIN_MANAGED === '1') process.send?.('listening');
         console.log(`GPU & Job Monitor listening on http://127.0.0.1:${port} (demo: ${process.env.GPU_MONITOR_DEMO === '1' ? 'on' : 'off'})`);
         app.sample().catch((err) => console.warn('[gpu-monitor] sample failed:', err.message));
         const timer = setInterval(() => { app.sample().catch((err) => console.warn('[gpu-monitor] sample failed:', err.message)); }, intervalMs);

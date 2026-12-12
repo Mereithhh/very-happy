@@ -5,7 +5,7 @@ Official zero-dependency Node 20+ plugins you can audit, copy, run locally, and 
 > [!TIP]
 > **Build your own plugin with any coding agent in 2 minutes.** Point Claude Code, Codex, Antigravity, Gemini CLI, or pi at [`skills/very-happy-plugins/SKILL.md`](../../skills/very-happy-plugins/SKILL.md) and describe the local dashboard, monitor, or approval gate you want.
 
-Open **Settings → Plugins → Official examples** to inspect permissions and copy the setup commands on a connected computer. The directory never runs code or grants permissions.
+Open **Settings → Plugins → Official plugins**, choose a connected computer with CLI 0.2.261 or later, review permissions and click **Install and enable**. The daemon verifies and starts its bundled copy, stops it on disable or removal, and starts it again after reconnecting if still approved. GitHub PR Watch needs a repository and a signed-in GitHub CLI on that computer. For custom configuration, expand **Manual installation**.
 
 ## Official plugins
 
@@ -43,7 +43,7 @@ node --test \
 
 ## Contributing a community plugin
 
-Very Happy intentionally uses a **curated, source-first directory** instead of a hosted binary marketplace because plugin processes run with the rights of the local OS user ([security boundary](../../docs/plugins.md#security-boundary-read-this)). To propose a new example or community listing:
+One-click installation is limited to reviewed code distributed with the CLI. Each plugin runs with the rights of the local OS user ([security boundary](../../docs/plugins.md#security-boundary-read-this)). To propose a new example or community listing:
 
 1. Include a valid `vh-plugin.json` manifest (unique `id` and loopback port `1024..65535`).
 2. Verify `X-VH-Signature` on `/vh/callback` and every non-GET panel API route (`verify.mjs`).

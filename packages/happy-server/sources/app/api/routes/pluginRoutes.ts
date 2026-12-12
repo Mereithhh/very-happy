@@ -3,12 +3,12 @@ import type { Fastify } from '../types';
 import { requestTokenKind, requireHumanOwner } from '@/app/auth/tokenKind';
 import { PluginError } from '@/app/plugins/pluginRules';
 import {
-    approveInstall, disableInstall, enableInstall, installAudit, installDetail, listInstalls, muteInstall, rejectInstall, removeInstall,
+    installOfficial, approveInstall, disableInstall, enableInstall, installAudit, installDetail, listInstalls, muteInstall, rejectInstall, removeInstall,
     revokeGrants, submitInstall,
 } from '@/app/plugins/pluginStore';
 import { listWidgets, widgetAction } from '@/app/plugins/pluginWidgets';
 import {
-    PLUGIN_SERVER_FEATURE, PluginFrameTicketRequestSchema, PluginInstallApproveSchema, PluginInstallDisableSchema, PluginInstallMuteSchema,
+    OfficialInstallRequestSchema, PLUGIN_SERVER_FEATURE, PluginFrameTicketRequestSchema, PluginInstallApproveSchema, PluginInstallDisableSchema, PluginInstallMuteSchema,
     PluginInstallRevokeSchema, PluginWidgetActionRequestSchema,
 } from '@slopus/happy-wire';
 import { pluginsEnabledFor } from '@/app/plugins/pluginConfig';
@@ -49,6 +49,11 @@ export function pluginRoutes(app: Fastify) {
     app.get('/v1/features', { preHandler: app.authenticate }, async (request) => ({ features: pluginsEnabledFor(request.userId) ? [PLUGIN_SERVER_FEATURE] : [] }));
 
     app.get('/v1/plugins/installs', auth, async (request, reply) => handle(reply, () => listInstalls(request.userId)));
+
+    app.post('/v1/plugins/official', { ...auth, schema: { body: OfficialInstallRequestSchema } }, async (request, reply) => {
+        if (!human(request, reply)) return reply;
+        return handle(reply, () => installOfficial(request.userId, request.body));
+    });
 
     // CLI `add` / `update` (machine token). The machine is named by `machineId` (body) or `X-VH-Machine-Id`; it
     // must be this account's machine, and only a `pending` install can come of it.

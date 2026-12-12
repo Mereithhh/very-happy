@@ -2,31 +2,35 @@ import { useState } from 'react';
 import { Activity, Blocks, ChevronDown, ExternalLink, GitPullRequest, ShieldCheck } from 'lucide-react';
 import { EXTERNAL_LINK, REPO_URL } from '@/app/attribution';
 import { useTranslation } from '@/i18n/useTranslation';
-import { CopyButton, ItemGroup } from '@/ui';
-import type { PluginPermission } from '@/plugins/pluginTypes';
-import { permissionTextKey } from '@/plugins/pluginReview';
+import { CopyButton, ItemGroup, Summary } from '@/ui';
+import { OFFICIAL_CATALOG } from '@slopus/happy-wire';
+import type { PluginInstallView } from '@/plugins/pluginTypes';
+import type { Machine } from '@/sync/storageTypes';
+import { OfficialInstallation } from './OfficialInstallation';
 
-const basic = ['sidebar', 'panel', 'decisions'] as const satisfies readonly PluginPermission[];
-const withWidget = [...basic, 'session.widget'] as const;
-export const officialPlugins = [
-  { id: 'github-pr-watch', name: 'GitHub PR Watch', key: 'github', icon: GitPullRequest, permissions: withWidget },
-  { id: 'gpu-job-monitor', name: 'GPU & Job Monitor', key: 'gpu', icon: Activity, permissions: basic },
-  { id: 'deploy-approval-gate', name: 'Deploy Approval Gate', key: 'deploy', icon: ShieldCheck, permissions: basic },
-  { id: 'hello-board', name: 'Hello Board', key: 'hello', icon: Blocks, permissions: withWidget },
+const examples = [
+  { id: 'github-pr-watch', key: 'github', icon: GitPullRequest },
+  { id: 'gpu-job-monitor', key: 'gpu', icon: Activity },
+  { id: 'deploy-approval-gate', key: 'deploy', icon: ShieldCheck },
+  { id: 'hello-board', key: 'hello', icon: Blocks },
 ] as const;
+
+export const officialPlugins = examples.map(item => ({ ...OFFICIAL_CATALOG[item.id].manifest, ...item }));
 
 // Keep links and commands on the same reviewed source. Never interpolate
 // names, publishers, URLs or commands from a user's registered manifests.
-const ref = 'v0.2.259';
+const ref = 'v0.2.261';
 const folder = '$HOME/vh-examples-' + ref;
 export const cloneExamples = `git clone --depth 1 --filter=blob:none --sparse --branch ${ref} ${REPO_URL}.git "${folder}" && git -C "${folder}" sparse-checkout set examples/plugins`;
 
-export function PluginDirectory() {
+export function PluginDirectory({ machines = [], installs = [], openInstall = () => {} }: {
+  machines?: Machine[]; installs?: PluginInstallView[]; openInstall?: (install: PluginInstallView) => void;
+}) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState<string>();
   return (
     <ItemGroup title={t('plugins.catalog.title')} settingId="plugins.catalog">
-      {officialPlugins.map(({ id, name, key, icon: Icon, permissions }) => {
+      {officialPlugins.map(({ id, name, key, icon: Icon }) => {
         const path = `examples/plugins/${id}`;
         const open = expanded === id;
         const steps = [
@@ -56,20 +60,23 @@ export function PluginDirectory() {
                 <a href={`${REPO_URL}/tree/${ref}/${path}`} {...EXTERNAL_LINK}>
                   {t('plugins.catalog.source')} <ExternalLink size={13} aria-hidden />
                 </a>
-                <p><strong>{t('plugins.catalog.access')}</strong><br />{permissions.map(p => t(`plugins.perm.${permissionTextKey(p)}.title`)).join(' · ')}</p>
-                <p>{t('plugins.catalog.safety')}</p>
-                <ol>
-                  {steps.map(({ label, command }) => (
-                    <li key={command}>
-                      {label}
-                      <div className="plg-command">
-                        <code>{command}</code>
-                        <CopyButton text={command} showLabel />
-                      </div>
-                    </li>
-                  ))}
-                  <li>{t('plugins.catalog.approve')}</li>
-                </ol>
+                <OfficialInstallation id={id} machines={machines} installs={installs} openInstall={openInstall} />
+                <details>
+                  <Summary>{t('plugins.one.manual')}</Summary>
+                  <p>{t('plugins.catalog.safety')}</p>
+                  <ol>
+                    {steps.map(({ label, command }) => (
+                      <li key={command}>
+                        {label}
+                        <div className="plg-command">
+                          <code>{command}</code>
+                          <CopyButton text={command} showLabel />
+                        </div>
+                      </li>
+                    ))}
+                    <li>{t('plugins.catalog.approve')}</li>
+                  </ol>
+                </details>
               </div>
             )}
           </div>

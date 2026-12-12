@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import {
-    parsePluginManifest, pluginManifestHash, pluginPrivilegedHash, PLUGIN_API_FEATURES, PLUGIN_API_VERSION, PLUGIN_LIMITS,
+    officialManifest, type OfficialInstallRequest, parsePluginManifest, pluginManifestHash, pluginPrivilegedHash, PLUGIN_API_FEATURES, PLUGIN_API_VERSION, PLUGIN_LIMITS,
     type AttentionPluginReviewPayload, type PluginInstallView, type PluginManifest,
 } from '@slopus/happy-wire';
 import { db } from '@/storage/db';
@@ -194,6 +194,7 @@ export async function submitInstall(accountId: string, input: { machineId: strin
     const parsed = parsePluginManifest(input.manifest);
     if (!parsed.ok) throw new PluginError(parsed.error === 'invalid_manifest' ? 'invalid_request' : parsed.error, parsed.error === 'payload_too_large' ? 413 : 400, { message: parsed.message, ...(parsed.issues ? { issues: parsed.issues } : {}) });
     const manifest = parsed.manifest;
+    requirePlugin(!manifest.official, 'invalid_request', 400);
     requirePlugin(manifest.minApi <= PLUGIN_API_VERSION, 'api_too_old', 400, { minApi: manifest.minApi, apiVersion: PLUGIN_API_VERSION });
     const hash = pluginManifestHash(manifest);
     const pHash = pluginPrivilegedHash(manifest);
@@ -202,6 +203,7 @@ export async function submitInstall(accountId: string, input: { machineId: strin
         requirePlugin(machine, 'machine_not_found', 404);
         const existing = await tx.pluginInstall.findUnique({ where: { machineId_pluginId: { machineId: input.machineId, pluginId: manifest.id } } }) as InstallRow | null;
         requirePlugin(!existing || existing.accountId === accountId, 'not_found', 404);
+        requirePlugin(!(existing?.manifest as PluginManifest | null)?.official, 'version_conflict', 409);
         const now = new Date();
         let row: InstallRow;
         let action: string;
@@ -252,6 +254,44 @@ export async function submitInstall(accountId: string, input: { machineId: strin
     function result(row: InstallRow) {
         return { installId: row.id, state: effectiveState(row), reviewUrl: `/settings/plugins/${row.id}/review`, manifestHash: hash, install: view(row) };
     }
+}
+
+// Official installation is an owner approval of an exact built-in manifest.
+// The only executable selection is the catalog id. A retry cannot change grants,
+// revive a disabled install or take over an existing manually registered plugin.
+export async function installOfficial(accountId: string, input: OfficialInstallRequest) {
+    assertPluginsEnabled(accountId);
+    const { machineId, pluginId } = input;
+    const manifest = officialManifest(input);
+    requirePlugin(manifest, 'invalid_request', 400);
+    const manifestHash = pluginManifestHash(manifest);
+    requirePlugin(input.manifestHash === manifestHash, 'manifest_changed', 409);
+    const grants = validateGrants(input.grants, manifest);
+    return runPluginTx(async tx => {
+        const machine = await tx.machine.findFirst({ where: { id: machineId, accountId }, select: { id: true, dataEncryptionKey: true } });
+        requirePlugin(machine, 'machine_not_found', 404);
+        if (grants.includes('panel')) requirePlugin(pluginHostConfig(), 'panel_unavailable', 409);
+        if (grants.includes('panel') || grants.includes('session.widget')) requirePlugin(machine.dataEncryptionKey, 'machine_unsupported', 409);
+        const existing = await tx.pluginInstall.findUnique({ where: { machineId_pluginId: { machineId, pluginId } } }) as InstallRow | null;
+        if (existing) {
+            requirePlugin(existing.accountId === accountId, 'not_found', 404);
+            requirePlugin(existing.manifestHash === manifestHash && effectiveState(existing) === 'enabled'
+                && effectiveGrants(existing).join() === grants.join(), 'version_conflict', 409);
+            return { install: view(existing) };
+        }
+        const id = newInstallId();
+        const row = await tx.pluginInstall.create({ data: {
+            id, accountId, machineId, pluginId, grants, state: 'enabled', approvedAt: new Date(),
+            manifest: json(manifest), manifestHash, privilegedHash: pluginPrivilegedHash(manifest),
+            originLabel: originLabelFor(pluginId, id),
+        } }) as InstallRow;
+        requirePlugin(effectiveState(row) === 'enabled', 'disabled_by_operator', 403);
+        await audit(tx, { accountId, installId: id, actor: 'owner', action: 'install.approved',
+            detail: { source: 'official', pluginId, machineId, manifestHash, grants } });
+        await installChanged(tx, row);
+        announceInstall(tx, row);
+        return { install: view(row) };
+    });
 }
 
 /** POST /v1/plugins/installs/:id/approve (signed-in person only — enforced by the route). */

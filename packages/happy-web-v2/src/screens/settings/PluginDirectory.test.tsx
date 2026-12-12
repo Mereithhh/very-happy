@@ -3,10 +3,51 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { describe, expect, it } from 'vitest';
+import { apiSocket } from '@/sync/apiSocket';
+import { installOfficialPlugin } from '@/sync/apiPlugins';
+import type { Machine } from '@/sync/storageTypes';
+import { describe, expect, it, vi } from 'vitest';
 import { cloneExamples, officialPlugins, PluginDirectory } from './PluginDirectory';
 
+vi.mock('@/sync/apiSocket', () => ({ apiSocket: { machineRPC: vi.fn() } }));
+vi.mock('@/sync/apiPlugins', () => ({ installOfficialPlugin: vi.fn() }));
+vi.mock('@/sync/pluginStore', () => ({ applyInstall: vi.fn(), loadPluginInstalls: vi.fn() }));
+
 describe('Official plugin directory', () => {
+  it('checks machine support, prevents writes after a failed check and opens the approved install once', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const open = vi.fn();
+    const machine = { id: 'm', active: true, metadata: { host: 'my machine', officialPluginsVersion: 1 } } as Machine;
+    const render = (m: Machine) => act(async () => root.render(<PluginDirectory machines={[m]} openInstall={open} />));
+    const button = () => host.querySelector<HTMLButtonElement>('.plg-install > button')!;
+    try {
+      await render({ ...machine, active: false });
+      await act(async () => host.querySelectorAll<HTMLButtonElement>('.plg-example > button')[3].click());
+      expect(button().disabled).toBe(true);
+      await render({ ...machine, metadata: null });
+      expect(button().disabled).toBe(true);
+      await render({ ...machine, legacyKey: true });
+      expect(button().disabled).toBe(true);
+      await render(machine);
+      expect(button().disabled).toBe(false);
+      vi.mocked(apiSocket.machineRPC).mockResolvedValueOnce({ ok: false, error: 'port_busy' });
+      await act(async () => button().click());
+      expect(host.querySelector('[role=alert]')?.textContent).toContain('port');
+      expect(installOfficialPlugin).not.toHaveBeenCalled();
+      vi.mocked(apiSocket.machineRPC).mockResolvedValueOnce({ ok: true });
+      vi.mocked(installOfficialPlugin).mockResolvedValueOnce({ id: 'approved' } as Awaited<ReturnType<typeof installOfficialPlugin>>);
+      await act(async () => host.querySelectorAll<HTMLInputElement>('.plg-grants input')[3].click());
+      await act(async () => button().click());
+      expect(installOfficialPlugin).toHaveBeenCalledWith({
+        machineId: 'm', pluginId: 'hello-board', manifestHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+        grants: ['sidebar', 'panel', 'decisions'],
+      });
+      expect(open).toHaveBeenCalledExactlyOnceWith({ id: 'approved' });
+    } finally { await act(async () => root.unmount()); }
+  });
+
   it('matches the shipped examples and discloses exactly their requested permissions', () => {
     const folder = resolve(process.cwd(), '../../examples/plugins');
     const dirs = readdirSync(folder, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name);

@@ -48,10 +48,10 @@ describe('B-974c runtime: capability gate, install.sync, queue replay, notices (
         expect(s.store.readToken('hello-board')).toMatch(/^vhp_/);
         expect(s.runtime.registry.get('hello-board')?.record.grants).toEqual(['sidebar']);
         expect(s.store.readFileJson('hello-board', 'runtime.json')).toMatchObject({ state: 'enabled' });
-        // A notice for an unknown install does not even sync.
+        // The first approved official install can arrive on an empty machine.
         const n = s.ops.length;
         await s.runtime.onInstallChanged('pi_unknown');
-        expect(s.ops).toHaveLength(n);
+        expect(s.ops).toHaveLength(n + 1);
         s.runtime.stop();
     });
 
@@ -122,9 +122,9 @@ describe('B-974c runtime: capability gate, install.sync, queue replay, notices (
         s.runtime.stop();
     });
 
-    it('panel RPCs only; no plugin-event RPC (r4)', () => {
+    it('panel and official installation RPCs only; no plugin-event RPC (r4)', () => {
         const s = setup();
-        expect(Object.keys(pluginRpcHandlers(s.runtime)).sort()).toEqual(['plugin-http', 'plugin-http-body', 'plugin-http-pull']);
+        expect(Object.keys(pluginRpcHandlers(s.runtime)).sort()).toEqual(['plugin-http', 'plugin-http-body', 'plugin-http-pull', 'plugin-official']);
         s.runtime.stop();
     });
 

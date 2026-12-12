@@ -4,7 +4,9 @@
  * step with the server (r4 §5.10: `install.sync` on connect and on every
  * `plugin-install-changed { installId }` notice; `plugin-events-due` → pull).
  */
-import { PluginInstallSyncItemSchema } from '@slopus/happy-wire';
+import { z } from 'zod';
+import { OfficialRunner, preflight, verifiedOfficial } from './officialRunner';
+import { PluginInstallSyncItemSchema, isOfficialPluginId } from '@slopus/happy-wire';
 import { logger } from '@/ui/logger';
 import type { LogEntry } from '@/sessions/turnState';
 import { PLUGIN_PERMISSIONS, type PluginPermission } from './manifest';
@@ -16,7 +18,7 @@ import { PluginApi, type LocalSessionMessage, type LocalSessions, type ServerOp,
 import { PluginHttpForwarder } from './pluginHttp';
 import { PLUGINS_DISABLED } from './serverOp';
 
-export type InstallView = { installId: string; pluginId: string; state: ServerInstallState; grants: PluginPermission[]; manifestHash: string | null };
+export type InstallView = { installId: string; pluginId: string; state: ServerInstallState; grants: PluginPermission[]; manifestHash: string | null; manifest?: unknown };
 
 /** One `install.sync` item (r4: `{ id, pluginId, state, grants, manifest, manifestHash, pending, disabledBy? }`); unknown grants dropped. */
 export function parseInstallView(raw: unknown): InstallView | null {
@@ -25,7 +27,7 @@ export function parseInstallView(raw: unknown): InstallView | null {
     const r = parsed.data;
     if (!(SERVER_INSTALL_STATES as readonly string[]).includes(r.state)) return null;
     const grants = r.grants.filter((g): g is PluginPermission => (PLUGIN_PERMISSIONS as readonly string[]).includes(g));
-    return { installId: r.id, pluginId: r.pluginId, state: r.state as ServerInstallState, grants, manifestHash: r.manifestHash };
+    return { installId: r.id, pluginId: r.pluginId, state: r.state as ServerInstallState, grants, manifestHash: r.manifestHash, ...(r.manifest ? { manifest: r.manifest } : {}) };
 }
 
 /** Refusals that mean "never send this again" while replaying the queue (r2). */
@@ -38,6 +40,9 @@ export class PluginRuntime {
     readonly events: PluginEventHub;
     readonly api: PluginApi;
     readonly forwarder: PluginHttpForwarder;
+    private readonly runner: OfficialRunner;
+    private stopped = false;
+    private syncTail = Promise.resolve(false);
     private apiBase: string | null = null;
     private syncing: Promise<void> | null = null;
     private support: ServerPluginSupport = 'unknown';
@@ -65,6 +70,9 @@ export class PluginRuntime {
         };
         this.serverOp = serverOp;
         this.store = new PluginStore(deps.home);
+        this.runner = new OfficialRunner(deps.home, () => {
+            try { this.reload(); } catch (error) { logger.debug('[PLUGINS] refresh failed', error); }
+        });
         this.registry = new PluginRegistry(this.store);
         this.queue = new OfflineQueue((installId, items) => this.persistFor(installId, 'queue.json', items));
         this.events = new PluginEventHub({ registry: this.registry, serverOp });
@@ -90,6 +98,8 @@ export class PluginRuntime {
     }
 
     stop(): void {
+        this.stopped = true;
+        this.runner.stopExcept(new Set());
         this.events.stop();
         this.forwarder.shutdown();
     }
@@ -97,10 +107,17 @@ export class PluginRuntime {
     /** Re-read disk (after a CLI change or a server update) and refresh runtime.json. */
     reload(): ReturnType<PluginRegistry['reload']> {
         const entries = this.registry.reload();
+        const keep = new Set<string>();
         for (const entry of entries) {
+            const { installId, approvedManifestHash, source } = entry.record;
+            if (source?.startsWith('builtin:') && isLiveState(entry.state)) {
+                if (verifiedOfficial(entry.id, entry.manifest, approvedManifestHash)) keep.add(installId);
+                if (!keep.has(installId) || !this.runner.ready(installId, approvedManifestHash)) entry.state = 'disabled';
+            }
             if (!isLiveState(entry.state)) this.forwarder.closeInstall(entry.record.installId);
             try { this.store.writeRuntime(entry.id, { api: this.apiBase, installId: entry.record.installId, state: entry.state }); } catch (error) { logger.debug('[PLUGINS] runtime.json write failed', error); }
         }
+        this.runner.stopExcept(keep);
         return entries;
     }
 
@@ -127,7 +144,8 @@ export class PluginRuntime {
 
     /** `plugin-install-changed { installId }`: re-sync (the notice carries no state). */
     async onInstallChanged(installId: string): Promise<void> {
-        if (!this.registry.byInstallId(installId) && !this.store.listIds().some((id) => this.store.readInstall(id)?.installId === installId)) return;
+        // The first approved install has no local record yet.
+        if (!installId || this.stopped) return;
         await this.syncInstalls();
     }
 
@@ -137,7 +155,6 @@ export class PluginRuntime {
     private async connectSequence(): Promise<void> {
         this.support = await this.deps.probeServerSupport().catch(() => 'unknown' as const);
         if (this.support === 'no') { this.markUnsupported(); return; }
-        if (this.store.listIds().length === 0) return;
         // r2 order: state first (disable / revoke / approve), then the queue.
         if (!await this.syncInstalls()) return;
         for (const entry of this.registry.list()) {
@@ -156,29 +173,98 @@ export class PluginRuntime {
     /** r2: an old server (or plugins switched off) never takes plugin writes; do not pile them up. */
     private markUnsupported(): void {
         this.support = 'no';
+        this.runner.stopExcept(new Set());
+        this.reload();
         for (const entry of this.registry.list()) if (this.queue.size(entry.record.installId) > 0) {
             logger.debug(`[PLUGINS] server has no plugins-v1; dropping ${this.queue.size(entry.record.installId)} queued writes of ${entry.id}`);
             this.queue.clear(entry.record.installId);
         }
     }
 
-    /** `install.sync` and apply; false when the server could not be asked. */
-    private async syncInstalls(): Promise<boolean> {
+    private syncInstalls(): Promise<boolean> {
+        // Serialise socket notices and browser retries so an older snapshot cannot re-enable a plugin.
+        const next = this.syncTail.then(() => this.syncSnapshot());
+        this.syncTail = next.catch(() => false);
+        return next;
+    }
+
+    private async syncSnapshot(): Promise<boolean> {
+        if (this.stopped || this.support === 'no') return false;
         const res = await this.serverOp(null, 'install.sync', {}, `sync_${Date.now()}`);
-        if (res.kind !== 'ok') { logger.debug(`[PLUGINS] install sync skipped (${res.kind === 'error' ? res.error : 'offline'})`); return false; }
-        const views = Array.isArray(res.result.installs) ? res.result.installs.map(parseInstallView).filter((v): v is InstallView => v !== null) : [];
+        if (this.stopped || this.serverSupport() === 'no' || res.kind !== 'ok' || !Array.isArray(res.result.installs)) return false;
+        const views = res.result.installs.map(parseInstallView);
         const seen = new Set<string>();
-        for (const view of views) if (this.applyInstallView(view)) seen.add(view.installId);
-        // Gone from the account: stop serving it; files stay until `plugin remove`.
-        for (const id of this.store.listIds()) {
+        const starts: Array<() => Promise<unknown>> = [];
+        for (const view of views) {
+            if (!view) continue;
+            const id = view.pluginId;
+            if (isOfficialPluginId(id)) {
+                const old = this.store.readInstall(id);
+                const managed = old?.source?.startsWith('builtin:');
+                const manifest = verifiedOfficial(id, view.manifest, view.manifestHash);
+                if (manifest?.official && view.manifestHash) {
+                    if (old?.state === 'removed' && old.localDisabled && old.installId === view.installId) continue;
+                    if (old && old.state !== 'removed' && !managed) {
+                        // A manual local installation is never adopted, even on an id collision.
+                        seen.add(old.installId);
+                        continue;
+                    }
+                    if (old && old.state !== 'removed' && old.installId !== view.installId) {
+                        this.queue.clear(old.installId);
+                        this.forwarder.closeInstall(old.installId);
+                    }
+                    if (!old || old.installId !== view.installId || old.state === 'removed' || !verifiedOfficial(id, this.store.readApprovedManifest(id), view.manifestHash)) {
+                        this.store.deleteCredentials(id);
+                        if (old && old.installId !== view.installId) this.store.writeFileJson(id, 'queue.json', []);
+                        this.store.writePending(id, manifest);
+                        this.store.writeInstall(id, { installId: view.installId, pluginId: id, state: 'pending',
+                            approvedManifestHash: null, grants: [], updatedAt: Date.now(), source: 'builtin:' + manifest.official.digest });
+                    }
+                    if (!this.applyInstallView(view)) continue;
+                    seen.add(view.installId);
+                    const current = this.store.readInstall(id);
+                    if (current && effectiveState(current) === 'enabled' && current.approvedManifestHash === view.manifestHash) {
+                        const { installId, manifestHash } = view;
+                        const { repository } = manifest.official;
+                        starts.push(() => this.runner.start(installId, { pluginId: id, repository }, manifestHash));
+                    }
+                    continue;
+                }
+                if (old && managed) {
+                    // Never keep serving a previously approved digest after a mismatch.
+                    this.store.deleteCredentials(id);
+                    this.store.writeInstall(id, { ...old, state: 'removed', updatedAt: Date.now() });
+                    this.queue.clear(old.installId);
+                    continue;
+                }
+            }
+            if (this.applyInstallView(view)) seen.add(view.installId);
+        }
+        // Never infer removal from a partial or malformed snapshot.
+        if (!views.includes(null)) for (const id of this.store.listIds()) {
             const record = this.store.readInstall(id);
             if (record && !seen.has(record.installId) && record.state !== 'removed') {
+                if (record.source?.startsWith('builtin:')) this.store.deleteCredentials(id);
                 this.store.writeInstall(id, { ...record, state: 'removed', updatedAt: Date.now() });
+                this.queue.clear(record.installId);
             }
         }
         this.reload();
-        await this.refreshOriginHosts();
-        return true;
+        await Promise.all([...starts.map(start => start()), this.refreshOriginHosts()]);
+        return !this.stopped;
+    }
+
+    async official(params: unknown) {
+        const check = z.object({ op: z.literal('check'), selection: z.unknown(), manifestHash: z.string() }).strict().safeParse(params);
+        if (check.success) return preflight(this.store, check.data.selection, check.data.manifestHash);
+        const request = z.object({ op: z.enum(['activate', 'status']), installId: z.string().min(1).max(128) }).strict().safeParse(params);
+        if (!request.success) return { ok: false, error: 'invalid_request' };
+        const { op, installId } = request.data;
+        if (op === 'activate' && !await this.syncInstalls()) return { ok: false, error: 'unavailable' };
+        const entry = this.registry.byInstallId(installId);
+        if (entry?.record.localDisabled) return { ok: false, error: 'local_disabled' };
+        if (entry?.record.state === 'removed') return { ok: false, error: 'incompatible' };
+        return this.runner.status(installId);
     }
 
     /** P3-9: keep the last good map when the read fails (the origin of an install never changes). */
@@ -200,7 +286,7 @@ export class PluginRuntime {
         return this.registry.list().map((e) => ({
             id: e.id,
             installId: e.record.installId,
-            state: effectiveState(e.record),
+            state: e.state,
             grants: e.record.grants,
             queued: this.queue.size(e.record.installId),
             pendingEvents: this.events.pendingCount(e.record.installId),
@@ -214,6 +300,7 @@ export class PluginRuntime {
  */
 export function pluginRpcHandlers(runtime: PluginRuntime): Record<string, (params: unknown) => Promise<unknown>> {
     return {
+        'plugin-official': params => runtime.official(params),
         'plugin-http': async (params) => runtime.forwarder.handle(params as never),
         'plugin-http-body': async (params) => runtime.forwarder.acceptBodyChunk((params ?? {}) as never),
         'plugin-http-pull': async (params) => runtime.forwarder.pull((params ?? {}) as never),

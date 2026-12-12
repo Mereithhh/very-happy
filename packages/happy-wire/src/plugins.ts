@@ -250,7 +250,14 @@ export const PluginPanelSchema = z.object({
 });
 export type PluginPanel = z.infer<typeof PluginPanelSchema>;
 
+// Only an owner-approved directory install may carry this field.
+export const OfficialDistributionSchema = z.object({
+    digest: z.string().regex(/^[a-f0-9]{64}$/),
+    repository: z.string().max(140).optional(),
+}).strict();
+
 const ManifestBaseSchema = z.object({
+    official: OfficialDistributionSchema.optional(),
     schema: z.literal(PLUGIN_MANIFEST_SCHEMA),
     id: z.string().regex(PLUGIN_LIMITS.idPattern),
     name: displayText(PLUGIN_LIMITS.nameChars),
@@ -353,6 +360,7 @@ export function pluginManifestHash(manifest: PluginManifest): string {
  */
 export function pluginPrivilegedView(m: PluginManifest) {
     return {
+        ...(m.official ? { official: m.official } : {}),
         id: m.id,
         name: m.name,
         icon: m.icon ?? PLUGIN_DEFAULT_ICON,
@@ -1062,6 +1070,7 @@ export type PluginPendingDiff = z.infer<typeof PluginPendingDiffSchema>;
 
 /** `PluginInstallView`: never includes upstream ports, callback URL, token or secret. */
 export const PluginInstallViewSchema = z.object({
+    official: OfficialDistributionSchema.optional(),
     id: z.string(),
     machineId: z.string(),
     pluginId: z.string(),

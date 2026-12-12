@@ -74,6 +74,23 @@ Canonical privileged view behind that hash:
 {"callbackUrl":"http://127.0.0.1:4310/vh/callback","icon":"kanban","id":"hello-board","name":"Hello Board","panels":[{"id":"main","upstream":"http://127.0.0.1:4310"}],"permissions":["decisions","panel","session.widget","sidebar"],"sessionWidget":true,"sidebarPanel":"main"}
 ```
 
+### 1.2 Official distribution
+
+An authenticated human owner can send `POST /v1/plugins/official` with
+`{ machineId, pluginId, repository?, grants, manifestHash }`. Only the bundled
+GitHub watcher accepts (and requires) a github.com `owner/repo`. The server
+reconstructs the manifest from the shared catalog. Its reserved
+`official: { digest, repository? }` field is included in both hashes. Ordinary
+manifest submission cannot set this field or replace a managed installation.
+A successful request returns `{ install }`. An identical retry returns that
+installation. Conflicting registrations or stale hashes return 409.
+
+A machine with `officialPluginsVersion: 1` accepts encrypted `plugin-official`
+checks of the selection and hash, plus status and activation requests by
+install ID. Activation syncs current approvals. Only an exact enabled catalog
+match starts a child from the local CLI bundle. No executable path, command,
+environment override, URL, or custom port is accepted.
+
 ## 2. Credentials and discovery
 
 The daemon keeps each install in `~/.happy/plugins/<id>/` (`$HAPPY_HOME_DIR/plugins/<id>/`
