@@ -191,30 +191,35 @@ const PANEL_HTML = `<!doctype html>
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#151515;--bg1:#1a1a19;--bg2:#222220;--ink:#ecede8;--dim:#b2b4ad;--faint:#858880;--line:rgba(255,255,255,.11);--ok:#56b8a7;--warn:#e6b450;--bad:#f27470;--btn:#ecede8;--btnInk:#151515}}
 :root[data-theme=dark]{--bg:#151515;--bg1:#1a1a19;--bg2:#222220;--ink:#ecede8;--dim:#b2b4ad;--faint:#858880;--line:rgba(255,255,255,.11);--ok:#56b8a7;--warn:#e6b450;--bad:#f27470;--btn:#ecede8;--btnInk:#151515}
 *{box-sizing:border-box}
-body{margin:0;padding:18px;font:14px/1.5 -apple-system,BlinkMacSystemFont,"IBM Plex Sans",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
-.mono{font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
-.wrap{max-width:860px;margin:0 auto;display:grid;gap:14px}
-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line)}
-h1{margin:0;font-size:18px;letter-spacing:-.02em}
-.sub{color:var(--faint);font-size:12px}
-.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-button{min-height:40px;padding:0 13px;border-radius:8px;border:1px solid var(--line);background:var(--bg1);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
-button.primary{border-color:transparent;background:var(--btn);color:var(--btnInk);font-weight:600}
-button.tab.active{background:var(--bg2);font-weight:600}
-@media(pointer:coarse){button{min-height:44px}}
-.list{display:grid;gap:10px}
-.card{padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg1);display:grid;gap:8px}
-.top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:baseline}
-.title{font-weight:600;font-size:15px}
-.pill{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid var(--line)}
-.pill.failing{color:var(--bad);border-color:var(--bad)}
-.pill.passing{color:var(--ok);border-color:var(--ok)}
-.pill.pending{color:var(--warn);border-color:var(--warn)}
-.meta{color:var(--dim);font-size:12px;display:flex;flex-wrap:wrap;gap:10px}
-.actions{display:flex;flex-wrap:wrap;gap:8px}
-.promptBox{width:100%;padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:12px}
-.empty,.err{padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg1);color:var(--dim)}
-.err{color:var(--bad)}
+body{margin:0;padding:24px clamp(16px,3vw,40px);font:14px/1.55 "IBM Plex Sans",system-ui,sans-serif;background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.wrap{max-width:1040px;margin:auto}
+header,.row,.top,.actions,.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,.row,.top{justify-content:space-between}
+header{margin-bottom:20px}
+h1,h2{font-weight:600;margin:0;letter-spacing:-.025em;font-size:21px}
+h2{font-size:15px;margin-top:24px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.sub,.meta{color:var(--dim);font-size:12px}
+.title{font-size:15px;font-weight:600;flex:1;min-width:min(100%,200px)}
+.summary{white-space:pre-wrap}
+.card{padding:16px 0;display:grid;gap:7px;border-bottom:1px solid var(--line)}
+.pill{display:flex;gap:6px;align-items:center;font-weight:500;font-size:12px;color:var(--dim)}
+.pill::before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
+.pill.high,.pill.rejected,.pill.failing,.err,button.danger{color:var(--bad)}
+.pill.medium,.pill.pending{color:var(--warn)}
+.pill.low,.pill.approved,.pill.passing{color:var(--ok)}
+button{min-height:32px;border:0;border-radius:7px;padding:5px 12px;font-family:inherit;font-size:13px;font-weight:500;background:var(--bg1);color:var(--ink);cursor:pointer}
+button:hover{background:var(--bg2)}
+button:disabled{opacity:.6}
+button.primary{background:var(--btn);color:var(--btnInk);font-weight:600}
+:is(button,input):focus-visible{outline:2px solid var(--ok);outline-offset:2px}
+#filters{gap:14px;border-bottom:1px solid var(--line)}
+.tab{padding:8px 1px;border-radius:0;background:none;border-bottom:2px solid transparent;color:var(--dim)}
+.tab.active{color:var(--ink);border-color:var(--ok);font-weight:600}
+.empty{padding:32px 8px;text-align:center;color:var(--dim);line-height:1.8}
+.err{padding:12px 0}
+.promptBox{width:100%;padding:8px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px}
+@media(pointer:coarse){button{min-height:44px;min-width:44px}input{font-size:16px}}
+@media(max-width:520px){header{align-items:flex-start}body{padding-top:16px}.actions{gap:6px}#filters{gap:8px}button{padding-inline:9px}}
 </style>
 </head>
 <body>
@@ -231,13 +236,16 @@ button.tab.active{background:var(--bg2);font-weight:600}
   <div class="bar" id="filters">
     <button class="tab active" data-filter="all" type="button">All</button>
     <button class="tab" data-filter="failing" type="button">Failing</button>
+    <button class="tab" data-filter="pending" type="button">Running</button>
     <button class="tab" data-filter="passing" type="button">Passing</button>
   </div>
-  <div id="banner"></div>
+  <div id="banner" role="status"></div>
   <div id="list" class="list"></div>
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
+let zh=navigator.language.startsWith('zh');
+const tr=(en,cn)=>zh?cn:en;
 let state = { prs: [], mutedShas: [], error: null, updatedAt: null, demo: false, repoDir: '' };
 let filter = 'all';
 let uiError = '';
@@ -251,6 +259,7 @@ window.addEventListener('message', (ev) => {
   const m = ev.data;
   if (!m || m.vh !== 1) return;
   if (ev.origin && ev.origin !== 'null') hostOrigin = ev.origin;
+  if (m.result?.locale) {zh=m.result.locale.startsWith('zh');render();}
   if (m.ok && m.result && m.result.theme) applyTheme(m.result.theme);
   if (m.event === 'host.themeChanged' && m.params && m.params.theme) applyTheme(m.params.theme);
 });
@@ -304,9 +313,16 @@ function el(tag, props, children) {
 }
 
 function render() {
-  const mode = state.demo ? 'demo mode' : state.repoDir;
-  const ts = state.updatedAt ? new Date(state.updatedAt).toLocaleTimeString() : 'never';
-  $('sub').textContent = mode + ' · ' + state.prs.length + ' open · synced ' + ts;
+  const mode = state.demo ? tr('Demo','演示数据') : state.repoDir;
+  const ts = state.updatedAt ? new Date(state.updatedAt).toLocaleTimeString() : '—';
+  $('sub').textContent = mode + ' · ' + tr('Updated ','更新于 ') + ts;
+  $('refresh').textContent=tr('Refresh','刷新');
+  const filters={all:tr('Open','全部'),failing:tr('Failed','失败'),pending:tr('Running','运行中'),passing:tr('Passed','通过')};
+  for(const b of $('filters').querySelectorAll('button')){
+    const key=b.dataset.filter;
+    b.textContent=filters[key]+' '+state.prs.filter(pr=>key==='all'||pr.checks.overall===key).length;
+    b.setAttribute('aria-pressed',String(key===filter));
+  }
   $('banner').replaceChildren();
   const msg = uiError || state.error;
   if (msg) $('banner').appendChild(el('div', { className: 'err mono', textContent: msg }));
@@ -316,17 +332,17 @@ function render() {
   const list = $('list');
   list.replaceChildren();
   if (!shown.length) {
-    list.appendChild(el('div', { className: 'empty', textContent: 'No pull requests match this filter.' }));
+    list.appendChild(el('div', { className: 'empty', textContent: !state.updatedAt ? tr('Loading…','正在同步…') : state.prs.length ? tr('No pull requests match this filter.','当前筛选下没有拉取请求。') : tr('No open pull requests. New ones will appear here.','暂无打开的拉取请求。有新 PR 时会自动显示。') }));
     return;
   }
   for (const pr of shown) {
     const label = pr.checks.overall === 'failing'
-      ? pr.checks.failed + ' failing'
+      ? pr.checks.failed + tr(' failing',' 项失败')
       : pr.checks.overall === 'pending'
-        ? pr.checks.pending + ' running'
+        ? pr.checks.pending + tr(' running',' 项运行中')
         : pr.checks.overall === 'passing'
-          ? pr.checks.passed + ' passing'
-          : 'no checks';
+          ? pr.checks.passed + tr(' passing',' 项通过')
+          : tr('no checks','暂无检查');
     const isMuted = muted.has(pr.number + ':' + pr.sha);
     const meta = [
       '#' + pr.number,
@@ -348,24 +364,24 @@ function render() {
 
     const copyBtn = el('button', {
       type: 'button',
-      textContent: 'Copy agent fix prompt',
+      textContent: tr('Copy agent fix prompt','复制修复提示词'),
       onClick: async () => {
         const ok = await copyText(pr.fixPrompt);
         if (ok) {
-          copyBtn.textContent = 'Copied prompt';
-          setTimeout(() => { copyBtn.textContent = 'Copy agent fix prompt'; }, 1600);
+          copyBtn.textContent = tr('Copied prompt','已复制');
+          setTimeout(() => { copyBtn.textContent = tr('Copy agent fix prompt','复制修复提示词'); }, 1600);
         } else if (!promptBox) {
           promptBox = el('input', { className: 'promptBox mono', type: 'text', readonly: 'readonly', value: pr.fixPrompt });
           card.appendChild(promptBox);
           promptBox.focus();
           promptBox.select();
-          copyBtn.textContent = 'Select & copy below';
+          copyBtn.textContent = tr('Select & copy below','请选择下方文本复制');
         }
       },
     });
     const muteBtn = pr.checks.overall === 'failing' ? el('button', {
       type: 'button',
-      textContent: isMuted ? 'Unmute SHA' : 'Mute this SHA',
+      textContent: isMuted ? tr('Unmute SHA','取消静音') : tr('Mute this SHA','静音此提交'),
       onClick: async () => {
         const res = await fetch('/api/mute', {
           method: 'POST',
@@ -379,7 +395,7 @@ function render() {
     }) : null;
     const openBtn = pr.url ? el('button', {
       type: 'button',
-      textContent: 'Open on GitHub ↗',
+      textContent: tr('Open on GitHub ↗','在 GitHub 打开 ↗'),
       onClick: () => openExternal(pr.url),
     }) : null;
 
@@ -389,7 +405,8 @@ function render() {
 }
 
 async function load() {
-  const res = await fetch('/api/state');
+  let res;
+  try { res=await fetch('/api/state'); } catch { uiError=tr('Offline. Refresh to try again.','网络中断，请刷新重试。');render();return; }
   if (res.ok) { uiError = ''; state = await res.json(); render(); }
   else { uiError = 'Unable to load state (HTTP ' + res.status + '). Open via Very Happy or set PR_WATCH_INSECURE_LOCAL=1 for direct preview.'; render(); }
 }
@@ -400,7 +417,7 @@ $('refresh').onclick = async () => {
     const res = await fetch('/api/refresh', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     if (res.ok) { uiError = ''; state = await res.json(); render(); }
     else { uiError = 'Refresh failed (HTTP ' + res.status + ').'; render(); }
-  } finally { $('refresh').disabled = false; }
+  } catch { uiError=tr('Refresh failed','刷新失败');render(); } finally { $('refresh').disabled = false; }
 };
 for (const btn of $('filters').querySelectorAll('button')) {
   btn.onclick = () => {
@@ -580,7 +597,7 @@ export function createApp(options = {}) {
             error: state.error,
             updatedAt: state.updatedAt,
             demo,
-            repoDir,
+            repoDir: process.env.VH_PLUGIN_MANAGED === '1' ? process.env.GH_REPO : repoDir,
         };
     }
 

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { OrgMemberRole } from '@slopus/happy-wire';
 import { ArrowRight, Bot, Check, CheckSquare, Compass, Layers, Lock, MessageSquare, Sparkles, User, X } from 'lucide-react';
 import { Button } from '@/ui';
 
@@ -25,7 +26,9 @@ interface OrgOnboardingGuideProps {
     orgName: string;
     hasMyBot: boolean;
     hasRooms: boolean;
-    hasTeams: boolean;
+    welcome: boolean;
+    role: OrgMemberRole;
+    onOpenPeople: () => void;
     firstRoomName?: string | null;
     onClose: (markDismissed: boolean) => void;
     onOpenBotWizard: () => void;
@@ -44,7 +47,9 @@ export function OrgOnboardingGuide({
     orgName,
     hasMyBot,
     hasRooms,
-    hasTeams,
+    welcome,
+    role,
+    onOpenPeople,
     firstRoomName,
     onClose,
     onOpenBotWizard,
@@ -54,40 +59,30 @@ export function OrgOnboardingGuide({
 }: OrgOnboardingGuideProps) {
     const [step, setStep] = useState<0 | 1 | 2 | 3>(0);
 
+    const [intro, setIntro] = useState(welcome);
     const steps = [
-        {
-            id: 0 as const,
-            label: zh ? '1. 看懂产品结构' : '1. How it works',
-            done: true,
-        },
-        {
-            id: 1 as const,
-            label: zh ? '2. 接入我的 Bot' : '2. Connect Bot',
-            done: hasMyBot,
-        },
-        {
-            id: 2 as const,
-            label: zh ? '3. 群聊与主动协作' : '3. Group Chat',
-            done: hasRooms,
-        },
-        {
-            id: 3 as const,
-            label: zh ? '4. Issue 与交接闭环' : '4. Issues & Handoff',
-            done: hasTeams,
-        },
+        { id: 0 as const, label: zh ? '个人与组织' : 'Workspaces' },
+        { id: 1 as const, label: zh ? '接入 Bot' : 'Connect a bot' },
+        { id: 2 as const, label: zh ? '群聊' : 'Group chat' },
+        { id: 3 as const, label: zh ? '任务与交接' : 'Issues and handoffs' },
     ];
-
-    const completedCount = steps.filter((s) => s.done).length;
 
     const handleFinish = () => {
         onClose(true);
     };
+
+    if (intro) {
+        return <OrgWelcome {...{ zh, orgName, role, firstRoomName, onOpenRoom, onOpenTodos, onOpenPeople }}
+            finish={handleFinish} tour={() => setIntro(false)} />;
+    }
 
     return (
         <div
             className="org-modal-backdrop"
             role="dialog"
             aria-modal="true"
+            aria-label={zh ? '协作指南' : 'Collaboration guide'}
+            onKeyDown={e => { if (e.key === 'Escape') handleFinish(); }}
             data-org-onboarding-guide
             onClick={() => handleFinish()}
         >
@@ -99,12 +94,13 @@ export function OrgOnboardingGuide({
                             {zh ? `欢迎来到「${orgName}」协作指南` : `Welcome to ${orgName} — Quick Tour`}
                         </strong>
                         <span className="org-badge org-badge--subtle">
-                            {zh ? `进度 ${completedCount}/4` : `${completedCount}/4 ready`}
+                            {zh ? `进度 ${step + 1}/4` : `Step ${step + 1}/4`}
                         </span>
                     </div>
                     <button
                         type="button"
                         className="org-icon-btn"
+                        autoFocus
                         aria-label={zh ? '关闭引导' : 'Close tour'}
                         onClick={() => handleFinish()}
                     >
@@ -121,10 +117,9 @@ export function OrgOnboardingGuide({
                             role="tab"
                             aria-selected={step === s.id}
                             data-onboarding-step={s.id}
-                            className={`org-onboarding-step${step === s.id ? ' is-active' : ''}${s.done ? ' is-done' : ''}`}
+                            className={`org-onboarding-step${step === s.id ? ' is-active' : ''}`}
                             onClick={() => setStep(s.id)}
                         >
-                            {s.done && <Check size={12} />}
                             <span>{s.label}</span>
                         </button>
                     ))}
@@ -134,7 +129,7 @@ export function OrgOnboardingGuide({
                     {step === 0 && (
                         <div className="org-onboarding-pane">
                             <h3 className="org-onboarding-heading">
-                                {zh ? '两层空间，各司其职，隐私绝不串台' : 'Two workspaces: Private by default, Collaborative by choice'}
+                                {zh ? '什么时候切换空间？' : 'When should I switch workspaces?'}
                             </h3>
                             <p className="org-onboarding-desc">
                                 {zh
@@ -171,7 +166,7 @@ export function OrgOnboardingGuide({
                     {step === 1 && (
                         <div className="org-onboarding-pane">
                             <h3 className="org-onboarding-heading">
-                                {zh ? '10 秒接入你的第一个组织 Bot' : 'Connect your first Org Bot in 10 seconds'}
+                                {zh ? '按需接入组织 Bot' : 'Connect a bot when you need one'}
                             </h3>
                             <p className="org-onboarding-desc">
                                 {zh
@@ -216,8 +211,8 @@ export function OrgOnboardingGuide({
                             </h3>
                             <p className="org-onboarding-desc">
                                 {zh
-                                    ? '不用每次都死记 @handle：群聊默认开启「智能响应」——单 Bot 群、直接回复 Bot 消息或提出明确问题时，Bot 会主动接单并展示实时工作进度卡片；闲聊则自动保持安静。'
-                                    : 'Rooms default to Smart Proactivity: bots respond automatically in 1-bot rooms, on direct replies, or relevant questions, while staying quiet on human side chatter.'}
+                                    ? '输入 @ 选择群内的 Bot，写清目标和需要的结果。是否主动回复取决于群聊设置和 Bot 的权限。'
+                                    : 'Type @ to choose a bot in the room and describe the outcome you need. Automatic replies depend on room settings and bot permissions.'}
                             </p>
                             <div className="org-onboarding-tips">
                                 <div className="org-onboarding-tip">
@@ -266,8 +261,8 @@ export function OrgOnboardingGuide({
                             </h3>
                             <p className="org-onboarding-desc">
                                 {zh
-                                    ? '重要需求无需复制粘贴：任意群消息可一键「转为团队 Issue」，团队 Bot 自动评估并认领拉作战群，所有待你拍板的交接、审批与验收都汇总在「组织待办」。'
-                                    : 'Convert any room message into a Team Issue in 1 click. Bots claim & spin up a War Room, and every pending approval or review lands in Org Todos.'}
+                                    ? '在有权限的群聊里，把需要跟进的消息转为团队 Issue。自动认领取决于团队设置，审批和验收可在组织待办查看。'
+                                    : 'Turn a message into a team issue where permitted. Automatic claiming depends on team settings. Check organization tasks for approvals and reviews.'}
                             </p>
                             <div className="org-onboarding-flow">
                                 <span>{zh ? '群聊讨论' : 'Room Chat'}</span>
@@ -318,5 +313,61 @@ export function OrgOnboardingGuide({
                 </div>
             </div>
         </div>
+    );
+}
+
+type WelcomeProps = Pick<OrgOnboardingGuideProps,
+    'zh' | 'orgName' | 'role' | 'firstRoomName' | 'onOpenRoom' | 'onOpenTodos' | 'onOpenPeople'
+> & { finish: () => void; tour: () => void };
+
+function OrgWelcome({ zh, orgName, role, firstRoomName, onOpenRoom, onOpenTodos, onOpenPeople, finish, tour }: WelcomeProps) {
+    const ref = useRef<HTMLDialogElement>(null);
+    useEffect(() => {
+        const dialog = ref.current!;
+        dialog.showModal();
+        return () => dialog.close();
+    }, []);
+    const roles = zh ? { guest: '访客', member: '成员', admin: '管理员', owner: '所有者' }
+        : { guest: 'Guest', member: 'Member', admin: 'Admin', owner: 'Owner' };
+    const actions = [
+        ...(firstRoomName ? [{
+            icon: MessageSquare, go: onOpenRoom, id: 'room',
+            title: zh ? `进入「${firstRoomName}」` : `Open #${firstRoomName}`,
+            hint: zh ? '查看最近的讨论，输入 @ 找同事或群里的 Bot。' : 'Catch up on the conversation. Type @ to mention a teammate or bot.',
+        }] : []),
+        { icon: User, go: onOpenPeople, id: 'people',
+            title: zh ? '认识成员和 Bot' : 'Meet people and bots',
+            hint: !firstRoomName
+                ? (zh ? '暂时没有可见群聊。可在这里找到管理员，申请加入项目群。' : 'No chats are visible yet. Find an admin here to ask for access.')
+                : (zh ? '查看谁在这个组织里，以及可以协作的 Bot。' : 'See who is here and find bots you can work with.') },
+        { icon: CheckSquare, go: onOpenTodos, id: 'todos',
+            title: zh ? '查看组织待办' : 'Open organization tasks',
+            hint: zh ? '在这里跟进团队任务、交接和审批。' : 'Follow team issues, handoffs and approvals here.' },
+    ];
+    return (
+        <dialog ref={ref} className="org-welcome" data-org-onboarding-guide data-org-welcome
+            onCancel={finish} aria-labelledby="org-welcome-title" aria-describedby="org-welcome-note">
+            <div className="org-welcome-top">
+                <span><Compass size={16} />{zh ? '组织空间' : 'Organization'} · {roles[role]}</span>
+                <button type="button" className="org-icon-btn" aria-label={zh ? '关闭引导' : 'Close guide'} onClick={finish}><X size={16} /></button>
+            </div>
+            <h2 id="org-welcome-title">{zh ? `欢迎加入「${orgName}」` : `Welcome to ${orgName}`}</h2>
+            <p id="org-welcome-note">{zh
+                ? '个人会话不会自动共享。你能看到的群聊和任务取决于组织与团队权限。'
+                : 'Your personal sessions stay private unless shared. Chat and task access depends on your organization and team permissions.'}</p>
+            <div className="org-welcome-actions">
+                {actions.map(({ id, icon: Icon, go, title, hint }) => (
+                    <button type="button" key={id} data-welcome-action={id} onClick={() => { finish(); go(); }}>
+                        <Icon size={18} />
+                        <span><strong>{title}</strong><small>{hint}</small></span>
+                        <ArrowRight size={15} />
+                    </button>
+                ))}
+            </div>
+            <div className="org-welcome-foot">
+                <Button variant="ghost" size="sm" onClick={tour}>{zh ? '完整协作指南' : 'Full collaboration guide'}</Button>
+                <Button variant="secondary" size="sm" onClick={finish}>{zh ? '先自己看看' : 'Explore on my own'}</Button>
+            </div>
+        </dialog>
     );
 }

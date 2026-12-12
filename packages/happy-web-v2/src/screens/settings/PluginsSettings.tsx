@@ -16,10 +16,10 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, ChevronRight, ExternalLink, Puzzle } from 'lucide-react';
 import * as Switch from '@radix-ui/react-switch';
 import { SettingsPage as Page, SettingsHeader as Header } from './SettingsLayout';
-import { Badge, Button, Checkbox, Item, ItemGroup, ItemList, Spinner, StatusDot, toast } from '@/ui';
+import { Badge, Button, Checkbox, Item, ItemGroup, ItemList, Segmented, Spinner, StatusDot, toast } from '@/ui';
 import { Modal } from '@/modal';
 import { useTranslation } from '@/i18n/useTranslation';
-import { useOfficialStatus } from './OfficialInstallation';
+import { OfficialUpgrade, useOfficialStatus } from './OfficialInstallation';
 import { useAllMachines, useMachine } from '@/sync/storage';
 import { isMachineOnline, machineLabel } from '@/utils/machineUtils';
 import {
@@ -38,7 +38,7 @@ import {
 import { OWNER_LOGIN_REQUIRED } from '@/sync/apiAttention';
 import { applyInstall, dropInstall, loadPluginInstalls, usePluginInstall, usePluginInstallMap, usePluginStore } from '@/sync/pluginStore';
 import { PluginIcon } from '@/plugins/PluginIcon';
-import { approvalGrants, canOpenPanel, initialGrants, installStatus, isSensitive, knownPermissions, needsReview, permissionRisk, toggleGrant, type PermissionRisk } from '@/plugins/pluginModel';
+import { approvalGrants, canOpenPanel, hasOfficialUpdate, pluginTitle, initialGrants, installStatus, isSensitive, knownPermissions, needsReview, permissionRisk, toggleGrant, type PermissionRisk } from '@/plugins/pluginModel';
 import { PLUGIN_INSTALL_STATES } from '@slopus/happy-wire';
 import type { PluginAudit, PluginInstallView, PluginPermission } from '@/plugins/pluginTypes';
 import type { PluginReviewDetail } from '@/sync/apiPlugins';
@@ -122,34 +122,43 @@ export function PluginsSettings() {
   const waiting = all.filter(needsReview);
   const rest = all.filter((i) => !needsReview(i));
 
-  const row = (i: PluginInstallView, review: boolean) => (
-    <Item
-      key={i.id}
-      title={i.name}
-      subtitle={
-        <>
-          <MachineName machineId={i.machineId} /> · v{i.version}
-        </>
-      }
-      left={<PluginIcon icon={i.icon} size={18} />}
-      right={
-        <span className="plg-row-right">
-          {i.muted && <Badge dot={false}>{t('plugins.muted')}</Badge>}
-          <Badge tone={stateTone(i)}>{stateLabel(t, i)}</Badge>
-          <ChevronRight size={16} />
-        </span>
-      }
-      onClick={() => navigate(review ? `/settings/plugins/${encodeURIComponent(i.id)}/review` : `/settings/plugins/${encodeURIComponent(i.id)}`)}
-    />
-  );
+  const [section, setSection] = useState<'installed' | 'discover'>('installed');
+  const discover = !rest.length || section === 'discover';
+  const row = (i: PluginInstallView, review: boolean) => {
+    const manage = () => navigate(`/settings/plugins/${encodeURIComponent(i.id)}${review ? '/review' : ''}`);
+    const panel = i.panels[0];
+    const launch = !review && panel && canOpenPanel(i, panel.id) && machines.some(m => m.id === i.machineId && isMachineOnline(m));
+    const update = hasOfficialUpdate(i);
+    return (
+      <div key={i.id} className="plg-installed-row">
+        <Item
+          title={pluginTitle(t, i)}
+          subtitle={<><MachineName machineId={i.machineId} /> · {i.official?.repository || `v${i.version}`}</>}
+          left={<PluginIcon icon={i.icon} size={18} />}
+          right={
+            <span className="plg-row-right">
+              {i.muted && <Badge dot={false}>{t('plugins.muted')}</Badge>}
+              <Badge tone={stateTone(i)}>{stateLabel(t, i)}</Badge>
+              <ChevronRight size={16} />
+            </span>
+          }
+          onClick={manage}
+        />
+        {update ? (
+          <Button variant="secondary" size="sm" onClick={manage}>{t('plugins.one.update')}</Button>
+        ) : launch && (
+          <Button variant="secondary" size="sm" onClick={() => navigate(pluginPanelPath(i.id, panel.id))}>
+            {t('plugins.one.open')}
+          </Button>
+        )}
+      </div>
+    );
+  };
 
   return (
     <Page>
       <Header title={t('plugins.title')} />
       <ItemList>
-        <p className="set-note plg-intro">
-          {t('plugins.intro')}
-        </p>
         {status === 'unavailable' && <p className="set-note">{t('plugins.unavailable')}</p>}
         {status === 'loading' && (
           <div className="plg-loading">
@@ -164,12 +173,17 @@ export function PluginsSettings() {
               </ItemGroup>
             )}
             {rest.length > 0 && (
-              <ItemGroup settingId="plugins.list" title={t('plugins.listTitle')}>
+              <Segmented label={t('plugins.title')} value={section} onChange={setSection}
+                options={[{ value: 'installed', label: `${t('plugins.listTitle')} · ${rest.length}` },
+                  { value: 'discover', label: t('plugins.one.discover') }]} />
+            )}
+            {!discover && (
+              <ItemGroup settingId="plugins.list">
                 {rest.map((i) => row(i, false))}
               </ItemGroup>
             )}
-            <PluginDirectory machines={machines} installs={all}
-              openInstall={i => navigate(`/settings/plugins/${encodeURIComponent(i.id)}${needsReview(i) ? '/review' : ''}`)} />
+            {discover && <PluginDirectory machines={machines} installs={all}
+              openInstall={i => navigate(`/settings/plugins/${encodeURIComponent(i.id)}${needsReview(i) ? '/review' : ''}`)} />}
             <ItemGroup footer={t('plugins.webPanelsNote')}>
               <Item title={t('plugins.setupGuide')} multiline
                 right={<ChevronRight size={16} />} onClick={() => navigate('/docs/plugins')} />
@@ -203,6 +217,7 @@ export function PluginDetailSettings() {
   const status = usePluginsLoaded();
   const install = usePluginInstall(installId);
   const official = useOfficialStatus(install);
+  const machine = useMachine(install?.machineId ?? '');
   const [busy, setBusy] = useState<string | null>(null);
   const [audit, setAudit] = useState<PluginAudit | null>(null);
 
@@ -277,7 +292,7 @@ export function PluginDetailSettings() {
 
   return (
     <Page>
-      <Header title={install.name} subtitle={`v${install.version}`} />
+      <Header title={pluginTitle(t, install)} subtitle={`v${install.version}`} />
       <ItemList>
         <div className="plg-head" data-setting-id="plugins.detail">
           <span className="plg-head__icon">
@@ -294,6 +309,7 @@ export function PluginDetailSettings() {
           </span>
         </div>
         {official.status}
+        {hasOfficialUpdate(install) && <OfficialUpgrade key={install.id} install={install} machine={machine ?? null} />}
         {operator && (
           <p className="plg-alert" role="note">
             <AlertTriangle size={14} className="vh-icon-inline" /> {t('plugins.detail.operatorNote')}

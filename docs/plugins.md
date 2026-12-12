@@ -75,16 +75,23 @@ plugin process ──Bearer plugin token──▶ daemon /plugin/v1 ──machin
 ### Official plugins
 
 In **Settings → Plugins → Official plugins**, pick a connected computer running
-Very Happy CLI 0.2.261 or later. Review the source and permissions, then click
+Very Happy CLI 0.2.262 or later for the current panels (0.2.261 for the original versions). Review the source and permissions, then click
 **Install and enable**. The machine checks the bundled files and port before
 approval. The detail view reports when the plugin is running. If startup fails,
 fix the port conflict and retry or remove the installation. Disabling or
 removing it stops the managed process. Independent plugin data stays on disk.
 
+If you already have a plugin, **Installed** opens first. Use **Discover** to
+install another plugin or add it on another computer. Choose **Update plugin**
+on a previous installation and review the target version. The existing plugin
+keeps running until you approve the update. The update restarts that plugin,
+clears volatile state such as chart history, and keeps its machine, repository,
+credentials and granted permissions. A disabled plugin must be enabled first.
+
 GitHub PR Watch takes an owner/repository name and uses the selected machine's
 existing `gh` login with reruns disabled. GPU monitoring covers the host by
 default. Deploy Approval Gate requires connecting your release script after
-installation. Custom environment variables, process selection, and third-party
+installation. Custom environment variables and third-party
 programs use the manual path. Existing manual installations stay manual.
 
 Panels require a configured panel domain. For old sign-ins without a machine
@@ -241,7 +248,7 @@ Four zero-dependency official plugins live in [`examples/plugins/`](../examples/
 |---|---|---|
 | [`hello-board`](../examples/plugins/hello-board/) | `4310` | Minimal counter covering all four extension points and signature test vectors. |
 | [`github-pr-watch`](../examples/plugins/github-pr-watch/) | `4311` | Watches open PRs & CI checks via `gh`, adds a session header status widget, and pushes failing-check decision cards (`PR_WATCH_DEMO=1` previews without `gh`). |
-| [`gpu-job-monitor`](../examples/plugins/gpu-job-monitor/) | `4312` | Live `nvidia-smi` / host CPU & RAM telemetry panel with SVG utilization sparklines and VRAM/temperature/PID-exit alerts (`GPU_MONITOR_DEMO=1` simulates 2× H100s). |
+| [`gpu-job-monitor`](../examples/plugins/gpu-job-monitor/) | `4312` | CPU, memory, swap, disk, network and supported Apple or NVIDIA GPU trends with searchable processes and exit, VRAM or temperature alerts (`GPU_MONITOR_DEMO=1` simulates 2× H100s). |
 | [`deploy-approval-gate`](../examples/plugins/deploy-approval-gate/) | `4313` | Authenticated human-in-the-loop release gate (`request-approval.mjs`) that blocks CI/deploy scripts until you tap Approve or Reject on mobile or web. |
 
 **Build a custom plugin with your coding agent:** point Claude Code, Codex,
@@ -256,7 +263,7 @@ The CLI build verifies the reviewed files against the shared catalog. To update
 a bundled plugin, review its source and permissions and run
 `node packages/happy-cli/scripts/bundle-official-plugins.mjs --catalog` at the
 repository root. Commit the regenerated catalog with the source. A digest change
-requires a new approval through removal and reinstallation. Community examples
+requires new approval. Keep previously approved code available to existing users. An in-place update requires an explicit version pair and unchanged permissions. Community examples
 can be proposed in [the gallery](../examples/plugins/README.md).
 
 ## Compatibility

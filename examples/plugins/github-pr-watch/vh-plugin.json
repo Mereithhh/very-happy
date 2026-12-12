@@ -2,7 +2,7 @@
   "schema": "vh-plugin/v1",
   "id": "github-pr-watch",
   "name": "GitHub PR Watch",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Watch open pull requests and CI checks for a local Git repo, show live status in a session widget, and push failing-check decision cards.",
   "publisher": { "name": "Very Happy" },
   "icon": "code",

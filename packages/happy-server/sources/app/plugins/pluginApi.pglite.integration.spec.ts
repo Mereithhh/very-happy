@@ -183,6 +183,27 @@ describe('B-974 plugins through startApi (pglite)', () => {
         expect(await call('GET', '/v1/plugins/no-such-route')).toEqual({ status: 404, body: { error: 'not_found' } });
     });
 
+    it('official: an upgrade binds the installed approval, grants, repository and both versions', async () => {
+        const url = '/v1/plugins/official';
+        const base = { machineId, pluginId: 'github-pr-watch' as const, repository: 'org/code', grants: ['panel'] };
+        const fromHash = pluginManifestHash(officialManifest(base, 1)!);
+        const previous = await call('POST', url, { ...base, manifestHash: fromHash });
+        const installId = previous.body.install.id;
+        const current = officialManifest(base)!;
+        const request = { ...base, manifestHash: pluginManifestHash(current), upgrade: { installId, fromHash } };
+        expect((await call('POST', url, request, machineToken)).status).toBe(403);
+        expect((await call('POST', url, { ...request, upgrade: { installId, fromHash: '1'.repeat(64) } })).status).toBe(409);
+        expect((await call('POST', url, { ...request, grants: ['panel', 'sidebar'] })).status).toBe(409);
+        const changed = { ...base, repository: 'other/code' };
+        expect((await call('POST', url, { ...request, ...changed, manifestHash: pluginManifestHash(officialManifest(changed)!) })).status).toBe(409);
+        expect((await call('POST', url, request)).body.install).toMatchObject({
+            id: installId, official: current.official, grants: base.grants, state: 'enabled',
+        });
+        expect((await call('POST', url, request)).status).toBe(409);
+        expect((await call('DELETE', '/v1/plugins/installs/' + installId)).status).toBe(200);
+        expect((await call('POST', url, request)).status).toBe(404);
+    });
+
     it('official: owner and machine scoped, hash-bound, duplicate-safe, no manual takeover', async () => {
         const pluginId = 'gpu-job-monitor';
         const item = officialManifest({ pluginId })!;

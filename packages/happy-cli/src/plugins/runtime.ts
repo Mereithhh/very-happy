@@ -214,7 +214,7 @@ export class PluginRuntime {
                         this.forwarder.closeInstall(old.installId);
                     }
                     if (!old || old.installId !== view.installId || old.state === 'removed' || !verifiedOfficial(id, this.store.readApprovedManifest(id), view.manifestHash)) {
-                        this.store.deleteCredentials(id);
+                        if (old?.installId !== view.installId) this.store.deleteCredentials(id);
                         if (old && old.installId !== view.installId) this.store.writeFileJson(id, 'queue.json', []);
                         this.store.writePending(id, manifest);
                         this.store.writeInstall(id, { installId: view.installId, pluginId: id, state: 'pending',
@@ -255,8 +255,8 @@ export class PluginRuntime {
     }
 
     async official(params: unknown) {
-        const check = z.object({ op: z.literal('check'), selection: z.unknown(), manifestHash: z.string() }).strict().safeParse(params);
-        if (check.success) return preflight(this.store, check.data.selection, check.data.manifestHash);
+        const check = z.object({ op: z.literal('check'), selection: z.unknown(), manifestHash: z.string(), upgradeId: z.string().min(1).max(128).optional() }).strict().safeParse(params);
+        if (check.success) return preflight(this.store, check.data.selection, check.data.manifestHash, check.data.upgradeId);
         const request = z.object({ op: z.enum(['activate', 'status']), installId: z.string().min(1).max(128) }).strict().safeParse(params);
         if (!request.success) return { ok: false, error: 'invalid_request' };
         const { op, installId } = request.data;

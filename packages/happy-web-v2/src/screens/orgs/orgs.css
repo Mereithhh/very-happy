@@ -4890,3 +4890,49 @@ html[data-keyboard-open] .org-room-standalone { height: var(--vv-h, var(--app-h)
 @media (pointer: coarse) {
   .org-source-link, .org-history-gap button { min-height: 44px; }
 }
+
+/* Welcome only after a successful organization join. */
+.org-welcome {
+    box-sizing: border-box;
+    width: min(480px, calc(100% - 24px));
+    max-height: calc(100dvh - 32px - var(--sa-t) - var(--sa-b));
+    margin: auto;
+    padding: 14px clamp(16px, 4vw, 24px) 18px;
+    border: 0;
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-modal);
+    background: var(--bg-1);
+    color: var(--text);
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.org-welcome::backdrop { background: var(--scrim); }
+.org-welcome-top, .org-welcome-top span, .org-welcome-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+.org-welcome-top { color: var(--text-dim); font-size: var(--fs-13); }
+.org-welcome h2 { font-size: 22px; line-height: 1.3; letter-spacing: -.02em; margin: 10px 0 6px; overflow-wrap: anywhere; }
+.org-welcome p, .org-welcome small { display: block; font-size: var(--fs-13); line-height: 1.55; color: var(--text-dim); margin: 0; }
+.org-welcome-actions { margin: 16px 0; border-block: 1px solid var(--line); }
+.org-welcome-actions button {
+    display: grid;
+    width: 100%;
+    align-items: center;
+    grid-template-columns: 18px minmax(0,1fr) 15px;
+    gap: 12px;
+    padding: 14px 6px;
+    color: inherit;
+    text-align: start;
+    border-radius: var(--r-sm);
+}
+.org-welcome-actions button + button { border-top: 1px solid var(--line); }
+.org-welcome-actions strong { display: block; margin-bottom: 2px; font-size: var(--fs-14); overflow-wrap: anywhere; }
+.org-welcome-actions svg:last-child { color: var(--text-faint); }
+.org-welcome-actions button:first-child svg:first-child { color: var(--accent); }
+.org-welcome button:focus-visible { box-shadow: var(--focus-ring); outline: none; }
+.org-welcome-foot { flex-wrap: wrap; }
+@media (hover: hover) { .org-welcome-actions button:hover { background: var(--fill-hover); } }
+@media (pointer: coarse) { .org-welcome button { min-height: 44px; min-width: 44px; } }

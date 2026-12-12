@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GPU &amp; Job Monitor</title>
+<style>
+:root{--bg:#fcfcfb;--ink:#171715;--dim:#62645f;--line:#1717151c;--soft:#17171509;--teal:#167d70;--blue:#356bc0;--amber:#a86411;--purple:#7757b3;--bad:#b63b39;color-scheme:light}
+:root[data-theme=dark]{--bg:#151515;--ink:#ecede8;--dim:#aaa9a5;--line:#ffffff21;--soft:#ffffff0b;--teal:#56b8a7;--blue:#82aaff;--amber:#e4b450;--purple:#ba9cea;--bad:#f18481;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "IBM Plex Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1280px;margin:auto;padding:24px clamp(14px,3.2vw,44px) 40px}
+header,.toolbar,.title,.row,.controls,nav,.search{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.toolbar,.row{justify-content:space-between}
+h1,h2,p{margin:0}h1{font-size:21px;letter-spacing:-.03em;font-weight:600}h2{font-size:15px;font-weight:600}
+small,.small,.muted,th{font-size:12px;color:var(--dim)}
+#stamp{display:inline-flex;align-items:center;gap:6px;color:var(--teal);font-size:12px}
+#stamp::before{content:"";height:7px;width:7px;border-radius:50%;background:currentColor}
+#stamp[data-stale=true],#message{color:var(--bad)}
+#message:not(:empty),#watching:not(:empty){margin-top:12px;padding:8px 12px;background:var(--soft);border-radius:8px}
+#machine{overflow-wrap:anywhere;margin-top:3px}
+button,input{font:inherit;color:inherit;background:none;border:0;border-radius:7px;min-height:32px;padding:6px 11px}
+button{font-size:13px;cursor:pointer;font-weight:500}
+button:disabled{opacity:.55;cursor:wait}
+button:hover{background:var(--soft)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+button.outline,.search{box-shadow:inset 0 0 0 1px var(--line);border-radius:8px}
+button.primary{background:var(--ink);color:var(--bg);display:flex;align-items:center;gap:6px}
+.controls{gap:6px}
+#range{display:flex;gap:1px;padding:3px;background:var(--soft);border-radius:9px}
+#range button{color:var(--dim);padding:3px 10px;min-height:25px;font-size:12px}
+#range button[aria-pressed=true]{color:var(--ink);background:var(--bg);box-shadow:0 1px 3px #0001}
+.toolbar{margin-top:22px}
+#metrics{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:18px 0;padding:17px 0 21px}
+.metric{padding:0 14px;border-left:1px solid var(--line);min-width:0;text-align:left;border-radius:0;align-self:stretch}
+.metric:first-child{padding-left:0;border:0}
+.metric:last-child{padding-right:0}
+.metric strong{font-size:clamp(21px,2.22vw,28px);font-weight:550;letter-spacing:-.04em;line-height:1.36;display:block}
+.metric small{display:block;line-height:1.6;overflow-wrap:anywhere}
+.metric .name{font-size:13px;font-weight:550;display:flex;align-items:center;gap:7px}
+.name::before{content:"";background:var(--series);width:8px;height:8px;border-radius:2px}
+.graph{height:54px;margin:6px 0;display:flex;align-items:center;color:var(--dim);font-size:12px}
+.graph svg{width:100%;height:100%;overflow:visible}
+.graph path{vector-effect:non-scaling-stroke}
+nav{border-bottom:1px solid var(--line);gap:18px;margin-bottom:18px;flex-wrap:nowrap;overflow-x:auto}
+nav button{padding:10px 1px;color:var(--dim);border-radius:0;white-space:nowrap;border-bottom:2px solid transparent}
+nav button[aria-pressed=true]{border-color:var(--teal);color:var(--ink);font-weight:600}
+nav button:hover{background:none;color:var(--ink)}
+nav button:focus-visible{outline-offset:-3px}
+.search{gap:4px;padding-left:10px;color:var(--dim);flex-wrap:nowrap}
+input{padding:4px 6px;width:180px;font-size:13px;color:var(--ink)}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;margin-top:10px}
+td,th{padding:8px 9px;text-align:right;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+th{font-weight:500;background:var(--soft)}
+th button{padding:0;min-height:20px;font-size:inherit}
+td:first-child,th:first-child{text-align:left}
+tr:last-child td{border:0}
+tbody tr:hover{background:var(--soft)}
+td:first-child{font-weight:500}
+.num{font:12px/1.5 "IBM Plex Mono",ui-monospace,monospace}
+.bar{display:block;width:100%;height:5px;margin-top:6px;background:var(--soft);border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:inherit}
+.cell{display:flex;align-items:center;gap:10px;justify-content:flex-end}
+.cell .bar{max-width:65px;margin:0;flex:1}
+#processes th:first-child{width:34%}
+#processes th:nth-child(2){width:12%}
+#processes th:last-child{width:14%}
+#processes td:last-child{padding-block:3px}
+#processes td button,#watching button,#more{color:var(--teal)}
+#processes td small{display:none}
+#notes,#foot{margin-top:10px;line-height:1.7}
+#more{width:100%;margin-top:8px}
+.empty{padding:28px 8px;text-align:center;color:var(--dim)}
+.breakdown{display:grid;grid-template-columns:repeat(auto-fit,minmax(152px,1fr));gap:18px 26px;margin:15px 0 24px}
+.breakdown strong{display:block;font-size:17px;letter-spacing:-.02em;font-weight:550}
+.breakdown>*{overflow-wrap:anywhere}
+#detail h2{margin-top:20px}
+#detail .graph{max-width:480px}
+#detail .hot{color:var(--bad)}
+@media(max-width:960px){#metrics{grid-auto-flow:row;grid-template-columns:repeat(3,1fr)}.metric:nth-child(3n+1){padding-left:0;border:0}}
+@media(max-width:610px){
+ main{padding-top:16px}.controls{width:100%;justify-content:space-between}
+ .metric{padding:0 10px;border:0}.metric:nth-child(odd){padding-left:0}.metric:nth-child(even){border-left:1px solid var(--line);padding-right:0}
+ #metrics{grid-template-columns:1fr 1fr;gap:14px 0;padding:13px 0}
+ .graph{height:37px}.toolbar{margin-top:14px}
+ nav{gap:14px;margin-bottom:12px}.search{width:100%}input{width:calc(100% - 23px);font-size:16px}
+ td,th{padding:8px 4px;font-size:12px}.cell .bar{display:none}
+ #processes :is(th,td):nth-child(2){display:none}#processes td small{display:block;font-weight:400}
+ #processes th:first-child{width:33%}#processes th:last-child{width:20%}
+ #processes td button{padding-inline:0;width:100%;font-size:12px}
+ .breakdown{grid-template-columns:1fr 1fr;gap:12px}
+}
+@media(pointer:coarse){button,input,#range button,th button{min-height:44px;min-width:44px}th{padding-block:0}}
+</style>
+</head>
+<body><main>
+<header>
+ <div><div class="title"><h1 id="title">Resource monitor</h1><span role="status" id="stamp"></span></div><div id="machine" class="muted"></div></div>
+ <div class="controls"><button class="outline" id="snooze"></button><button class="primary" id="refresh"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6M20 4v7h-7"/></svg><span id="refreshText"></span></button></div>
+</header>
+<div role="alert" id="message"></div>
+<div class="toolbar"><span id="sample" class="muted"></span><div id="range"></div></div>
+<section id="metrics"></section>
+<nav id="tabs"></nav>
+<div id="watching" class="row"></div>
+<section id="jobs">
+ <div class="row"><h2 id="procTitle"></h2>
+ <label class="search"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg><input type="search" id="filter"></label></div>
+ <table id="processes"><thead><tr id="cols"></tr></thead><tbody id="rows"></tbody></table>
+ <button id="more" hidden></button><p class="small" id="notes"></p>
+</section>
+<section id="detail"></section>
+<p class="small" id="foot"></p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let allJobs = null, jobsRequest = 0;
+let zh = navigator.language.startsWith('zh'), state, busy = false, tab = 'jobs', range = 5, sort = 'cpu', desc = true, limit = 10;
+const tr = (en, cn) => zh ? cn : en;
+const num = n => Number.isFinite(n) ? String(Math.round(n * 10) / 10) : '—';
+const percent = n => Number.isFinite(n) ? num(n) + '%' : '—';
+const bytes = n => {
+ if (!Number.isFinite(n)) return '—';
+ const i = n < 1024 ? 0 : Math.min(4,Math.floor(Math.log(n)/Math.log(1024)));
+ return num(n / 1024 ** i) + ' ' + ['B','KiB','MiB','GiB','TiB'][i];
+};
+const speed = n => Number.isFinite(n) ? bytes(n) + '/s' : '—';
+const time = d => new Date(d).toLocaleTimeString(zh?'zh-CN':'en-GB',{hour12:false});
+function el(tag,text,cls) {
+ const n = document.createElement(tag);
+ if (text != null) n.textContent = text;
+ if (cls) n.className = cls;
+ return n;
+}
+function btn(text,click,pressed) {
+ const n = el('button',text);
+ n.onclick = click;
+ if (pressed != null) n.setAttribute('aria-pressed',String(pressed));
+ return n;
+}
+function bar(value,color) {
+ const b=el('span',null,'bar'),fill=el('i');
+ fill.style.background='var(--'+color+')';
+ fill.style.width=Math.max(0,Math.min(100,value||0))+'%';
+ b.append(fill);
+ return b;
+}
+function graph(key,color,second,scale) {
+ const box=el('div',null,'graph'), points=state.history.time||[];
+ box.id=key+'-chart';
+ const times=points.filter(t=>t>=points.at(-1)-range*60000);
+ const series=[key,second].filter(Boolean).map(k=>(state.history[k]||[]).slice(-times.length));
+ const max=scale||Math.max(1,...series.flat().filter(Number.isFinite));
+ if(!series.some(s=>s.some(Number.isFinite))) {
+   box.textContent=points.length>1?tr('Unavailable','暂无数据'):tr('Waiting for data','等待采样');
+   return box;
+ }
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('viewBox','0 0 240 54');svg.setAttribute('preserveAspectRatio','none');
+ const draw=(tag,attrs,parent=svg)=>{
+   const n=document.createElementNS(svg.namespaceURI,tag);
+   for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);
+   parent.append(n);return n;
+ };
+ const grad=draw('linearGradient',{id:'shade-'+key,x1:0,y1:0,x2:0,y2:1});
+ draw('stop',{offset:0,'stop-color':'var(--'+color+')','stop-opacity':.22},grad);
+ draw('stop',{offset:1,'stop-color':'var(--'+color+')','stop-opacity':.02},grad);
+ draw('path',{d:'M0 52 H240',stroke:'var(--line)'});
+ const end=times.at(-1),start=Math.min(times[0],end-1);
+ for(const [i,values] of series.entries()){
+   const line=i===0?'var(--'+color+')':'var(--purple)';
+   let part=[];
+   function flush(){
+    if(!part.length)return;
+    const path='M'+part.map(p=>p.join(' ')).join(' L');
+    if(i===0)draw('path',{d:path+' V52 H'+part[0][0]+' Z',fill:'url(#shade-'+key+')'});
+    draw('path',{d:path,fill:'none',stroke:line,'stroke-width':1.7,'stroke-linejoin':'round'});
+    const [cx,cy]=part.at(-1);draw('circle',{cx,cy,r:2.6,fill:line});
+    part=[];
+   }
+   values.forEach((v,j)=>{
+    if(j&&times[j]-times[j-1]>state.intervalMs*3)flush();
+    if(!Number.isFinite(v)){flush();return;}
+    part.push([3+234*(times[j]-start)/(end-start),52-49*v/max]);
+   });
+   flush();
+ }
+ box.append(svg);
+ return box;
+}
+function metric(name,key,value,hint,color,target,second) {
+ const b=btn('',()=>select(target));b.className='metric';
+ b.style.setProperty('--series','var(--'+color+')');
+ b.append(el('span',name,'name'),el('strong',value),graph(key,color,second,second?0:100),el('small',hint));
+ return b;
+}
+function group(title,values) {
+ const g=el('div',null,'breakdown');
+ for(const [name,value,n,color,hot] of values){
+  const d=el('div');d.append(el('small',name),el('strong',value));
+  if(Number.isFinite(n))d.append(bar(n,color||'teal'));
+  if(hot)d.className='hot';
+  g.append(d);
+ }
+ $('detail').append(el('h2',title),g);
+}
+function renderDetails(h) {
+ $('detail').replaceChildren();
+ if(tab==='host'){
+   const load=h.load?.map(num).join(' / ');
+   group(tr('System','系统'),[
+    [tr('Processor','处理器'),h.model],[tr('Load · 1 / 5 / 15 min','负载 · 1 / 5 / 15 分钟'),load||'—'],
+    [tr('Uptime','连续运行'),Math.floor(h.uptime/3600)+' h '+Math.floor(h.uptime/60%60)+' min'],
+    [tr('Available memory','可用内存'),bytes(h.available)],[tr('Swap used / total','交换已用 / 总量'),bytes(h.swapUsed)+' / '+bytes(h.swapTotal),h.swapTotal?h.swapUsed*100/h.swapTotal:null,'amber'],
+    ...(h.compressed!=null?[[tr('Compressed','压缩内存'),bytes(h.compressed)]]:[])]);
+   group(tr('Logical CPU activity','逻辑核心利用率'),h.cores.map((n,i)=>['CPU '+i,percent(n),n]));
+   $('detail').append(el('p',h.platform==='darwin'&&h.estimate?tr('Estimated available memory includes free, inactive and speculative pages.','可用内存根据空闲、非活跃和推测页估算。'):h.estimate?tr('Based on Linux MemAvailable.','按 Linux MemAvailable 计算。'):tr('Based on free physical memory.','按系统空闲物理内存计算。'),'small'));
+ }
+ if(tab==='io'){
+  group(tr('Storage','存储'),h.volumes.flatMap(v=>[[v.name,percent(v.pct),v.pct,'amber'],[tr('Free / capacity','可用 / 总量'),bytes(v.free)+' / '+bytes(v.total)]]));
+  group(tr('Disk transfer','磁盘吞吐'),[[tr('Read','读取'),speed(h.read)],[tr('Write','写入'),speed(h.write)]]);
+  group(tr('Network · down / up','网络 · 下载 / 上传'),h.interfaces.map(n=>[n.name,speed(n.download)+' / '+speed(n.upload)]));
+  if(!h.interfaces.length)$('detail').append(el('p',tr('No interface counters available.','未获得网卡计数。'),'muted'));
+ }
+ if(tab==='gpu'){
+  const limit=state.thresholds;
+  if(state.gpuStatus==='demo')$('detail').append(el('p',tr('Simulated NVIDIA data','NVIDIA 演示数据'),'muted'));
+  for(const g of state.gpus){
+   group('GPU '+g.index+' · '+g.name,[
+    [tr('Utilization','利用率'),percent(g.utilPct),g.utilPct],[tr('VRAM · alert ≥ ','显存 · 告警 ≥ ')+limit.vramPct+'%',num(g.memUsedMiB)+' / '+num(g.memTotalMiB)+' MiB · '+percent(g.memPct),g.memPct,'blue',g.memPct>=limit.vramPct],
+    [tr('Temperature · alert ≥ ','温度 · 告警 ≥ ')+limit.tempC+'°C',num(g.tempC)+' °C',null,null,g.tempC>=limit.tempC],[tr('Power','功耗'),num(g.powerW)+' W']]);
+   $('detail').append(graph('gpu-'+g.index,'purple',null,100));
+  }
+  if(h.gpuPct!=null)group('Apple GPU',[[tr('Device utilization','设备利用率'),percent(h.gpuPct),h.gpuPct],[tr('Shared memory','统一内存'),bytes(h.total)]]);
+  if(!state.gpus.length&&h.gpuPct==null)$('detail').append(el('p',state.gpuStatus==='unavailable'?tr('GPU query failed. Check the NVIDIA driver.','GPU 采集失败，请检查 NVIDIA 驱动。'):tr('No supported GPU counters found. NVIDIA requires nvidia-smi.','未检测到支持的 GPU 指标。NVIDIA 设备需要 nvidia-smi。'),'empty'));
+  if(state.gpus.length){
+    group(tr('GPU processes','计算进程'),state.processes.map(p=>[p.name+' · '+p.pid,num(p.memUsedMiB)+' MiB']));
+    if(!state.processes.length)$('detail').append(el('p',state.gpuStatus==='processes_unavailable'?tr('Process list unavailable','无法读取进程列表'):tr('No compute processes','当前没有计算进程'),'muted'));
+  }
+ }
+}
+function renderRows(){
+ const h=state.host,q=$('filter').value.trim().toLowerCase();
+ const all=(allJobs || h.jobs).filter(p=>!q||p.name.toLowerCase().includes(q)||String(p.pid).includes(q));
+ all.sort((a,b)=>a[sort]==null?1:b[sort]==null?-1:(desc?-1:1)*(a[sort]-b[sort]));
+ $('cols').replaceChildren(el('th',tr('Process','进程')) ,el('th','PID'));
+ for(const [key,title] of [['cpu','CPU'],['rss',tr('Memory','内存')]]){
+  const th=el('th');
+  if(sort===key)th.setAttribute('aria-sort',desc?'descending':'ascending');
+  th.append(btn(title+(sort===key?(desc?' ↓':' ↑'):''),()=>{
+   desc=sort===key?!desc:true;sort=key;renderRows();$('cols').querySelector('[aria-sort] button').focus();
+  }));
+  $('cols').append(th);
+ }
+ $('cols').append(el('th',tr('Exit alert','退出提醒')));
+ $('rows').replaceChildren();
+ for(const p of all.slice(0,limit)){
+  const row=el('tr'),name=el('td',p.name);
+  name.append(el('small','PID '+p.pid));row.append(name,el('td',p.pid,'num'));
+  for(const [label,n,color] of [[percent(p.cpu),p.cpu,'teal'],[bytes(p.rss),p.rss*100/h.total,'blue']]){
+   const td=el('td'),wrap=el('div',null,'cell');
+   wrap.append(bar(n,color),el('span',label,'num'));td.append(wrap);row.append(td);
+  }
+  const action=el('td'),on=state.watch?.pid===p.pid;
+  const b=btn(on?tr('Stop','取消'):tr('Watch','监视'),()=>request('watch',{pid:on?null:p.pid}));
+  b.disabled=!state.canNotify&&!on;
+  b.setAttribute('aria-label',b.textContent+' '+p.name+' '+p.pid);
+  action.append(b);row.append(action);$('rows').append(row);
+ }
+ if(!all.length){
+  const td=el('td',q?tr('No matching processes','没有匹配的进程'):tr('Process list unavailable','无法读取进程列表'),'empty');
+  td.colSpan=5;const row=el('tr');row.append(td);$('rows').append(row);
+ }
+ const total = !q && !allJobs ? h.processCount : all.length;
+ $('more').hidden=total<=limit;
+ $('more').textContent=tr('Show more','显示更多')+' · '+(total-limit);
+ $('notes').textContent=tr('100% CPU = one core. Memory shows resident size. ','100% CPU 代表一个核心，内存为常驻占用。')+
+ (h.platform==='linux'?tr('Process CPU is the lifetime average. ','进程 CPU 为启动以来的平均值。'):'')+
+ tr('Watch one PID until the plugin restarts. Alerts require decision permission.','一次监视一个 PID，插件重启后失效。退出提醒需要决策卡权限。');
+}
+function select(id){tab=id;render();$('tabs').querySelector('[aria-pressed=true]')?.focus({preventScroll:true});}
+function render(){
+ $('title').textContent=tr('Resource monitor','机器资源');
+ $('refreshText').textContent=tr('Refresh','刷新');
+ const paused=state?.snoozedUntil>Date.now();
+ $('snooze').textContent=paused?tr('Resume alerts','恢复提醒'):tr('Snooze 30 min','暂停提醒 30 分钟');
+ if(!state?.host){$('stamp').textContent=tr('Sampling…','采集中…');return;}
+ const h=state.host,age=Date.now()-Date.parse(state.updatedAt),stale=age>Math.max(30000,3*state.intervalMs);
+ $('stamp').dataset.stale=String(stale);
+ $('stamp').textContent=(stale?tr('Stale · ','数据过期 · '):'')+time(state.updatedAt);
+ $('machine').textContent=[h.name,h.model,h.cpuCount+tr(' logical cores',' 个逻辑核心')].join(' · ');
+ $('sample').textContent=(state.gpuStatus==='demo'?tr('GPU demo · ','GPU 演示 · '):'')+tr('Every ','每 ')+num(state.intervalMs/1000)+tr('s',' 秒采样')+(paused?tr(' · Alerts paused until ',' · 暂停至 ')+time(state.snoozedUntil):'');
+ $('range').replaceChildren(...[1,5,10].map(n=>btn(n+tr(' min',' 分钟'),()=>{range=n;render();$('range').querySelector('[aria-pressed=true]').focus();},range===n)));
+ const v=h.volumes[0],gpu=state.history.gpu.at(-1);
+ const metrics=[
+  metric('CPU','cpuPct',percent(h.cpuPct),h.load?tr('1m load ','1 分钟负载 ')+num(h.load[0]):h.model,'teal','host'),
+  metric(tr('Memory','内存'),'ramPct',percent(h.ramPct),bytes(h.total-h.available)+' / '+bytes(h.total),'blue','host'),
+  metric(tr('Disk','磁盘'),'disk',percent(v?.pct),bytes(v?.free)+tr(' free',' 可用'),'amber','io'),
+  metric(tr('Network ↓','网络 ↓'),'download',speed(h.download),'↑ '+speed(h.upload),'teal','io','upload'),
+  metric(tr('Disk read','磁盘读取'),'read',speed(h.read),tr('Write ','写入 ')+speed(h.write),'blue','io','write')
+ ];
+ if(gpu!=null||state.gpus.length)metrics.push(metric('GPU','gpu',percent(gpu),state.gpus.length?state.gpus.length+tr(' devices · peak',' 张卡 · 峰值'):'Apple GPU','purple','gpu'));
+ $('metrics').replaceChildren(...metrics);
+ $('tabs').replaceChildren(...[['jobs',tr('Processes','进程')],['host',tr('CPU & RAM','CPU 和内存')],['io',tr('Disk & network','磁盘与网络')],['gpu','GPU']].map(([id,name])=>btn(name,()=>select(id),tab===id)));
+ $('procTitle').textContent=tr('Processes','进程')+' · '+h.processCount;
+ $('filter').placeholder=tr('Name or PID','名称或 PID');$('filter').setAttribute('aria-label',$('filter').placeholder);
+ $('jobs').hidden=tab!=='jobs';
+ $('watching').replaceChildren();
+ $('snooze').hidden=!state.canNotify;
+ if(!state.canNotify)$('watching').append(el('span',tr('Exit alerts require the Decisions permission. You can still view all metrics.','未授权决策卡，无法发送退出提醒。仍可查看所有指标。')));
+ if(state.watch){
+  const w=state.watch;
+  $('watching').append(el('span','PID '+w.pid+' · '+(w.exited?tr('Exited','已退出'):w.alive?tr('Watching','监视中'):tr('Not running','未运行'))),btn(tr('Stop watching','取消监视'),()=>request('watch',{pid:null})));
+ }
+ if(tab==='jobs')renderRows();
+ renderDetails(h);
+ $('foot').textContent=tr('Rates use consecutive samples. A dash means unavailable or warming up.','速率由相邻采样计算。横线表示暂时无数据或需要等待下一次采样。');
+}
+let controller;
+async function request(action='state',body){
+ if(busy){
+  if(action==='state')return;
+  controller?.abort();
+ }
+ const current=new AbortController();controller=current;
+ const timeout=setTimeout(()=>current.abort(),18000);
+ busy=true;
+ const manual=action!=='state';
+ if(manual)$('refresh').disabled=$('snooze').disabled=true;
+ try{
+  const r=await fetch('/api/'+action, {cache:'no-store',signal:current.signal,...(manual?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})}:{})});
+  if(!r.ok)throw Error(String(r.status));
+  const next=await r.json();
+  if(current!==controller)return;
+  if(state?.updatedAt!==next.updatedAt){allJobs=null;jobsRequest++;}
+  $('message').textContent='';
+  state=next;
+  if(tab==='jobs' && ($('filter').value || limit>50))await getAllJobs();
+  if(current!==controller)return;
+  const focus=document.activeElement;
+  const buttons=[...document.querySelectorAll('button')];
+  const idx=buttons.indexOf(focus);
+  render();
+  if(idx>=0&&!focus.isConnected){
+    const candidates=[...document.querySelectorAll('button')];
+    const restored=focus.ariaLabel?candidates.find(b=>b.ariaLabel===focus.ariaLabel):candidates[idx];
+    restored?.focus({preventScroll:true});
+  }
+ }catch(e){
+  if(current!==controller)return;
+  if(state)render();
+  $('message').textContent=action==='watch'&&e.message==='404'?tr('That process has exited.','该进程已经退出。'):tr('Update failed. Check the connection and refresh.','更新失败，请检查连接后刷新。');
+ }finally{clearTimeout(timeout);if(current===controller){busy=false;$('refresh').disabled=$('snooze').disabled=false;}}
+}
+async function getAllJobs(){
+ if(!state?.host || allJobs || state.host.jobs.length===state.host.processCount)return;
+ const id=++jobsRequest;
+ try{
+  const r=await fetch('/api/processes',{cache:'no-store',signal:AbortSignal.timeout(10000)});
+  if(!r.ok)throw Error();
+  const result=await r.json();
+  if(jobsRequest===id){allJobs=result.jobs;renderRows();}
+ }catch{if(jobsRequest===id)$('message').textContent=tr('Could not load all processes. Refresh to retry.','无法获取全部进程，请刷新重试。');}
+}
+$('filter').oninput=()=>{limit=10;if(state?.host){renderRows();if($('filter').value)getAllJobs();}};
+$('more').onclick=()=>{limit+=20;renderRows();getAllJobs();};
+$('refresh').onclick=()=>request('refresh');
+$('snooze').onclick=()=>request('snooze',{minutes:state?.snoozedUntil>Date.now()?0:30});
+document.documentElement.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+window.addEventListener('message',e=>{
+ if(e.source!==window.parent||e.data?.vh!==1)return;
+ const m=e.data,theme=m.result?.theme||m.params?.theme;
+ if(theme==='dark'||theme==='light')document.documentElement.dataset.theme=theme;
+ if(m.result?.locale){zh=m.result.locale.startsWith('zh');render();}
+});
+if(window.parent!==window)for(const method of ['host.hello','host.theme.subscribe'])window.parent.postMessage({vh:1,id:method,method,params:{}},'*');
+$('jobs').hidden=true;
+render();request();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)request()});
+setInterval(()=>{if(!document.hidden)request()},5000);
+</script>
+</body>
+</html>

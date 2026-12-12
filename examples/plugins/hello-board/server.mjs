@@ -98,25 +98,52 @@ async function pullLoop() {
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hello Board</title><style>
-body{font:16px system-ui,sans-serif;margin:0;padding:24px;background:#fafafa;color:#222}@media(prefers-color-scheme:dark){body{background:#161616;color:#eee}}
-.n{font-size:64px;font-weight:700;margin:12px 0}button{font:inherit;padding:8px 16px;margin-right:8px;border-radius:8px;border:1px solid #888;background:none;color:inherit}
-small{opacity:.7}</style></head><body>
-<h1 id="label">Hello</h1><div class="n" id="n">…</div>
-<button id="inc">+1</button><button id="reset">Reset</button><button id="ask">Ask me for a label</button>
-<p><small id="seen"></small></p>
+*{box-sizing:border-box}body{font:14px/1.6 "IBM Plex Sans",system-ui,sans-serif;margin:0;padding:clamp(28px,9vw,88px) 16px;background:var(--bg);color:var(--ink);text-align:center;overflow-wrap:anywhere}
+:root{--bg:#fcfcfb;--ink:#171715;--tint:#167d70;--soft:#1717150c}
+:root[data-theme=dark]{--bg:#151515;--ink:#ecede8;--tint:#56b8a7;--soft:#ffffff12}
+h1{font-weight:600;font-size:22px;margin:0}.n{font-size:clamp(64px,17vw,108px);font-variant-numeric:tabular-nums;font-weight:500;letter-spacing:-.055em;line-height:1.3;margin:14px 0;color:var(--tint)}
+button{font:inherit;padding:8px 16px;min-height:44px;border-radius:10px;border:0;background:var(--soft);color:inherit;cursor:pointer}
+button:hover{opacity:.8}button:focus-visible{outline:2px solid var(--tint);outline-offset:2px}
+#inc{background:var(--ink);color:var(--bg);min-width:112px}#ask{background:none;color:var(--tint)}
+small{opacity:.72}</style></head><body>
+<h1 id="label">Hello</h1><div class="n" id="n" aria-live="polite">…</div>
+<button id="inc">+1</button> <button id="reset">Reset</button>
+<p><button id="ask">Ask me for a label</button></p>
+<p role="status" id="notice"></p><small id="seen"></small>
 <script>
-const $ = (id) => document.getElementById(id);
-async function call(path, body) {   // absolute paths work: this page owns its own origin
-  const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
-  const j = await r.json(); $('n').textContent = j.count; $('label').textContent = j.label;
+const $ = id=>document.getElementById(id);
+const last = localStorage.getItem('hello.lastVisit');
+localStorage.setItem('hello.lastVisit',String(Date.now()));
+let zh=navigator.language.startsWith('zh'),busy=false;
+function labels(){
+  $('reset').textContent=zh?'重置':'Reset';
+  $('ask').textContent=zh?'在「需要我决策」中改名':'Ask me for a label';
+  $('seen').textContent=last?(zh?'上次访问 ':'Last visit ')+new Date(Number(last)).toLocaleString():(zh?'首次访问':'First visit');
 }
-$('inc').onclick = () => call('/api/count', { delta: 1 });
-$('reset').onclick = () => call('/api/count', { reset: true });
-$('ask').onclick = () => fetch('/api/ask-label', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-const last = localStorage.getItem('hello.lastVisit');   // localStorage works too
-$('seen').textContent = last ? 'Last visit: ' + new Date(Number(last)).toLocaleString() : 'First visit';
-localStorage.setItem('hello.lastVisit', String(Date.now()));
-call('/api/count'); setInterval(() => call('/api/count'), 3000);
+document.documentElement.dataset.theme=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';
+window.addEventListener('message',e=>{
+ if(e.source!==window.parent||e.data?.vh!==1)return;
+ const theme=e.data.result?.theme||e.data.params?.theme;
+ if(theme==='dark'||theme==='light')document.documentElement.dataset.theme=theme;
+ if(e.data.result?.locale){zh=e.data.result.locale.startsWith('zh');labels();}
+});
+if(window.parent!==window)for(const method of ['host.hello','host.theme.subscribe'])window.parent.postMessage({vh:1,id:method,method,params:{}},'*');
+async function call(path,body) {
+ if(busy)return;
+ busy=true;
+ try{
+  const r=await fetch(path,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{});
+  if(!r.ok)throw Error();
+  if(path==='/api/ask-label'){$('notice').textContent=zh?'已请求改名，请前往决策列表。':'Check Needs you to rename the counter.';return;}
+  const j=await r.json();$('n').textContent=j.count;$('label').textContent=j.label;
+  if(body)$('notice').textContent='';
+ }catch{$('notice').textContent=zh?'操作失败，请检查连接和权限。':'Check connection and permissions.';}
+ finally{busy=false;}
+}
+$('inc').onclick=()=>call('/api/count',{delta:1});
+$('reset').onclick=()=>call('/api/count',{reset:true});
+$('ask').onclick=()=>call('/api/ask-label',{});
+labels();call('/api/count');setInterval(()=>{if(!document.hidden)call('/api/count')},3000);
 </script></body></html>`;
 
 const send = (res, status, body, type = 'application/json') => {

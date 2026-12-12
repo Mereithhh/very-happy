@@ -144,6 +144,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1055 | 官方插件面板与保留权限的更新、机器资源趋势和组织新成员指南 | feat | Owner 12-13 | done | [spec](../specs/2026-12-official-panels.md) |
 | B-1054 | 官方插件随 CLI 分发、选机一键安装与授权、托管启动和卸载 | feat | Owner 12-13 | done | [spec](../specs/2026-12-official-plugins.md) |
 | B-1053 | 设置内发现四个官方插件示例，按需查看源码、所需权限与命令 | ux | Owner 12-13 | done | Web · [目录](../examples/plugins/README.md) |
 | B-1052 | Codex 增加 gpt-6.3-astra，Claude Agent SDK 升级至 0.3.346，现有会话保持原运行时 | update | Owner 12-12 | done | Web + CLI · [spec](../specs/2026-12-room-notices.md) |

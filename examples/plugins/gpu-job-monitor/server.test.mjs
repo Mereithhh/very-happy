@@ -49,6 +49,7 @@ test('gpu-job-monitor pushes VRAM/PID alerts after approval, clears attention on
         demo: true,
         vramAlertPct: 92,
         watchPid: 99999,
+        canNotify: true,
         isPidAlive: () => pidAlive,
         fetchImpl: (url, init) => approved ? fetch(url, init) : Promise.resolve(new Response(JSON.stringify({ error: 'plugin_pending' }), { status: 403 })),
     });
@@ -91,6 +92,27 @@ test('gpu-job-monitor pushes VRAM/PID alerts after approval, clears attention on
         }
         const lastBadge = [...daemon.calls].reverse().find((c) => c.url === '/plugin/v1/badge');
         assert.equal(lastBadge.body.tone, 'default');
+
+        // Only signed panel requests can enumerate processes or change the current exit watch.
+        assert.equal((await fetch(`${base}/api/processes`)).status, 401);
+        assert.equal((await fetch(`${base}/api/watch`, { method: 'POST', body: '{}' })).status, 401);
+        const request = async (path, id, data) => {
+            const method = data ? 'POST' : 'GET';
+            const body = Buffer.from(data ? JSON.stringify(data) : '');
+            return fetch(base + path, { method, body: data ? body : undefined, headers: {
+                'content-type': 'application/json', 'x-vh-timestamp': String(ts), 'x-vh-request-id': id,
+                'x-vh-signature': signRequest(KEY, ts, id, method, path, body),
+            } });
+        };
+        const processes = await (await request('/api/processes', 'req_jobs')).json();
+        for (const job of processes.jobs) assert.deepEqual(Object.keys(job).sort(), ['cpu', 'name', 'pid', 'rss']);
+        assert.equal((await request('/api/watch', 'req_w1', { pid: -1 })).status, 400);
+        assert.equal((await request('/api/watch', 'req_w2', { pid: 1 })).status, 404);
+        pidAlive = true;
+        const watched = await (await request('/api/watch', 'req_w3', { pid: 123 })).json();
+        assert.equal(watched.watch.pid, 123);
+        assert.equal((await (await request('/api/watch', 'req_w4', { pid: null })).json()).watch, null);
+        assert.equal(watched.history['gpu-0'].length, watched.history.time.length);
 
         // Signed POST /api/snooze succeeds; JSON null -> 400
         const bodyBuf = Buffer.from('{"minutes":15}');
@@ -160,4 +182,17 @@ test('gpu-job-monitor re-fires snoozed alert after snooze window clears', async 
     } finally {
         await daemon.close();
     }
+});
+
+test('panel-only approval reports missing notifications without starting a watch', async () => {
+    const app = createApp({ canNotify: false, insecureLocal: true, isPidAlive: () => true });
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+    try {
+        const base = `http://127.0.0.1:${app.server.address().port}`;
+        const r = await fetch(base + '/api/watch', { method: 'POST', body: JSON.stringify({ pid: 123 }) });
+        assert.equal(r.status, 403);
+        assert.equal(app.publicState().canNotify, false);
+        assert.equal(app.publicState().watch, null);
+    } finally { app.server.close(); }
 });

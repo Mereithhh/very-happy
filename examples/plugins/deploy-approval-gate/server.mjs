@@ -147,30 +147,35 @@ const PANEL_HTML = `<!doctype html>
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#151515;--bg1:#1a1a19;--bg2:#222220;--ink:#ecede8;--dim:#b2b4ad;--faint:#858880;--line:rgba(255,255,255,.11);--ok:#56b8a7;--warn:#e6b450;--bad:#f27470;--btn:#ecede8;--btnInk:#151515}}
 :root[data-theme=dark]{--bg:#151515;--bg1:#1a1a19;--bg2:#222220;--ink:#ecede8;--dim:#b2b4ad;--faint:#858880;--line:rgba(255,255,255,.11);--ok:#56b8a7;--warn:#e6b450;--bad:#f27470;--btn:#ecede8;--btnInk:#151515}
 *{box-sizing:border-box}
-body{margin:0;padding:18px;font:14px/1.5 -apple-system,BlinkMacSystemFont,"IBM Plex Sans",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
-.mono{font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
-.wrap{max-width:860px;margin:0 auto;display:grid;gap:16px}
-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line)}
-h1{margin:0;font-size:18px;letter-spacing:-.02em}
-h2{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint)}
-.sub{color:var(--faint);font-size:12px}
-.list{display:grid;gap:10px}
-.card{padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg1);display:grid;gap:8px}
-.row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px}
-.title{font-weight:600;font-size:15px}
-.summary{color:var(--dim);font-size:13px;white-space:pre-wrap}
-.meta{color:var(--faint);font-size:12px}
-.pill{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid var(--line)}
-.pill.high,.pill.rejected{color:var(--bad);border-color:var(--bad)}
-.pill.medium,.pill.pending{color:var(--warn);border-color:var(--warn)}
-.pill.low,.pill.approved{color:var(--ok);border-color:var(--ok)}
-.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
-button{min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
-button.primary{border-color:transparent;background:var(--btn);color:var(--btnInk);font-weight:600}
-button.danger{color:var(--bad);border-color:var(--bad);background:transparent}
-@media(pointer:coarse){button{min-height:44px}}
-.empty{padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg1);color:var(--dim)}
-.err{padding:12px;border:1px solid var(--bad);border-radius:10px;background:var(--bg1);color:var(--bad);font-size:12px}
+body{margin:0;padding:24px clamp(16px,3vw,40px);font:14px/1.55 "IBM Plex Sans",system-ui,sans-serif;background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.wrap{max-width:1040px;margin:auto}
+header,.row,.top,.actions,.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,.row,.top{justify-content:space-between}
+header{margin-bottom:20px}
+h1,h2{font-weight:600;margin:0;letter-spacing:-.025em;font-size:21px}
+h2{font-size:15px;margin-top:24px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.sub,.meta{color:var(--dim);font-size:12px}
+.title{font-size:15px;font-weight:600;flex:1;min-width:min(100%,200px)}
+.summary{white-space:pre-wrap}
+.card{padding:16px 0;display:grid;gap:7px;border-bottom:1px solid var(--line)}
+.pill{display:flex;gap:6px;align-items:center;font-weight:500;font-size:12px;color:var(--dim)}
+.pill::before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
+.pill.high,.pill.rejected,.pill.failing,.err,button.danger{color:var(--bad)}
+.pill.medium,.pill.pending{color:var(--warn)}
+.pill.low,.pill.approved,.pill.passing{color:var(--ok)}
+button{min-height:32px;border:0;border-radius:7px;padding:5px 12px;font-family:inherit;font-size:13px;font-weight:500;background:var(--bg1);color:var(--ink);cursor:pointer}
+button:hover{background:var(--bg2)}
+button:disabled{opacity:.6}
+button.primary{background:var(--btn);color:var(--btnInk);font-weight:600}
+:is(button,input):focus-visible{outline:2px solid var(--ok);outline-offset:2px}
+#filters{gap:14px;border-bottom:1px solid var(--line)}
+.tab{padding:8px 1px;border-radius:0;background:none;border-bottom:2px solid transparent;color:var(--dim)}
+.tab.active{color:var(--ink);border-color:var(--ok);font-weight:600}
+.empty{padding:32px 8px;text-align:center;color:var(--dim);line-height:1.8}
+.err{padding:12px 0}
+.promptBox{width:100%;padding:8px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px}
+@media(pointer:coarse){button{min-height:44px;min-width:44px}input{font-size:16px}}
+@media(max-width:520px){header{align-items:flex-start}body{padding-top:16px}.actions{gap:6px}#filters{gap:8px}button{padding-inline:9px}}
 </style>
 </head>
 <body>
@@ -181,7 +186,7 @@ button.danger{color:var(--bad);border-color:var(--bad);background:transparent}
       <div id="sub" class="sub mono">Loading…</div>
     </div>
   </header>
-  <div id="banner"></div>
+  <div id="banner" role="status"></div>
   <section>
     <h2 class="mono">Pending approvals</h2>
     <div id="pending" class="list"></div>
@@ -193,11 +198,14 @@ button.danger{color:var(--bad);border-color:var(--bad);background:transparent}
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
-let uiError = '';
+let zh=navigator.language.startsWith('zh');
+const tr=(en,cn)=>zh?cn:en;
+let uiError = '', latest, saving=false;
 function applyTheme(t){if(t==='dark'||t==='light')document.documentElement.dataset.theme=t;}
 window.addEventListener('message',(ev)=>{
   if(ev.source !== window.parent) return;
   const m=ev.data;if(!m||m.vh!==1)return;
+  if(m.result?.locale){zh=m.result.locale.startsWith('zh');if(latest)render(latest);}
   if(m.ok&&m.result&&m.result.theme)applyTheme(m.result.theme);
   if(m.event==='host.themeChanged'&&m.params&&m.params.theme)applyTheme(m.params.theme);
 });
@@ -222,6 +230,9 @@ function setBanner(msg){
   if(uiError) $('banner').appendChild(el('div', {className:'err mono', textContent: uiError}));
 }
 async function decide(id, decision){
+  if(saving)return;
+  saving=true;
+  try{
   const r = await fetch('/api/requests/' + encodeURIComponent(id) + '/decide', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -230,6 +241,8 @@ async function decide(id, decision){
   if(!r.ok){ setBanner('Decision failed (HTTP ' + r.status + '). Open via Very Happy or set GATE_INSECURE_LOCAL=1 for direct preview.'); return; }
   setBanner('');
   await load();
+  }catch{setBanner(tr('Unable to confirm. Check history before retrying.','未确认操作结果，请先核对记录。'));}
+  finally{saving=false;}
 }
 function cardOf(r){
   const kids = [
@@ -249,26 +262,31 @@ function cardOf(r){
   ];
   if(r.status === 'pending'){
     kids.push(el('div', {className:'actions'}, [
-      el('button', {type:'button', className:'primary', textContent:'Approve', onClick: () => decide(r.id, 'approve')}),
-      el('button', {type:'button', className:'danger', textContent:'Reject', onClick: () => decide(r.id, 'reject')}),
+      el('button', {type:'button', className:'primary', textContent:tr('Approve','批准'), onClick: () => decide(r.id, 'approve')}),
+      el('button', {type:'button', className:'danger', textContent:tr('Reject','拒绝'), onClick: () => decide(r.id, 'reject')}),
     ]));
   }
   return el('article', {className:'card'}, kids);
 }
 function render(s){
-  setBanner(uiError);
+  latest=s;setBanner(uiError);
   const pending = s.requests.filter((r) => r.status === 'pending');
   const history = s.requests.filter((r) => r.status !== 'pending');
-  $('sub').textContent = pending.length + ' pending · ' + history.length + ' recorded';
+  document.querySelector('h1').textContent=tr('Deploy Approval Gate','发布审批');
+  $('sub').textContent = pending.length + tr(' pending · ',' 项待审批 · ') + history.length + tr(' recorded',' 条记录');
+  const headings=document.querySelectorAll('h2');
+  headings[0].textContent=tr('Pending approvals','待审批');
+  headings[1].textContent=tr('Audit history','审批记录');
   const pEl = $('pending'), hEl = $('history');
   pEl.replaceChildren(); hEl.replaceChildren();
-  if(!pending.length) pEl.appendChild(el('div', {className:'empty', textContent:'No pending approval requests.'}));
-  else for(const r of pending) pEl.appendChild(cardOf(r));
-  if(!history.length) hEl.appendChild(el('div', {className:'empty', textContent:'No completed decisions yet.'}));
+  if(!pending.length) pEl.appendChild(el('div', {className:'empty', textContent:tr('Nothing pending. Connect your release script to POST /api/requests to request approval.','没有待审批的发布。将发布脚本接入 POST /api/requests 即可发起审批。')}));
+  else for(const r of pending.sort((a,b)=>a.expiresAt-b.expiresAt)) pEl.appendChild(cardOf(r));
+  if(!history.length) hEl.appendChild(el('div', {className:'empty', textContent:tr('No completed decisions yet.','批准、拒绝和过期的记录会显示在这里。')}));
   else for(const r of history) hEl.appendChild(cardOf(r));
 }
 async function load(){
-  const r = await fetch('/api/requests');
+  let r;
+  try{r=await fetch('/api/requests');}catch{setBanner(tr('Connection lost. Retrying…','连接中断，正在重试…'));return;}
   if(r.ok){ setBanner(''); render(await r.json()); }
   else setBanner('Unable to load approvals (HTTP ' + r.status + '). Open via Very Happy or set GATE_INSECURE_LOCAL=1 for direct preview.');
 }

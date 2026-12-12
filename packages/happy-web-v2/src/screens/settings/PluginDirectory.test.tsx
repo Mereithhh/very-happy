@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { officialManifest, pluginManifestHash } from '@slopus/happy-wire';
 import { apiSocket } from '@/sync/apiSocket';
 import { installOfficialPlugin } from '@/sync/apiPlugins';
 import type { Machine } from '@/sync/storageTypes';
@@ -31,6 +32,9 @@ describe('Official plugin directory', () => {
       await render({ ...machine, legacyKey: true });
       expect(button().disabled).toBe(true);
       await render(machine);
+      expect(host.textContent).toContain('v0.1.0');
+      await render({ ...machine, metadata: { ...machine.metadata!, officialPluginsVersion: 2 } });
+      expect(host.textContent).toContain('v0.2.0');
       expect(button().disabled).toBe(false);
       vi.mocked(apiSocket.machineRPC).mockResolvedValueOnce({ ok: false, error: 'port_busy' });
       await act(async () => button().click());
@@ -41,7 +45,7 @@ describe('Official plugin directory', () => {
       await act(async () => host.querySelectorAll<HTMLInputElement>('.plg-grants input')[3].click());
       await act(async () => button().click());
       expect(installOfficialPlugin).toHaveBeenCalledWith({
-        machineId: 'm', pluginId: 'hello-board', manifestHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+        machineId: 'm', pluginId: 'hello-board', manifestHash: pluginManifestHash(officialManifest({ pluginId: 'hello-board' })!),
         grants: ['sidebar', 'panel', 'decisions'],
       });
       expect(open).toHaveBeenCalledExactlyOnceWith({ id: 'approved' });

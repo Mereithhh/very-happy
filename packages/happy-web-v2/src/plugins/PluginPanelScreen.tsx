@@ -18,6 +18,7 @@ import { useTranslation } from '@/i18n/useTranslation';
 import { useTheme } from '@/ui/theme';
 import { Button, Spinner, toast } from '@/ui';
 import { Modal } from '@/modal';
+import { hasOfficialUpdate, pluginTitle } from './pluginModel';
 import { BackButton } from '@/app/BackButton';
 import { useMachine, storage } from '@/sync/storage';
 import { isMachineOnline, machineLabel } from '@/utils/machineUtils';
@@ -38,7 +39,7 @@ export function PluginPanelScreen() {
   const { installId = '', panelId = '' } = useParams();
   const [search] = useSearchParams();
   const path = search.get('path');
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const navigate = useNavigate();
   const { resolved: theme } = useTheme();
   const availability = usePluginStore((s) => s.availability);
@@ -88,7 +89,7 @@ export function PluginPanelScreen() {
       host: {
         getInstall: () => getPluginInstall(installId),
         theme: () => themeRef.current,
-        locale: () => (typeof navigator !== 'undefined' ? navigator.language : 'en'),
+        locale: () => lang,
         mobile: () => isMobile,
         setTitle: (title) => setFrameTitle(title),
         navigatePanel: (pid, p) => navigate(pluginPanelPath(installId, pid, p)),
@@ -102,7 +103,7 @@ export function PluginPanelScreen() {
       },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [origin, installId, panelId, generation]);
+  }, [origin, installId, panelId, generation, lang]);
 
   useEffect(() => {
     if (!bridge) return;
@@ -163,7 +164,7 @@ export function PluginPanelScreen() {
           <span className="plg-panel-source-text">
             <span className="plg-panel-kind">{t('plugins.panel.hostLabel')}</span>
             <span aria-hidden> · </span>
-            <span className="plg-panel-name">{install?.name ?? installId}</span>
+            <span className="plg-panel-name">{install ? pluginTitle(t, install) : installId}</span>
             <span aria-hidden> · </span>
             <span className="plg-panel-machine">{machineName}</span>
           </span>
@@ -185,6 +186,14 @@ export function PluginPanelScreen() {
           </Button>
         )}
       </div>
+      {install && hasOfficialUpdate(install) && (
+        <div className="plg-upgrade">
+          <span>{t('plugins.one.available')}</span>
+          <Button size="sm" variant="secondary" onClick={() => navigate(`/settings/plugins/${encodeURIComponent(install.id)}`)}>
+            {t('plugins.one.update')}
+          </Button>
+        </div>
+      )}
       {legacy && install ? (
         <div className="plg-panel-empty plg-panel-empty--legacy">
           <LegacyCredentialsNotice install={install} machineName={machine ? machineLabel(machine) : null} />

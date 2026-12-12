@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { OFFICIAL_CATALOG, officialManifest, pluginManifestHash, type OfficialPluginId } from '@slopus/happy-wire';
+import { OFFICIAL_CATALOG, OFFICIAL_CATALOG_V1, isOfficialPluginId, officialManifest, pluginManifestHash, type OfficialPluginId } from '@slopus/happy-wire';
 import { useTranslation } from '@/i18n/useTranslation';
-import { approvalGrants, initialGrants, needsReview, toggleGrant } from '@/plugins/pluginModel';
+import { approvalGrants, knownPermissions, initialGrants, needsReview, toggleGrant } from '@/plugins/pluginModel';
 import { permissionTextKey } from '@/plugins/pluginReview';
 import type { PluginInstallView } from '@/plugins/pluginTypes';
 import { apiSocket } from '@/sync/apiSocket';
@@ -32,7 +32,7 @@ async function daemon(machine: string, params: object): Promise<Failure | null> 
 
 export function OfficialInstallation({ id, machines, installs, openInstall }: Props) {
   const { t } = useTranslation();
-  const { permissions, version } = OFFICIAL_CATALOG[id].manifest;
+  const { permissions } = OFFICIAL_CATALOG[id].manifest;
   const [grants, setGrants] = useState(() => initialGrants(permissions));
   const [repository, setRepository] = useState('');
   const [busy, setBusy] = useState(false);
@@ -53,7 +53,9 @@ export function OfficialInstallation({ id, machines, installs, openInstall }: Pr
   const github = id === 'github-pr-watch';
   const slug = repository.trim().replace(/^https:\/\/github\.com\//i, '').replace(/\/$/, '').replace(/\.git$/, '');
   const selection = { pluginId: id, ...(github ? { repository: slug } : {}) };
-  const manifest = officialManifest(selection);
+  const previous = machine?.metadata?.officialPluginsVersion === 1;
+  const version = (previous ? OFFICIAL_CATALOG_V1 : OFFICIAL_CATALOG)[id].manifest.version;
+  const manifest = officialManifest(selection, previous ? 1 : 2);
   const unsupported = machine?.legacyKey && grants.some(p => p === 'panel' || p === 'session.widget');
   const hint = !online.length ? t('plugins.one.connect')
     : machine && !isMachineOnline(machine) ? t('plugins.machineOffline')
@@ -121,7 +123,8 @@ export function OfficialInstallation({ id, machines, installs, openInstall }: Pr
         </fieldset>
         {!grants.length && <span role="status">{t('plugins.one.selectGrant')}</span>}
         {id === 'deploy-approval-gate' && <span>{t('plugins.one.gate')}</span>}
-        {id === 'gpu-job-monitor' && <span>{t('plugins.one.monitor')}</span>}
+        {previous && <span>{t('plugins.one.previous')}</span>}
+        {!previous && id === 'gpu-job-monitor' && <span>{t('plugins.one.monitor')}</span>}
         <span>v{version} · {t('plugins.one.trust')}</span>
         {error && <span className="plg-alert" role="alert">{error}</span>}
         <Button variant="primary" disabled={busy || !manifest || !machine || !!hint || !grants.length}
@@ -137,7 +140,7 @@ export function useOfficialStatus(install?: PluginInstallView | null) {
   const [result, setResult] = useState<{ key: string; error: Failure | null }>();
   const machine = install?.machineId;
   const id = install?.official && install.state === 'enabled' ? install.id : undefined;
-  const key = id + '/' + attempt;
+  const key = [id, install?.official?.digest, attempt].join('/');
   useEffect(() => {
     if (!machine || !id) { setResult(undefined); return; }
     let active = true;
@@ -158,4 +161,53 @@ export function useOfficialStatus(install?: PluginInstallView | null) {
     </div>
   );
   return { status, ready };
+}
+
+export function OfficialUpgrade({ install, machine }: { install: PluginInstallView; machine: Machine | null }) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
+  const [error, setError] = useState('');
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  if (!isOfficialPluginId(install.pluginId)) return null;
+  const selection = { pluginId: install.pluginId, repository: install.official?.repository };
+  const current = officialManifest(selection);
+  const hint = !machine || !isMachineOnline(machine) ? t('plugins.machineOffline')
+    : (machine.metadata?.officialPluginsVersion ?? 0) < 2 ? t('plugins.one.previous') : '';
+  async function update() {
+    if (!current || hint || submitting.current || !install.manifestHash) return;
+    submitting.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const manifestHash = pluginManifestHash(current);
+      const problem = await daemon(install.machineId, { op: 'check', selection, manifestHash, upgradeId: install.id });
+      if (!live.current) return;
+      if (problem) {
+        if (problem === 'conflict') void loadPluginInstalls();
+        setError(t(`plugins.one.${problem}`));
+        return;
+      }
+      const next = await installOfficialPlugin({ ...selection, machineId: install.machineId, manifestHash,
+        grants: knownPermissions(install.grants), upgrade: { installId: install.id, fromHash: install.manifestHash } });
+      applyInstall(next);
+    } catch (e) {
+      const code = e instanceof PluginsApiError ? e.code : '';
+      if (code === 'version_conflict') void loadPluginInstalls();
+      setError(code === OWNER_LOGIN_REQUIRED ? t('plugins.review.loginRequired')
+        : code === 'version_conflict' ? t('plugins.one.conflict') : t('plugins.one.failed'));
+    } finally {
+      submitting.current = false;
+      if (live.current) setBusy(false);
+    }
+  }
+  return (
+    <div className="plg-upgrade">
+      <span>{hint || t('plugins.one.upgradeNote')}</span>
+      <Button size="sm" variant="primary" disabled={!!hint || busy || !install.manifestHash}
+        loading={busy} onClick={() => void update()}>{t('plugins.one.update')} · v{current?.version}</Button>
+      {error && <span className="plg-alert" role="alert">{error}</span>}
+    </div>
+  );
 }

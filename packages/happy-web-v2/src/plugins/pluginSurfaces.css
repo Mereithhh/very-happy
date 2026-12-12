@@ -119,3 +119,18 @@
 .plg-legacy[data-compact] .plg-legacy-lead { font-size: var(--fs-13); }
 .plg-legacy[data-compact] .plg-legacy-cmd code { font-size: var(--fs-12); }
 .plg-widget-card--legacy { width: min(380px, calc(100vw - 24px)); max-height: min(70vh, 520px); overflow-y: auto; }
+
+.plg-upgrade {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+  color: var(--text-dim);
+  background: var(--fill-soft);
+}
+.plg-upgrade > span { flex: 1 1 160px; }

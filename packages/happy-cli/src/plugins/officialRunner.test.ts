@@ -60,6 +60,26 @@ describe('official plugin lifecycle', () => {
         expect(store.readSecret(pluginId)).toBeNull();
     });
 
+    it('runs the approved previous bundle until upgrade and reuses the same credentials', async () => {
+        const { runtime, store, child, sync } = setup();
+        const old = officialManifest({ pluginId }, 1)!;
+        await sync([{ ...row, manifest: old, manifestHash: manifestHash(old) }]);
+        const token = store.readToken(pluginId);
+        const secret = store.readSecret(pluginId);
+        expect(token).toBeTruthy();
+        expect(mocks.spawn.mock.calls[0][1][2]).toContain('official-v1');
+        expect(await runtime.official({ op: 'check', selection: { pluginId }, manifestHash: hash, upgradeId: 'other' })).toMatchObject({ ok: false });
+        expect(await runtime.official({ op: 'check', selection: { pluginId }, manifestHash: hash, upgradeId: row.id })).toEqual({ ok: true });
+        await sync([row]);
+        await sync([row]);
+        expect(child.kill).toHaveBeenCalledOnce();
+        expect(mocks.spawn).toHaveBeenCalledTimes(2);
+        expect(mocks.spawn.mock.calls[1][1][2]).not.toContain('official-v1');
+        expect(store.readToken(pluginId)).toEqual(token);
+        expect(store.readSecret(pluginId)).toEqual(secret);
+        expect(runtime.registry.get(pluginId)?.state).toBe('enabled');
+    });
+
     it('never adopts manual installs or unapproved selections, and cannot be started by arbitrary RPC input', async () => {
         const { runtime, store, sync } = setup();
         await sync([{ ...row, manifestHash: '0'.repeat(64) }]);

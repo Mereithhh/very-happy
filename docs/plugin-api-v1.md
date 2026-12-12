@@ -65,7 +65,7 @@ Vectors for the manifest in `examples/plugins/hello-board/vh-plugin.json`:
 
 | Value | sha256 |
 |---|---|
-| `manifestHash` | `defa292ed6959042026f18e386382fc7ef5d1a17e308d7337b715685c310be59` |
+| `manifestHash` | `7d14b24c5577e0a0c2101ccad1bf861613da181c8f633289873cf7785b2810ef` |
 | `privilegedHash` | `0e687a30ca8475d4cfedb665d8ef2ece98d554acc6ea2c4e3c725804980fe4d5` |
 
 Canonical privileged view behind that hash:
@@ -84,6 +84,15 @@ reconstructs the manifest from the shared catalog. Its reserved
 manifest submission cannot set this field or replace a managed installation.
 A successful request returns `{ install }`. An identical retry returns that
 installation. Conflicting registrations or stale hashes return 409.
+
+With `officialPluginsVersion: 2` the owner can additionally submit
+`upgrade: { installId, fromHash }` along with the new manifest hash. The check
+RPC takes `upgradeId` to validate the already occupied local installation.
+Only a matching enabled v1 installation can be upgraded. The repository,
+grants and all privileged fields except the program digest must match.
+The update increments the frame epoch and records a new approval. A stale
+upgrade request returns 409. Existing approvals keep using the exact v1 files
+until the owner updates. The two catalog versions share the same plugin API.
 
 A machine with `officialPluginsVersion: 1` accepts encrypted `plugin-official`
 checks of the selection and hash, plus status and activation requests by

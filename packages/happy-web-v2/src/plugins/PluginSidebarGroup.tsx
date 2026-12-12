@@ -11,7 +11,7 @@ import { useTranslation } from '@/i18n/useTranslation';
 import { useAllMachines } from '@/sync/storage';
 import { isMachineOnline } from '@/utils/machineUtils';
 import { usePluginInstallMap, usePluginsAvailable } from '@/sync/pluginStore';
-import { formatBadge, sidebarInstalls } from './pluginModel';
+import { pluginTitle, formatBadge, sidebarInstalls } from './pluginModel';
 import { pluginPanelPath } from './pluginRoutes';
 import { PluginIcon } from './PluginIcon';
 import './pluginSurfaces.css';
@@ -34,7 +34,8 @@ export function PluginSidebarGroup() {
         const current = location.pathname === `/plugins/${encodeURIComponent(i.id)}/${encodeURIComponent(i.sidebar!.panel)}` || location.pathname.startsWith(`/plugins/${encodeURIComponent(i.id)}/`);
         const offline = !online.has(i.machineId);
         const badge = formatBadge(i.badge);
-        const title = [i.sidebar!.title, i.badge?.label, offline ? t('plugins.sidebar.offline') : null].filter(Boolean).join(' · ');
+        const label = pluginTitle(t, i, i.sidebar!.title);
+        const title = [label, i.badge?.label, offline ? t('plugins.sidebar.offline') : null].filter(Boolean).join(' · ');
         return (
           <button
             key={i.id}
@@ -48,7 +49,7 @@ export function PluginSidebarGroup() {
             onClick={() => navigate(path)}
           >
             <PluginIcon icon={i.icon} size={16} />
-            <span className="sb-cap-name">{i.sidebar!.title}</span>
+            <span className="sb-cap-name">{label}</span>
             {badge && (
               <span className={`sb-nav-attn mono${i.badge?.tone === 'attention' && !i.muted ? '' : ' plg-sb-badge--quiet'}`} aria-hidden>
                 {badge}
