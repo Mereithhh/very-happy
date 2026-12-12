@@ -30,6 +30,7 @@ import {
     dispatchOrgHandoffRealtimeEvent,
     dispatchOrgRoomRealtimeEvent,
     getActiveOrgRoomId,
+    roomMessageAlreadyRead,
     type OrgHandoffRealtimeEvent,
     type OrgRoomRealtimeEvent,
 } from './orgRoomHelpers';
@@ -4378,8 +4379,9 @@ class Sync {
         if (update && typeof update === 'object' && (update as { type?: unknown }).type === 'org-room-event') {
             const evt = update as OrgRoomRealtimeEvent;
             if (!dispatchOrgRoomRealtimeEvent(evt)) return;
-            if (evt.kind === 'message' && evt.payload && typeof evt.payload === 'object' && evt.roomId !== getActiveOrgRoomId()) {
+            if (evt.kind === 'message' && evt.payload && typeof evt.payload === 'object') {
                 const msg = evt.payload as {
+                    seq?: number;
                     id?: string;
                     senderKind?: string;
                     senderAccountId?: string | null;
@@ -4391,8 +4393,9 @@ class Sync {
                 const myId = storage.getState().profile?.id ?? null;
                 const isSelfHuman = msg.senderKind === 'human' && myId && msg.senderAccountId === myId;
                 const isMutedRoom = useRoomPrefsStore.getState().mutedRoomIds.includes(evt.roomId);
-                if (!isSelfHuman && !isMutedRoom && msg.senderKind !== 'system' && typeof msg.body === 'string') {
+                if (!isSelfHuman && !isMutedRoom && !roomMessageAlreadyRead(myId, evt.roomId, msg.seq)) {
                     bumpOrgUnreadTotal(1);
+                    if (evt.roomId === getActiveOrgRoomId() || msg.senderKind === 'system' || typeof msg.body !== 'string') return;
                     notifyUnreadMessage();
                     const sender = msg.senderKind === 'agent'
                         ? `@${msg.senderHandle ?? 'agent'}`
@@ -4404,7 +4407,8 @@ class Sync {
                         id: `org-room-${msg.id ?? Date.now()}`,
                         key: `org-room:${evt.roomId}`,
                         kind: 'needsInput',
-                        href: `/org/${orgPath}/rooms/${encodeURIComponent(evt.roomId)}`,
+                        href: `/org/${orgPath}/rooms/${encodeURIComponent(evt.roomId)}` +
+                            (msg.id ? `?message=${encodeURIComponent(msg.id)}` : ''),
                         title: preview ? `${roomLabel} · ${sender}: ${preview}` : `${roomLabel} · ${sender}`,
                         createdAt: typeof msg.createdAt === 'number' ? msg.createdAt : Date.now(),
                         read: false,

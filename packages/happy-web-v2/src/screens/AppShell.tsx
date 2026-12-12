@@ -1,5 +1,6 @@
 import { Fragment, type MouseEventHandler, type ReactNode } from 'react';
 import type { AppShellMode } from '@/app/appShellMode';
+import { ChangelogHintSlot } from '@/app/ChangelogHintSlot';
 import { useSplitPaneMark } from '@/app/viewportVars';
 
 export type { AppShellMode };
@@ -49,7 +50,10 @@ export function AppShell({ mode, width, sidebar, rail, notes, aside, children, o
       {/* Always mounted in drawer mode: the edge swipe (drawerSwipe.ts) fades it in with the finger. */}
       {drawer && <div key="scrim" className={`app-drawer-scrim${drawerOpen ? ' is-open' : ''}`} onClick={onDrawerClose} aria-hidden />}
       <div key="content" className="app-main-row" style={list ? { display: 'contents' } : undefined}>
-        {!list && <main key="detail" className="app-detail">{children}</main>}
+        {!list && <main key="detail" className="app-detail">
+          {children}
+          {mode === 'single' && <ChangelogHintSlot kind="page" />}
+        </main>}
         <Fragment key="notes">{notes}</Fragment>
         <Fragment key="aside">{aside}</Fragment>
       </div>

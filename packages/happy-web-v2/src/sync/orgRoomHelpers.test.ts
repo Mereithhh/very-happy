@@ -1,3 +1,4 @@
+import { noteRoomReceipt, roomMessageAlreadyRead } from './orgRoomHelpers';
 import { describe, expect, it } from 'vitest';
 import type { OrgRoomDetailView, OrgRoomDispatchView, OrgRoomParticipantView } from '@slopus/happy-wire';
 import { computeMessageReadStatus, indexRoomDispatches, reconcileRoomSnapshot, reduceOrgRoomEvent, roomActivity, type OrgRoomRealtimeEvent } from './orgRoomHelpers';
@@ -225,4 +226,13 @@ describe('room work anchored to the triggering message', () => {
         expect(roomActivity(retry.activeDispatches)).toBe('working');
         expect(retry.activeDispatches).toHaveLength(1);
     });
+});
+
+it('late messages below an acknowledged sequence stay read for that account and room only', () => {
+    noteRoomReceipt('a', 'room', 12);
+    noteRoomReceipt('a', 'room', 2);
+    expect(roomMessageAlreadyRead('a', 'room', 11)).toBe(true);
+    expect(roomMessageAlreadyRead('b', 'room', 11)).toBe(false);
+    expect(roomMessageAlreadyRead('a', 'other', 11)).toBe(false);
+    expect(roomMessageAlreadyRead('a', 'room', 13)).toBe(false);
 });

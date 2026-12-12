@@ -287,6 +287,14 @@ describe('countUnread', () => {
 // ---------------------------------------------------------------------------
 
 describe('isSameTarget', () => {
+    it('does not suppress a room notification when viewing a different message', () => {
+        const path = '/org/acme/rooms/general';
+        const link = path + '?message=next';
+        expect(isSameTarget(link, path, '')).toBe(false);
+        expect(isSameTarget(link, path, '?message=previous')).toBe(false);
+        expect(isSameTarget(link, path, '?message=next')).toBe(true);
+    });
+
     it('matches a session route by pathname', () => {
         expect(isSameTarget('/session/abc', '/session/abc', '')).toBe(true);
         expect(isSameTarget('/session/abc', '/session/xyz', '')).toBe(false);

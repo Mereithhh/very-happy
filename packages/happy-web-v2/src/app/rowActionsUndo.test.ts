@@ -34,7 +34,7 @@ const store = vi.hoisted(() => {
 });
 vi.mock('@/sync/storage', () => ({ storage: { getState: () => store } }));
 
-import { confirmArchiveSession, markSessionDoneWithUndo, UNDO_WINDOW_MS } from './rowActions';
+import { confirmArchiveSession, markSessionDone, markSessionDoneWithUndo, UNDO_WINDOW_MS } from './rowActions';
 import { deferredCommits } from './deferredCommit';
 
 const session = (id: string): S => ({ id, active: true, archivedAt: null, metadata: { summary: { text: `title ${id}` } } });
@@ -103,6 +103,18 @@ describe('undoable archive / done (B-566)', () => {
         await vi.waitFor(() => expect(webhook.notifyWebhook).toHaveBeenCalled());
         expect(ops.sessionMarkCompleted.mock.invocationCallOrder[0]).toBeLessThan(ops.sessionArchive.mock.invocationCallOrder[0]);
         expect(webhook.notifyWebhook.mock.calls[0][1]).toMatchObject({ title: '✅ 已完成 · title s5', sessionId: 's5' });
+    });
+
+    it('only stamps a task session after archive succeeds, including a retry', async () => {
+        const s = session('batch'); store.sessions.batch = s;
+        ops.sessionArchive.mockRejectedValueOnce(new Error('offline'));
+        await expect(markSessionDone(s as never, { taskBatch: true })).rejects.toThrow();
+        expect(store.sessions.batch).toMatchObject({ active: true, archivedAt: null });
+        expect(ops.sessionMarkCompleted).not.toHaveBeenCalled();
+        await markSessionDone(s as never, { taskBatch: true });
+        expect(ops.sessionMarkCompleted).toHaveBeenCalledTimes(1);
+        expect(ops.sessionMarkCompleted.mock.invocationCallOrder[0]).toBeGreaterThan(ops.sessionArchive.mock.invocationCallOrder[1]);
+        expect(webhook.notifyWebhook).not.toHaveBeenCalled();
     });
 
     it('closing the page inside the window commits immediately with keepalive', async () => {

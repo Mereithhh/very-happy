@@ -183,10 +183,10 @@ describe('model-specific reasoning catalogs', () => {
         // Codex 0.154's model/list (dev-sg, 2026-11-06): astra and 5.6-* only.
         const metadata = { models: [{ code: 'gpt-6-astra', value: 'GPT-6-Astra' }, { code: 'gpt-5.6-sol', value: 'GPT-5.6-Sol' }, { code: 'gpt-5.5', value: 'GPT-5.5' }] } as any;
         expect(getAvailableModels('codex', metadata, t as any).map((m) => m.key))
-            .toEqual(['default', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.5']);
+            .toEqual(['default', 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.5']);
         // A model this Codex does not bundle still runs (0.154 on llm-hub ran them all): never disabled.
         expect(getAvailableModels('codex', metadata, t as any).filter((m) => m.disabled)).toEqual([]);
-        expect(getCodexModelModes().map((m) => m.key).slice(1, 8)).toEqual(['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna']);
+        expect(getCodexModelModes().map((m) => m.key).slice(1, 9)).toEqual(['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna']);
     });
     it('B-893: marks a gpt-6 model this machine\'s Codex does not bundle, never one it does', () => {
         const catalog154 = new Set(['gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.5']);
@@ -203,6 +203,9 @@ describe('model-specific reasoning catalogs', () => {
         // No catalog yet (new-session dialog): the installed version decides.
         expect(codexModelGate('gpt-6.1-sol', { agentVersion: '0.157.2' })).toEqual({ since: '0.160.0' });
         expect(codexModelGate('gpt-6.1-sol', { agentVersion: 'v0.160.0' })).toBeNull();
+        expect(codexModelGate('gpt-6.3-astra', { agentVersion: '0.177.1' })).toEqual({ since: '0.177.3' });
+        expect(codexModelGate('gpt-6.3-astra', { agentVersion: '0.177.3' })).toBeNull();
+        expect(codexModelGate('gpt-6.3-astra', { agentVersion: '0.177.1', catalogCodes: new Set(['gpt-6.3-astra']) })).toBeNull();
         // B-949: gpt-6.2-* entered the bundled catalog in 0.169.1 (0.169.0 lacks them).
         expect(codexModelGate('gpt-6.2-sol', { agentVersion: '0.169.0' })).toEqual({ since: '0.169.1' });
         expect(codexModelGate('gpt-6.2-astra', { catalogCodes: new Set(['gpt-6.1-sol']), agentVersion: '0.167.0' })).toEqual({ since: '0.169.1' });

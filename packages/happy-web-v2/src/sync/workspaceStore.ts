@@ -9,7 +9,7 @@ import type {
 } from '@slopus/happy-wire';
 import {
     apiOrgs,
-    getActiveOrgRoomId,
+    bumpOrgUnreadTotal,
     OrgApiError,
     setOrgUnreadTotal,
     subscribeOrgHandoffEvents,
@@ -17,6 +17,8 @@ import {
     type OrgRoomRealtimeEvent,
 } from './apiOrgs';
 import { storage } from './storage';
+import { noteRoomReceipt, roomMessageAlreadyRead } from './orgRoomHelpers';
+import { useRoomPrefsStore } from './roomPrefsStore';
 
 export type ActiveWorkspace =
     | { kind: 'personal' }
@@ -79,7 +81,7 @@ interface WorkspaceState {
     setOrgTeams: (orgId: string, teams: OrgTeamSummaryView[]) => void;
     setOrgFreezeLocal: (orgId: string, frozen: boolean) => void;
     bumpOrgAttention: (orgId: string, delta?: number) => void;
-    markRoomReadLocal: (orgId: string, roomId: string) => void;
+    markRoomReadLocal: (orgId: string, roomId: string, through: number) => void;
     applyRoomEvent: (evt: OrgRoomRealtimeEvent) => void;
 }
 
@@ -247,13 +249,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         }));
     },
 
-    markRoomReadLocal: (orgId: string, roomId: string) => {
+    markRoomReadLocal: (orgId, roomId, through) => {
+        const accountId = storage.getState().profile?.id;
+        if (accountId) noteRoomReceipt(accountId, roomId, through);
+        let cleared = 0;
         set((s) => {
             const list = s.roomsByOrgId[orgId];
             const prevRoom = list?.find((r) => r.id === roomId);
-            const cleared = prevRoom?.unreadCount ?? 0;
+            if (!prevRoom || !Number.isFinite(through)) return s;
+            const unreadCount = Math.min(prevRoom.unreadCount ?? 0, Math.max(0, (prevRoom.lastMessageSeq ?? 0) - through));
+            cleared = (prevRoom.unreadCount ?? 0) - unreadCount;
+            if (cleared === 0) return s;
             const nextRooms = list
-                ? list.map((r) => r.id === roomId ? { ...r, unreadCount: 0, hasUnreadMention: false } : r)
+                ? list.map((r) => r.id === roomId ? { ...r, unreadCount, hasUnreadMention: unreadCount > 0 && r.hasUnreadMention } : r)
                 : list;
             const nextOrgs = cleared > 0
                 ? s.orgs.map((o) => o.id === orgId ? { ...o, unreadCount: Math.max(0, (o.unreadCount ?? 0) - cleared) } : o)
@@ -263,18 +271,27 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
                 orgs: nextOrgs,
             };
         });
+        if (cleared && !useRoomPrefsStore.getState().mutedRoomIds.includes(roomId)) bumpOrgUnreadTotal(-cleared);
     },
 
     applyRoomEvent: (evt: OrgRoomRealtimeEvent) => {
+        if (evt.kind === 'read') {
+            const read = evt.payload as { accountId?: string; lastReadSeq?: number } | null;
+            if (read?.accountId && read.accountId === storage.getState().profile?.id && typeof read.lastReadSeq === 'number') {
+                get().markRoomReadLocal(evt.orgId, evt.roomId, read.lastReadSeq);
+            }
+            return;
+        }
         if (evt.kind !== 'message') return;
         const msg = (evt.payload && typeof evt.payload === 'object') ? (evt.payload as OrgRoomMessageView) : null;
         const myAccountId = storage.getState().profile?.id ?? null;
-        const isCurrentActive = getActiveOrgRoomId() === evt.roomId;
+        const alreadyRead = roomMessageAlreadyRead(myAccountId, evt.roomId, msg?.seq);
         const isFromMe = !!(myAccountId && msg?.senderAccountId === myAccountId && msg?.senderKind === 'human');
-        const mentionsMe = !isCurrentActive && !isFromMe && !!(msg?.mentionTargets ?? []).some(
+        const mentionsMe = !alreadyRead && !isFromMe && !!(msg?.mentionTargets ?? []).some(
             (t) => t.kind === 'all' || (t.kind === 'human' && myAccountId && t.id === myAccountId),
         );
-        const shouldBumpUnread = !isCurrentActive && !isFromMe;
+        // Clear only after confirmation, even when the tail is currently visible.
+        const shouldBumpUnread = !alreadyRead && !isFromMe;
         set((s) => {
             const list = s.roomsByOrgId[evt.orgId];
             if (!list) return s;

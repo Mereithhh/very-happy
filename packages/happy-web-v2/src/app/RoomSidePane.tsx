@@ -15,7 +15,7 @@ export function roomPaneBounds(kind: PaneKind, available: number) {
 }
 
 /** Measure the actual conversation column, which can also share space with a Bot session. */
-export function RoomSidePane({ kind, children, onClose }: { kind: PaneKind; children: ReactNode; onClose: () => void }) {
+export function RoomSidePane({ kind, children, onClose, onOverlay }: { kind: PaneKind; children: ReactNode; onClose: () => void; onOverlay?: (covered: boolean) => void }) {
     const pane = useRef<HTMLDivElement>(null);
     const [available, setAvailable] = useState(0);
     const [stored, setStored] = useLocalSettingMutable(kind === 'peek' ? 'roomPeekWidth' : 'roomDrawerWidth');
@@ -35,6 +35,10 @@ export function RoomSidePane({ kind, children, onClose }: { kind: PaneKind; chil
 
     const { minWidth, maxWidth, defaultWidth, overlay } = roomPaneBounds(kind, available);
     const floating = !desktop || overlay;
+    useLayoutEffect(() => {
+        onOverlay?.(floating);
+        return () => onOverlay?.(false);
+    }, [floating, onOverlay]);
     const { width, handleProps, dragging } = useRightPanelResize({
         minWidth, maxWidth, restingWidth: stored ?? defaultWidth, setStored,
         labels: {

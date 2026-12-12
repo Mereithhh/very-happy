@@ -298,7 +298,10 @@ export function countUnread(entries: ReadonlyArray<InboxEntry>): number {
 export function isSameTarget(href: string, currentPath: string, currentSearch: string): boolean {
     const [path, query = ''] = href.split('?');
     if (path !== currentPath) return false;
-    const tid = new URLSearchParams(query).get('tid');
-    if (tid !== null) return new URLSearchParams(currentSearch).get('tid') === tid;
+    const target = new URLSearchParams(query);
+    const current = new URLSearchParams(currentSearch);
+    for (const key of ['tid', 'message']) {
+        if (target.has(key) && target.get(key) !== current.get(key)) return false;
+    }
     return true;
 }

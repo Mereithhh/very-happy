@@ -16,6 +16,7 @@ export function OrgsListScreen() {
     const { lang } = useTranslation();
     const c = orgCopy(lang);
 
+    const openingRooms = searchParams.get('open') === 'rooms';
     const [orgs, setOrgs] = useState<OrgSummaryView[]>([]);
     const [canCreate, setCanCreate] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -50,6 +51,12 @@ export function OrgsListScreen() {
     useEffect(() => {
         void load();
     }, [load]);
+
+    useEffect(() => {
+        if (openingRooms && orgs.length === 1) {
+            navigate(`/org/${encodeURIComponent(orgs[0].slug)}/rooms`, { replace: true });
+        }
+    }, [openingRooms, orgs, navigate]);
 
     const handleCreate = async () => {
         const cleanSlug = slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-');
@@ -98,7 +105,7 @@ export function OrgsListScreen() {
                     <div className="org-header-left">
                         <BackButton />
                         <div>
-                            <h1 className="org-title">{c.orgsTitle}</h1>
+                            <h1 className="org-title">{openingRooms ? (c.zh ? '选择组织打开群聊' : 'Choose a workspace for chat') : c.orgsTitle}</h1>
                             <div className="org-subtitle">{c.orgsSubtitle}</div>
                         </div>
                     </div>
@@ -162,7 +169,7 @@ export function OrgsListScreen() {
                                         type="button"
                                         className="org-card-row org-card-row--clickable"
                                         style={{ flex: '1 1 240px', minWidth: 0, background: 'transparent', padding: 0 }}
-                                        onClick={() => navigate(`/org/${encodeURIComponent(org.slug)}`)}
+                                        onClick={() => navigate(`/org/${encodeURIComponent(org.slug)}${openingRooms ? '/rooms' : ''}`)}
                                     >
                                         <div>
                                             <div className="org-row-title">
@@ -186,8 +193,8 @@ export function OrgsListScreen() {
                                         <Button variant="secondary" size="sm" onClick={() => copyJoinLink(org.slug)}>
                                             <Copy size={13} /> {c.copyJoinLink}
                                         </Button>
-                                        <Button size="sm" onClick={() => navigate(`/org/${encodeURIComponent(org.slug)}`)}>
-                                            {c.enter}
+                                        <Button size="sm" onClick={() => navigate(`/org/${encodeURIComponent(org.slug)}${openingRooms ? '/rooms' : ''}`)}>
+                                            {openingRooms ? (c.zh ? '打开群聊' : 'Open rooms') : c.enter}
                                         </Button>
                                     </div>
                                 </div>

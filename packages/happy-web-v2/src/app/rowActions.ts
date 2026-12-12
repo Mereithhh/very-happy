@@ -235,8 +235,16 @@ export async function confirmArchiveSession(session: Session): Promise<boolean> 
  */
 export async function markSessionDone(
   session: Session,
-  opts?: { notify?: boolean; keepalive?: boolean },
+  opts?: { notify?: boolean; keepalive?: boolean; taskBatch?: boolean },
 ): Promise<void> {
+  if (opts?.taskBatch) {
+    // The task dialog remains open on failure. A failed item stays live
+    // and retryable and must not appear in the completed lane.
+    await archiveSessionNow(session);
+    try { await sessionMarkCompleted(session.id); }
+    catch (error) { console.warn('[markSessionDone] completion record write failed', error); }
+    return;
+  }
   if (opts?.keepalive) {
     // B-566: the page may be going away — nothing after an `await` is
     // guaranteed to run. Issue all three side effects NOW, in this task:

@@ -213,28 +213,41 @@ function BundleUpdatedNotice() {
   const toast = useToast();
   const { t } = useTranslation();
   useEffect(() => {
-    let updated = false;
-    try {
-      updated = sessionStorage.getItem(UPDATED_NOTICE_KEY) === '1';
-      if (updated) sessionStorage.removeItem(UPDATED_NOTICE_KEY);
-    } catch { /* private mode: skip the notice rather than fail the boot */ }
-    if (updated) toast.success(t('changelog.bundleUpdated'));
+    const announce = () => {
+      if (document.hidden) return;
+      try {
+        if (sessionStorage.getItem(UPDATED_NOTICE_KEY) !== '1') return;
+        sessionStorage.removeItem(UPDATED_NOTICE_KEY);
+      } catch { return; }
+      toast.success(t('changelog.bundleUpdated'));
+    };
+    announce();
+    document.addEventListener('visibilitychange', announce);
+    return () => document.removeEventListener('visibilitychange', announce);
   }, [toast, t]);
   return null;
 }
 
 function FirstMachineWelcome() {
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
+  const toast = useToast();
   const { t } = useTranslation();
 
   useEffect(() => subscribeFirstMachineConnected(() => {
+    // The first machine may connect from another device after setup has
+    // already been left. Don't take an active task or room away from its user.
+    if ((pathname !== '/' && pathname !== '/machine/connect') || search || document.hidden) {
+      toast.success(t('workspaceGuide.firstMachineConnectedTitle'));
+      return;
+    }
     navigate('/', { replace: true });
     Modal.alert(
       t('workspaceGuide.firstMachineConnectedTitle'),
       t('workspaceGuide.firstMachineConnectedDescription'),
       [{ text: t('workspaceGuide.exploreWorkspace') }],
     );
-  }), [navigate, t]);
+  }), [navigate, pathname, search, t, toast]);
 
   return null;
 }

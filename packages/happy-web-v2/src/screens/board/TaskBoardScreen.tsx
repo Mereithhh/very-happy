@@ -651,7 +651,7 @@ export function TaskBoardScreen() {
           archive={async id => {
             const session = storage.getState().sessions[id];
             if (!session) throw new Error('Session unavailable');
-            await markSessionDone(session, { notify: false });
+            await markSessionDone(session, { taskBatch: true });
           }}
         />
       )}

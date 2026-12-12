@@ -57,10 +57,8 @@ import { orgSessionPath, useWorkbenchTabsStore } from '@/sync/workbenchTabsStore
 import { getSessionName } from '@/utils/sessionUtils';
 import {
     apiOrgs,
-    bumpOrgUnreadTotal,
     OrgApiError,
     reduceOrgRoomEvent,
-    setActiveOrgRoomId,
     subscribeOrgRoomEvents,
 } from '@/sync/apiOrgs';
 import { ActionContextMenu, Button, EmptyState, Input, Spinner, toast, type MenuItemDef } from '@/ui';
@@ -367,22 +365,12 @@ function OrgHub({ standalone }: { standalone: boolean }) {
         return () => { cancelled = true; };
     }, [org?.id, roomDetail?.room.linkedIssueId]);
 
-    // Track active room so live notifications suppress double-counting for the room currently open
-    useEffect(() => {
-        const active = tab === 'rooms' ? routeRoomId ?? null : null;
-        setActiveOrgRoomId(active);
-        return () => { setActiveOrgRoomId(null); };
-    }, [tab, routeRoomId]);
-
-    const markCurrentRoomRead = useCallback(async (rid: string, seq?: number) => {
+    const markCurrentRoomRead = useCallback(async (rid: string, seq: number) => {
+        if (!org || document.hidden || currentRoom.current !== rid) return;
         try {
-            if (document.visibilityState === 'hidden' || currentRoom.current !== rid) return;
-            await apiOrgs.markRoomRead(rid, seq);
-            if (document.hidden || currentRoom.current !== rid) return;
-            const cleared = roomsRef.current.find(r => r.id === rid)?.unreadCount ?? 0;
-            if (org) useWorkspaceStore.getState().markRoomReadLocal(org.id, rid);
-            if (cleared > 0) bumpOrgUnreadTotal(-cleared);
-        } catch { /* best effort */ }
+            const { lastReadSeq } = await apiOrgs.markRoomRead(rid, seq);
+            if (currentRoom.current === rid) useWorkspaceStore.getState().markRoomReadLocal(org.id, rid, lastReadSeq);
+        } catch { /* next visit or reconnect retries the visible tail */ }
     }, [org]);
 
     const loadRoomDetail = useCallback(async (rid: string) => {
@@ -415,9 +403,6 @@ function OrgHub({ standalone }: { standalone: boolean }) {
             });
             const lastSeq = detail.messages[detail.messages.length - 1]?.seq ?? detail.room.lastMessageSeq ?? 0;
             setInitialUnreadSeq(unreadBefore > 0 && lastSeq >= unreadBefore ? lastSeq - unreadBefore : null);
-            if (routeRoomId === rid && typeof lastSeq === 'number' && lastSeq > 0) {
-                void markCurrentRoomRead(rid, lastSeq);
-            }
         } catch (error) {
             if (request !== roomRequest.current) return;
             const denied = error instanceof OrgApiError && (error.status === 403 || error.status === 404);
@@ -429,7 +414,7 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                 setRoomLoading(false);
             }
         }
-    }, [org, routeRoomId, markCurrentRoomRead]);
+    }, [org]);
 
     useEffect(() => {
         if (tab === 'rooms' && selectedRoomId) {
@@ -468,16 +453,9 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                     return;
                 }
                 applyEvent(evt);
-                if (evt.roomId === routeRoomId) {
-                    if (evt.kind === 'message' && evt.payload && typeof evt.payload === 'object') {
-                        const msg = evt.payload as { seq?: number };
-                        if (typeof msg.seq === 'number') void markCurrentRoomRead(evt.roomId, msg.seq);
-                    }
-                    return;
-                }
             }
         });
-    }, [org, routeRoomId, selectedRoomId, tab, loadRoomDetail, markCurrentRoomRead, applyEvent]);
+    }, [org, selectedRoomId, tab, loadRoomDetail, applyEvent]);
 
     // B-1046: Re-sync active room & org list after WebSocket reconnect or tab resume so missed ephemeral frames are recovered.
     useEffect(() => {
@@ -1193,6 +1171,7 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                         selectedRoomId={selectedRoomId}
                         initialUnreadSeq={initialUnreadSeq}
                         readingSeq={readingSeq}
+                        onReadThrough={routeRoomId === selectedRoomId ? markCurrentRoomRead : undefined}
                         onLoadHistory={addHistory}
                         focusMessageId={searchParams.get('message')}
                         members={members}

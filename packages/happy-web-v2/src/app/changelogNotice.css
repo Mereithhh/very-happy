@@ -135,6 +135,11 @@
    into an empty slot (changelogHintSlots.ts): under the session title bar, or in
    the sidebar in place of its 「更新说明」 row. Never floats over anything. */
 .wn-hint-slot:empty { display: none; }
+.wn-hint-slot[data-kind="page"] .wn-hint {
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+  padding-bottom: max(4px, var(--sa-b));
+}
 .wn-hint-slot { flex: none; }
 .wn-hint {
   display: flex;
@@ -147,11 +152,13 @@
   color: var(--text);
   font-size: var(--fs-13);
 }
-.wn-hint > svg { flex: none; color: var(--accent); }
+.wn-hint > svg { flex: none; color: var(--text-dim); }
+.wn-hint[data-major] > svg { color: var(--major); }
+.wn-hint[data-major] .wn-hint-open { background: var(--major-dim); color: var(--major); }
 .wn-hint-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wn-hint-slot[data-kind="sidebar"] .wn-hint {
   margin: 0 var(--sp-2) var(--sp-1);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-md);
 }
 .wn-hint-open,
@@ -168,7 +175,8 @@
 }
 .wn-hint-open {
   padding: 0 var(--sp-2);
-  border: 1px solid var(--line-2);
+  border: 0;
+  background: var(--fill-hover);
   font-weight: 600;
 }
 .wn-hint-close {

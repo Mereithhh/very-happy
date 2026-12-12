@@ -485,7 +485,11 @@ describe('B-1034 org core, global context, org agents & mixed rooms (pglite)', (
         expect(pushed.some(p => p.userId === alice.id)).toBe(false);
 
         // Bob marks room read -> unread drops to 0
-        await roomStore.markOrgRoomRead(bob.id, room.id);
+        const beforeRead = bobRooms.find(r => r.id === room.id)!.lastMessageSeq!;
+        expect(beforeRead).toBeGreaterThan(0);
+        await Promise.all([beforeRead, Math.max(0, beforeRead - 1)].map(seq =>
+            roomStore.markOrgRoomRead(bob.id, room.id, seq)));
+        expect(await roomStore.markOrgRoomRead(bob.id, room.id, 0)).toEqual({ ok: true, lastReadSeq: beforeRead });
         const bobRoomsAfter = await roomStore.listOrgRooms(bob.id, org.id);
         expect(bobRoomsAfter.find(r => r.id === room.id)?.unreadCount).toBe(0);
     });

@@ -21,6 +21,20 @@ type OrgRoomEventListener = (evt: OrgRoomRealtimeEvent) => void;
 const roomListeners = new Set<OrgRoomEventListener>();
 
 let activeRoomId: string | null = null;
+// A late, previously unseen message is still useful in the timeline. It
+// must not raise a badge if this account has acknowledged a later sequence.
+const receipts = new Map<string, number>();
+export function noteRoomReceipt(accountId: string, roomId: string, seq: number) {
+    if (!accountId || !Number.isSafeInteger(seq) || seq <= 0) return;
+    const key = JSON.stringify([accountId, roomId]);
+    receipts.set(key, Math.max(receipts.get(key) ?? 0, seq));
+    if (receipts.size > 1024) receipts.delete(receipts.keys().next().value!);
+}
+
+export function roomMessageAlreadyRead(accountId: string | null, roomId: string, seq?: number) {
+    return !!accountId && !!seq && seq <= (receipts.get(JSON.stringify([accountId, roomId])) ?? 0);
+}
+
 let orgUnreadTotal = 0;
 const unreadListeners = new Set<() => void>();
 

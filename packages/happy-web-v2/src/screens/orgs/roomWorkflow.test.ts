@@ -1,3 +1,4 @@
+import { roomSystemText } from './roomSystemText';
 import { expect, it } from 'vitest';
 import type { OrgRoomDetailView, OrgRoomSummaryView } from '@slopus/happy-wire';
 import { acknowledge, roomComposer, type RoomDrafts } from './roomDrafts';
@@ -49,4 +50,13 @@ it('merges only the same room history, deduplicating overlap and keeping current
     expect(mergeRoomHistory(live, history)?.messages.map(m => m.body)).toEqual(['first', 'new']);
     expect(mergeRoomHistory(live, history)?.activeDispatches).toBe(live.activeDispatches);
     expect(mergeRoomHistory(live, { ...history, room: { ...live.room, orgId: 'other' } })).toBe(live);
+});
+
+it('localizes room notices without rewriting a human message or splitting names', () => {
+    const body = 'A, B created the room and invited @bot, C';
+    expect(roomSystemText({ body, senderKind: 'system' }, true)).toBe('A, B 创建了群聊，邀请了 @bot, C');
+    expect(roomSystemText({ body, senderKind: 'human' }, true)).toBe(body);
+    expect(roomSystemText({ body, senderKind: 'system' }, false)).toBe(body);
+    const ambiguous = 'A invited B invited C';
+    expect(roomSystemText({ body: ambiguous, senderKind: 'system' }, true)).toBe(ambiguous);
 });

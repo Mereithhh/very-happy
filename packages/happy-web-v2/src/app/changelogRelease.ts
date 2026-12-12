@@ -32,7 +32,7 @@ export interface ChangelogImage {
 
 /** "Try it": an in-app path, or an action that has no URL of its own. */
 export type ChangelogHighlightAction =
-  | { kind: 'link'; href: string }
+  | { kind: 'link'; href: string; newTab?: boolean }
   | { kind: 'sessionSearch' };
 
 /**
@@ -157,6 +157,48 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 }
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
+  {
+    id: '2026-12-13-chat-workspace',
+    date: '2026-12-13',
+    buildVersion: __APP_VERSION__,
+    major: true,
+    featured: true,
+    featuredTaglineKey: 'changelog.releases.dec13.tagline',
+    titleKey: 'changelog.releases.dec13.title',
+    summaryKey: 'changelog.releases.dec13.summary',
+    highlights: [
+      {
+        key: 'rooms',
+        titleKey: 'changelog.releases.dec13.roomsTitle',
+        bodyKey: 'changelog.releases.dec13.roomsBody',
+        image: changelogShots('2026-12-12j', 'inbox', { width: 1280, height: 800 }, 'changelog.releases.dec13.roomsAlt'),
+        action: { kind: 'link', href: '/orgs?open=rooms', newTab: true },
+        docsHref: '/docs/organizations',
+      },
+      {
+        key: 'progress',
+        titleKey: 'changelog.releases.dec13.progressTitle',
+        bodyKey: 'changelog.releases.dec13.progressBody',
+        image: changelogShots('2026-12-12j', 'progress', { width: 1024, height: 640 }, 'changelog.releases.dec13.progressAlt'),
+        docsHref: '/docs/organizations',
+      },
+    ],
+    itemKeys: [
+      'changelog.releases.dec13.model',
+      'changelog.releases.dec13.navigation',
+      'changelog.releases.dec13.task',
+    ],
+  },
+  {
+    id: '2026-12-13-claude-sdk',
+    date: '2026-12-13',
+    cliVersion: '0.2.260',
+    titleKey: 'changelog.releases.dec13a.title',
+    summaryKey: 'changelog.releases.dec13a.summary',
+    itemKeys: [
+      'changelog.releases.dec13a.runtime',
+    ],
+  },
   {
     id: '2026-12-12i-room-workspace',
     date: '2026-12-12',

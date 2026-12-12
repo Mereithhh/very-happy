@@ -77,7 +77,9 @@ export function ChangelogNotice({ preferHint = false }: { preferHint?: boolean }
   });
   // B-976: a page loaded in the background decides once someone looks at it.
   const [auto, setAuto] = useState(() => (pageHidden() ? 'none' : decideAuto()));
-  const pendingCount = usePendingChangelog().length;
+  const pending = usePendingChangelog();
+  const pendingCount = pending.length;
+  const featured = pending.find(release => release.featured && release.major);
   const latest = useRef({ auto, open });
   latest.current = { auto, open };
   const redecide = useCallback(() => {
@@ -181,7 +183,7 @@ export function ChangelogNotice({ preferHint = false }: { preferHint?: boolean }
 
   return (
     <>
-    <ChangelogHintBar count={pendingCount} suppressed={open || heldAbove} onOpen={start} />
+    <ChangelogHintBar count={pendingCount} headline={featured && t(featured.titleKey)} suppressed={open || heldAbove} onOpen={start} />
     <Dialog.Root open={open && turn} onOpenChange={(nextOpen) => nextOpen ? setOpen(true) : closeWithoutReading()}>
       <Dialog.Portal>
         <Dialog.Overlay className="wn-backdrop" />
