@@ -462,6 +462,63 @@
   padding: var(--sp-2);
   padding-bottom: max(var(--sp-2), var(--sa-b));
 }
+.sb-footer--unified {
+  border-top: 1px solid var(--line);
+  padding: 6px 8px;
+  padding-bottom: max(6px, var(--sa-b));
+  gap: 4px;
+}
+.sb-footer-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.sb-footer-tools--legacy {
+  flex: 1;
+  min-width: 0;
+  gap: var(--sp-1);
+}
+.sb-footer--unified .sb-footer-btn {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--r-btn);
+}
+.sb-footer--unified .sb-theme-toggle {
+  width: 30px;
+  height: 30px;
+}
+.sb-footer-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.sb-me-wrap--compact {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border-top: 0;
+  position: static;
+}
+.sb-me-trigger--compact {
+  padding: 4px 6px;
+  gap: 7px;
+  min-height: 32px;
+}
+.sb-me-popover--compact {
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 6px);
+}
 .sb-footer-btn {
   display: flex;
   align-items: center;
@@ -511,6 +568,14 @@
   .sb-footer-notes, .sb-footer-icon, .sb-theme-toggle { min-width: 44px; height: 44px; }
   /* B-795: the icon-only settings button of a narrow footer (≤299px: phones, the drawer) */
   .sb-footer-settings { min-width: 44px; }
+  .sb-footer--unified .sb-footer-btn,
+  .sb-footer--unified .sb-theme-toggle {
+    min-width: 36px;
+    width: 36px;
+    min-height: 36px;
+    height: 36px;
+  }
+  .sb-me-trigger--compact { min-height: 40px; }
 }
 
 .sb-row-badge {

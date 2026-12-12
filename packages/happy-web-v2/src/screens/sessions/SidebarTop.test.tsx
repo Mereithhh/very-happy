@@ -215,3 +215,24 @@ it('帮助 sits in the footer next to 设置', async () => {
   await act(async () => help.click());
   expect(onHelp).toHaveBeenCalledTimes(1);
 });
+
+it('B-1047: unified single-row footer merges profile trigger with settings/help tools', async () => {
+  const onProfile = vi.fn();
+  const onSettings = vi.fn();
+  const el = await render(
+    <SidebarFooter
+      onSettings={onSettings}
+      onHelp={() => {}}
+      onToggleNotes={() => {}}
+      onOpenProfile={onProfile}
+      onOpenAccountSettings={() => {}}
+    />,
+  );
+  const footer = el.querySelector<HTMLElement>('.sb-footer.sb-footer--unified');
+  expect(footer).not.toBeNull();
+  expect(footer!.querySelector('.sb-me-trigger--compact')).not.toBeNull();
+  const settingsBtn = footer!.querySelector<HTMLButtonElement>('.sb-footer-settings')!;
+  expect(settingsBtn).not.toBeNull();
+  await act(async () => settingsBtn.click());
+  expect(onSettings).toHaveBeenCalledTimes(1);
+});

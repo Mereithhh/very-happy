@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Bot, Check, Hash, Layers, Lock, MessageSquare, Search, Users, X } from 'lucide-react';
-import type { OrgAgentView, OrgMemberView, OrgRoomVisibility, OrgTeamSummaryView } from '@slopus/happy-wire';
+import { Bot, Check, ChevronDown, ChevronRight, Hash, Layers, Lock, MessageSquare, Search, Sparkles, Users, X } from 'lucide-react';
+import type { OrgAgentView, OrgMemberView, OrgRoomBotReplyMode, OrgRoomVisibility, OrgTeamSummaryView } from '@slopus/happy-wire';
 import { Button, Input } from '@/ui';
 
 interface CreateRoomModalProps {
@@ -17,6 +17,7 @@ interface CreateRoomModalProps {
         name: string;
         description?: string;
         visibility: OrgRoomVisibility;
+        botReplyMode?: OrgRoomBotReplyMode;
         teamId?: string | null;
         memberAccountIds: string[];
         agentIds: string[];
@@ -55,6 +56,8 @@ export function CreateRoomModal({
     const [name, setName] = useState('');
     const [description, setDescription] = useState('');
     const [visibility, setVisibility] = useState<OrgRoomVisibility>(defaultTeamId ? 'team' : 'org');
+    const [botReplyMode, setBotReplyMode] = useState<OrgRoomBotReplyMode>('smart');
+    const [showAdvanced, setShowAdvanced] = useState(false);
     const [selectedTeamId, setSelectedTeamId] = useState<string>(initialTeamId);
     const [query, setQuery] = useState('');
     const [pickedHumans, setPickedHumans] = useState<string[]>([]);
@@ -136,6 +139,7 @@ export function CreateRoomModal({
             name: resolvedName,
             description: description.trim() || undefined,
             visibility,
+            botReplyMode,
             teamId: visibility === 'team' ? (selectedTeamId || null) : null,
             memberAccountIds: pickedHumans,
             agentIds: pickedAgents,
@@ -336,12 +340,57 @@ export function CreateRoomModal({
                             </div>
 
                             <div className="org-field">
-                                <label className="org-field-label">{zh ? '群公告（选填）' : 'Topic (optional)'}</label>
-                                <Input
-                                    placeholder={zh ? '讨论目标或协作约定' : 'Room topic or rules'}
-                                    value={description}
-                                    onChange={(e) => setDescription(e.target.value)}
-                                />
+                                <label className="org-field-label">
+                                    <Sparkles size={11} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 4 }} />
+                                    {zh ? '群内 Bot 响应方式' : 'Bot reply mode'}
+                                </label>
+                                <div className="org-vis-segmented" role="radiogroup" data-create-room-bot-mode>
+                                    {([
+                                        ['smart', zh ? '智能响应' : 'Smart'],
+                                        ['mention_only', zh ? '仅 @ 时' : '@ only'],
+                                        ['always', zh ? '全员积极' : 'Always'],
+                                    ] as const).map(([mode, label]) => (
+                                        <button
+                                            key={mode}
+                                            type="button"
+                                            role="radio"
+                                            aria-checked={botReplyMode === mode}
+                                            className={`org-vis-seg-btn ${botReplyMode === mode ? 'is-on' : ''}`}
+                                            onClick={() => setBotReplyMode(mode)}
+                                        >
+                                            {label}
+                                        </button>
+                                    ))}
+                                </div>
+                                <span className="org-field-hint" style={{ marginTop: 4, display: 'block' }}>
+                                    {botReplyMode === 'smart'
+                                        ? (zh ? '推荐：单 Bot 群、回复 Bot 或相关问题自动响应，纯闲聊保持安静' : 'Recommended: auto-replies in 1-bot rooms, direct replies, or relevant questions')
+                                        : botReplyMode === 'mention_only'
+                                            ? (zh ? '仅在输入 @Bot 时触发回复' : 'Only replies when explicitly @mentioned')
+                                            : (zh ? '每条人工消息都会通知群内 Bot 评估响应' : 'Notifies room bots on every human message')}
+                                </span>
+                            </div>
+
+                            <div className="org-progressive-block">
+                                <button
+                                    type="button"
+                                    className="org-progressive-toggle"
+                                    aria-expanded={showAdvanced}
+                                    onClick={() => setShowAdvanced((v) => !v)}
+                                >
+                                    {showAdvanced ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                                    <span>{zh ? '更多选项（群公告 / 协作约定）' : 'More options (room topic)'}</span>
+                                </button>
+                                {showAdvanced && (
+                                    <div className="org-field" style={{ marginTop: 8 }}>
+                                        <label className="org-field-label">{zh ? '群公告（选填）' : 'Topic (optional)'}</label>
+                                        <Input
+                                            placeholder={zh ? '讨论目标或协作约定' : 'Room topic or rules'}
+                                            value={description}
+                                            onChange={(e) => setDescription(e.target.value)}
+                                        />
+                                    </div>
+                                )}
                             </div>
                         </div>
 

@@ -29,6 +29,7 @@ import type {
     OrgInviteView,
     OrgMemberRole,
     OrgMemberView,
+    OrgRoomBotReplyMode,
     OrgRoomDetailView,
     OrgRoomMentionTarget,
     OrgRoomSummaryView,
@@ -62,6 +63,7 @@ import { ProviderLogo } from '@/ui/ProviderLogo';
 import { SelectMenu } from '@/ui/SelectMenu';
 import { WorkspaceSwitcher } from '../sessions/WorkspaceSwitcher';
 import { AgentPolicyWizardModal } from './AgentPolicyWizardModal';
+import { OrgOnboardingGuide, isOrgOnboardingDismissed, markOrgOnboardingDismissed } from './OrgOnboardingGuide';
 import { ContextDocsEditor } from './ContextDocsEditor';
 import { CreateRoomModal } from './CreateRoomModal';
 import { OrgRoomView } from './OrgRoomView';
@@ -108,6 +110,8 @@ export function OrgHubScreen() {
     const [teams, setTeams] = useState<OrgTeamSummaryView[]>([]);
     const [wizardOpen, setWizardOpen] = useState(false);
     const [wizardAgent, setWizardAgent] = useState<OrgAgentView | null>(null);
+    const [guideOpen, setGuideOpen] = useState(false);
+    const guideAutoCheckedOrgRef = useRef<string | null>(null);
     const [rooms, setRooms] = useState<OrgRoomSummaryView[]>([]);
     const [shares, setShares] = useState<OrgSessionShareView[]>([]);
     const [invites, setInvites] = useState<OrgInviteView[]>([]);
@@ -263,7 +267,19 @@ export function OrgHubScreen() {
             next.delete('newAgent');
             setSearchParams(next, { replace: true });
         }
+        if (searchParams.get('guide') === '1') {
+            setGuideOpen(true);
+        }
     }, [searchParams, setSearchParams, routeRoomId]);
+
+    // B-1047: Auto-show interactive onboarding once for new org collaborators who have not registered a Bot yet
+    useEffect(() => {
+        if (loading || !org || guideAutoCheckedOrgRef.current === org.id) return;
+        guideAutoCheckedOrgRef.current = org.id;
+        if (!isOrgOnboardingDismissed(org.id) && agents.filter((a) => a.ownerAccountId === myAccountId).length === 0) {
+            setGuideOpen(true);
+        }
+    }, [loading, org, agents, myAccountId]);
 
     // Load linked Issue metadata when opening an Issue War Room
     useEffect(() => {
@@ -539,6 +555,7 @@ export function OrgHubScreen() {
         avatarUrl?: string | null;
         avatarEmoji?: string | null;
         avatarColor?: string | null;
+        botReplyMode?: OrgRoomBotReplyMode;
     }) => {
         if (!selectedRoomId) return;
         try {
@@ -549,6 +566,7 @@ export function OrgHubScreen() {
                 avatarUrl: room.avatarUrl ?? null,
                 avatarEmoji: room.avatarEmoji ?? null,
                 avatarColor: room.avatarColor ?? null,
+                ...(room.botReplyMode ? { botReplyMode: room.botReplyMode } : {}),
             };
             setRoomDetail((prev) => prev && prev.room.id === selectedRoomId
                 ? { ...prev, room: { ...prev.room, ...patch } }
@@ -658,6 +676,7 @@ export function OrgHubScreen() {
         name: string;
         description?: string;
         visibility: OrgRoomVisibility;
+        botReplyMode?: OrgRoomBotReplyMode;
         teamId?: string | null;
         memberAccountIds: string[];
         agentIds: string[];
@@ -669,6 +688,7 @@ export function OrgHubScreen() {
                 name: input.name.trim(),
                 description: input.description?.trim() || undefined,
                 visibility: input.visibility,
+                ...(input.botReplyMode ? { botReplyMode: input.botReplyMode } : {}),
                 ...(input.teamId ? { teamId: input.teamId } : {}),
                 memberAccountIds: input.memberAccountIds,
                 agentIds: input.agentIds,
@@ -918,6 +938,40 @@ export function OrgHubScreen() {
                         )}
                     </div>
                 </div>
+            )}
+
+            {/* B-1047: Interactive Org Onboarding Walkthrough */}
+            {guideOpen && (
+                <OrgOnboardingGuide
+                    zh={c.zh}
+                    orgId={org.id}
+                    orgName={org.name}
+                    hasMyBot={myRegisteredAgentsCount > 0}
+                    hasRooms={rooms.length > 0}
+                    hasTeams={teams.length > 0}
+                    firstRoomName={rooms[0]?.name ?? null}
+                    onClose={(dismissed) => {
+                        if (dismissed) markOrgOnboardingDismissed(org.id);
+                        setGuideOpen(false);
+                        if (searchParams.get('guide')) {
+                            const next = new URLSearchParams(searchParams);
+                            next.delete('guide');
+                            setSearchParams(next, { replace: true });
+                        }
+                    }}
+                    onOpenBotWizard={() => { setWizardAgent(null); setWizardOpen(true); }}
+                    onOpenRoom={() => {
+                        const first = rooms[0];
+                        if (first) {
+                            setTab('rooms');
+                            setSelectedRoomId(first.id);
+                            setMobileRoomOpen(true);
+                            navigate(`/org/${encodeURIComponent(org.slug)}/rooms/${encodeURIComponent(first.id)}`);
+                        }
+                    }}
+                    onCreateRoom={() => setShowNewRoom(true)}
+                    onOpenTodos={() => selectTab('todos')}
+                />
             )}
 
             {wizardOpen && (

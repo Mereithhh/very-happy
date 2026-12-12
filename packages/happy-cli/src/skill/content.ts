@@ -314,6 +314,37 @@ Single use and the card-face binding stop mistakes and in-session bypasses. They
 - Elsewhere: accounts \`very-happy account\`, sandbox \`very-happy sandbox\`, automations \`auto\`, per session \`spawn --permission-mode/--model\`. Project instructions, sharing, notification devices and sign-in stay in the Web.`,
     },
     {
+        id: 'orgs',
+        title: 'Organizations, Rooms, Handoffs & Global Context',
+        summary: 'org/team workspaces, multi-agent group rooms, cross-session bot handoffs and cross-machine global context',
+        body: () => `# Organizations, Rooms, Handoffs & Global Context
+
+Very Happy separates **Personal Workspace** (your private sessions, machines, personal global context and personal Agent Swarm) from **Organizations** (shared company/team workspace with Teams, Org Rooms, Org Projects/Issues, Bots, Cross-Session Handoffs and Org/Team Global Context).
+
+## Hierarchy & isolation
+- **Organization** → **Teams** (two-level isolation: Team Projects, Team Context, Team Issues, Team Rooms and War Rooms are strictly scoped to active Team members).
+- **Global Context** is synced cross-machine and cross-harness (\`personal\`, \`org\`, \`team\` scopes) and injected automatically at turn start.
+- **Delegated turns** (\`VH_ORG_DELEGATED=1\`, e.g. when a colleague triggers your Bot in a room or handoff) are isolated: personal context is never injected, \`context_write\` to personal/org docs is refused inside room turns, and directory/tool allowlists + permission tiers are enforced.
+
+## MCP tools (available in managed sessions across Claude, Codex, Gemini, Agy, pi)
+- Global Context:
+  - \`context_list\` (\`scope?: "all" | "personal" | "org" | "team"\`): list accessible context documents.
+  - \`context_read\` (\`scope\`, \`scopeId\` — \`"me"\` or \`orgId\`/\`teamId\`, \`slug\`): read any sub-document on demand.
+  - \`context_write\` (\`scope\`, \`scopeId\`, \`slug\`, \`content\`, optional \`title\` / \`summary\`): update a context doc (blocked inside org-room turns and delegated turns).
+- Org Rooms (group chats with humans + peer @bots):
+  - \`org_room_status\` (\`statusText\`, \`phase?: "thinking" | "tool" | "waiting" | "done"\`, optional \`roomId\`): update your live work card during multi-step tasks without spamming chat.
+  - \`org_room_post\` (\`body\`, optional \`roomId\`): post your answer directly to the bound room (otherwise your final assistant response is posted automatically).
+  - \`org_room_handoff\` (\`toHandle\`, \`task\`, optional \`context\`, \`expectedOutput\`, \`roomId\`): hand off a follow-up sub-task to another \`@agent\` in the room (never \`@mention\` yourself).
+- Cross-Session Teammate Bot Handoffs (from any personal or org session):
+  - \`team_agents_discover\` (optional \`orgId\`, \`teamId\`, \`capability\`): discover teammates' available Bots, online status, capabilities and access policy.
+  - \`agent_handoff\` (\`orgId\`, \`toAgentId\` or \`toHandle\`, \`intent\`, optional \`mode: "ask" | "delegate" | "review"\`, \`verifiedFacts\`, \`artifacts\`, \`expectedOutput\`, \`boundaries\`, \`teamId\`): delegate or ask a teammate's Bot without leaving your current session.
+
+## Group room proactivity etiquette
+- Rooms support three Bot reply modes: **Smart Proactive** (default), **Mention-only**, and **Always**.
+- When triggered proactively (without an explicit \`@mention\`), check \`trigger-reason\` in \`<org-room-mention>\`: respond when the question matches your role, continues your task, or you are the sole bot in the room; if humans are chatting amongst themselves or another bot is a better fit, do not call \`org_room_post\` and return ONLY \`[NO_REPLY]\` to exit quietly.
+- Never bypass \`permissionTier\`, \`allowedDirectories\`, or reveal secrets / personal files when answering colleague or peer-agent requests.`,
+    },
+    {
         id: 'main-agent',
         title: 'Main agent',
         summary: 'the per-account assistant session that dispatches work across projects',
@@ -333,7 +364,7 @@ export function renderSkill(): string {
     const rows = SKILL_AREAS.map((area) => `| \`${area.id}\` | ${area.title}: ${area.summary} |`).join('\n');
     return `---
 name: ${SKILL_NAME}
-description: What Very Happy can do and how to operate it from an agent (sessions, terminals, projects, teams, automations, Issues and todos, accounts, machines, sharing, artifacts, notifications, panels, settings). Use when asked about or asked to change Very Happy itself.
+description: What Very Happy can do and how to operate it from an agent (sessions, terminals, projects, teams, orgs, rooms, handoffs, global context, automations, Issues, todos, accounts, machines, sharing, artifacts, notifications, settings). Use when asked about Very Happy.
 ---
 
 # Very Happy
@@ -358,12 +389,26 @@ ${rows}
 `;
 }
 
-/** Exact id, else the one area whose id starts with it or has it as a word (`automation`, `todos`); ambiguous → null. */
+const AREA_ALIASES: Record<string, string> = {
+    org: 'orgs',
+    organization: 'orgs',
+    organizations: 'orgs',
+    room: 'orgs',
+    rooms: 'orgs',
+    handoff: 'orgs',
+    handoffs: 'orgs',
+    context: 'orgs',
+    'global-context': 'orgs',
+};
+
+/** Exact id, alias, else the one area whose id starts with it or has it as a word (`automation`, `todos`); ambiguous → null. */
 export function resolveArea(name: string): SkillArea | null {
     const exact = SKILL_AREAS.find((candidate) => candidate.id === name);
     if (exact) return exact;
     const needle = name.trim().toLowerCase();
     if (needle.length < 3) return null;
+    const aliased = AREA_ALIASES[needle];
+    if (aliased) return SKILL_AREAS.find((candidate) => candidate.id === aliased) ?? null;
     const matches = SKILL_AREAS.filter((candidate) => candidate.id.startsWith(needle) || candidate.id.split('-').some((word) => word.startsWith(needle)));
     return matches.length === 1 ? matches[0] : null;
 }

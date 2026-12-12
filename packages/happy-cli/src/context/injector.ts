@@ -65,6 +65,21 @@ export function formatGlobalContextBlock(ctx: EffectiveContextResponse): string 
         sections.push(`## Org Room: ${ctx.room.name} (${ctx.room.orgSlug})${ctx.room.description ? `\n${ctx.room.description}` : ''}`);
     }
 
+    // B-1047: Always surface compact Org Collaboration capabilities whenever the user belongs to an org or is inside an org room,
+    // even if index.md docs are still empty, so every harness knows org/team context, rooms, and handoff tools exist.
+    if (ctx.orgs.length > 0 || ctx.room) {
+        const orgNames = ctx.orgs.map(o => `${o.orgName} (@${o.orgSlug})`).join(', ');
+        const teamNames = (ctx.teams ?? []).map(t => `${t.teamName} (${t.orgSlug}/${t.teamSlug})`).join(', ');
+        const primerLines = [
+            '## Organization Collaboration (Very Happy)',
+            ...(orgNames ? [`Active orgs: ${orgNames}${teamNames ? ` | Teams: ${teamNames}` : ''}.`] : []),
+            ctx.room
+                ? 'In this Org Room you have mcp__happy__org_room_status (progress updates), mcp__happy__org_room_post (reply), mcp__happy__org_room_handoff (delegate to peer @bot), and mcp__happy__context_list / context_read. Run `very-happy skill orgs` for full rules.'
+                : 'You can query org/team docs via mcp__happy__context_list / context_read, discover teammates\' bots via mcp__happy__team_agents_discover, and delegate via mcp__happy__agent_handoff. Run `very-happy skill orgs` for full rules.',
+        ];
+        sections.push(primerLines.join('\n'));
+    }
+
     if (sections.length === 0) return null;
     return [
         '<veryhappy-global-context>',

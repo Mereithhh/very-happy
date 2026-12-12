@@ -4488,3 +4488,298 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+
+/* ============================================================================
+ * B-1047: Progressive Disclosure Controls & Interactive Org Onboarding Guide
+ * ============================================================================ */
+
+.org-preset-card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.org-preset-summary-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 8px 12px;
+    border-radius: var(--r-btn);
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+    color: var(--text-dim);
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+.org-preset-summary-bar > svg {
+    flex: none;
+    color: var(--text-faint);
+}
+
+.org-progressive-block {
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    background: var(--bg-2);
+    overflow: hidden;
+}
+
+.org-progressive-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .org-progressive-toggle:hover {
+        background: var(--fill-hover);
+    }
+}
+
+.org-progressive-body {
+    padding: 12px;
+    border-top: 1px solid var(--line);
+    background: var(--bg-1);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.org-progressive-details {
+    border: 1px solid var(--line);
+    border-radius: var(--r-btn);
+    padding: 8px 12px;
+    background: var(--bg-2);
+}
+
+.org-progressive-summary {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-dim);
+    cursor: pointer;
+    user-select: none;
+}
+
+/* Interactive Org Onboarding Modal */
+.org-onboarding-modal {
+    max-width: 640px;
+    width: min(640px, calc(100vw - 24px));
+}
+
+.org-onboarding-steps {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg-2);
+}
+
+.org-onboarding-step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px;
+    border: 1px solid transparent;
+    border-radius: var(--r-btn);
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 12px;
+    font-weight: 400;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.org-onboarding-step.is-active {
+    background: var(--bg-1);
+    border-color: var(--line);
+    color: var(--text);
+    font-weight: 600;
+}
+
+.org-onboarding-step.is-done {
+    color: var(--accent-2);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .org-onboarding-step:hover {
+        background: var(--fill-hover);
+        color: var(--text);
+    }
+}
+
+.org-onboarding-body {
+    padding: 20px;
+    min-height: 240px;
+}
+
+.org-onboarding-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.org-onboarding-heading {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.org-onboarding-desc {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--text-dim);
+    max-width: 65ch;
+}
+
+.org-onboarding-compare {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 4px;
+}
+
+.org-onboarding-box {
+    padding: 12px 16px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.org-onboarding-box--accent {
+    border-color: var(--accent-dim);
+    background: color-mix(in srgb, var(--accent) 5%, var(--bg-2));
+}
+
+.org-onboarding-box-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.org-onboarding-box ul {
+    margin: 0;
+    padding-left: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-dim);
+}
+
+.org-onboarding-callout {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+}
+
+.org-onboarding-callout-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--r-btn);
+    background: var(--accent-dim);
+    color: var(--accent-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+}
+
+.org-onboarding-callout-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.org-onboarding-callout-text strong {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.org-onboarding-callout-text span {
+    font-size: 12px;
+    color: var(--text-dim);
+    line-height: 1.45;
+}
+
+.org-onboarding-tips {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.org-onboarding-tip {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: var(--r-btn);
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-dim);
+}
+
+.org-onboarding-tip > svg {
+    flex: none;
+    margin-top: 2px;
+    color: var(--accent-2);
+}
+
+.org-onboarding-flow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 16px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+@media (max-width: 640px) {
+    .org-onboarding-steps {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .org-onboarding-compare {
+        grid-template-columns: 1fr;
+    }
+    .org-onboarding-callout {
+        flex-wrap: wrap;
+    }
+}

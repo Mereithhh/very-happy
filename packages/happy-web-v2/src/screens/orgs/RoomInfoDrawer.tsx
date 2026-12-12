@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
-import { AtSign, BellOff, Bot, Camera, Check, Copy, ImagePlus, Layers, Lock, LogOut, Pencil, Pin, RotateCcw, Search, UserPlus, Users, X } from 'lucide-react';
-import type { OrgRoomDetailView, OrgRoomParticipantView } from '@slopus/happy-wire';
+import { AtSign, BellOff, Bot, Camera, Check, Copy, ImagePlus, Layers, Lock, LogOut, Pencil, Pin, RotateCcw, Search, Sparkles, UserPlus, Users, X } from 'lucide-react';
+import type { OrgRoomBotReplyMode, OrgRoomDetailView, OrgRoomParticipantView } from '@slopus/happy-wire';
 import { apiOrgs, OrgApiError } from '@/sync/apiOrgs';
 import { useRoomPrefsStore } from '@/sync/roomPrefsStore';
 import { Button, Input, toast } from '@/ui';
@@ -21,6 +21,7 @@ interface RoomInfoDrawerProps {
         avatarUrl?: string | null;
         avatarEmoji?: string | null;
         avatarColor?: string | null;
+        botReplyMode?: OrgRoomBotReplyMode;
     }) => Promise<void>;
     onMentionParticipant: (p: OrgRoomParticipantView) => void;
     onInspectParticipant?: (p: OrgRoomParticipantView) => void;
@@ -378,6 +379,52 @@ export function RoomInfoDrawer({
                             <span className={`org-switch ${isMuted ? 'is-on' : ''}`} aria-hidden />
                         </button>
                     </div>
+                </div>
+
+                {/* B-1047: Room Bot Proactivity Mode */}
+                <div className="org-drawer-section" data-drawer-bot-reply-mode>
+                    <div className="org-drawer-section-head">
+                        <span><Sparkles size={12} /> {zh ? '群内 Bot 主动响应' : 'Bot proactivity'}</span>
+                    </div>
+                    <div className="org-vis-segmented" role="radiogroup">
+                        {([
+                            ['smart', zh ? '智能响应' : 'Smart'],
+                            ['mention_only', zh ? '仅 @ 时' : '@ only'],
+                            ['always', zh ? '全员积极' : 'Always'],
+                        ] as const).map(([mode, label]) => {
+                            const currentMode: OrgRoomBotReplyMode = roomDetail.room.botReplyMode ?? 'smart';
+                            const active = currentMode === mode;
+                            return (
+                                <button
+                                    key={mode}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={active}
+                                    disabled={!isAdmin || saving}
+                                    className={`org-vis-seg-btn ${active ? 'is-on' : ''}`}
+                                    data-bot-reply-mode-opt={mode}
+                                    onClick={async () => {
+                                        if (!isAdmin || active || saving) return;
+                                        setSaving(true);
+                                        try {
+                                            await onUpdateRoom({ botReplyMode: mode });
+                                        } finally {
+                                            setSaving(false);
+                                        }
+                                    }}
+                                >
+                                    {label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                    <p className="org-faint" style={{ margin: '6px 0 0', fontSize: 12, lineHeight: 1.45 }}>
+                        {(roomDetail.room.botReplyMode ?? 'smart') === 'smart'
+                            ? (zh ? '无需每次 @：单 Bot 群、回复 Bot 消息或相关问题自动响应，纯闲聊保持安静。' : 'Auto-replies in 1-bot rooms, direct replies, or relevant questions; stays quiet on side chatter.')
+                            : roomDetail.room.botReplyMode === 'mention_only'
+                                ? (zh ? '仅在消息中明确 @Bot 时才触发回复。' : 'Bots only respond when explicitly @mentioned.')
+                                : (zh ? '每条人工消息都会通知群内 Bot 评估是否介入。' : 'Every human message notifies room bots to evaluate and reply.')}
+                    </p>
                 </div>
 
                 {/* Agents in room */}

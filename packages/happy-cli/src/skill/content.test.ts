@@ -21,6 +21,7 @@ import { REQUEST_HUMAN_TOOL_NAME } from '@/claude/utils/requestHuman';
 import { TERMINAL_TITLE_TOOL_NAME } from '@/commands/mcpToolSurface';
 import { AGENT_ARTIFACT_TOOL_NAMES } from '@/artifacts/tools';
 import { ARTIFACT_HELP } from '@/commands/artifact';
+import { CONTEXT_TOOL_NAMES } from '@/context/tools';
 
 const SRC = join(__dirname, '..');
 const corpus = () => [renderSkill(), ...SKILL_AREAS.map((area) => renderReference(area.id)!)].join('\n');
@@ -47,7 +48,7 @@ function agentToolNames(): string[] {
     const literal = sourceFiles(SRC).flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/registerTool\(\s*'([a-z_]+)'/g)].map((match) => match[1]));
     return [...new Set([
         ...TEAM_TOOL_NAMES, ...AUTOMATION_TOOL_NAMES, ...ISSUE_TOOL_NAMES, ...PROJECT_TOOL_NAMES, ...SESSION_PEER_TOOL_NAMES,
-        ...OWNER_BOARD_TOOL_NAMES, ...ASSISTANT_TOOL_NAMES, CLIPBOARD_TOOL_NAME, PREVIEW_TOOL_NAME, REPORT_PROGRESS_TOOL_NAME,
+        ...OWNER_BOARD_TOOL_NAMES, ...ASSISTANT_TOOL_NAMES, ...CONTEXT_TOOL_NAMES, CLIPBOARD_TOOL_NAME, PREVIEW_TOOL_NAME, REPORT_PROGRESS_TOOL_NAME,
         REQUEST_HUMAN_TOOL_NAME, TERMINAL_TITLE_TOOL_NAME, ...AGENT_ARTIFACT_TOOL_NAMES, ...literal,
     ])].sort();
 }
@@ -94,7 +95,11 @@ describe('B-917 very-happy skill coverage (CI guard against a stale skill)', () 
     it('maps every area exactly once and links todos to the official todo skill', () => {
         const ids = SKILL_AREAS.map((area) => area.id);
         expect(new Set(ids).size).toBe(ids.length);
-        for (const id of ['sessions', 'terminals', 'projects', 'teams', 'automations', 'issues-todos', 'accounts-models', 'machines-daemon', 'sharing', 'artifacts', 'notifications-attention', 'panels', 'plugins', 'settings']) expect(ids).toContain(id);
+        for (const id of ['sessions', 'terminals', 'projects', 'teams', 'orgs', 'automations', 'issues-todos', 'accounts-models', 'machines-daemon', 'sharing', 'artifacts', 'notifications-attention', 'panels', 'plugins', 'settings']) expect(ids).toContain(id);
+        expect(renderReference('org')).toBe(renderReference('orgs'));
+        expect(renderReference('rooms')).toBe(renderReference('orgs'));
+        expect(renderReference('context')).toBe(renderReference('orgs'));
+        expect(renderReference('handoff')).toBe(renderReference('orgs'));
         // B-994c: `very-happy skill artifact` finds the page too.
         expect(renderReference('artifact')).toBe(renderReference('artifacts'));
         for (const id of ids) expect(renderSkill()).toContain(`| \`${id}\` |`);

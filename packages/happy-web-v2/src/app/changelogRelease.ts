@@ -158,9 +158,22 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
-    id: '2026-12-12e-arch-consolidation-group-avatar',
+    id: '2026-12-12f-proactive-bot-skills-progressive-ux',
     date: '2026-12-12',
     buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.259',
+    titleKey: 'changelog.releases.dec12fproactive.title',
+    summaryKey: 'changelog.releases.dec12fproactive.summary',
+    itemKeys: [
+      'changelog.releases.dec12fproactive.botProactivity',
+      'changelog.releases.dec12fproactive.orgSkillsAndContext',
+      'changelog.releases.dec12fproactive.progressiveConfigAndOnboarding',
+      'changelog.releases.dec12fproactive.unifiedFooter',
+    ],
+  },
+  {
+    id: '2026-12-12e-arch-consolidation-group-avatar',
+    date: '2026-12-12',
     cliVersion: '0.2.258',
     titleKey: 'changelog.releases.dec12earch.title',
     summaryKey: 'changelog.releases.dec12earch.summary',

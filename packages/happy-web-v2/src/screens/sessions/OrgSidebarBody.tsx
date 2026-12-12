@@ -7,6 +7,7 @@ import {
     CheckSquare,
     ChevronDown,
     ChevronRight,
+    Compass,
     Copy,
     ExternalLink,
     FolderKanban,
@@ -518,6 +519,15 @@ export function OrgSidebarBody({
                         </button>
                     </>
                 )}
+                <button
+                    type="button"
+                    className="sb-org-nav-row"
+                    data-sb-org-guide
+                    onClick={() => onNavigate(`${base}?guide=1`)}
+                >
+                    <Compass size={14} aria-hidden />
+                    <span className="sb-org-nav-label">{zh ? '协作新手引导' : 'Quick Tour'}</span>
+                </button>
             </div>
         </div>
     );

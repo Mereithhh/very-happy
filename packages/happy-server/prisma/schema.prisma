@@ -1853,6 +1853,8 @@ model OrgRoom {
     avatarColor        String?
     /// org | team | private
     visibility         String               @default("org")
+    /// B-1047: mention_only | smart | always — controls proactive bot replies when not explicitly @mentioned
+    botReplyMode       String               @default("smart")
     /// channel | issue | handoff
     kind               String               @default("channel")
     linkedIssueId      String?

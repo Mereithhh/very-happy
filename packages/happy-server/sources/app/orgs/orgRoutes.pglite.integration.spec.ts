@@ -619,5 +619,70 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
         });
         expect(frozenMention.statusCode).toBe(200);
         expect(frozenMention.json().dispatches).toHaveLength(0);
+
+        // B-1047: Unfreeze and verify proactive botReplyMode ('smart' vs 'mention_only') + [NO_REPLY] silentSkip
+        await app.inject({
+            method: 'PATCH',
+            url: `/v1/orgs/${orgId}/security`,
+            headers: asAdmin,
+            payload: { freezeExternalHandoffs: false },
+        });
+        const proRoomRes = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/${orgId}/rooms`,
+            headers: asAdmin,
+            payload: { name: 'Proactive Lab', agentIds: [agentRes.json().agent.id] },
+        });
+        expect(proRoomRes.statusCode).toBe(200);
+        const proRoomId = proRoomRes.json().room.id as string;
+        expect(proRoomRes.json().room.botReplyMode).toBe('smart');
+
+        const proactiveMsg = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${proRoomId}/messages`,
+            headers: asAdmin,
+            payload: { body: 'Can someone check why latency spiked?' },
+        });
+        expect(proactiveMsg.statusCode).toBe(200);
+        expect(proactiveMsg.json().dispatches).toHaveLength(1);
+        const proactiveDispatchId = proactiveMsg.json().dispatches[0].id as string;
+
+        const claimedProactive = await app.inject({
+            method: 'GET',
+            url: `/v1/orgs/dispatches/claim?machineId=${machine.id}`,
+            headers: asAdmin,
+        });
+        expect(claimedProactive.statusCode).toBe(200);
+        const claimedItem = claimedProactive.json().dispatches.find((d: any) => d.dispatchId === proactiveDispatchId);
+        expect(claimedItem?.triggerReason).toBe('single_bot_room');
+
+        // Completing proactive dispatch with [NO_REPLY] finishes silently without posting a message or failing
+        const quietComplete = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/dispatches/${proactiveDispatchId}/complete`,
+            headers: asAdmin,
+            payload: { replyBody: '[NO_REPLY]' },
+        });
+        expect(quietComplete.statusCode).toBe(200);
+        expect(quietComplete.json().message).toBeNull();
+
+        // Switching room to mention_only suppresses proactive dispatches when not @mentioned
+        const mentionOnlyPatch = await app.inject({
+            method: 'PATCH',
+            url: `/v1/orgs/rooms/${proRoomId}`,
+            headers: asAdmin,
+            payload: { botReplyMode: 'mention_only' },
+        });
+        expect(mentionOnlyPatch.statusCode).toBe(200);
+        expect(mentionOnlyPatch.json().room.botReplyMode).toBe('mention_only');
+
+        const suppressedMsg = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${proRoomId}/messages`,
+            headers: asAdmin,
+            payload: { body: 'Just human chat without mentioning any bot' },
+        });
+        expect(suppressedMsg.statusCode).toBe(200);
+        expect(suppressedMsg.json().dispatches).toHaveLength(0);
     });
 });

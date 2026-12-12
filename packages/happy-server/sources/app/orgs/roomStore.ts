@@ -22,12 +22,14 @@ import {
     type OrgApprovalStatus,
     type OrgDaemonDispatchPayload,
     type OrgDaemonRosterEntry,
+    type OrgRoomBotReplyMode,
     type OrgRoomCreate,
     type OrgRoomDetailView,
     type OrgRoomDispatchPhase,
     type OrgRoomDispatchProgress,
     type OrgRoomDispatchStatus,
     type OrgRoomDispatchStepView,
+    type OrgRoomDispatchTriggerReason,
     type OrgRoomDispatchView,
     type OrgRoomKind,
     type OrgRoomMentionTarget,
@@ -792,6 +794,7 @@ export async function createOrgRoom(accountId: string, orgId: string, input: Org
                 avatarEmoji: input.avatarEmoji?.trim() || null,
                 avatarColor: sanitizeRoomAvatarColor(input.avatarColor) ?? null,
                 visibility: resolvedVisibility,
+                botReplyMode: input.botReplyMode ?? 'smart',
                 createdByAccountId: accountId,
             },
         });
@@ -951,6 +954,7 @@ export async function listOrgRooms(accountId: string, orgId: string): Promise<Or
             avatarEmoji: r.avatarEmoji ?? null,
             avatarColor: r.avatarColor ?? null,
             visibility: r.visibility as OrgRoomVisibility,
+            botReplyMode: (r.botReplyMode as OrgRoomBotReplyMode) ?? 'smart',
             participantCount: r.participants.length,
             agentHandles: r.participants.filter(p => p.kind === 'agent' && p.agent).map(p => p.agent!.handle),
             lastMessageSeq: r.lastMessageSeq,
@@ -1245,6 +1249,7 @@ export async function getOrgRoomDetail(accountId: string, roomId: string, limit 
             avatarEmoji: room.avatarEmoji ?? null,
             avatarColor: room.avatarColor ?? null,
             visibility: room.visibility as OrgRoomVisibility,
+            botReplyMode: (room.botReplyMode as OrgRoomBotReplyMode) ?? 'smart',
             participantCount: participants.length,
             agentHandles: participants.filter(p => p.kind === 'agent' && p.handle).map(p => p.handle!),
             lastMessageSeq: room.lastMessageSeq,
@@ -1391,6 +1396,7 @@ export async function updateOrgRoom(
     avatarUrl: string | null;
     avatarEmoji: string | null;
     avatarColor: string | null;
+    botReplyMode: OrgRoomBotReplyMode;
 }> {
     const { room, member } = await resolveRoomAccess(accountId, roomId);
     const isTeamLead = room.teamId
@@ -1411,18 +1417,23 @@ export async function updateOrgRoom(
             ...(avatarUrl !== undefined ? { avatarUrl } : {}),
             ...(avatarEmoji !== undefined ? { avatarEmoji } : {}),
             ...(avatarColor !== undefined ? { avatarColor } : {}),
+            ...(input.botReplyMode !== undefined ? { botReplyMode: input.botReplyMode } : {}),
         },
-        select: { id: true, name: true, description: true, avatarUrl: true, avatarEmoji: true, avatarColor: true },
+        select: { id: true, name: true, description: true, avatarUrl: true, avatarEmoji: true, avatarColor: true, botReplyMode: true },
     });
+    const view = {
+        ...updated,
+        botReplyMode: (updated.botReplyMode as OrgRoomBotReplyMode) ?? 'smart',
+    };
     await broadcastRoomEvent(
         room.orgId,
         room.id,
         room.visibility,
         'participant',
-        { action: 'room_updated', room: updated },
-        { orgSlug: room.org.slug, roomName: updated.name, teamId: room.teamId },
+        { action: 'room_updated', room: view },
+        { orgSlug: room.org.slug, roomName: view.name, teamId: room.teamId },
     );
-    return updated;
+    return view;
 }
 
 export async function toggleOrgRoomMessageReaction(
@@ -1545,6 +1556,7 @@ async function enqueueMentionDispatchesTx(
     parentDepth: number,
     senderAgentId: string | null,
     addedByAccountId: string,
+    opts?: { proactive?: boolean },
 ): Promise<{
     dispatches: Array<{
         id: string;
@@ -1601,7 +1613,9 @@ async function enqueueMentionDispatchesTx(
     if (recentCount >= ORG_ROOM_MAX_DISPATCHES_PER_MINUTE) {
         return {
             dispatches: [],
-            systemNote: `Room agent dispatch rate limit reached (${ORG_ROOM_MAX_DISPATCHES_PER_MINUTE}/min). Please wait a moment before triggering more agents.`,
+            systemNote: opts?.proactive
+                ? null
+                : `Room agent dispatch rate limit reached (${ORG_ROOM_MAX_DISPATCHES_PER_MINUTE}/min). Please wait a moment before triggering more agents.`,
         };
     }
 
@@ -1707,10 +1721,10 @@ async function enqueueMentionDispatchesTx(
         });
     }
     const notes: string[] = [];
-    if (skippedPrivate.length > 0) {
+    if (!opts?.proactive && skippedPrivate.length > 0) {
         notes.push(`${skippedPrivate.join(', ')} not in this room yet — add the agent in Room Info to summon it.`);
     }
-    if (skippedPolicy.length > 0) {
+    if (!opts?.proactive && skippedPolicy.length > 0) {
         notes.push(`Blocked by agent security policy: ${skippedPolicy.join(', ')}.`);
     }
     const systemNote = notes.length > 0 ? notes.join(' ') : null;
@@ -1827,6 +1841,82 @@ export async function postOrgRoomMessage(
         ...matchedAgents.map(a => a.handle.toLowerCase()),
     ])];
 
+    // B-1047: Proactive bot listening when a human sends a message without explicit @mentions.
+    // Never fires on agent-to-agent messages or when the human explicitly @mentioned another human.
+    const PROACTIVE_MAX_BOTS = 3;
+    const roomBotReplyMode: OrgRoomBotReplyMode = (room.botReplyMode as OrgRoomBotReplyMode) ?? 'smart';
+    let proactiveHandles: string[] = [];
+    if (
+        matchedAgents.length === 0
+        && resolvedHumanIds.size === 0
+        && !mentionAll
+        && roomBotReplyMode !== 'mention_only'
+    ) {
+        let replyTargetAgentHandle: string | null = null;
+        if (input.replyToMessageId) {
+            const parentMsg = await db.orgRoomMessage.findFirst({
+                where: { id: input.replyToMessageId, roomId: room.id, deletedAt: null },
+                select: { senderKind: true, senderAgentId: true },
+            });
+            if (parentMsg?.senderKind === 'agent' && parentMsg.senderAgentId) {
+                const replyAgent = await db.orgAgent.findFirst({
+                    where: { id: parentMsg.senderAgentId, orgId: room.orgId, enabled: true, paused: false },
+                    select: { handle: true },
+                });
+                if (replyAgent) replyTargetAgentHandle = replyAgent.handle.toLowerCase();
+            }
+        }
+        if (replyTargetAgentHandle) {
+            proactiveHandles = [replyTargetAgentHandle];
+        } else {
+            const [roomAgentParts, activeRoomDispatches] = await Promise.all([
+                db.orgRoomParticipant.findMany({
+                    where: { roomId: room.id, kind: 'agent', agentId: { not: null } },
+                    include: {
+                        agent: {
+                            select: { id: true, handle: true, ownerAccountId: true, enabled: true, paused: true, machineIds: true },
+                        },
+                    },
+                    orderBy: { joinedAt: 'asc' },
+                }),
+                db.orgRoomDispatch.findMany({
+                    where: { roomId: room.id, status: { in: ['queued', 'claimed', 'running', 'awaiting_input'] } },
+                    select: { agentId: true },
+                }),
+            ]);
+            const busyIds = new Set(activeRoomDispatches.map(d => d.agentId));
+            const eligible = roomAgentParts
+                .map(p => p.agent)
+                .filter((a): a is NonNullable<typeof a> => Boolean(a && a.enabled && !a.paused && !busyIds.has(a.id)));
+            if (eligible.length === 1) {
+                proactiveHandles = [eligible[0].handle.toLowerCase()];
+            } else if (eligible.length > 1) {
+                const ownerIds = [...new Set(eligible.map(a => a.ownerAccountId))];
+                const onlineMachines = await db.machine.findMany({
+                    where: { accountId: { in: ownerIds }, active: true },
+                    select: { id: true, accountId: true },
+                });
+                const onlineByOwner = new Map<string, Set<string>>();
+                for (const m of onlineMachines) {
+                    let s = onlineByOwner.get(m.accountId);
+                    if (!s) { s = new Set(); onlineByOwner.set(m.accountId, s); }
+                    s.add(m.id);
+                }
+                const isAgentOnline = (a: typeof eligible[number]) => {
+                    const set = onlineByOwner.get(a.ownerAccountId);
+                    if (!set || set.size === 0) return false;
+                    const pref = parseMachineIds(a.machineIds);
+                    return pref.length === 0 ? true : pref.some(id => set.has(id));
+                };
+                const onlineEligible = eligible.filter(isAgentOnline);
+                const chosen = roomBotReplyMode === 'always'
+                    ? [...onlineEligible, ...eligible.filter(a => !isAgentOnline(a))].slice(0, PROACTIVE_MAX_BOTS)
+                    : (onlineEligible.length > 0 ? onlineEligible.slice(0, PROACTIVE_MAX_BOTS) : eligible.slice(0, 1));
+                proactiveHandles = chosen.map(a => a.handle.toLowerCase());
+            }
+        }
+    }
+
     const result = await inTx(async (tx) => {
         const seq = await nextRoomSeq(tx, room.id);
         // Ensure human sender is recorded as participant and has read up to this message
@@ -1860,7 +1950,17 @@ export async function postOrgRoomMessage(
                 chainDepth: 0,
             },
         });
-        const { dispatches, systemNote } = await enqueueMentionDispatchesTx(tx, room, msg.id, dispatchHandles, 0, null, accountId);
+        const useProactive = dispatchHandles.length === 0 && proactiveHandles.length > 0;
+        const { dispatches, systemNote } = await enqueueMentionDispatchesTx(
+            tx,
+            room,
+            msg.id,
+            useProactive ? proactiveHandles : dispatchHandles,
+            0,
+            null,
+            accountId,
+            useProactive ? { proactive: true } : undefined,
+        );
         let sysMsg = null;
         let finalSeq = seq;
         if (systemNote) {
@@ -2069,11 +2169,12 @@ export async function claimOrgRoomDispatches(accountId: string, machineId: strin
 
     const payloads: OrgDaemonDispatchPayload[] = [];
     for (const d of claimed) {
-        const [participant, triggerRaw, recentRaw, roomParticipantsRaw, orgAgentsRaw, busyDispatches] = await Promise.all([
+        const [participant, triggerRaw, recentRaw, roomParticipantsRaw, roomAgentCount, orgAgentsRaw, busyDispatches] = await Promise.all([
             db.orgRoomParticipant.findUnique({ where: { roomId_agentId: { roomId: d.roomId, agentId: d.agentId } } }),
             db.orgRoomMessage.findUnique({ where: { id: d.triggerMessageId } }),
             db.orgRoomMessage.findMany({ where: { roomId: d.roomId }, orderBy: { seq: 'desc' }, take: 15 }),
             db.orgRoomParticipant.findMany({ where: { roomId: d.roomId, kind: 'human' }, select: { accountId: true } }),
+            db.orgRoomParticipant.count({ where: { roomId: d.roomId, kind: 'agent' } }),
             db.orgAgent.findMany({ where: { orgId: d.orgId, enabled: true }, orderBy: { handle: 'asc' } }),
             db.orgRoomDispatch.findMany({
                 where: { roomId: d.roomId, status: { in: ['claimed', 'running', 'awaiting_input'] } },
@@ -2083,6 +2184,25 @@ export async function claimOrgRoomDispatches(accountId: string, machineId: strin
         if (!triggerRaw) continue;
         const [trigger] = await hydrateMessages([triggerRaw]);
         const recent = await hydrateMessages([...recentRaw].reverse());
+
+        // B-1047: Derive triggerReason so the daemon knows whether this was an explicit @mention or proactive listening.
+        const handleLower = d.agent.handle.toLowerCase();
+        const explicitlyMentioned = trigger.mentions.some(m => m.toLowerCase() === handleLower)
+            || (trigger.mentionTargets ?? []).some(t => t.kind === 'agent' && (t.id === d.agentId || t.handle?.toLowerCase() === handleLower));
+        let triggerReason: OrgRoomDispatchTriggerReason = 'mention';
+        if (!explicitlyMentioned) {
+            const repliedParent = trigger.replyToMessageId
+                ? (recentRaw.find(m => m.id === trigger.replyToMessageId)
+                    ?? await db.orgRoomMessage.findUnique({ where: { id: trigger.replyToMessageId }, select: { senderKind: true, senderAgentId: true } }))
+                : null;
+            if (repliedParent?.senderKind === 'agent' && repliedParent.senderAgentId === d.agentId) {
+                triggerReason = 'reply_to_bot';
+            } else if (roomAgentCount <= 1) {
+                triggerReason = 'single_bot_room';
+            } else {
+                triggerReason = 'proactive';
+            }
+        }
 
         // B-1040: Broadcast `claimed` immediately so room members see "Accepted / 已接单" right away!
         const claimedSessionId = d.sessionId ?? participant?.boundSessionId ?? null;
@@ -2192,6 +2312,7 @@ export async function claimOrgRoomDispatches(accountId: string, machineId: strin
             allowedDirectories: parseMachineIds(d.agent.allowedDirectories),
             allowedTools: parseMachineIds(d.agent.allowedTools),
             worktreePolicy: (d.agent.worktreePolicy as OrgAgentWorktreePolicy) ?? 'auto',
+            triggerReason,
         });
     }
     return payloads;
@@ -2438,7 +2559,7 @@ export async function cancelOrgRoomDispatch(
 export async function completeOrgRoomDispatch(
     accountId: string,
     dispatchId: string,
-    input: { replyBody?: string; linkedSessionId?: string; error?: string },
+    input: { replyBody?: string; linkedSessionId?: string; error?: string; silentSkip?: boolean },
 ): Promise<{ message: OrgRoomMessageView | null; alreadyCompleted: boolean }> {
     const dispatch = await db.orgRoomDispatch.findUnique({
         where: { id: dispatchId },
@@ -2486,14 +2607,42 @@ export async function completeOrgRoomDispatch(
     }
 
     const rawBody = input.replyBody?.trim() ?? '';
-    const body = rawBody ? redactOrgSecrets(rawBody).text : '';
+    const isNoReplyToken = /^\[?\s*NO_REPLY\s*\]?$/i.test(rawBody);
+    const body = (rawBody && !isNoReplyToken) ? redactOrgSecrets(rawBody).text : '';
     const mentions = parseRoomMentions(body);
     const linkedSessionId = input.linkedSessionId ?? dispatch.sessionId ?? null;
+    // B-1047: Check whether this dispatch was proactive (not explicitly @mentioned) so [NO_REPLY] / silentSkip exits cleanly.
+    let allowSilentSkip = Boolean(input.silentSkip);
+    if (!allowSilentSkip && isNoReplyToken) {
+        const triggerMsg = await db.orgRoomMessage.findUnique({
+            where: { id: dispatch.triggerMessageId },
+            select: { mentions: true },
+        });
+        const triggerMentions = Array.isArray(triggerMsg?.mentions)
+            ? triggerMsg!.mentions.filter((v): v is string => typeof v === 'string').map(v => v.toLowerCase())
+            : [];
+        if (!triggerMentions.includes(dispatch.agent.handle.toLowerCase())) {
+            allowSilentSkip = true;
+        }
+    }
 
     const txRes = await inTx(async (tx) => {
         const fresh = await tx.orgRoomDispatch.findUnique({ where: { id: dispatch.id } });
         if (!fresh || fresh.status === 'completed') {
             return { alreadyCompleted: true as const, msg: null, dispatches: [], sysMsg: null };
+        }
+        if (allowSilentSkip && !body) {
+            await tx.orgRoomDispatch.update({
+                where: { id: dispatch.id },
+                data: {
+                    status: 'completed',
+                    error: null,
+                    replyMessageId: null,
+                    sessionId: linkedSessionId,
+                    finishedAt: new Date(),
+                },
+            });
+            return { alreadyCompleted: false as const, msg: null, existingReplyId: null as string | null, emptyFailureError: null as string | null, dispatches: [], sysMsg: null };
         }
         if (!body) {
             // B-1044: Never silently swallow an empty completion!

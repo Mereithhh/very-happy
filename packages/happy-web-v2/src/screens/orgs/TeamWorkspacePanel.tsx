@@ -1400,7 +1400,30 @@ export function TeamWorkspacePanel({
         );
     }
 
-    // ---- MODE 4: SECURITY KILL SWITCH & AUDIT TRAIL ----
+    // ---- MODE 4: SECURITY KILL SWITCH & AUDIT TRAIL (B-1047 progressive presets + audit) ----
+    const activeSecPreset = security?.freezeExternalHandoffs
+        ? 'frozen'
+        : security?.requireAutonomousBotApproval
+            ? 'balanced'
+            : 'open';
+
+    const applySecurityBaseline = async (preset: 'open' | 'balanced' | 'frozen') => {
+        if (!isAdmin || !security) return;
+        const patch = preset === 'frozen'
+            ? { freezeExternalHandoffs: true, requireAutonomousBotApproval: true }
+            : preset === 'balanced'
+                ? { freezeExternalHandoffs: false, requireAutonomousBotApproval: true }
+                : { freezeExternalHandoffs: false, requireAutonomousBotApproval: false };
+        try {
+            const { security: next } = await apiOrgs.updateSecuritySettings(orgId, patch);
+            setSecurity(next);
+            setOrgFreezeLocal(orgId, Boolean(next.freezeExternalHandoffs));
+            toast.success(zh ? '已应用组织安全基线' : 'Applied org security baseline');
+        } catch (err: any) {
+            toast.error(err?.message || (zh ? '更新安全策略失败' : 'Failed to update security policy'));
+        }
+    };
+
     return (
         <div className="org-b1041-panel" data-org-security-panel>
             {security && (
@@ -1408,28 +1431,60 @@ export function TeamWorkspacePanel({
                     <div className="org-card-head">
                         <div className="org-wizard-title-row">
                             <ShieldAlert size={15} />
-                            <strong>{zh ? '组织安全护栏与应急熔断 (Kill Switch)' : 'Org Security Guardrails & Kill Switch'}</strong>
+                            <strong>{zh ? '组织安全基线（开箱即用预设）' : 'Org Security Baseline'}</strong>
                         </div>
+                        <span className={`org-badge ${security.freezeExternalHandoffs ? 'org-badge--danger' : 'org-badge--subtle'}`}>
+                            {security.freezeExternalHandoffs
+                                ? (zh ? '全局熔断中' : 'Frozen')
+                                : security.requireAutonomousBotApproval
+                                    ? (zh ? '平衡管控' : 'Balanced')
+                                    : (zh ? '开放协作' : 'Open')}
+                        </span>
                     </div>
-                    <div className="org-toggle-grid">
-                        <Checkbox
-                            className="org-check-row"
-                            disabled={!isAdmin}
-                            data-kill-switch-freeze=""
-                            checked={security.freezeExternalHandoffs}
-                            onCheckedChange={(checked) => void handleToggleSecurity('freezeExternalHandoffs', checked)}
-                        >
-                            {zh ? '紧急熔断：冻结所有跨人外部 Bot Handoff（仅管理员可切）' : 'Emergency Kill Switch: Freeze all external Bot handoffs'}
-                        </Checkbox>
-                        <Checkbox
-                            className="org-check-row"
-                            disabled={!isAdmin}
-                            checked={security.requireAutonomousBotApproval}
-                            onCheckedChange={(checked) => void handleToggleSecurity('requireAutonomousBotApproval', checked)}
-                        >
-                            {zh ? '注册/提权 Autonomous 级 Bot 必须经组织管理员审批' : 'Require Org Admin approval for Autonomous tier bots'}
-                        </Checkbox>
+
+                    <div className="org-policy-cards" style={{ marginTop: 8 }}>
+                        {([
+                            ['balanced', zh ? '平衡管控（推荐）' : 'Balanced (Recommended)', zh ? '正常协作，高自治 Autonomous Bot 需管理员审批' : 'Normal collaboration; Autonomous bots require admin approval'],
+                            ['open', zh ? '开放协作' : 'Open Collaboration', zh ? '团队自主启用各类 Bot，免管理员前置审批' : 'Teams self-serve all bot tiers without pre-approval'],
+                            ['frozen', zh ? '紧急熔断 (Kill Switch)' : 'Emergency Freeze', zh ? '立即暂停所有跨人外部 Bot 派发与交接' : 'Immediately freeze all external bot triggers & handoffs'],
+                        ] as const).map(([id, title, desc]) => (
+                            <button
+                                key={id}
+                                type="button"
+                                disabled={!isAdmin}
+                                className={`org-policy-card${activeSecPreset === id ? ' is-selected' : ''}`}
+                                onClick={() => void applySecurityBaseline(id)}
+                            >
+                                <strong>{title}</strong>
+                                <span>{desc}</span>
+                            </button>
+                        ))}
                     </div>
+
+                    <details className="org-progressive-details" style={{ marginTop: 10 }}>
+                        <summary className="org-progressive-summary">
+                            {zh ? '细粒度安全开关（高级）' : 'Granular security toggles (advanced)'}
+                        </summary>
+                        <div className="org-toggle-grid" style={{ marginTop: 8 }}>
+                            <Checkbox
+                                className="org-check-row"
+                                disabled={!isAdmin}
+                                data-kill-switch-freeze=""
+                                checked={security.freezeExternalHandoffs}
+                                onCheckedChange={(checked) => void handleToggleSecurity('freezeExternalHandoffs', checked)}
+                            >
+                                {zh ? '紧急熔断：冻结所有跨人外部 Bot Handoff（仅管理员可切）' : 'Emergency Kill Switch: Freeze all external Bot handoffs'}
+                            </Checkbox>
+                            <Checkbox
+                                className="org-check-row"
+                                disabled={!isAdmin}
+                                checked={security.requireAutonomousBotApproval}
+                                onCheckedChange={(checked) => void handleToggleSecurity('requireAutonomousBotApproval', checked)}
+                            >
+                                {zh ? '注册/提权 Autonomous 级 Bot 必须经组织管理员审批' : 'Require Org Admin approval for Autonomous tier bots'}
+                            </Checkbox>
+                        </div>
+                    </details>
                 </div>
             )}
 

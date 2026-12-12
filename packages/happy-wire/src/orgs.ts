@@ -89,6 +89,12 @@ export type OrgAgentPermissionTier = z.infer<typeof OrgAgentPermissionTierSchema
 export const OrgRoomVisibilitySchema = z.enum(['org', 'team', 'private']);
 export type OrgRoomVisibility = z.infer<typeof OrgRoomVisibilitySchema>;
 
+export const OrgRoomBotReplyModeSchema = z.enum(['mention_only', 'smart', 'always']);
+export type OrgRoomBotReplyMode = z.infer<typeof OrgRoomBotReplyModeSchema>;
+
+export const OrgRoomDispatchTriggerReasonSchema = z.enum(['mention', 'reply_to_bot', 'single_bot_room', 'proactive']);
+export type OrgRoomDispatchTriggerReason = z.infer<typeof OrgRoomDispatchTriggerReasonSchema>;
+
 export const OrgRoomDispatchStatusSchema = z.enum([
     'queued',
     'offline_queued',
@@ -265,6 +271,7 @@ export const OrgRoomCreateSchema = z.object({
     avatarEmoji: z.string().trim().max(16).nullable().optional(),
     avatarColor: z.string().trim().max(32).nullable().optional(),
     visibility: OrgRoomVisibilitySchema.optional(),
+    botReplyMode: OrgRoomBotReplyModeSchema.optional(),
     teamId: z.string().trim().min(1).max(128).nullable().optional(),
     kind: z.enum(['channel', 'issue', 'handoff']).optional(),
     linkedIssueId: z.string().trim().min(1).max(128).optional(),
@@ -292,6 +299,7 @@ export const OrgRoomUpdateSchema = z.object({
     avatarUrl: z.string().trim().max(512).nullable().optional(),
     avatarEmoji: z.string().trim().max(16).nullable().optional(),
     avatarColor: z.string().trim().max(32).nullable().optional(),
+    botReplyMode: OrgRoomBotReplyModeSchema.optional(),
 });
 export type OrgRoomUpdate = z.infer<typeof OrgRoomUpdateSchema>;
 
@@ -547,6 +555,7 @@ export interface OrgRoomSummaryView {
     avatarEmoji?: string | null;
     avatarColor?: string | null;
     visibility: OrgRoomVisibility;
+    botReplyMode?: OrgRoomBotReplyMode;
     participantCount: number;
     agentHandles: string[];
     lastMessageSeq?: number;
@@ -676,6 +685,8 @@ export interface OrgDaemonDispatchPayload {
     allowedDirectories?: string[];
     allowedTools?: string[];
     worktreePolicy?: OrgAgentWorktreePolicy;
+    /** B-1047: Why this dispatch was triggered (explicit @mention vs proactive room listening). */
+    triggerReason?: OrgRoomDispatchTriggerReason;
 }
 
 export interface OrgSessionShareView {
