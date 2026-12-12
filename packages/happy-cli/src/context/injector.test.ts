@@ -82,6 +82,27 @@ describe('B-1034 global context injector', () => {
         expect(afterReset).toContain('<veryhappy-global-context>');
     });
 
+    it('B-1047: injects Org Collaboration Capabilities primer even when org indexContent is empty', () => {
+        const orgOnly: EffectiveContextResponse = {
+            versionHash: 'org-empty-index',
+            orgs: [{
+                orgId: 'org-1',
+                orgSlug: 'acme',
+                orgName: 'Acme',
+                indexContent: '',
+                indexVersion: 0,
+                truncated: false,
+                subDocs: [],
+            }],
+            personal: { indexContent: '', indexVersion: 0, truncated: false, subDocs: [] },
+        };
+        const block = formatGlobalContextBlock(orgOnly);
+        expect(block).not.toBeNull();
+        expect(block).toContain('Organization Collaboration (Very Happy)');
+        expect(block).toContain('very-happy skill orgs');
+        expect(block).toContain('team_agents_discover');
+    });
+
     it('degrades silently when server returns 404 ContextUnsupportedError or times out', async () => {
         const client = makeClient({
             effective: vi.fn(async () => { throw new ContextUnsupportedError(); }),

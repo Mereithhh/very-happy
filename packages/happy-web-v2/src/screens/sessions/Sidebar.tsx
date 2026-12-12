@@ -109,7 +109,6 @@ import { getOrgUnreadTotal, subscribeOrgUnreadTotal } from '@/sync/apiOrgs';
 import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { OrgSidebarBody } from './OrgSidebarBody';
-import { SidebarMeBar } from './SidebarMeBar';
 import { NEW_PROJECT_EVENT } from './sidebarEvents';
 import { SidebarActionRows, SidebarChipRow, SidebarFooter } from './SidebarTop';
 import {
@@ -2178,11 +2177,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
       {/* B-976: the 「有 N 条更新说明」 bar takes this row's place while it shows */}
       <ChangelogHintSlot kind="sidebar" />
       <DeferredMajorUpdateEntry />
-      <SidebarMeBar
-        onOpenProfile={() => navigate('/profile')}
-        onOpenAccountSettings={() => navigate('/settings/account')}
-      />
-      <SidebarFooter onSettings={() => navigate('/settings')} onHelp={() => navigate('/help')} onToggleNotes={toggleNotesPanel} />
+      <SidebarFooter onSettings={() => navigate('/settings')} onHelp={() => navigate('/help')} onToggleNotes={toggleNotesPanel} onOpenProfile={() => navigate('/profile')} onOpenAccountSettings={() => navigate('/settings/account')} />
 
       {showNew && <NewSessionModal initialLocation={newLocation} onClose={() => setShowNew(false)} />}
       {showNewTerminal && <NewTerminalModal onClose={() => setShowNewTerminal(false)} />}

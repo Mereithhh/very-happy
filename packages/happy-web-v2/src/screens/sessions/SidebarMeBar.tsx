@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronUp, Copy, Shield, User } from 'lucide-react';
+import { Check, ChevronUp, CircleHelp, Copy, Settings, Shield, User } from 'lucide-react';
 import type { ProfileStatusKind } from '@slopus/happy-wire';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useProfile } from '@/sync/storage';
@@ -10,6 +10,9 @@ import { toast } from '@/ui';
 interface SidebarMeBarProps {
     onOpenProfile: () => void;
     onOpenAccountSettings: () => void;
+    onOpenSettings?: () => void;
+    onOpenHelp?: () => void;
+    compact?: boolean;
 }
 
 const STATUS_OPTIONS: Array<{ kind: ProfileStatusKind; zh: string; en: string }> = [
@@ -24,7 +27,7 @@ const STATUS_OPTIONS: Array<{ kind: ProfileStatusKind; zh: string; en: string }>
  * Displays avatar, live status dot, display name & custom status phrase,
  * with a clean CDS popover for instant status switching and jumping to /profile.
  */
-export function SidebarMeBar({ onOpenProfile, onOpenAccountSettings }: SidebarMeBarProps) {
+export function SidebarMeBar({ onOpenProfile, onOpenAccountSettings, onOpenSettings, onOpenHelp, compact = false }: SidebarMeBarProps) {
     const { lang } = useTranslation();
     const zh = lang.toLowerCase().startsWith('zh');
     const profile = useProfile();
@@ -98,9 +101,9 @@ export function SidebarMeBar({ onOpenProfile, onOpenAccountSettings }: SidebarMe
     };
 
     return (
-        <div className="sb-me-wrap" ref={rootRef} data-sidebar-me-bar>
+        <div className={`sb-me-wrap${compact ? ' sb-me-wrap--compact' : ''}`} ref={rootRef} data-sidebar-me-bar>
             {open && (
-                <div className="sb-me-popover" role="dialog" data-sidebar-me-popover>
+                <div className={`sb-me-popover${compact ? ' sb-me-popover--compact' : ''}`} role="dialog" data-sidebar-me-popover>
                     <div className="sb-me-pop-head">
                         <UserAvatar
                             name={displayName}
@@ -195,15 +198,36 @@ export function SidebarMeBar({ onOpenProfile, onOpenAccountSettings }: SidebarMe
                             <Shield size={14} />
                             <span>{zh ? '账号与安全' : 'Account & security'}</span>
                         </button>
+                        {onOpenSettings && (
+                            <button
+                                type="button"
+                                className="sb-me-pop-item"
+                                onClick={() => { setOpen(false); onOpenSettings(); }}
+                            >
+                                <Settings size={14} />
+                                <span>{zh ? '全部设置' : 'All settings'}</span>
+                            </button>
+                        )}
+                        {onOpenHelp && (
+                            <button
+                                type="button"
+                                className="sb-me-pop-item"
+                                onClick={() => { setOpen(false); onOpenHelp(); }}
+                            >
+                                <CircleHelp size={14} />
+                                <span>{zh ? '帮助与文档' : 'Help & docs'}</span>
+                            </button>
+                        )}
                     </div>
                 </div>
             )}
 
             <button
                 type="button"
-                className={`sb-me-trigger ${open ? 'is-open' : ''}`}
+                className={`sb-me-trigger${compact ? ' sb-me-trigger--compact' : ''} ${open ? 'is-open' : ''}`}
                 data-sidebar-me-trigger
                 aria-expanded={open}
+                title={`${displayName} · ${subtitle}`}
                 onClick={() => setOpen((v) => !v)}
             >
                 <UserAvatar
@@ -216,9 +240,9 @@ export function SidebarMeBar({ onOpenProfile, onOpenAccountSettings }: SidebarMe
                 />
                 <span className="sb-me-info">
                     <span className="sb-me-name">{displayName}</span>
-                    <span className="sb-me-sub">{subtitle}</span>
+                    {!compact && <span className="sb-me-sub">{subtitle}</span>}
                 </span>
-                <ChevronUp size={13} className="sb-me-caret" aria-hidden />
+                {!compact && <ChevronUp size={13} className="sb-me-caret" aria-hidden />}
             </button>
         </div>
     );

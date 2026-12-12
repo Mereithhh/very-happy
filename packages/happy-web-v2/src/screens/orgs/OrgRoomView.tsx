@@ -35,6 +35,7 @@ import {
 import type {
     OrgAgentView,
     OrgMemberView,
+    OrgRoomBotReplyMode,
     OrgRoomDetailView,
     OrgRoomMentionTarget,
     OrgRoomMessageView,
@@ -113,6 +114,7 @@ interface OrgRoomViewProps {
         avatarUrl?: string | null;
         avatarEmoji?: string | null;
         avatarColor?: string | null;
+        botReplyMode?: OrgRoomBotReplyMode;
     }) => Promise<void>;
     onRetryDispatch: (dispatchId: string, handle: string) => Promise<void>;
     onCancelDispatch: (dispatchId: string, handle: string) => Promise<void>;
@@ -594,15 +596,24 @@ export function OrgRoomView({
         }
     };
 
-    // Smart placeholder: never show fake "@agent-handle"
+    // Smart placeholder: reflect room's botReplyMode & never show fake "@agent-handle"
     const firstSuggestedAgent = roomAgents[0]?.handle ?? agents.find((a) => a.enabled && a.online)?.handle ?? agents.find((a) => a.enabled)?.handle ?? null;
-    const smartPlaceholder = firstSuggestedAgent
-        ? (zh
-            ? `发消息，输入 @ 提及同事，或 @${firstSuggestedAgent} 唤醒 Agent…`
-            : `Message room, type @ to mention teammates or @${firstSuggestedAgent}…`)
-        : (zh
-            ? '发消息，输入 @ 提及同事或唤醒组织 Agent…'
-            : 'Message room, type @ to mention teammates or agents…');
+    const roomReplyMode: OrgRoomBotReplyMode = roomDetail?.room.botReplyMode ?? 'smart';
+    const smartPlaceholder = roomAgents.length > 0 && roomReplyMode !== 'mention_only'
+        ? (roomAgents.length === 1
+            ? (zh
+                ? `直接发消息与 @${roomAgents[0].handle} 对话，或输入 @ 提及同事…`
+                : `Message directly to chat with @${roomAgents[0].handle}, or type @ to mention…`)
+            : (zh
+                ? `发消息，群内 Bot 会智能响应（或输入 @ 指定成员）…`
+                : `Message room — bots listen & reply smartly (or type @ to target)…`))
+        : firstSuggestedAgent
+            ? (zh
+                ? `发消息，输入 @ 提及同事，或 @${firstSuggestedAgent} 唤醒 Agent…`
+                : `Message room, type @ to mention teammates or @${firstSuggestedAgent}…`)
+            : (zh
+                ? '发消息，输入 @ 提及同事或唤醒组织 Agent…'
+                : 'Message room, type @ to mention teammates or agents…');
 
     const messagesById = useMemo(
         () => new Map((roomDetail?.messages ?? []).map((m) => [m.id, m])),

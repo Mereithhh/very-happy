@@ -21,6 +21,7 @@ import type {
     OrgProjectCreate,
     OrgProjectPromote,
     OrgProjectView,
+    OrgRoomBotReplyMode,
     OrgRoomCreate,
     OrgRoomDetailView,
     OrgRoomDispatchView,
@@ -187,7 +188,7 @@ export const apiOrgs = {
     getRoom: (roomId: string, limit = 80) =>
         req<OrgRoomDetailView>(`/v1/orgs/rooms/${enc(roomId)}?limit=${limit}`),
     updateRoom: (roomId: string, input: OrgRoomUpdate) =>
-        req<{ room: { id: string; name: string; description: string | null; avatarUrl?: string | null; avatarEmoji?: string | null; avatarColor?: string | null } }>(`/v1/orgs/rooms/${enc(roomId)}`, 'PATCH', input),
+        req<{ room: { id: string; name: string; description: string | null; avatarUrl?: string | null; avatarEmoji?: string | null; avatarColor?: string | null; botReplyMode?: OrgRoomBotReplyMode } }>(`/v1/orgs/rooms/${enc(roomId)}`, 'PATCH', input),
     markRoomRead: (roomId: string, seq?: number) =>
         req<{ ok: true; lastReadSeq: number }>(`/v1/orgs/rooms/${enc(roomId)}/read`, 'POST', seq !== undefined ? { seq } : {}),
     postRoomMessage: (

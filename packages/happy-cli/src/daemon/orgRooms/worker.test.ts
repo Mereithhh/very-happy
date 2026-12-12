@@ -12,6 +12,7 @@ import {
     extractAssistantTextFromRecord,
     extractLatestTurnReplyFromRecords,
     formatOrgRoomDispatchPrompt,
+    isSilentSkipReply,
 } from './worker';
 
 function sampleDispatch(over: Partial<OrgDaemonDispatchPayload> = {}): OrgDaemonDispatchPayload {
@@ -566,5 +567,41 @@ describe('B-1034 daemon orgRooms worker', () => {
             server.close();
             deletePersistedSessions([sessionId]);
         }
+    });
+
+    it('B-1047: recognizes [NO_REPLY] quiet-exit token and injects proactive instructions when triggerReason is proactive', () => {
+        expect(isSilentSkipReply('[NO_REPLY]')).toBe(true);
+        expect(isSilentSkipReply('  no_reply  ')).toBe(true);
+        expect(isSilentSkipReply('Here is the answer')).toBe(false);
+
+        const prompt = formatOrgRoomDispatchPrompt({
+            dispatchId: 'd-pro-1',
+            orgId: 'org-1',
+            orgSlug: 'acme',
+            roomId: 'room-1',
+            roomName: 'General',
+            agentId: 'ag-1',
+            agentHandle: 'ops-bot',
+            agentDisplayName: 'Ops Bot',
+            harness: 'claude',
+            model: null,
+            directory: null,
+            permissionTier: 'owner_gated',
+            boundSessionId: null,
+            boundMachineId: null,
+            triggerReason: 'proactive',
+            triggerMessage: {
+                id: 'm-1',
+                seq: 1,
+                senderName: 'JoJo',
+                senderKind: 'human',
+                body: 'Anyone seen high latency today?',
+                createdAt: Date.now(),
+            },
+            recentMessages: [],
+            chainDepth: 1,
+        });
+        expect(prompt).toContain('trigger-reason="proactive"');
+        expect(prompt).toContain('[NO_REPLY]');
     });
 });

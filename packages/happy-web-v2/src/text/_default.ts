@@ -3802,6 +3802,14 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec12fproactive: {
+                title: 'Smart Proactive Room Bots, Org Collaboration Skills, Progressive Presets & Interactive Onboarding',
+                summary: 'Bots in Org Rooms now respond proactively without requiring @mentions every time (with [NO_REPLY] quiet exit and per-room mode switch), CLI v0.2.259 loads full organization collaboration skills across all harnesses, Bot & Security configs now use 1-click presets with collapsible Advanced panels, new Org users get an interactive 4-step walkthrough, and the sidebar profile & settings footer merged into one sleek row.',
+                botProactivity: 'Proactive Room Bots: rooms default to Smart Proactive mode (auto-replying in 1-bot rooms, direct replies to bots, or relevant questions while staying quiet on human side chatter via [NO_REPLY]); switch anytime between Smart / @-only / Always in Group Info.',
+                orgSkillsAndContext: 'Built-in Org Collaboration Skills (CLI v0.2.259): added a dedicated `orgs` area to `very-happy skill` (covering all 8 Context/Room/Handoff MCP tools), updated the Main Agent handbook, and automatically injected a compact Org Collaboration primer whenever you belong to an org.',
+                progressiveConfigAndOnboarding: 'Progressive Configuration & Interactive Org Tour: register a Bot in 10 seconds with 3 one-click presets (Team Collaborator / Read-Only Advisor / Autonomous Worker) and collapsible Advanced settings; org security gained 3 baseline presets; and new members get an interactive 4-step Organization Quick Tour.',
+                unifiedFooter: 'Single-row Sidebar Footer: merged the bottom-left Me avatar trigger and Settings/Help/Notes/Theme/Notifications controls into one compact row.',
+            },
             dec12earch: {
                 title: 'Architecture Hardening, Unified Main Agent & Workspace Tabs, Custom Group Avatars',
                 summary: 'Added customizable Org Room avatars and Group Info drawers, unified the Main Agent page with the standard Session chat UI, scoped Workbench Tabs strictly to the active workspace with auto-hide and slim headers, renamed personal Agent Teams to Agent Swarm, and upgraded CLI v0.2.258 with a dynamic MCP proxy and hardened security boundaries.',

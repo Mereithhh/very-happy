@@ -202,6 +202,7 @@ export function orgRoutes(app: Fastify) {
                 replyBody: z.string().max(32 * 1024).optional(),
                 linkedSessionId: z.string().min(1).max(128).optional(),
                 error: z.string().max(1000).optional(),
+                silentSkip: z.boolean().optional(),
             }),
         },
     }, async (request, reply) => handle(reply, () => completeOrgRoomDispatch(request.userId, request.params.id, request.body)));

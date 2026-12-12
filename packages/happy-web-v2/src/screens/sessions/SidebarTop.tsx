@@ -10,6 +10,7 @@ import { ActionDropdownMenu, Checkbox, QuickThemeToggle, Spinner, type MenuItemD
 import { useTranslation } from '@/i18n/useTranslation';
 import { prefetchSessionDetail } from '@/app/prefetchSessionDetail';
 import { NotificationBell } from '@/screens/notifications/NotificationBell';
+import { SidebarMeBar } from './SidebarMeBar';
 import { isEntryCurrent, moreMenuEntries, navAttentionTotal, navMenuLabel, splitNavEntries, stripFocusTarget, togglePinnedEntry, type SidebarActionRow, type SidebarChip, type SidebarNavEntry, type SidebarNavKey } from './sidebarNavEntries';
 
 const navIcon = { issues: ListTodo, board: Activity, projects: FolderKanban, teams: UsersRound, automations: Zap, todos: ListChecks, people: Contact, orgs: Building2, artifacts: Shapes, context: BookOpen, feedback: MessageSquareHeart } as const;
@@ -217,34 +218,48 @@ export function SidebarChipRow(props: {
   );
 }
 
-/** Footer: 设置 · 帮助 (B-713) · notes · theme · notifications — same row on desktop and the phone drawer. */
-export function SidebarFooter(props: { onSettings: () => void; onHelp: () => void; onToggleNotes: () => void }) {
+/** B-1047: Unified single-row footer combining Me avatar trigger + compact Settings · Help · Notes · Theme · Notifications. */
+export function SidebarFooter(props: {
+  onSettings: () => void;
+  onHelp: () => void;
+  onToggleNotes: () => void;
+  onOpenProfile?: () => void;
+  onOpenAccountSettings?: () => void;
+}) {
   const { t } = useTranslation();
+  const unified = Boolean(props.onOpenProfile);
   return (
-    <footer className="sb-footer">
-      <button type="button" className="sb-footer-btn sb-footer-settings" onClick={props.onSettings} aria-label={t('tabs.settings')} title={t('tabs.settings')}>
-        <Settings size={16} /> <span>{t('tabs.settings')}</span>
-      </button>
-      <button type="button" className="sb-footer-btn sb-footer-help" onClick={props.onHelp} title={t('sidebar.openHelp')}>
-        <CircleHelp size={16} /> <span>{t('sidebar.help')}</span>
-      </button>
-      {/* notes dock toggle (B-094) — app chrome, so it shares the footer row */}
-      <button
-        type="button"
-        className="sb-footer-btn sb-footer-notes"
-        onClick={props.onToggleNotes}
-        aria-label={t('notes.title')}
-        title={`${t('notes.title')} (⌘J)`}
-      >
-        <StickyNote size={16} />
-      </button>
-      <QuickThemeToggle className="sb-footer-btn sb-footer-icon sb-theme-toggle" />
-      {/* Notification center: bell + unread badge + panel (self-contained;
-          the collapsed desktop rail carries its own instance). It used to
-          sit in the header, which was overflowing as header-right icons
-          accumulated — down here it shares the settings row, the other
-          "app chrome" affordance. */}
-      <NotificationBell className="sb-footer-bell" />
+    <footer className={`sb-footer${unified ? ' sb-footer--unified' : ''}`}>
+      {props.onOpenProfile && (
+        <SidebarMeBar
+          compact
+          onOpenProfile={props.onOpenProfile}
+          onOpenAccountSettings={props.onOpenAccountSettings ?? props.onSettings}
+          onOpenSettings={props.onSettings}
+          onOpenHelp={props.onHelp}
+        />
+      )}
+      <div className={unified ? 'sb-footer-tools' : 'sb-footer-tools sb-footer-tools--legacy'}>
+        <button type="button" className="sb-footer-btn sb-footer-settings" onClick={props.onSettings} aria-label={t('tabs.settings')} title={t('tabs.settings')}>
+          <Settings size={16} /> <span className={unified ? 'sb-footer-sr' : undefined}>{t('tabs.settings')}</span>
+        </button>
+        <button type="button" className="sb-footer-btn sb-footer-help" onClick={props.onHelp} aria-label={t('sidebar.help')} title={t('sidebar.openHelp')}>
+          <CircleHelp size={16} /> <span className={unified ? 'sb-footer-sr' : undefined}>{t('sidebar.help')}</span>
+        </button>
+        {/* notes dock toggle (B-094) — app chrome, so it shares the footer row */}
+        <button
+          type="button"
+          className="sb-footer-btn sb-footer-notes"
+          onClick={props.onToggleNotes}
+          aria-label={t('notes.title')}
+          title={`${t('notes.title')} (⌘J)`}
+        >
+          <StickyNote size={16} />
+        </button>
+        <QuickThemeToggle className="sb-footer-btn sb-footer-icon sb-theme-toggle" />
+        {/* Notification center: bell + unread badge + panel */}
+        <NotificationBell className="sb-footer-bell" />
+      </div>
     </footer>
   );
 }
