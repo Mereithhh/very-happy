@@ -89,14 +89,14 @@ afterEach(async () => {
   (await import('./overlayQueue')).resetOverlayQueueForTest();
 });
 
-const mount = () => {
+const mount = (preferHint = false) => {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
   act(() => root.render(createElement(MemoryRouter, null,
     createElement('header', { className: 'ch' }),
     createElement(ChangelogHintSlot, { kind: 'session' }),
-    createElement(ChangelogNotice),
+    createElement(ChangelogNotice, { preferHint }),
     createElement('nav', { className: 'sidebar' }, createElement(ChangelogHintSlot, { kind: 'sidebar' }), createElement(MajorUpdateEntry)))));
 };
 const remount = () => {
@@ -467,6 +467,12 @@ describe('B-842 / B-976 every unread release has a way in: the bar', () => {
     act(() => root.unmount()); host.remove(); mount();
     expect(card()).toBeNull();
     expect(bar()).toBeNull();
+  });
+
+  it('keeps the connection guide usable while updates remain unread', () => {
+    mount(true);
+    expect(card()).toBeNull();
+    expect(bar()).not.toBeNull();
   });
 
   it('an ordinary load opens the pager and shows no bar', () => {
