@@ -61,8 +61,8 @@ describe('daemon wiring (B-466)', () => {
 
     it('gates install on "no turn in flight" (handover only for a relay move, B-817), not on wrappers or terminals', () => {
         expect(run).toContain('idle: () => !turnActivity.hasActiveTurn() && !backgroundTasks.hasAny() && !harnessInstaller?.isRunning(),');
-        expect(run).toContain('if ((bundleReplaced || relayMove) && !teamWorker?.busy && !automationRunner?.busy && !updateController.isRunning() && !harnessInstaller?.isRunning() && !sessionsHold()) {');
-        expect(run).toContain('if (teamWorker?.busy || automationRunner?.busy || updateController.isRunning() || harnessInstaller?.isRunning() || sessionsHold()) return;');
+        expect(run).toContain('if ((bundleReplaced || relayMove) && !teamWorker?.busy && !automationRunner?.busy && !orgRoomWorker?.busy && !issueWorker?.busy && !updateController.isRunning() && !harnessInstaller?.isRunning() && !sessionsHold()) {');
+        expect(run).toContain('if (teamWorker?.busy || automationRunner?.busy || orgRoomWorker?.busy || issueWorker?.busy || updateController.isRunning() || harnessInstaller?.isRunning() || sessionsHold()) return;');
         // B-817: sessions hold only a relay move, never a replaced bundle
         expect(run).toContain('const sessionsHold = () => handoverWaitsForSessions({ bundleReplaced, relayMove: !!relayMove, sparesWrappers: handoverSparesWrappers }) && (turnActivity.hasActiveTurn() || backgroundTasks.hasAny());');
         expect(run).not.toMatch(/idle: \(\) =>[^\n]*hasLiveTerminals/);

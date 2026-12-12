@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
-import { AtSign, BellOff, Bot, Check, Copy, Hash, Lock, LogOut, Pencil, Pin, Search, UserPlus, Users, X } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { AtSign, BellOff, Bot, Camera, Check, Copy, ImagePlus, Layers, Lock, LogOut, Pencil, Pin, RotateCcw, Search, UserPlus, Users, X } from 'lucide-react';
 import type { OrgRoomDetailView, OrgRoomParticipantView } from '@slopus/happy-wire';
+import { apiOrgs, OrgApiError } from '@/sync/apiOrgs';
 import { useRoomPrefsStore } from '@/sync/roomPrefsStore';
-import { Button, Input } from '@/ui';
+import { Button, Input, toast } from '@/ui';
+import { ROOM_AVATAR_COLORS, ROOM_AVATAR_EMOJIS, RoomAvatar } from './RoomAvatar';
 
 interface RoomInfoDrawerProps {
     zh: boolean;
@@ -13,7 +15,13 @@ interface RoomInfoDrawerProps {
     onOpenBatchInvite: () => void;
     onOpenSearch?: () => void;
     onCopyJoinLink: () => void;
-    onUpdateRoom: (input: { name?: string; description?: string | null }) => Promise<void>;
+    onUpdateRoom: (input: {
+        name?: string;
+        description?: string | null;
+        avatarUrl?: string | null;
+        avatarEmoji?: string | null;
+        avatarColor?: string | null;
+    }) => Promise<void>;
     onMentionParticipant: (p: OrgRoomParticipantView) => void;
     onInspectParticipant?: (p: OrgRoomParticipantView) => void;
     onRemoveParticipant: (participantId: string) => Promise<void>;
@@ -48,15 +56,81 @@ export function RoomInfoDrawer({
 }: RoomInfoDrawerProps) {
     const [search, setSearch] = useState('');
     const [editing, setEditing] = useState(false);
+    const [avatarEditorOpen, setAvatarEditorOpen] = useState(false);
+    const [uploadingAvatar, setUploadingAvatar] = useState(false);
     const [editName, setEditName] = useState(roomDetail.room.name);
     const [editDesc, setEditDesc] = useState(roomDetail.room.description ?? '');
     const [saving, setSaving] = useState(false);
+    const fileInputRef = useRef<HTMLInputElement | null>(null);
 
     const roomId = roomDetail.room.id;
     const isPinned = useRoomPrefsStore((s) => s.pinnedRoomIds.includes(roomId));
     const isMuted = useRoomPrefsStore((s) => s.mutedRoomIds.includes(roomId));
     const togglePin = useRoomPrefsStore((s) => s.togglePin);
     const toggleMute = useRoomPrefsStore((s) => s.toggleMute);
+
+    const handleUploadAvatarFile = async (file: File) => {
+        if (!file.type.startsWith('image/')) {
+            toast.error(zh ? '请选择图片文件（PNG/JPG/WebP/GIF）' : 'Please select an image file');
+            return;
+        }
+        if (file.size > 4 * 1024 * 1024) {
+            toast.error(zh ? '群头像图片不能超过 4MB' : 'Avatar image must be under 4MB');
+            return;
+        }
+        setUploadingAvatar(true);
+        try {
+            const dataBase64 = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result ?? ''));
+                reader.onerror = () => reject(new Error('read_failed'));
+                reader.readAsDataURL(file);
+            });
+            const uploaded = await apiOrgs.uploadRoomImage(roomId, dataBase64, file.name);
+            await onUpdateRoom({ avatarUrl: uploaded.url, avatarEmoji: null });
+            setAvatarEditorOpen(false);
+        } catch (err) {
+            toast.error(err instanceof OrgApiError ? err.code : (zh ? '上传群头像失败' : 'Failed to upload avatar'));
+        } finally {
+            setUploadingAvatar(false);
+            if (fileInputRef.current) fileInputRef.current.value = '';
+        }
+    };
+
+    const handlePickEmoji = async (emoji: string) => {
+        setSaving(true);
+        try {
+            await onUpdateRoom({
+                avatarEmoji: emoji,
+                avatarUrl: null,
+                avatarColor: roomDetail.room.avatarColor || 'teal',
+            });
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handlePickColor = async (colorKey: string) => {
+        setSaving(true);
+        try {
+            await onUpdateRoom({
+                avatarColor: colorKey === 'default' ? null : colorKey,
+                ...(roomDetail.room.avatarUrl ? { avatarUrl: null } : {}),
+            });
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleResetAvatar = async () => {
+        setSaving(true);
+        try {
+            await onUpdateRoom({ avatarUrl: null, avatarEmoji: null, avatarColor: null });
+            setAvatarEditorOpen(false);
+        } finally {
+            setSaving(false);
+        }
+    };
 
     const agents = useMemo(
         () => roomDetail.participants.filter((p) => p.kind === 'agent'),
@@ -94,18 +168,34 @@ export function RoomInfoDrawer({
         }
     };
 
+    const visibilityLabel = roomDetail.room.visibility === 'private'
+        ? (zh ? '私密群聊' : 'Private room')
+        : (roomDetail.room.visibility === 'team' || roomDetail.room.teamId)
+            ? (zh ? '仅团队可见' : 'Team only')
+            : (zh ? '全组织公开' : 'Org-wide');
+
     return (
-        <aside className="org-room-drawer" data-room-info-drawer aria-label={zh ? '群信息' : 'Room info'}>
+        <aside className="org-room-drawer" data-room-info-drawer aria-label={zh ? '群聊信息' : 'Room info'}>
             <div className="org-room-drawer-head">
-                <span className="org-room-drawer-title">{zh ? '群聊设置' : 'Room info'}</span>
+                <span className="org-room-drawer-title">{zh ? '群聊信息' : 'Group info'}</span>
                 <button type="button" className="org-icon-btn" aria-label={zh ? '关闭' : 'Close'} onClick={onClose}>
                     <X size={15} />
                 </button>
             </div>
 
             <div className="org-room-drawer-scroll">
-                {/* Room Identity & Edit */}
+                {/* Room Identity, Avatar & Edit */}
                 <div className="org-drawer-section">
+                    <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) void handleUploadAvatarFile(file);
+                        }}
+                    />
                     {editing ? (
                         <div className="org-drawer-edit">
                             <Input
@@ -129,26 +219,106 @@ export function RoomInfoDrawer({
                         </div>
                     ) : (
                         <div className="org-drawer-room-card">
-                            <div className="org-drawer-room-top">
-                                <span className="org-drawer-room-name">
-                                    {roomDetail.room.visibility === 'private' ? <Lock size={14} /> : roomDetail.room.visibility === 'team' ? <Users size={14} /> : <Hash size={14} />}
-                                    <span>{roomDetail.room.name}</span>
-                                </span>
-                                {isAdmin && (
-                                    <button
-                                        type="button"
-                                        className="org-icon-btn"
-                                        title={zh ? '编辑群名称与公告' : 'Edit room info'}
-                                        onClick={() => {
-                                            setEditName(roomDetail.room.name);
-                                            setEditDesc(roomDetail.room.description ?? '');
-                                            setEditing(true);
-                                        }}
-                                    >
-                                        <Pencil size={13} />
-                                    </button>
-                                )}
+                            <div className="org-drawer-room-hero">
+                                <button
+                                    type="button"
+                                    className="org-drawer-avatar-btn"
+                                    data-room-avatar-edit-btn
+                                    disabled={!isAdmin}
+                                    title={isAdmin ? (zh ? '点击更换群头像' : 'Change group avatar') : roomDetail.room.name}
+                                    onClick={() => isAdmin && setAvatarEditorOpen((v) => !v)}
+                                >
+                                    <RoomAvatar room={roomDetail.room} size="lg" />
+                                    {isAdmin && (
+                                        <span className="org-drawer-avatar-badge" aria-hidden>
+                                            <Camera size={11} />
+                                        </span>
+                                    )}
+                                </button>
+                                <div className="org-drawer-room-meta">
+                                    <div className="org-drawer-room-top">
+                                        <span className="org-drawer-room-name">{roomDetail.room.name}</span>
+                                        {isAdmin && (
+                                            <button
+                                                type="button"
+                                                className="org-icon-btn"
+                                                title={zh ? '编辑群名称与公告' : 'Edit room info'}
+                                                onClick={() => {
+                                                    setEditName(roomDetail.room.name);
+                                                    setEditDesc(roomDetail.room.description ?? '');
+                                                    setEditing(true);
+                                                }}
+                                            >
+                                                <Pencil size={13} />
+                                            </button>
+                                        )}
+                                    </div>
+                                    <div className="org-drawer-room-badges">
+                                        <span className="org-badge org-badge--subtle">
+                                            {roomDetail.room.visibility === 'private' ? <Lock size={10} /> : (roomDetail.room.visibility === 'team' || roomDetail.room.teamId) ? <Layers size={10} /> : null}
+                                            {visibilityLabel}
+                                        </span>
+                                        <span className="org-drawer-room-stat">
+                                            {zh ? `${humans.length} 人 · ${agents.length} Bot` : `${humans.length} members · ${agents.length} bots`}
+                                        </span>
+                                    </div>
+                                </div>
                             </div>
+
+                            {isAdmin && avatarEditorOpen && (
+                                <div className="org-avatar-editor" data-room-avatar-editor>
+                                    <div className="org-avatar-editor-head">
+                                        <span>{zh ? '更换群头像' : 'Customize group avatar'}</span>
+                                        <div className="org-actions">
+                                            <Button
+                                                size="sm"
+                                                variant="secondary"
+                                                disabled={uploadingAvatar}
+                                                onClick={() => fileInputRef.current?.click()}
+                                            >
+                                                <ImagePlus size={12} /> {uploadingAvatar ? (zh ? '上传中…' : 'Uploading…') : (zh ? '上传图片' : 'Upload')}
+                                            </Button>
+                                            {(roomDetail.room.avatarUrl || roomDetail.room.avatarEmoji || roomDetail.room.avatarColor) && (
+                                                <Button size="sm" variant="ghost" disabled={saving} onClick={() => void handleResetAvatar()}>
+                                                    <RotateCcw size={12} /> {zh ? '默认' : 'Reset'}
+                                                </Button>
+                                            )}
+                                        </div>
+                                    </div>
+                                    <div className="org-avatar-emoji-grid">
+                                        {ROOM_AVATAR_EMOJIS.map((em) => (
+                                            <button
+                                                key={em}
+                                                type="button"
+                                                className={`org-avatar-emoji-btn${roomDetail.room.avatarEmoji === em && !roomDetail.room.avatarUrl ? ' is-selected' : ''}`}
+                                                disabled={saving}
+                                                onClick={() => void handlePickEmoji(em)}
+                                            >
+                                                {em}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <div className="org-avatar-color-row">
+                                        {ROOM_AVATAR_COLORS.map((c) => {
+                                            const active = (roomDetail.room.avatarColor ?? 'default') === c.key;
+                                            return (
+                                                <button
+                                                    key={c.key}
+                                                    type="button"
+                                                    className={`org-avatar-color-dot${active ? ' is-selected' : ''}`}
+                                                    style={{ background: c.bg, color: c.fg }}
+                                                    title={zh ? c.labelZh : c.labelEn}
+                                                    disabled={saving}
+                                                    onClick={() => void handlePickColor(c.key)}
+                                                >
+                                                    {active && <Check size={11} />}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+
                             <div className="org-drawer-room-desc">
                                 {roomDetail.room.description || (zh ? '暂无群公告' : 'No room topic set')}
                             </div>
@@ -156,6 +326,15 @@ export function RoomInfoDrawer({
                                 <Button size="sm" variant="secondary" data-drawer-batch-invite onClick={onOpenBatchInvite}>
                                     <UserPlus size={13} /> {zh ? '批量拉人' : 'Add members'}
                                 </Button>
+                                {isAdmin && (
+                                    <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        onClick={() => setAvatarEditorOpen((v) => !v)}
+                                    >
+                                        <Camera size={13} /> {zh ? '群头像' : 'Avatar'}
+                                    </Button>
+                                )}
                                 {onOpenSearch && (
                                     <Button size="sm" variant="ghost" data-drawer-open-search onClick={onOpenSearch}>
                                         <Search size={13} /> {zh ? '搜索消息' : 'Search'}

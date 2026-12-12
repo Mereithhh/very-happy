@@ -52,7 +52,7 @@ const en = {
   } as Record<string, string>,
 };
 const zh: typeof en = {
-  lastEvent: '最近事件', title: '团队', overview: '工作台', schedules: '定时安排', settings: '团队设置',
+  lastEvent: '最近事件', title: 'Agent 编排', overview: '工作台', schedules: '定时安排', settings: '编排设置',
   intro: '告诉团队你的目标，在这里看成员如何分工推进。', create: '新建团队',
   talk: '找负责人聊聊', newTask: '新建任务', guide: '使用与安装指南',
   noTeams: '从一句需求，开始第一个团队', noTeamsHint: '选择项目，说清目标，系统会准备负责人并连接团队。',

@@ -158,9 +158,21 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
-    id: '2026-12-12d-orgs-craft-floor-typography-grid',
+    id: '2026-12-12e-arch-consolidation-group-avatar',
     date: '2026-12-12',
     buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.258',
+    titleKey: 'changelog.releases.dec12earch.title',
+    summaryKey: 'changelog.releases.dec12earch.summary',
+    itemKeys: [
+      'changelog.releases.dec12earch.groupInfoAndAvatar',
+      'changelog.releases.dec12earch.unifiedMainAgentAndTabs',
+      'changelog.releases.dec12earch.dynamicMcpAndSecurity',
+    ],
+  },
+  {
+    id: '2026-12-12d-orgs-craft-floor-typography-grid',
+    date: '2026-12-12',
     titleKey: 'changelog.releases.dec12dcraft.title',
     summaryKey: 'changelog.releases.dec12dcraft.summary',
     itemKeys: [

@@ -43,6 +43,9 @@ import { BackButton } from '@/app/BackButton';
 import { useIsDesktop } from '@/app/useMediaQuery';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useAllMachines, storage } from '@/sync/storage';
+import { apiSocket } from '@/sync/apiSocket';
+import { sync } from '@/sync/sync';
+import { useRoomPrefsStore } from '@/sync/roomPrefsStore';
 import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { getSessionName } from '@/utils/sessionUtils';
@@ -163,9 +166,12 @@ export function OrgHubScreen() {
         }
     }, [slug, routeRoomId, navigate, setSearchParams]);
 
-    const loadOrgData = useCallback(async () => {
+    const routeRoomIdRef = useRef(routeRoomId);
+    routeRoomIdRef.current = routeRoomId;
+
+    const loadOrgData = useCallback(async (opts?: { silent?: boolean }) => {
         if (!slug) return;
-        setLoading(true);
+        if (!opts?.silent) setLoading(true);
         try {
             const { org: loaded } = await apiOrgs.getOrg(slug);
             setOrg(loaded);
@@ -190,7 +196,7 @@ export function OrgHubScreen() {
             }
             // B-1042: Always give desktop newcomers a live room instead of a blank placeholder.
             // Prefer a 0-unread room first so existing unread badges stay accurate, then #general, then first room.
-            if (!routeRoomId && rRes.rooms.length > 0) {
+            if (!routeRoomIdRef.current && rRes.rooms.length > 0) {
                 const safeDefault =
                     rRes.rooms.find((r) => (r.unreadCount ?? 0) === 0)
                     ?? rRes.rooms.find((r) => r.name.toLowerCase() === 'general')
@@ -205,9 +211,9 @@ export function OrgHubScreen() {
         } catch (err) {
             toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '加载组织失败' : 'Failed to load organization'));
         } finally {
-            setLoading(false);
+            if (!opts?.silent) setLoading(false);
         }
-    }, [slug, routeRoomId, c.zh]);
+    }, [slug, c.zh]);
 
     // Reset stale room state and keep Workspace Switcher in sync (even on mobile where Sidebar is unmounted)
     useEffect(() => {
@@ -363,12 +369,35 @@ export function OrgHubScreen() {
                 return;
             }
             if (evt.kind === 'message') {
-                setRooms((prev) => prev.map(r => r.id === evt.roomId
-                    ? { ...r, unreadCount: (r.unreadCount ?? 0) + 1 }
-                    : r));
+                const msg = evt.payload && typeof evt.payload === 'object'
+                    ? (evt.payload as { senderKind?: string; senderAccountId?: string | null })
+                    : null;
+                const isSelfHuman = msg?.senderKind === 'human' && myAccountId && msg.senderAccountId === myAccountId;
+                const isMuted = useRoomPrefsStore.getState().mutedRoomIds.includes(evt.roomId);
+                if (!isSelfHuman && !isMuted && msg?.senderKind !== 'system') {
+                    setRooms((prev) => prev.map(r => r.id === evt.roomId
+                        ? { ...r, unreadCount: (r.unreadCount ?? 0) + 1 }
+                        : r));
+                }
             }
         });
-    }, [org, selectedRoomId, tab, loadRoomDetail, markCurrentRoomRead]);
+    }, [org, selectedRoomId, tab, myAccountId, loadRoomDetail, markCurrentRoomRead]);
+
+    // B-1046: Re-sync active room & org list after WebSocket reconnect or tab resume so missed ephemeral frames are recovered.
+    useEffect(() => {
+        const recover = () => {
+            void loadOrgData({ silent: true });
+            if (selectedRoomId && tab === 'rooms') {
+                void loadRoomDetail(selectedRoomId);
+            }
+        };
+        const offReconnected = apiSocket.onReconnected(recover);
+        const offResume = sync.onResume(recover);
+        return () => {
+            offReconnected();
+            offResume();
+        };
+    }, [loadOrgData, loadRoomDetail, selectedRoomId, tab]);
 
     const handleSendMessage = async (
         body: string,
@@ -504,14 +533,27 @@ export function OrgHubScreen() {
         }
     };
 
-    const handleUpdateRoom = async (input: { name?: string; description?: string | null }) => {
+    const handleUpdateRoom = async (input: {
+        name?: string;
+        description?: string | null;
+        avatarUrl?: string | null;
+        avatarEmoji?: string | null;
+        avatarColor?: string | null;
+    }) => {
         if (!selectedRoomId) return;
         try {
             const { room } = await apiOrgs.updateRoom(selectedRoomId, input);
+            const patch = {
+                name: room.name,
+                description: room.description,
+                avatarUrl: room.avatarUrl ?? null,
+                avatarEmoji: room.avatarEmoji ?? null,
+                avatarColor: room.avatarColor ?? null,
+            };
             setRoomDetail((prev) => prev && prev.room.id === selectedRoomId
-                ? { ...prev, room: { ...prev.room, name: room.name, description: room.description } }
+                ? { ...prev, room: { ...prev.room, ...patch } }
                 : prev);
-            const nextRooms = roomsRef.current.map((r) => r.id === selectedRoomId ? { ...r, name: room.name, description: room.description } : r);
+            const nextRooms = roomsRef.current.map((r) => r.id === selectedRoomId ? { ...r, ...patch } : r);
             setRooms(nextRooms);
             if (org) useWorkspaceStore.getState().setOrgRooms(org.id, nextRooms);
             toast.success(c.zh ? '已更新群聊信息' : 'Room info updated');
@@ -861,7 +903,7 @@ export function OrgHubScreen() {
                         onSelectPersonal={() => { selectPersonal(); navigate('/'); }}
                         onSelectOrg={(nextSlug) => { selectOrg(nextSlug); navigate(`/org/${encodeURIComponent(nextSlug)}`); }}
                         onOpenOrgsList={() => navigate('/orgs')}
-                        onCreateOrg={() => navigate('/orgs?create=1')}
+                        onCreateOrg={() => navigate('/orgs?new=1')}
                         onOpenHelp={() => navigate('/help')}
                     />
                     <div className="org-actions">

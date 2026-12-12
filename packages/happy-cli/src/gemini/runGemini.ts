@@ -569,10 +569,15 @@ export async function runGemini(opts: {
   const happyServer = await startHappyServer(session, { push: { sendAttention: (input) => api.push().sendAttention(input) } });
   const bridgeCommand = join(projectPath(), 'bin', 'very-happy-mcp.mjs');
   const mcpServers = {
-    happy: {
-      command: bridgeCommand,
-      args: ['--url', happyServer.url]
-    }
+    happy: process.platform === 'win32'
+      ? {
+          command: process.execPath,
+          args: ['--no-warnings', '--no-deprecation', bridgeCommand, '--url', happyServer.url],
+        }
+      : {
+          command: bridgeCommand,
+          args: ['--url', happyServer.url],
+        },
   };
 
   // Create permission handler for tool approval (variable declared earlier for onSessionSwap)

@@ -77,7 +77,16 @@ function ColdTranscriptPlaceholder() {
     return <div className="cl cl--loading"><div className="cl-scroll"><div className="cl-inner" /></div></div>;
 }
 
-export function SessionDetailScreen({ sessionIdOverride }: { sessionIdOverride?: string } = {}) {
+export function SessionDetailScreen({
+    sessionIdOverride,
+    embedded = false,
+    hideHeader = false,
+}: {
+    sessionIdOverride?: string;
+    /** B-1046: Embedded mode (SplitPeekPane / MainAgentPage) isolates URL ?panel=, global viewing id, BackButton, and Cmd+P QuickOpen. */
+    embedded?: boolean;
+    hideHeader?: boolean;
+} = {}) {
     const { id: paramId } = useParams();
     const routeId = sessionIdOverride ?? paramId;
     const navigate = useNavigate();
@@ -115,7 +124,9 @@ export function SessionDetailScreen({ sessionIdOverride }: { sessionIdOverride?:
     const pendingAccountBlock = pendingMode && pending?.state === 'draft' && pendingSpawnAccount
         ? spawnAccountBlockText(pendingSpawnAccount, pendingMachine ? machineLabel(pendingMachine) : pending.machineId.slice(0, 8), t)
         : null;
-    const [searchParams, setSearchParams] = useSearchParams();
+    const [routeSearchParams, setRouteSearchParams] = useSearchParams();
+    const [embeddedSearchParams, setEmbeddedSearchParams] = useState<URLSearchParams>(() => new URLSearchParams());
+    const searchParams = embedded ? embeddedSearchParams : routeSearchParams;
     const panelTab = readSessionPanel(searchParams.get('panel'));
     const dockOpen = useMainAgentStore((s) => s.dockOpen);
     const dockAvailable = useMainAgentStore((s) => s.dockAvailable);
@@ -185,8 +196,11 @@ export function SessionDetailScreen({ sessionIdOverride }: { sessionIdOverride?:
     const retainedPanel = useRetainedWorkspace(id ?? '', workspaceOpen ? { tab: panelTab!, subagentTarget } : null);
     const setPanelSearch = (next: URLSearchParams, replace: boolean) => {
         const dock = useMainAgentStore.getState();
-        if (dock.dockOpen && next.has('panel')) dock.setDockOpen(false);
-        if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace });
+        if (!embedded && dock.dockOpen && next.has('panel')) dock.setDockOpen(false);
+        if (next.toString() !== searchParams.toString()) {
+            if (embedded) setEmbeddedSearchParams(new URLSearchParams(next));
+            else setRouteSearchParams(next, { replace });
+        }
     };
     const setPanel = (tab: SessionPanelTab | null, replace = false) => {
         setPanelSearch(withSessionPanel(searchParams, tab), replace);
@@ -214,12 +228,13 @@ export function SessionDetailScreen({ sessionIdOverride }: { sessionIdOverride?:
     }, [operator, id, t]);
     // URL owns the visible pane; notesPanelOpen remains the global shortcut signal.
     useEffect(() => {
+        if (embedded) return;
         const current = {id,panel:panelTab,open:notesOpen};
         const action = notesPanelTransition(notesTransition.current,current);
         notesTransition.current = current;
         if (action.open !== undefined) setNotesPanelOpen(action.open);
         if ('panel' in action) setPanelRef.current(action.panel ?? null,true);
-    }, [id,panelTab,notesOpen]);
+    }, [embedded,id,panelTab,notesOpen]);
     // Composer `/btw [question]` → open this session's panel (replace, not
     // push, when it is already open) and ask when the wrapper supports it and
     // nothing is running; otherwise park the text as the panel draft so it is
@@ -360,14 +375,14 @@ export function SessionDetailScreen({ sessionIdOverride }: { sessionIdOverride?:
     // Skipped while pending: there is no session to fetch or mark read.
     useEffect(() => {
         if (!id || pendingMode) return;
-        storage.getState().setCurrentViewingSession(id);
+        if (!embedded) storage.getState().setCurrentViewingSession(id);
         sync.onSessionEnter(id);
         return () => {
-            if (storage.getState().currentViewingSessionId === id) {
+            if (!embedded && storage.getState().currentViewingSessionId === id) {
                 storage.getState().setCurrentViewingSession(null);
             }
         };
-    }, [id, pendingMode]);
+    }, [id, pendingMode, embedded]);
 
     if (!id) {
         return (
@@ -437,9 +452,9 @@ export function SessionDetailScreen({ sessionIdOverride }: { sessionIdOverride?:
     } : undefined;
 
     return (
-        <div className={`sd${panelOpen && session ? ' sd--files-open' : ''}`} ref={sdRef} data-pending={pending && !session ? pending.state : undefined}>
+        <div className={`sd${panelOpen && session ? ' sd--files-open' : ''}${embedded ? ' sd--embedded' : ''}`} ref={sdRef} data-pending={pending && !session ? pending.state : undefined}>
             <div className="sd-main">
-                {!session ? <PendingSessionHeader record={pending!} /> : <ChatHeader
+                {!hideHeader && (!session ? <PendingSessionHeader record={pending!} /> : <ChatHeader
                     sessionId={id}
                     filesOpen={panelOpen && filesOpen}
                     onToggleFiles={sharedWithMe ? undefined : () => visiblePanelTab === 'browse' ? setPanel(null, true) : setPanel('browse')}
@@ -449,7 +464,7 @@ export function SessionDetailScreen({ sessionIdOverride }: { sessionIdOverride?:
                         : undefined}
                     boardAction={boardAllowed ? <BoardHeaderButton sessionId={id} active={boardPhone ? boardSheet : visiblePanelTab === 'board'}
                         onClick={() => boardPhone ? setBoardSheet((v) => !v) : visiblePanelTab === 'board' ? setPanel(null, true) : setPanel('board', panelOpen)} /> : undefined}
-                />}
+                />)}
                 {/* B-976: 「有 N 条更新说明」 under the title bar (phones; desktop with the sidebar folded) */}
                 <ChangelogHintSlot key="changelog-hint-slot" kind="session" />
                 {session?.metadata?.parentSessionId && <ForkOrigin parentSessionId={session.metadata.parentSessionId} />}
@@ -550,8 +565,8 @@ export function SessionDetailScreen({ sessionIdOverride }: { sessionIdOverride?:
                     </aside>
                 </>
             )}
-            {/* B-576 ⌘P quick open: mounted here so its ⌘P/Ctrl+P interception exists only on the session page. */}
-            {session && id && !pendingMode && <QuickOpen sessionId={id} />}
+            {/* B-576 ⌘P quick open: mounted here so its ⌘P/Ctrl+P interception exists only on the primary session page. */}
+            {!embedded && session && id && !pendingMode && <QuickOpen sessionId={id} />}
         </div>
     );
 }

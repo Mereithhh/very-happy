@@ -120,7 +120,8 @@ describe('B-911 idle restart wiring', () => {
         expect(run).toContain("if (!tracked || tracked.happySessionId !== sessionId || !isPidAlive(pid)) return { ok: false, code: 'not-caller' };\n        return idleRestart!.request({ sessionId, source: 'agent' });");
         expect(happyServer).toContain('idleRestartToolResult(await requestIdleRestartViaDaemon(client.sessionId, process.pid))');
         expect(control).toContain("typed.post('/session-restart-request'");
-        expect(bridge).toContain('callTool({ name: IDLE_RESTART_TOOL_NAME, arguments: {} })');
+        expect(bridge).toContain('ListToolsRequestSchema');
+        expect(bridge).toContain('CallToolRequestSchema');
     });
     it('B-919: the main agent\'s restart is a new control route on the owner queue / the ifIdle restart', () => {
         expect(control).toContain("typed.post('/session-restart-owner'");

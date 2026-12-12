@@ -13,6 +13,7 @@ import {
     PermissionResult,
     PendingRequest
 } from '@/utils/BasePermissionHandler';
+import { isSafeHappyMcpTool } from '@/utils/safeHappyMcpTools';
 
 // Re-export types for backwards compatibility
 export type { PermissionResult, PendingRequest };
@@ -78,6 +79,10 @@ export class GeminiPermissionHandler extends BasePermissionHandler {
         // values or start with `<name>-` (Gemini CLI format, e.g.
         // `change_title-1765385846663`). Substring was a bypass vector.
         const alwaysAutoApproveIdPrefixes: readonly string[] = ['change_title', 'report_progress', 'save_memory'];
+
+        if (isSafeHappyMcpTool(toolName, { toolCallId })) {
+            return true;
+        }
 
         // Check by tool name
         if (alwaysAutoApproveNames.has(toolName)) {

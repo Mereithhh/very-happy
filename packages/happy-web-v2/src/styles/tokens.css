@@ -556,3 +556,13 @@
 :root[data-chat-size='sm'] { --chat-scale: 0.9; }
 :root[data-chat-size='lg'] { --chat-scale: 1.125; }
 :root[data-chat-size='xl'] { --chat-scale: 1.25; }
+
+/* B-1046: Canonical Z-index elevation ladder so drawers, docks, modals, and lightboxes never invert */
+:root {
+  --z-drawer: 40;
+  --z-dock: 60;
+  --z-sidebar-drawer: 1000;
+  --z-modal: 2000;
+  --z-sheet: 2010;
+  --z-lightbox: 2100;
+}

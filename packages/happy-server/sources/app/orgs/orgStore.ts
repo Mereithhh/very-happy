@@ -682,6 +682,8 @@ export async function shareSessionWithOrg(accountId: string, orgId: string, inpu
             revokedAt: null,
         },
     });
+    const { invalidateGrantees } = await import('@/app/session/sessionShares');
+    invalidateGrantees(input.sessionId);
     const [acct, identMap] = await Promise.all([
         db.account.findUnique({ where: { id: accountId }, select: { firstName: true, lastName: true, username: true } }),
         identitiesOf([accountId]),
@@ -705,6 +707,8 @@ export async function revokeOrgSessionShare(accountId: string, orgId: string, se
     requireOrg(share && !share.revokedAt, 'share_not_found', 404);
     requireOrg(share.sharedByAccountId === accountId || isOrgAdminRole(member.role), 'forbidden', 403);
     await db.orgSessionShare.update({ where: { id: share.id }, data: { revokedAt: new Date() } });
+    const { invalidateGrantees } = await import('@/app/session/sessionShares');
+    invalidateGrantees(sessionId);
 }
 
 export async function listOrgSharedSessions(accountId: string, orgId: string): Promise<OrgSessionShareView[]> {
@@ -846,6 +850,73 @@ export async function resolveOrgSessionAccess(
         }
     }
     return null;
+}
+
+/**
+ * B-1046: Resolve active org/room viewer accountIds for a session so live WS fanout
+ * (`new-message`, `update-session`, `activity`) reaches OrgSessionShare & OrgRoom viewers.
+ */
+export async function orgSessionGranteeIds(sessionId: string): Promise<string[]> {
+    if (!db?.orgSessionShare?.findMany || !db?.organizationMember?.findMany) return [];
+    const recipientIds = new Set<string>();
+    const ownerRow = db.session?.findUnique
+        ? await db.session.findUnique({ where: { id: sessionId }, select: { accountId: true } })
+        : null;
+    const ownerAccountId = ownerRow?.accountId ?? null;
+
+    // 1. Explicit OrgSessionShare grants
+    const orgShares = await db.orgSessionShare.findMany({
+        where: { sessionId, revokedAt: null },
+        select: { orgId: true },
+    });
+    if (orgShares.length > 0) {
+        const members = await db.organizationMember.findMany({
+            where: { orgId: { in: orgShares.map((s) => s.orgId) }, status: 'active' },
+            select: { accountId: true },
+        });
+        for (const m of members) recipientIds.add(m.accountId);
+    }
+
+    // 2. Bound OrgRoom agent sessions (respecting strict team & private room isolation)
+    if (db.orgRoomParticipant?.findMany) {
+        const boundParts = await db.orgRoomParticipant.findMany({
+            where: { boundSessionId: sessionId, room: { archivedAt: null } },
+            select: { roomId: true, room: { select: { orgId: true, visibility: true, teamId: true } } },
+        });
+        for (const p of boundParts) {
+            if (p.room.visibility === 'private') {
+                const humans = await db.orgRoomParticipant.findMany({
+                    where: { roomId: p.roomId, kind: 'human', accountId: { not: null } },
+                    select: { accountId: true },
+                });
+                for (const h of humans) if (h.accountId) recipientIds.add(h.accountId);
+            } else if (p.room.visibility === 'team' || p.room.teamId != null) {
+                const [teamMembers, humans] = await Promise.all([
+                    p.room.teamId && db.orgTeamMember?.findMany
+                        ? db.orgTeamMember.findMany({
+                            where: { teamId: p.room.teamId, orgId: p.room.orgId, status: 'active' },
+                            select: { accountId: true },
+                        })
+                        : Promise.resolve([]),
+                    db.orgRoomParticipant.findMany({
+                        where: { roomId: p.roomId, kind: 'human', accountId: { not: null } },
+                        select: { accountId: true },
+                    }),
+                ]);
+                for (const tm of teamMembers) recipientIds.add(tm.accountId);
+                for (const h of humans) if (h.accountId) recipientIds.add(h.accountId);
+            } else {
+                const members = await db.organizationMember.findMany({
+                    where: { orgId: p.room.orgId, status: 'active' },
+                    select: { accountId: true },
+                });
+                for (const m of members) recipientIds.add(m.accountId);
+            }
+        }
+    }
+
+    if (ownerAccountId) recipientIds.delete(ownerAccountId);
+    return [...recipientIds];
 }
 
 export function stableHash(value: string): string {

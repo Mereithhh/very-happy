@@ -22,10 +22,11 @@ describe('session peer tool surface across runners', () => {
         expect(source).toContain('createMcpServer(handlers, options, client.sessionId, client, wrapupTools, teamRefusals)');
         expect(source.indexOf('registerSessionPeerTools(dispatchRegistrar')).toBeLessThan(source.indexOf("mcp.registerTool('change_title'"));
     });
-    it('is forwarded by the Codex stdio bridge without new literal registrations', () => {
+    it('is forwarded dynamically by the Codex stdio bridge without literal registrations', () => {
         const source = read('../codex/happyMcpStdioBridge.ts');
-        expect(source).toContain('registerSessionPeerTools(server, (name, args) => forwardTeam(name, args));');
-        expect(source.match(/registerTool\(/g)).toHaveLength(3);
+        expect(source).toContain('ListToolsRequestSchema');
+        expect(source).toContain('CallToolRequestSchema');
+        expect(source.match(/registerTool\(/g)).toBeNull();
     });
     it('reaches managed pi through dynamic tools/list registration over HAPPY_MCP_URL', () => {
         expect(PI_TEAMS_EXTENSION).toContain("await rpc('tools/list', {})");

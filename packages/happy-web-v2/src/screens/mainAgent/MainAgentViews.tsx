@@ -194,7 +194,7 @@ export function MainAgentPage({ rootPath = '/' }: { rootPath?: string } = {}) {
     return (
         <Dialog.Root open={drawerOpen} onOpenChange={setShowWaiting}>
             <div className="ma-page ma-home-page" ref={ref}>
-                <MainAgentPanel state={state} variant="page" rootPath={rootPath} showBack={!desktop} headerAction={headerAction}
+                <MainAgentPanel state={state} variant="page" fullSession rootPath={rootPath} showBack={!desktop} headerAction={headerAction}
                     onClose={() => { if (!goBack()) navigate(rootPath, { replace: true }); }} />
                 {inboxOpen && (
                     <aside className="ma-home-inbox" aria-labelledby="ma-home-waiting">

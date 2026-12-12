@@ -6,8 +6,9 @@
 
 import { FileHandle } from 'node:fs/promises'
 import { readFile, open, unlink, rename, stat } from 'node:fs/promises'
-import { existsSync, readFileSync, unlinkSync, renameSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs'
 import { constants } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import { configuration } from '@/configuration'
 import * as z from 'zod';
 import { encodeBase64, decodeBase64 } from '@/api/encryption';
@@ -658,6 +659,8 @@ export type PersistedSession = {
   hibernatedAt?: number;
   /** B-587: daemon-side keep-awake latch (survives an old web stripping metadata.keepAwake). */
   keepAwake?: boolean;
+  /** B-1046: persisted VH_ORG_* security/room bindings so resume & daemon restart never drop guardrails. */
+  orgEnv?: Record<string, string>;
 };
 
 type SessionsFile = {
@@ -665,6 +668,70 @@ type SessionsFile = {
 };
 
 const SESSION_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+const SESSIONS_LOCK_STALE_MS = 15_000;
+
+function withSessionsFileLock<T>(fn: () => T): T {
+  const lockPath = configuration.sessionsFile + '.lock';
+  let acquired = false;
+  const deadline = Date.now() + 2_000;
+  while (Date.now() < deadline) {
+    try {
+      const fd = openSync(lockPath, 'wx', PRIVATE_FILE_MODE);
+      closeSync(fd);
+      acquired = true;
+      break;
+    } catch (error: any) {
+      if (error?.code !== 'EEXIST') break;
+      try {
+        const st = statSync(lockPath);
+        if (Date.now() - st.mtimeMs > SESSIONS_LOCK_STALE_MS) {
+          unlinkSync(lockPath);
+          continue;
+        }
+      } catch {
+        // Lock removed by owner between checks — retry immediately
+        continue;
+      }
+      // Short spin yield (sync API) without burning CPU
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    if (acquired) {
+      try { unlinkSync(lockPath); } catch {}
+    }
+  }
+}
+
+function readSessionsFileStrict(): { ok: true; sessions: Record<string, PersistedSession> } | { ok: false } {
+  if (!existsSync(configuration.sessionsFile)) {
+    return { ok: true, sessions: {} };
+  }
+  try {
+    const data = JSON.parse(readFileSync(configuration.sessionsFile, 'utf-8')) as SessionsFile;
+    if (!data?.sessions || typeof data.sessions !== 'object') return { ok: false };
+    const now = Date.now();
+    const sessions: Record<string, PersistedSession> = {};
+    for (const [id, session] of Object.entries(data.sessions)) {
+      const maxAge = typeof session.hibernatedAt === 'number' && session.hibernatedAt >= session.savedAt ? HIBERNATED_RECORD_MAX_AGE_MS : SESSION_MAX_AGE_MS;
+      if (now - session.savedAt < maxAge) {
+        sessions[id] = session;
+      }
+    }
+    return { ok: true, sessions };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function writeSessionsFileAtomic(sessions: Record<string, PersistedSession>): void {
+  const tmpFile = `${configuration.sessionsFile}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  writePrivateFileSync(tmpFile, JSON.stringify({ sessions }, null, 2));
+  renameSync(tmpFile, configuration.sessionsFile);
+  hardenPrivateFileSync(configuration.sessionsFile);
+}
 
 export function readPersistedSessions(): Record<string, PersistedSession> {
   try {
@@ -738,17 +805,54 @@ export function readTrackedCodexThreadIds(): string[] {
 
 export function persistSession(sessionId: string, session: PersistedSession): void {
   try {
-    const existing = readPersistedSessions();
-    // B-587: record rewrites (webhook, resume) do not know the keep-awake
-    // latch — carry it unless the caller sets the key explicitly.
-    const prior = existing[sessionId];
-    existing[sessionId] = !('keepAwake' in session) && prior?.keepAwake ? { ...session, keepAwake: true } : session;
-    const tmpFile = configuration.sessionsFile + '.tmp';
-    writePrivateFileSync(tmpFile, JSON.stringify({ sessions: existing }, null, 2));
-    renameSync(tmpFile, configuration.sessionsFile);
-    hardenPrivateFileSync(configuration.sessionsFile);
+    withSessionsFileLock(() => {
+      const read = readSessionsFileStrict();
+      if (!read.ok) {
+        // B-1046: Fail closed instead of clobbering every other session's E2EE key with a 1-entry file.
+        logger.warn(`[PERSISTENCE] Refusing to overwrite unreadable sessions.json while persisting ${sessionId}`);
+        return;
+      }
+      const existing = read.sessions;
+      // B-587 / B-1046: carry forward keepAwake & orgEnv latches unless caller sets them explicitly.
+      const prior = existing[sessionId];
+      const merged: PersistedSession = {
+        ...session,
+        ...(!('keepAwake' in session) && prior?.keepAwake ? { keepAwake: true } : {}),
+        ...(!('orgEnv' in session) && prior?.orgEnv ? { orgEnv: prior.orgEnv } : {}),
+      };
+      existing[sessionId] = merged;
+      writeSessionsFileAtomic(existing);
+    });
   } catch (error) {
     logger.debug(`[PERSISTENCE] Failed to persist session ${sessionId}:`, error);
+  }
+}
+
+/**
+ * B-1046: Refresh `savedAt` for currently-live sessions so long-lived (>14 day)
+ * sessions are never silently pruned from sessions.json while still running.
+ */
+export function touchPersistedSessions(liveSessionIds: ReadonlySet<string>, now = Date.now()): void {
+  if (liveSessionIds.size === 0) return;
+  try {
+    withSessionsFileLock(() => {
+      const read = readSessionsFileStrict();
+      if (!read.ok) return;
+      let changed = false;
+      const STALE_TOUCH_MS = 24 * 60 * 60 * 1000;
+      for (const id of liveSessionIds) {
+        const entry = read.sessions[id];
+        if (entry && now - entry.savedAt >= STALE_TOUCH_MS) {
+          entry.savedAt = now;
+          changed = true;
+        }
+      }
+      if (changed) {
+        writeSessionsFileAtomic(read.sessions);
+      }
+    });
+  } catch (error) {
+    logger.debug('[PERSISTENCE] Failed to touch live persisted sessions:', error);
   }
 }
 
@@ -760,19 +864,20 @@ export function persistSession(sessionId: string, session: PersistedSession): vo
  */
 export function deletePersistedSessions(sessionIds: string[]): void {
   try {
-    const existing = readPersistedSessions();
-    let changed = false;
-    for (const id of sessionIds) {
-      if (id in existing) {
-        delete existing[id];
-        changed = true;
+    withSessionsFileLock(() => {
+      const read = readSessionsFileStrict();
+      if (!read.ok) return;
+      const existing = read.sessions;
+      let changed = false;
+      for (const id of sessionIds) {
+        if (id in existing) {
+          delete existing[id];
+          changed = true;
+        }
       }
-    }
-    if (!changed) return;
-    const tmpFile = configuration.sessionsFile + '.tmp';
-    writePrivateFileSync(tmpFile, JSON.stringify({ sessions: existing }, null, 2));
-    renameSync(tmpFile, configuration.sessionsFile);
-    hardenPrivateFileSync(configuration.sessionsFile);
+      if (!changed) return;
+      writeSessionsFileAtomic(existing);
+    });
   } catch (error) {
     logger.debug(`[PERSISTENCE] Failed to delete persisted sessions:`, error);
   }

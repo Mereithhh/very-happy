@@ -45,6 +45,7 @@ function phaseLabelOf(d: OrgRoomDispatchView, zh: boolean): string {
         case 'writing': return zh ? '撰写回复中…' : 'Drafting reply…';
         case 'awaiting_input': return zh ? '等待你确认或输入' : 'Needs your confirmation';
         case 'failed': return zh ? '执行失败' : 'Failed';
+        case 'timed_out': return zh ? '执行超时' : 'Timed out';
         case 'cancelled': return zh ? '已停止' : 'Stopped';
         case 'completed': return zh ? '已完成' : 'Completed';
     }

@@ -41,6 +41,7 @@ import {
 } from '@slopus/happy-wire';
 import type { Fastify } from '../types';
 import { POLL_ROUTE_OPTIONS } from '../utils/healthRoute';
+import { humanOnly } from '@/app/auth/ownerGuard';
 import { OrgError } from '@/app/orgs/errors';
 import {
     addOrgServiceMember,
@@ -374,7 +375,7 @@ export function orgRoutes(app: Fastify) {
     })));
 
     app.post('/v1/orgs/:orgId/domains', {
-        ...auth,
+        preHandler: [app.authenticate, humanOnly('org.domain.upsert')],
         schema: { params: orgIdParam, body: OrgDomainUpsertSchema },
     }, async (request, reply) => handle(reply, async () => ({ domain: await upsertOrgDomain(request.userId, request.params.orgId, request.body) })));
 
@@ -383,12 +384,12 @@ export function orgRoutes(app: Fastify) {
     })));
 
     app.post('/v1/orgs/:orgId/invites', {
-        ...auth,
+        preHandler: [app.authenticate, humanOnly('org.invite.create')],
         schema: { params: orgIdParam, body: OrgInviteCreateSchema },
     }, async (request, reply) => handle(reply, async () => ({ invite: await createOrgInvite(request.userId, request.params.orgId, request.body) })));
 
     app.delete('/v1/orgs/:orgId/invites/:inviteId', {
-        ...auth,
+        preHandler: [app.authenticate, humanOnly('org.invite.revoke')],
         schema: { params: z.object({ orgId: z.string().min(1).max(128), inviteId: z.string().min(1).max(128) }) },
     }, async (request, reply) => handle(reply, async () => {
         await revokeOrgInvite(request.userId, request.params.orgId, request.params.inviteId);
@@ -406,17 +407,17 @@ export function orgRoutes(app: Fastify) {
     })));
 
     app.post('/v1/orgs/:orgId/members/service', {
-        ...auth,
+        preHandler: [app.authenticate, humanOnly('org.member.service')],
         schema: { params: orgIdParam, body: OrgServiceMemberAddSchema },
     }, async (request, reply) => handle(reply, async () => ({ member: await addOrgServiceMember(request.userId, request.params.orgId, request.body) })));
 
     app.post('/v1/orgs/:orgId/members/backfill-domain', {
-        ...auth,
+        preHandler: [app.authenticate, humanOnly('org.member.backfill')],
         schema: { params: orgIdParam },
     }, async (request, reply) => handle(reply, () => backfillOrgDomainMembers(request.userId, request.params.orgId)));
 
     app.patch('/v1/orgs/:orgId/members/:accountId', {
-        ...auth,
+        preHandler: [app.authenticate, humanOnly('org.member.update')],
         schema: {
             params: z.object({ orgId: z.string().min(1).max(128), accountId: z.string().min(1).max(128) }),
             body: OrgMemberUpdateSchema,
@@ -469,12 +470,12 @@ export function orgRoutes(app: Fastify) {
     })));
 
     app.post('/v1/orgs/:orgId/sessions', {
-        ...auth,
+        preHandler: [app.authenticate, humanOnly('org.session.share')],
         schema: { params: orgIdParam, body: OrgSessionShareCreateSchema },
     }, async (request, reply) => handle(reply, async () => ({ share: await shareSessionWithOrg(request.userId, request.params.orgId, request.body) })));
 
     app.delete('/v1/orgs/:orgId/sessions/:sessionId', {
-        ...auth,
+        preHandler: [app.authenticate, humanOnly('org.session.unshare')],
         schema: { params: z.object({ orgId: z.string().min(1).max(128), sessionId: z.string().min(1).max(128) }) },
     }, async (request, reply) => handle(reply, async () => {
         await revokeOrgSessionShare(request.userId, request.params.orgId, request.params.sessionId);
@@ -556,7 +557,7 @@ export function orgRoutes(app: Fastify) {
     })));
 
     app.patch('/v1/orgs/:orgId/security', {
-        ...auth,
+        preHandler: [app.authenticate, humanOnly('org.security.update')],
         schema: { params: orgIdParam, body: OrgSecuritySettingsSchema.partial() },
     }, async (request, reply) => handle(reply, async () => ({
         security: await updateOrgSecuritySettings(request.userId, request.params.orgId, request.body),
@@ -577,7 +578,7 @@ export function orgRoutes(app: Fastify) {
 
     // Approve / reject elevated pendingConfig on an OrgAgent
     app.post('/v1/orgs/:orgId/agents/:agentId/approval', {
-        ...auth,
+        preHandler: [app.authenticate, humanOnly('org.agent.approval')],
         schema: {
             params: z.object({ orgId: z.string().min(1).max(128), agentId: z.string().min(1).max(128) }),
             body: OrgTeamApprovalDecisionSchema,
@@ -633,7 +634,7 @@ export function orgRoutes(app: Fastify) {
     }, async (request, reply) => handle(reply, () => addOrgTeamAgent(request.userId, request.params.orgId, request.params.teamId, request.body.agentId)));
 
     app.post('/v1/orgs/:orgId/teams/:teamId/agents/:agentId/approval', {
-        ...auth,
+        preHandler: [app.authenticate, humanOnly('org.team.agent.approval')],
         schema: {
             params: z.object({ orgId: z.string().min(1).max(128), teamId: z.string().min(1).max(128), agentId: z.string().min(1).max(128) }),
             body: OrgTeamApprovalDecisionSchema,
@@ -667,7 +668,7 @@ export function orgRoutes(app: Fastify) {
     })));
 
     app.post('/v1/orgs/:orgId/projects/:projectId/promote', {
-        ...auth,
+        preHandler: [app.authenticate, humanOnly('org.project.promote')],
         schema: { params: z.object({ orgId: z.string().min(1).max(128), projectId: z.string().min(1).max(128) }), body: OrgProjectPromoteSchema },
     }, async (request, reply) => handle(reply, async () => ({
         project: await promoteProjectToOrgTeam(request.userId, request.params.orgId, request.params.projectId, request.body),
@@ -774,7 +775,7 @@ export function orgRoutes(app: Fastify) {
     })));
 
     app.post('/v1/orgs/:orgId/handoffs/:handoffId/approval', {
-        ...auth,
+        preHandler: [app.authenticate, humanOnly('org.handoff.approval')],
         schema: { params: z.object({ orgId: z.string().min(1).max(128), handoffId: z.string().min(1).max(128) }), body: OrgAgentHandoffApprovalSchema },
     }, async (request, reply) => handle(reply, async () => ({
         handoff: await decideOrgAgentHandoffApproval(request.userId, request.params.orgId, request.params.handoffId, request.body),

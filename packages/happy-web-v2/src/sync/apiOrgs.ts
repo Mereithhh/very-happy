@@ -50,6 +50,8 @@ import type {
     OrgTeamUpdate,
     ProjectLocalMappingUpsert,
 } from '@slopus/happy-wire';
+import { getCurrentAuth } from '@/auth/AuthContext';
+import { assertNotAuthFailure } from '@/auth/authLatch';
 import { TokenStorage } from '@/auth/tokenStorage';
 import { getServerUrl } from './serverConfig';
 import { getHappyClientId } from './apiSocket';
@@ -85,10 +87,10 @@ export class OrgApiError extends Error {
 }
 
 async function authHeaders(hasBody: boolean): Promise<Record<string, string>> {
-    const creds = await TokenStorage.getCredentials();
-    if (!creds?.token) throw new OrgApiError(401, 'not_authenticated');
+    const token = getCurrentAuth()?.credentials?.token ?? (await TokenStorage.getCredentials())?.token;
+    if (!token) throw new OrgApiError(401, 'not_authenticated');
     return {
-        Authorization: `Bearer ${creds.token}`,
+        Authorization: `Bearer ${token}`,
         'X-Happy-Client': getHappyClientId(),
         ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
     };
@@ -101,6 +103,7 @@ async function req<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | '
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,
     });
+    assertNotAuthFailure(res, 'apiOrgs');
     let json: any = null;
     try { json = await res.json(); } catch { /* empty body */ }
     if (!res.ok) {
@@ -184,7 +187,7 @@ export const apiOrgs = {
     getRoom: (roomId: string, limit = 80) =>
         req<OrgRoomDetailView>(`/v1/orgs/rooms/${enc(roomId)}?limit=${limit}`),
     updateRoom: (roomId: string, input: OrgRoomUpdate) =>
-        req<{ room: { id: string; name: string; description: string | null } }>(`/v1/orgs/rooms/${enc(roomId)}`, 'PATCH', input),
+        req<{ room: { id: string; name: string; description: string | null; avatarUrl?: string | null; avatarEmoji?: string | null; avatarColor?: string | null } }>(`/v1/orgs/rooms/${enc(roomId)}`, 'PATCH', input),
     markRoomRead: (roomId: string, seq?: number) =>
         req<{ ok: true; lastReadSeq: number }>(`/v1/orgs/rooms/${enc(roomId)}/read`, 'POST', seq !== undefined ? { seq } : {}),
     postRoomMessage: (

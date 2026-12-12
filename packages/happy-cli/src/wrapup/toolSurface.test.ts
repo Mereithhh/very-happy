@@ -27,10 +27,11 @@ describe('wrap-up tool surface', () => {
         expect(source).toContain("client.on('agent-ready', onAgentReady);")
         expect(source).toContain('(metadata.capabilities ?? []), ATTENTION_SESSION_CAPABILITY, WRAPUP_SESSION_CAPABILITY])')
     })
-    it('is forwarded by the Codex stdio bridge without new literal registrations', () => {
+    it('is forwarded dynamically by the Codex stdio bridge without literal registrations', () => {
         const source = read('../codex/happyMcpStdioBridge.ts')
-        expect(source).toContain('registerWrapupTools(server, (name, args) => forwardTeam(name, args as Record<string, unknown>));')
-        expect(source.match(/registerTool\(/g)).toHaveLength(3)
+        expect(source).toContain('ListToolsRequestSchema')
+        expect(source).toContain('CallToolRequestSchema')
+        expect(source.match(/registerTool\(/g)).toBeNull()
         // B-919: the bridge never carries the main agent's own lifecycle tools (no second session_wrapup):
         // the main agent surface exists only with the Claude runner's gate runtime.
         expect(source).not.toContain('MAIN_AGENT')

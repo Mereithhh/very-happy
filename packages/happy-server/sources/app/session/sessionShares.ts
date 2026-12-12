@@ -34,7 +34,7 @@ import { displayNameOf, identitiesOf, identityOf, profileInclude, resolveAccount
 import { RelationshipStatus } from '@prisma/client';
 import { beginOperatorTeardown, onShareCrossSlotChange, operatorGrantsChanged, type OperatorEndReason } from './operatorBroker';
 import { invalidateProjectShareCaches, noteProjectDerivedOpen, projectGranteeIds, projectSharedSessions, resolveProjectSessionAccess, wireProjectShares } from '@/app/share/projectShares';
-import { resolveOrgSessionAccess } from '@/app/orgs/orgStore';
+import { orgSessionGranteeIds, resolveOrgSessionAccess } from '@/app/orgs/orgStore';
 import { normalizeModeCap } from './operatorPolicy';
 import {
     contentKeyPairFromSecret,
@@ -648,8 +648,12 @@ export function sharesChanged(): void {
 export async function activeGranteeIds(sessionId: string): Promise<string[]> {
     const cached = granteeCache.get(sessionId);
     if (cached && Date.now() - cached.at < GRANTEE_CACHE_TTL_MS) return cached.ids;
-    const grants = await db.sessionGrant.findMany({ where: { sessionId, status: 'active', ...unexpiredGrant() }, select: { granteeAccountId: true } });
-    const ids = [...new Set([...grants.map((grant) => grant.granteeAccountId), ...await projectGranteeIds(sessionId)])];
+    const [grants, projectIds, orgIds] = await Promise.all([
+        db.sessionGrant.findMany({ where: { sessionId, status: 'active', ...unexpiredGrant() }, select: { granteeAccountId: true } }),
+        projectGranteeIds(sessionId),
+        orgSessionGranteeIds(sessionId).catch(() => [] as string[]),
+    ]);
+    const ids = [...new Set([...grants.map((grant) => grant.granteeAccountId), ...projectIds, ...orgIds])];
     granteeCache.set(sessionId, { ids, at: Date.now() });
     return ids;
 }

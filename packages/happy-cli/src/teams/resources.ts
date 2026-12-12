@@ -131,7 +131,7 @@ export const PI_TEAMS_EXTENSION = `// Managed by Very Happy Agent Teams.\nexport
     if (mode === 'yolo') mode = 'bypassPermissions';
     if (!['default','plan','acceptEdits','bypassPermissions'].includes(mode)) mode = 'default';
     if (mode === 'bypassPermissions') return;
-    if (['read','ls','find','grep','team_inspect','change_title','report_progress'].includes(event.toolName)) return;
+    if (['read','ls','find','grep','team_inspect','context_list','context_read','org_room_post','org_room_status','org_room_handoff','team_agents_discover','agent_handoff','change_title','report_progress'].includes(event.toolName)) return;
     if (mode === 'plan') return {block:true,reason:'Plan mode allows read-only tools'};
     if (mode === 'acceptEdits' && ['write','edit'].includes(event.toolName)) return;
     try {

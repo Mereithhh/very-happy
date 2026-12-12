@@ -4389,7 +4389,17 @@ class Sync {
                 };
                 const myId = storage.getState().profile?.id ?? null;
                 const isSelfHuman = msg.senderKind === 'human' && myId && msg.senderAccountId === myId;
-                if (!isSelfHuman && msg.senderKind !== 'system' && typeof msg.body === 'string') {
+                const isMutedRoom = (() => {
+                    try {
+                        const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('vh.org.roomPrefs.v1') : null;
+                        if (!raw) return false;
+                        const parsed = JSON.parse(raw);
+                        return Array.isArray(parsed?.mutedRoomIds) && parsed.mutedRoomIds.includes(evt.roomId);
+                    } catch {
+                        return false;
+                    }
+                })();
+                if (!isSelfHuman && !isMutedRoom && msg.senderKind !== 'system' && typeof msg.body === 'string') {
                     bumpOrgUnreadTotal(1);
                     notifyUnreadMessage();
                     const sender = msg.senderKind === 'agent'

@@ -1848,7 +1848,10 @@ model OrgRoom {
     slug               String
     name               String
     description        String?
-    /// org | private
+    avatarUrl          String?
+    avatarEmoji        String?
+    avatarColor        String?
+    /// org | team | private
     visibility         String               @default("org")
     /// channel | issue | handoff
     kind               String               @default("channel")

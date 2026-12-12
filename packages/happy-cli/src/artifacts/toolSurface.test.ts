@@ -112,12 +112,15 @@ describe('B-994c artifact tools on every harness', () => {
         }
     }, 60_000);
 
-    it('ACP and Codex launch that bridge binary, and the bridge only forwards (no literal registration)', () => {
+    it('ACP and Codex launch that bridge binary, and the bridge dynamically proxies all HTTP MCP tools (no literal registration)', () => {
         const read = (rel: string) => readFileSync(resolve(pkg, rel), 'utf8');
-        expect(read('src/agent/acp/runAcp.ts')).toContain("command: join(projectPath(), 'bin', 'very-happy-mcp.mjs'),");
+        expect(read('src/agent/acp/runAcp.ts')).toContain("join(projectPath(), 'bin', 'very-happy-mcp.mjs')");
         expect(read('src/codex/runCodex.ts')).toContain("const bridgeEntrypoint = join(projectPath(), 'bin', 'very-happy-mcp.mjs');");
         expect(read('bin/very-happy-mcp.mjs')).toContain("join(projectRoot, 'dist', 'codex', 'happyMcpStdioBridge.mjs')");
-        expect(read('src/codex/happyMcpStdioBridge.ts')).toContain('registerArtifactTools(server, async (name, args) => (await ensureHttpClient()).callTool({ name, arguments: args }) as any);');
+        const bridge = read('src/codex/happyMcpStdioBridge.ts');
+        expect(bridge).toContain('ListToolsRequestSchema');
+        expect(bridge).toContain('CallToolRequestSchema');
+        expect(bridge).toContain('client.callTool(');
     });
 
     it('terminal agents (`very-happy mcp` in a session shell, spawned): same schema; none without HAPPY_SESSION_ID', async () => {

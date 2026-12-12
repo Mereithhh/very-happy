@@ -10,6 +10,7 @@
 import { logger } from "@/ui/logger";
 import { ApiSessionClient } from "@/api/apiSession";
 import { AgentState } from "@/api/types";
+import { notifyDaemonSessionEvent } from '@/daemon/controlClient';
 
 /**
  * Permission response from the mobile app.
@@ -143,6 +144,13 @@ export abstract class BasePermissionHandler {
                 }
             }
         }));
+        // B-1046: Report `needs_input` to local daemon for ALL harnesses (Codex/Gemini/Agy/Pi/DSH)
+        // when spawned by Teams, Automations, Issues, or OrgRooms.
+        const spawnedBy = process.env.HAPPY_SPAWNED_BY;
+        if (spawnedBy) {
+            void notifyDaemonSessionEvent(this.session.sessionId, 'needs_input', spawnedBy)
+                .catch((err) => logger.debug(`${this.getLogPrefix()} Failed to notify daemon needs_input:`, err));
+        }
     }
 
     /**

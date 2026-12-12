@@ -50,6 +50,9 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
         app.setSerializerCompiler(serializerCompiler);
         app.decorate('authenticate', async (request: any) => {
             request.userId = String(request.headers['x-test-user'] ?? adminId);
+            request.authLoginSessionId = request.headers['x-test-token-kind'] === 'machine'
+                ? undefined
+                : 'test-human-login-session';
         });
         const typed = app.withTypeProvider<ZodTypeProvider>();
         const { orgRoutes } = await import('@/app/api/routes/orgRoutes');
@@ -370,10 +373,19 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
         expect(roomAfterPin.statusCode).toBe(200);
         expect(roomAfterPin.json().pinnedMessage?.id).toBe(targetMsgId);
 
-        const saveCtxRes = await app.inject({
+        // B-1046: Regular member cannot write org-wide context via save-context; org admin succeeds
+        const saveCtxDenied = await app.inject({
             method: 'POST',
             url: `/v1/orgs/rooms/${roomId}/messages/${targetMsgId}/save-context`,
             headers: asMember2,
+            payload: {},
+        });
+        expect(saveCtxDenied.statusCode).toBe(403);
+
+        const saveCtxRes = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/messages/${targetMsgId}/save-context`,
+            headers: asAdmin,
             payload: {},
         });
         expect(saveCtxRes.statusCode).toBe(200);
@@ -534,5 +546,78 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
         const linkedDispatchRow = await db.orgRoomDispatch.findUnique({ where: { id: mcpDispatchId } });
         expect(linkedDispatchRow?.status).toBe('completed');
         expect(linkedDispatchRow?.replyMessageId).toBe(mcpMsgId);
+
+        // B-1046: humanOnly blocks machine tokens on privilege-bearing Org & Context routes
+        const asAdminMachine = { 'x-test-user': adminId, 'x-test-token-kind': 'machine' };
+        const blockedSec = await app.inject({
+            method: 'PATCH',
+            url: `/v1/orgs/${orgId}/security`,
+            headers: asAdminMachine,
+            payload: { freezeExternalHandoffs: true },
+        });
+        expect(blockedSec.statusCode).toBe(403);
+        expect(blockedSec.json().error).toBe('owner_login_required');
+
+        const blockedOrgCtx = await app.inject({
+            method: 'PUT',
+            url: `/v1/context/orgs/${orgId}`,
+            headers: asAdminMachine,
+            payload: { content: 'poisoned org context' },
+        });
+        expect(blockedOrgCtx.statusCode).toBe(403);
+        expect(blockedOrgCtx.json().error).toBe('owner_login_required');
+
+        const blockedShare = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/${orgId}/sessions`,
+            headers: asAdminMachine,
+            payload: { sessionId: 'sess-mcp-1', role: 'viewer' },
+        });
+        expect(blockedShare.statusCode).toBe(403);
+        expect(blockedShare.json().error).toBe('owner_login_required');
+
+        // B-1046: Room avatar CRUD + XSS URL rejection
+        const badAvatar = await app.inject({
+            method: 'PATCH',
+            url: `/v1/orgs/rooms/${roomId}`,
+            headers: asAdmin,
+            payload: { avatarUrl: 'javascript:alert(1)' },
+        });
+        expect(badAvatar.statusCode).toBe(400);
+
+        const goodAvatar = await app.inject({
+            method: 'PATCH',
+            url: `/v1/orgs/rooms/${roomId}`,
+            headers: asAdmin,
+            payload: { avatarEmoji: '🚀', avatarColor: 'blue' },
+        });
+        expect(goodAvatar.statusCode).toBe(200);
+        expect(goodAvatar.json().room).toMatchObject({ avatarEmoji: '🚀', avatarColor: 'blue' });
+
+        // B-1046: Non-admin cannot escalate via saveOrgRoomMessageToContext on org-wide room
+        const escalatedCtx = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/messages/${mcpMsgId}/save-context`,
+            headers: asMember,
+            payload: { slug: 'index' },
+        });
+        expect(escalatedCtx.statusCode).toBe(403);
+
+        // B-1046: Room @mention obeys org freezeExternalHandoffs kill switch
+        const freezeRes = await app.inject({
+            method: 'PATCH',
+            url: `/v1/orgs/${orgId}/security`,
+            headers: asAdmin,
+            payload: { freezeExternalHandoffs: true },
+        });
+        expect(freezeRes.statusCode).toBe(200);
+        const frozenMention = await app.inject({
+            method: 'POST',
+            url: `/v1/orgs/rooms/${roomId}/messages`,
+            headers: asMember,
+            payload: { body: '@ops-bot should be blocked by freeze' },
+        });
+        expect(frozenMention.statusCode).toBe(200);
+        expect(frozenMention.json().dispatches).toHaveLength(0);
     });
 });

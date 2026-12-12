@@ -32,6 +32,7 @@ import type { Session } from '@/sync/storageTypes';
 import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { getSessionName } from '@/utils/sessionUtils';
 import { ActionContextMenu, Spinner, toast, type MenuItemDef } from '@/ui';
+import { RoomAvatar } from '@/screens/orgs/RoomAvatar';
 
 interface OrgSidebarBodyProps {
     org: OrgSummaryView;
@@ -244,9 +245,7 @@ export function OrgSidebarBody({
                     aria-current={isCurrent ? 'page' : undefined}
                     onClick={() => onNavigate(roomPath)}
                 >
-                    <span className={`sb-org-room-avatar${r.visibility === 'private' || r.visibility === 'team' ? ' is-private' : ''}${r.kind === 'issue' ? ' is-issue' : ''}`} aria-hidden>
-                        {r.visibility === 'private' ? <Lock size={14} /> : r.visibility === 'team' ? <Users size={14} /> : <Hash size={14} />}
-                    </span>
+                    <RoomAvatar room={r} size="sm" className="sb-org-room-avatar-slot" />
                     <span className="sb-org-room-main">
                         <span className="sb-org-room-top">
                             <span className="sb-org-room-title-wrap">

@@ -1349,7 +1349,7 @@ export const en = {
         groupContent: 'Conversation content',
         // B-895: projects / teams as search results
         groupProjects: 'Projects',
-        groupTeams: 'Teams',
+        groupTeams: 'Agent Swarm',
         actionNewChat: 'New chat',
         actionNewChatAdvanced: 'New chat (choose options)…',
         actionNewChatWithQuery: ({ query }: { query: string }) => `New chat: ${query}`,
@@ -1776,7 +1776,7 @@ export const en = {
         agentAny: 'Any agent',
         machineLabel: 'Machine',
         // B-895: why a row matched (second line)
-        teamLabel: 'Team',
+        teamLabel: 'Swarm',
         sharerLabel: 'Shared by',
         archivedCoverage: 'Archived chats are searched among the newest loaded ones only; older archived chats still show up under Conversation content by what was said.',
         machineAny: 'Any machine',
@@ -2225,7 +2225,7 @@ export const en = {
             operateTerminals: 'Terminal access…',
             terminalPending: 'Accept to operate',
             // C-146: the project's teams on the shared page (team pages themselves stay the owner's).
-            teams: 'Teams',
+            teams: 'Agent Swarm',
             teamLead: 'Lead',
             otherSessions: 'Other sessions',
             teamOwnerOnly: 'Team pages are only open to the team’s owner',
@@ -2505,7 +2505,7 @@ export const en = {
         resetEntries: 'Reset',
         // phone chip row: short labels, the aria-label says 新建项目/新建团队
         chipProject: 'Project',
-        chipTeam: 'Team',
+        chipTeam: 'Swarm',
         filterAll: 'All',
         filterActive: 'Active',
         filterArchived: 'Archived',
@@ -3801,6 +3801,13 @@ export const en = {
             dec03d: {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
+            },
+            dec12earch: {
+                title: 'Architecture Hardening, Unified Main Agent & Workspace Tabs, Custom Group Avatars',
+                summary: 'Added customizable Org Room avatars and Group Info drawers, unified the Main Agent page with the standard Session chat UI, scoped Workbench Tabs strictly to the active workspace with auto-hide and slim headers, renamed personal Agent Teams to Agent Swarm, and upgraded CLI v0.2.258 with a dynamic MCP proxy and hardened security boundaries.',
+                groupInfoAndAvatar: 'Org Room Group Info & Custom Avatars: click any room title/avatar or the Group Info button to open the room details drawer and customize the group avatar with an uploaded image or emoji + theme color across headers, sidebars, and tabs.',
+                unifiedMainAgentAndTabs: 'Unified Main Agent chat, Workspace-Scoped Tabs & Agent Swarm naming: /main-agent now renders the full standard Session chat interface, Workbench Tabs filter strictly to the active Personal or Org workspace (auto-hiding on single tabs and slimming duplicate headers), and personal Agent Teams are renamed to Agent Swarm so they never collide with Org Teams.',
+                dynamicMcpAndSecurity: 'Dynamic MCP Proxy & Security Hardening (CLI v0.2.258): Codex/Gemini/ACP harnesses now dynamically proxy all Context, Org Room, and Handoff MCP tools; daemon sessions.json writes are file-locked and preserve orgEnv across restarts; server enforces human-only guards on admin mutations, atomic room sequencing, and live WebSocket fanout for shared Org sessions.',
             },
             dec12dcraft: {
                 title: 'Organization UI Craft Floor: 4pt Grid, 4-Step Type Scale & Hairline Dividers',
