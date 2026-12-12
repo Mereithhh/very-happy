@@ -3802,6 +3802,13 @@ export const en = {
                 title: 'Pull down to reconnect',
                 summary: 'Pull down from the top of the session list or from a session header to reconnect and catch up without reloading.',
             },
+            dec12earch: {
+                title: 'Architecture Hardening, Unified Main Agent & Workspace Tabs, Custom Group Avatars',
+                summary: 'Added customizable Org Room avatars and Group Info drawers, unified the Main Agent page with the standard Session chat UI, scoped Workbench Tabs strictly to the active workspace with auto-hide and slim headers, renamed personal Agent Teams to Agent Swarm, and upgraded CLI v0.2.258 with a dynamic MCP proxy and hardened security boundaries.',
+                groupInfoAndAvatar: 'Org Room Group Info & Custom Avatars: click any room title/avatar or the Group Info button to open the room details drawer and customize the group avatar with an uploaded image or emoji + theme color across headers, sidebars, and tabs.',
+                unifiedMainAgentAndTabs: 'Unified Main Agent chat, Workspace-Scoped Tabs & Agent Swarm naming: /main-agent now renders the full standard Session chat interface, Workbench Tabs filter strictly to the active Personal or Org workspace (auto-hiding on single tabs and slimming duplicate headers), and personal Agent Teams are renamed to Agent Swarm so they never collide with Org Teams.',
+                dynamicMcpAndSecurity: 'Dynamic MCP Proxy & Security Hardening (CLI v0.2.258): Codex/Gemini/ACP harnesses now dynamically proxy all Context, Org Room, and Handoff MCP tools; daemon sessions.json writes are file-locked and preserve orgEnv across restarts; server enforces human-only guards on admin mutations, atomic room sequencing, and live WebSocket fanout for shared Org sessions.',
+            },
             dec12dcraft: {
                 title: 'Organization UI Craft Floor: 4pt Grid, 4-Step Type Scale & Hairline Dividers',
                 summary: 'Tightened the Organization workspace typography, spacing, and visual hierarchy: consolidated 9 ad-hoc font sizes to a 4-step scale (12/14/16/20px) and 2 weights (400/600), snapped gaps and padding to the 4pt grid, enabled tabular-nums on all counters and timestamps, and replaced heavy static card shadows with crisp 1px dividers.',
