@@ -625,6 +625,8 @@ export interface OrgRoomDispatchView {
 }
 
 export interface OrgRoomDetailView {
+    /** Only links visible to the requesting team member in this message window. */
+    issueLinks?: { sourceMessageId: string; id: string; teamId: string; issueKey: string }[];
     room: OrgRoomSummaryView;
     participants: OrgRoomParticipantView[];
     messages: OrgRoomMessageView[];

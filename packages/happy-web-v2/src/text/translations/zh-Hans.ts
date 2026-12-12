@@ -195,7 +195,7 @@ export const zhHans: TranslationStructure = {
         emptyDone: '近 24 小时没有完成记录',
         readyToReview: '跑完待收',
         taskDoneSessionsPrompt: ({ count }: { count: number }) =>
-            `同时把该任务下的 ${count} 个会话标记完成？标记完成会归档它们。`,
+            `同时停止并归档 ${count} 个会话，运行中的进程会结束。`,
         machineOffline: '机器离线',
         endedTag: '已结束',
         waitingFor: ({ duration }: { duration: string }) => `已等待 ${duration}`,
@@ -3959,9 +3959,16 @@ export const zhHans: TranslationStructure = {
                 title: '下拉重连',
                 summary: '从会话列表顶部或会话页头下拉即可重连并补同步，无需刷新页面。',
             },
+            dec12iroom: {
+                title: '左侧切群，右侧聊天',
+                summary: '在独立群聊页搜索群名、筛选未读和 @我，拖动分隔线调整宽度。收起列表可以只看当前群。',
+                context: '点搜索结果看前后文，点 Issue 编号查看进展，也能从 Issue 回到原消息。后台标签页不会把新消息标为已读。',
+                drafts: '切换群聊或话题时，各自保留未发的草稿。主 Agent 侧栏和全屏共用同一会话的草稿。',
+                done: '完成任务时默认保留会话。选择同时停止并归档后，失败的会话可以单独重试。',
+            },
             dec12hroom: {
                 title: '群聊可以单独打开了',
-                summary: '点群名，在新标签页中只看这个群，原工作台保持不变。',
+                summary: '点群名，在新标签页中打开群聊，原工作台保持不变。',
                 progress: 'Bot 的运行进度留在触发消息下方。上翻看历史时，新消息不会把你拉回底部。',
                 links: '从群信息复制群聊链接，有权限的成员点开直达该群。邀请新成员仍用「拉人」。',
                 width: '拖动群信息、搜索、话题或旁观面板的左边缘调整宽度，双击恢复默认。侧栏底部只留一条分隔线。',

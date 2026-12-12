@@ -2,16 +2,21 @@
 /**
  * B-923 QA P1: the composer draft survives the column unmounting (⌘⇧E close,
  * a window narrowed below the dock threshold) and moving to the /main-agent
- * page — it lives in the main agent store, not in component state.
+ * page — the standard session composer uses the same persisted draft.
  */
+import { flushPendingDrafts } from '@/app/draftFlush';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import type { MainAgentState } from '@/assistant/mainAgent';
 
+const sessionBuffer = vi.hoisted(() => ({ draft: '' }));
 vi.mock('@/sync/storage', () => ({
-    useSession: () => ({ id: 's1', thinking: false, agentState: null }),
+    storage: { getState: () => ({ updateSessionDraft: (id: string, text: string | null) => {
+        if (id === 's1') sessionBuffer.draft = text ?? '';
+    } }) },
+    useSession: () => ({ id: 's1', thinking: false, agentState: null, draft: sessionBuffer.draft }),
     useSessionMessages: () => ({ messages: [], isLoaded: true }),
     useLocalSetting: () => null,
 }));
@@ -22,11 +27,9 @@ vi.mock('@/assistant/useMainAgent', () => ({ useMainAgentActions: () => ({ spawn
 vi.mock('@/modal', () => ({ Modal: { confirm: vi.fn() } }));
 
 let MainAgentPanel: typeof import('./MainAgentPanel').MainAgentPanel;
-let store: typeof import('@/assistant/mainAgentStore').useMainAgentStore;
 beforeAll(async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     ({ MainAgentPanel } = await import('./MainAgentPanel'));
-    ({ useMainAgentStore: store } = await import('@/assistant/mainAgentStore'));
 });
 
 let host: HTMLDivElement | null = null;
@@ -74,13 +77,15 @@ it('keeps the unsent draft across unmount / remount and between the column and t
         setter.call(input, 'half-written question');
         input.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    expect(store.getState().composerDraft).toBe('half-written question');
+    flushPendingDrafts();
+    expect(sessionBuffer.draft).toBe('half-written question');
     await unmount(); // ⌘⇧E closes the column / the window got too narrow
     input = await mount('dock');
     expect(input.value).toBe('half-written question');
     await unmount();
-    input = await mount('page'); // the same draft on the full-screen page
-    expect(input.value).toBe('half-written question');
+    sessionBuffer.draft = 'edited in full screen';
+    input = await mount('dock');
+    expect(input.value).toBe('edited in full screen');
 });
 
 it.each(['/', '/dev/device', '/dev/device/'])('opens the full page under %s from the dock', async (rootPath) => {

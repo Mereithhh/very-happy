@@ -1,4 +1,4 @@
-import { canClaimIssue, claimResult } from './orgWorkflow';
+import { canClaimIssue, claimResult, roomPath } from './orgWorkflow';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -1150,6 +1150,12 @@ export function TeamWorkspacePanel({
                             <div className="org-wizard-body">
                                 <p className="org-issue-desc">{activeIssueDetail.issue.description || (zh ? '暂无描述' : 'No description')}</p>
                                 <div className="org-inline-btns">
+                                    {activeIssueDetail.issue.sourceRoomId && activeIssueDetail.issue.sourceMessageId && (
+                                        <Link className="org-source-link" data-issue-source
+                                            to={roomPath(orgSlug, activeIssueDetail.issue.sourceRoomId) + '?message=' + encodeURIComponent(activeIssueDetail.issue.sourceMessageId)}>
+                                            <MessageSquare size={14} /> {zh ? '查看群聊原消息' : 'View original message'}
+                                        </Link>
+                                    )}
                                     <SelectMenu<OrgTeamIssueStatus>
                                         size="sm"
                                         label={zh ? '状态' : 'Status'}

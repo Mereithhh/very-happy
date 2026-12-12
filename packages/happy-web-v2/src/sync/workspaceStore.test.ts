@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
+import { dispatchOrgRoomRealtimeEvent, type OrgRoomRealtimeEvent } from './orgRoomHelpers';
 import { orgSlugFromPath, useWorkspaceStore } from './workspaceStore';
 
 describe('workspaceStore (B-1036)', () => {
@@ -49,11 +50,26 @@ describe('workspaceStore (B-1036)', () => {
             orgId: 'org-1',
             roomId: 'room-1',
             kind: 'message',
-            payload: { id: 'm2' },
+            payload: { id: 'm2', seq: 2, body: 'latest' },
         });
+        useWorkspaceStore.getState().applyRoomEvent({
+            type: 'org-room-event', orgId: 'org-1', roomId: 'room-1', kind: 'message',
+            payload: { id: 'm2', seq: 2, body: 'duplicate' },
+        });
+        expect(useWorkspaceStore.getState().roomsByOrgId['org-1']?.[0]?.lastMessagePreview).toBe('latest');
         expect(useWorkspaceStore.getState().roomsByOrgId['org-1']?.[0]?.unreadCount).toBe(2);
         expect(useWorkspaceStore.getState().orgs[0]?.unreadCount).toBe(2);
 
+        const late: OrgRoomRealtimeEvent = {
+            type: 'org-room-event', orgId: 'org-1', roomId: 'room-1', kind: 'message',
+            payload: { id: 'm1', seq: 1, body: 'late', mentionTargets: [{ kind: 'all' }] },
+        };
+        expect(dispatchOrgRoomRealtimeEvent(late)).toBe(true);
+        expect(dispatchOrgRoomRealtimeEvent(late)).toBe(false);
+        useWorkspaceStore.getState().applyRoomEvent(late);
+        expect(useWorkspaceStore.getState().roomsByOrgId['org-1']?.[0]).toMatchObject({
+            unreadCount: 3, hasUnreadMention: true, lastMessagePreview: 'latest',
+        });
         useWorkspaceStore.getState().markRoomReadLocal('org-1', 'room-1');
         expect(useWorkspaceStore.getState().roomsByOrgId['org-1']?.[0]?.unreadCount).toBe(0);
         expect(useWorkspaceStore.getState().orgs[0]?.unreadCount).toBe(0);

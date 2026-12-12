@@ -62,12 +62,9 @@ interface MainAgentStoreState {
     openTarget: MainAgentOpenTarget;
     /** text to put in (or send from) the composer when the main agent opens; `refs` = what a B-990 hand-over is about */
     pendingDraft: PendingDraft | null;
-    /** B-923: the composer's unsent text — outlives the column (hide / narrow window) and is shared with the /main-agent page */
-    composerDraft: string;
 
     setDockOpen: (open: boolean) => void;
     setDockWidth: (width: number | null) => void;
-    setComposerDraft: (text: string) => void;
     takePendingDraft: () => PendingDraft | null;
     reset: () => void;
 }
@@ -81,7 +78,6 @@ const initial = {
     configRaw: null,
     configVersion: -1,
     pendingDraft: null,
-    composerDraft: '',
 };
 
 const dockPrefs = readDockPrefs();
@@ -94,7 +90,6 @@ export const useMainAgentStore = create<MainAgentStoreState>((set, get) => ({
     openRequest: 0,
     openTarget: 'page',
     setDockOpen: (dockOpen) => set({ dockOpen }),
-    setComposerDraft: (text) => set({ composerDraft: text }),
     setDockWidth: (width) => {
         set({ dockWidth: width });
         writeDockPrefs({ width });

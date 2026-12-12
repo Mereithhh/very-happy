@@ -278,12 +278,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         set((s) => {
             const list = s.roomsByOrgId[evt.orgId];
             if (!list) return s;
+            const room = list.find(r => r.id === evt.roomId);
+            if (!room || (msg?.seq && msg.seq === room.lastMessageSeq)) return s;
             const nextRooms = list.map((r) => {
                 if (r.id !== evt.roomId) return r;
-                return {
+                const updated = {
                     ...r,
                     unreadCount: shouldBumpUnread ? (r.unreadCount ?? 0) + 1 : (r.unreadCount ?? 0),
                     hasUnreadMention: r.hasUnreadMention || mentionsMe,
+                };
+                if (msg?.seq && msg.seq < (r.lastMessageSeq ?? 0)) return updated;
+                return {
+                    ...updated,
+                    lastMessageSeq: msg?.seq ?? r.lastMessageSeq,
                     lastMessageAt: msg?.createdAt ?? evt.timestamp ?? Date.now(),
                     lastMessagePreview: msg?.body ? msg.body.slice(0, 120) : r.lastMessagePreview,
                     lastMessageSenderName: msg

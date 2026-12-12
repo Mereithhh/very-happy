@@ -1,12 +1,16 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import type { OrgRoomMessageView } from '@slopus/happy-wire';
+import type { OrgRoomDetailView, OrgRoomMessageView } from '@slopus/happy-wire';
 
 // Keep scroll ownership inside the room. A progress frame can change the height of
 // a row above the reader even when the number of messages hasn't changed.
-export function useRoomScroll(messages?: readonly Pick<OrgRoomMessageView, 'seq'>[]) {
+export function useRoomScroll(messages?: readonly Pick<OrgRoomMessageView, 'seq'>[], readingSeq?: { current: number | null }) {
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const contentRef = useRef<HTMLDivElement>(null);
     const follow = useRef(true);
+    const historySeqs = useRef(new Set<number>());
+    const loadingHistory = useCallback((page: OrgRoomDetailView) => {
+        for (const message of page.messages) historySeqs.current.add(message.seq);
+    }, []);
     const anchor = useRef<{ node: Element; offset: number } | null>(null);
     const previousMessages = useRef<typeof messages>(undefined);
     const [isNearBottom, setIsNearBottom] = useState(true);
@@ -22,9 +26,11 @@ export function useRoomScroll(messages?: readonly Pick<OrgRoomMessageView, 'seq'
         if (atEnd) {
             setUnseenCount(0);
             anchor.current = null;
+            if (readingSeq) readingSeq.current = null;
         } else {
             const top = el.getBoundingClientRect().top;
             const row = Array.from(content.children).find(item => item.getBoundingClientRect().bottom > top);
+            if (readingSeq) readingSeq.current = Number(row?.getAttribute('data-room-seq')) || null;
             const card = row && Array.from(row.querySelectorAll('[data-agent-work-card]')).find(item => {
                 const rect = item.getBoundingClientRect();
                 return rect.top <= top && rect.bottom > top;
@@ -32,7 +38,7 @@ export function useRoomScroll(messages?: readonly Pick<OrgRoomMessageView, 'seq'
             const node = card ?? row;
             anchor.current = node ? { node, offset: node.getBoundingClientRect().top - top } : null;
         }
-    }, []);
+    }, [readingSeq]);
 
     const scrollToBottom = useCallback(() => {
         const el = scrollContainerRef.current;
@@ -71,10 +77,11 @@ export function useRoomScroll(messages?: readonly Pick<OrgRoomMessageView, 'seq'
         if (follow.current) scrollToBottom();
         else if (previous && messages.length > previous.length) {
             const seen = new Set(previous.map(m => m.seq));
-            const added = messages.filter(m => !seen.has(m.seq) && m.seq > (previous[0]?.seq ?? 0)).length;
+            const added = messages.filter(m => !seen.has(m.seq) && !historySeqs.current.has(m.seq) && m.seq > (previous[0]?.seq ?? 0)).length;
             setUnseenCount(n => n + added);
         }
+        historySeqs.current.clear();
     }, [messages, scrollToBottom]);
 
-    return { scrollContainerRef, contentRef, handleScroll, scrollToBottom, isNearBottom, unseenCount };
+    return { loadingHistory, scrollContainerRef, contentRef, handleScroll, scrollToBottom, isNearBottom, unseenCount };
 }

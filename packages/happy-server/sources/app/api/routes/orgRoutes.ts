@@ -240,9 +240,10 @@ export function orgRoutes(app: Fastify) {
             querystring: z.object({
                 limit: z.coerce.number().int().min(1).max(200).optional(),
                 afterSeq: z.coerce.number().int().min(0).optional(),
+                anchorMessageId: z.string().min(1).max(128).optional(),
             }).optional(),
         },
-    }, async (request, reply) => handle(reply, () => getOrgRoomDetail(request.userId, request.params.id, request.query?.limit, request.query?.afterSeq)));
+    }, async (request, reply) => handle(reply, () => getOrgRoomDetail(request.userId, request.params.id, request.query?.limit, request.query?.afterSeq, request.query?.anchorMessageId)));
 
     app.patch('/v1/orgs/rooms/:id', {
         ...auth,

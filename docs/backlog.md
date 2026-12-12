@@ -144,6 +144,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1050 | 群聊工作区双栏、跨群与话题草稿、未读、历史与 Issue 溯源、主 Agent 切换和任务完成反馈 | ux | Owner 12-12 | done | Web + Server · [spec](../specs/2026-12-room-focus.md) |
 | B-1049 | 侧栏底部分隔线、群聊 Bot 原位进度、群直达链接、可调右栏与独立浏览器标签 | ux | Owner 12-12 | done | Web · [spec](../specs/2026-12-room-focus.md) |
 | B-1048 | 工作台跨空间标签、组织群聊与 Issue、Bot 和新用户首次使用体验 | ux | Owner 12-12 | done | Web / Server · [spec](../specs/2026-12-workspace-continuity.md) |
 | B-1003 | 对话逐轮保留最终回答的评分按钮，切换模型后评价 Codex 旧回答仍归属当轮模型 | bug | Owner 12-01 | done | CLI / Web；[spec](../specs/2026-11-model-feedback.md) |

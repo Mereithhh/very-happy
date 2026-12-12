@@ -1,3 +1,4 @@
+import { useRoomPrefsStore } from './roomPrefsStore';
 import { AttachmentSendError, supportsSessionAttachments } from './attachmentCapabilities';
 import { attentionFromEvent, useHumanAttention } from './humanAttention';
 import type { SessionShareInfo } from './sessionShareTypes';
@@ -4376,7 +4377,7 @@ class Sync {
     private handleEphemeralUpdate = (update: unknown) => {
         if (update && typeof update === 'object' && (update as { type?: unknown }).type === 'org-room-event') {
             const evt = update as OrgRoomRealtimeEvent;
-            dispatchOrgRoomRealtimeEvent(evt);
+            if (!dispatchOrgRoomRealtimeEvent(evt)) return;
             if (evt.kind === 'message' && evt.payload && typeof evt.payload === 'object' && evt.roomId !== getActiveOrgRoomId()) {
                 const msg = evt.payload as {
                     id?: string;
@@ -4389,16 +4390,7 @@ class Sync {
                 };
                 const myId = storage.getState().profile?.id ?? null;
                 const isSelfHuman = msg.senderKind === 'human' && myId && msg.senderAccountId === myId;
-                const isMutedRoom = (() => {
-                    try {
-                        const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('vh.org.roomPrefs.v1') : null;
-                        if (!raw) return false;
-                        const parsed = JSON.parse(raw);
-                        return Array.isArray(parsed?.mutedRoomIds) && parsed.mutedRoomIds.includes(evt.roomId);
-                    } catch {
-                        return false;
-                    }
-                })();
+                const isMutedRoom = useRoomPrefsStore.getState().mutedRoomIds.includes(evt.roomId);
                 if (!isSelfHuman && !isMutedRoom && msg.senderKind !== 'system' && typeof msg.body === 'string') {
                     bumpOrgUnreadTotal(1);
                     notifyUnreadMessage();

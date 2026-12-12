@@ -12,8 +12,12 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { MainAgentState } from '@/assistant/mainAgent';
 
 const sendMessage = vi.fn();
+const sessionBuffer = vi.hoisted(() => ({ draft: '' }));
 vi.mock('@/sync/storage', () => ({
-    useSession: () => ({ id: 's1', thinking: false, agentState: null }),
+    storage: { getState: () => ({ updateSessionDraft: (id: string, text: string | null) => {
+        if (id === 's1') sessionBuffer.draft = text ?? '';
+    } }) },
+    useSession: () => ({ id: 's1', thinking: false, agentState: null, draft: sessionBuffer.draft }),
     useSessionMessages: () => ({ messages: [], isLoaded: true }),
     useLocalSetting: () => null,
 }));
@@ -32,7 +36,8 @@ beforeAll(async () => {
 });
 beforeEach(() => {
     sendMessage.mockClear();
-    mod.useMainAgentStore.setState({ pendingDraft: null, composerDraft: '' });
+    mod.useMainAgentStore.setState({ pendingDraft: null });
+    sessionBuffer.draft = '';
 });
 
 let host: HTMLDivElement | null = null;
@@ -58,7 +63,7 @@ async function render(state: MainAgentState) {
 }
 
 it('fills the composer of an already-open column, below the unsent text, and sends nothing', async () => {
-    mod.useMainAgentStore.setState({ composerDraft: 'my note' });
+    sessionBuffer.draft = 'my note';
     const h = await render(ready);
     await act(async () => { mod.askMainAgent(req, 'zh-Hans'); });
     expect(h.querySelector<HTMLTextAreaElement>('.ma-input')!.value).toBe('my note\n\n帮我看看\n\n引用：\n- 会话 session:s9');

@@ -29,7 +29,7 @@ export function setActiveOrgRoomId(roomId: string | null): void {
 }
 
 export function getActiveOrgRoomId(): string | null {
-    return activeRoomId;
+    return typeof document !== 'undefined' && document.visibilityState === 'hidden' ? null : activeRoomId;
 }
 
 export function getOrgUnreadTotal(): number {
@@ -57,15 +57,40 @@ export function subscribeOrgRoomEvents(listener: OrgRoomEventListener): () => vo
     return () => { roomListeners.delete(listener); };
 }
 
-export function dispatchOrgRoomRealtimeEvent(evt: OrgRoomRealtimeEvent): void {
+// Dedupe message identity before the shared fan-out (badges, notifications,
+// conversation). A smaller seq can still be a new message delivered late.
+const recentMessages = new Set<string>();
+export function dispatchOrgRoomRealtimeEvent(evt: OrgRoomRealtimeEvent): boolean {
+    if (evt.kind === 'message') {
+        const id = (evt.payload as { id?: string } | null)?.id;
+        if (id) {
+            const key = JSON.stringify([evt.orgId, evt.roomId, id]);
+            if (recentMessages.has(key)) return false;
+            recentMessages.add(key);
+            if (recentMessages.size > 1024) recentMessages.delete(recentMessages.values().next().value!);
+        }
+    }
     for (const listener of roomListeners) {
         try { listener(evt); } catch { /* ignore listener errors */ }
     }
+    return true;
 }
 
 // Local, bounded tombstones keep delayed POST results from resurrecting a finished card.
 // Failed and cancelled IDs are reusable on explicit retry. Completed IDs are not.
 export type LiveRoom = OrgRoomDetailView & { completedDispatchIds?: readonly string[] };
+
+// History can overlap the live tail. Never replace a newer edit, reaction or
+// dispatch state with the reply to a slower history request.
+export function mergeRoomHistory(current: LiveRoom | null, page: OrgRoomDetailView) {
+    if (!current || current.room.id !== page.room.id || current.room.orgId !== page.room.orgId) return current;
+    const messages = new Map([...page.messages, ...current.messages].map(m => [m.id, m]));
+    for (const message of page.messages) {
+        if (message.deletedAt) messages.set(message.id, message);
+    }
+    const links = new Map([...(page.issueLinks ?? []), ...(current.issueLinks ?? [])].map(link => [link.id, link]));
+    return { ...current, messages: [...messages.values()].sort((a, b) => a.seq - b.seq), issueLinks: [...links.values()] };
+}
 
 function compareDispatches(a: OrgRoomDispatchView, b: OrgRoomDispatchView) {
     return a.createdAt - b.createdAt || a.id.localeCompare(b.id);
@@ -94,6 +119,7 @@ export function reconcileRoomSnapshot(snapshot: OrgRoomDetailView, previous: Liv
     const base: LiveRoom = {
         ...snapshot,
         messages: [...history, ...snapshot.messages],
+        issueLinks: [...(prior?.issueLinks ?? []).filter(l => history.some(m => m.id === l.sourceMessageId)), ...(snapshot.issueLinks ?? [])],
         completedDispatchIds: completed,
         activeDispatches: snapshot.activeDispatches.filter(d => !completed.includes(d.id)).map(d => {
             const known = prior?.activeDispatches.find(item => item.id === d.id);

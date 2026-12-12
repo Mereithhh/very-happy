@@ -1105,8 +1105,16 @@ async function hydrateMessages(
     });
 }
 
-export async function getOrgRoomDetail(accountId: string, roomId: string, limit = 80, afterSeq?: number): Promise<OrgRoomDetailView> {
+export async function getOrgRoomDetail(accountId: string, roomId: string, limit = 80, afterSeq?: number, anchorMessageId?: string): Promise<OrgRoomDetailView> {
     const { room } = await resolveRoomAccess(accountId, roomId);
+    if (anchorMessageId) {
+        const anchor = await db.orgRoomMessage.findFirst({
+            where: { id: anchorMessageId, roomId: room.id, deletedAt: null },
+            select: { seq: true },
+        });
+        requireOrg(anchor, 'message_not_found', 404);
+        afterSeq = Math.max(0, anchor.seq - 1 - Math.floor(Math.min(200, Math.max(1, limit)) / 2));
+    }
     const [participantsRaw, messagesRaw, dispatchesRaw] = await Promise.all([
         db.orgRoomParticipant.findMany({
             where: { roomId: room.id },
@@ -1141,7 +1149,7 @@ export async function getOrgRoomDetail(accountId: string, roomId: string, limit 
     const orderedMessages = afterSeq !== undefined ? messagesRaw : [...messagesRaw].reverse();
     const humanIds = participantsRaw.filter(p => p.kind === 'human' && p.accountId).map(p => p.accountId!);
     const agentRows = participantsRaw.filter(p => p.kind === 'agent' && p.agent).map(p => p.agent!);
-    const [accounts, identMap, enrichedAgents, messages, pinnedRaw] = await Promise.all([
+    const [accounts, identMap, enrichedAgents, messages, pinnedRaw, issueLinks] = await Promise.all([
         humanIds.length > 0
             ? db.account.findMany({ where: { id: { in: humanIds } }, select: { id: true, firstName: true, lastName: true, username: true, profileMeta: true } })
             : Promise.resolve([]),
@@ -1154,6 +1162,15 @@ export async function getOrgRoomDetail(accountId: string, roomId: string, limit 
                 include: { reactions: { select: { accountId: true, emoji: true, createdAt: true }, orderBy: { createdAt: 'asc' } } },
             })
             : Promise.resolve(null),
+        orderedMessages.length ? db.orgTeamIssue.findMany({
+            where: {
+                orgId: room.orgId, sourceRoomId: room.id, archivedAt: null,
+                sourceMessageId: { in: orderedMessages.filter(m => !m.deletedAt).map(m => m.id) },
+                team: { orgId: room.orgId, archivedAt: null, members: { some: { accountId, status: 'active' } } },
+            },
+            select: { id: true, sourceMessageId: true, teamId: true, issueKey: true },
+            orderBy: { createdAt: 'asc' },
+        }) : [],
     ]);
     const pinnedMessage = pinnedRaw ? (await hydrateMessages([pinnedRaw]))[0] ?? null : null;
     const acctMap = new Map(accounts.map(a => [a.id, a]));
@@ -1255,6 +1272,7 @@ export async function getOrgRoomDetail(accountId: string, roomId: string, limit 
         participants,
         messages,
         activeDispatches,
+        issueLinks: issueLinks.flatMap(link => link.sourceMessageId ? [{ ...link, sourceMessageId: link.sourceMessageId }] : []),
         pinnedMessage,
     };
 }

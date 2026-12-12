@@ -1,4 +1,5 @@
-import { createStore, useStore } from 'zustand';
+import { useStore } from 'zustand';
+import { acknowledge, newComposer, roomComposer, type RoomDrafts } from './roomDrafts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -21,6 +22,7 @@ import {
     Lock,
     MessageSquare,
     MoreHorizontal,
+    PanelLeftOpen,
     PanelRight,
     Pin,
     Search,
@@ -57,6 +59,7 @@ import { orgSessionPath, useWorkbenchTabsStore } from '@/sync/workbenchTabsStore
 import { ActionContextMenu, ActionDropdownMenu, Button, EmptyState, Spinner, toast, type MenuItemDef } from '@/ui';
 import { ProviderLogo } from '@/ui/ProviderLogo';
 import { UserAvatar } from '@/ui/UserAvatar';
+import { useRoomHistory } from './useRoomHistory';
 import { useRoomScroll } from './useRoomScroll';
 import { AgentWorkCard } from './AgentWorkCard';
 import { MemberProfileCard, type ProfileCardTarget } from './MemberProfileCard';
@@ -81,11 +84,15 @@ interface MentionCandidate {
     target: OrgRoomMentionTarget;
 }
 
-function newComposer() {
-    return createStore(() => ({ draft: '', sending: false }));
+function AttachmentPreview({ file }: { file: File }) {
+    const [url, setUrl] = useState<string>();
+    useEffect(() => {
+        const preview = URL.createObjectURL(file);
+        setUrl(preview);
+        return () => URL.revokeObjectURL(preview);
+    }, [file]);
+    return <img src={url} alt={file.name} />;
 }
-
-export type RoomDrafts = Map<string, ReturnType<typeof newComposer>>;
 
 interface OrgRoomViewProps {
     drafts: RoomDrafts;
@@ -96,6 +103,9 @@ interface OrgRoomViewProps {
     orgSlug: string;
     orgName: string;
     roomDetail: OrgRoomDetailView | null;
+    readingSeq: { current: number | null };
+    focusMessageId: string | null;
+    onLoadHistory: (page: OrgRoomDetailView) => void;
     roomLoading: boolean;
     selectedRoomId: string | null;
     initialUnreadSeq: number | null;
@@ -112,6 +122,8 @@ interface OrgRoomViewProps {
     onDismissQuickAgent: () => void;
     onMobileBack: () => void;
     standalone: boolean;
+    onShowRooms?: () => void;
+    singleColumn: boolean;
     onSendMessage: (body: string, replyToMessageId?: string, mentionTargets?: OrgRoomMentionTarget[]) => Promise<void>;
     onToggleReaction: (messageId: string, emoji: string) => Promise<void>;
     onRecallMessage: (messageId: string) => Promise<void>;
@@ -201,7 +213,7 @@ export function OrgRoomView({
     c,
     orgSlug,
     orgName,
-    roomDetail,
+    roomDetail, focusMessageId, onLoadHistory, readingSeq,
     roomLoading,
     selectedRoomId,
     initialUnreadSeq,
@@ -217,7 +229,7 @@ export function OrgRoomView({
     onQuickRegisterAgent,
     onDismissQuickAgent,
     onMobileBack,
-    standalone,
+    standalone, onShowRooms, singleColumn,
     onSendMessage,
     onToggleReaction,
     onRecallMessage,
@@ -241,29 +253,18 @@ export function OrgRoomView({
     const isDesktop = useIsDesktop();
     const navigate = useNavigate();
     const openSplitPeek = useWorkbenchTabsStore((s) => s.openSplitPeek);
-    const closeSplitPeek = useWorkbenchTabsStore((s) => s.closeSplitPeek);
     const hasSplitPeek = useWorkbenchTabsStore((s) => Boolean(s.splitPeek));
-    // A keyed view can unmount and remount while a send is in flight.
-    // Its acknowledgement must only affect the original room and text.
-    const [composer] = useState(() => {
-        const store = (selectedRoomId && drafts.get(selectedRoomId)) || newComposer();
-        if (selectedRoomId) drafts.set(selectedRoomId, store);
-        return store;
-    });
-    const { draft, sending } = useStore(composer);
+    const [composer] = useState(() => selectedRoomId ? roomComposer(drafts, selectedRoomId) : newComposer());
+    const { draft, sending, replyToMsg, pickedMentions, pendingImages, uploads } = useStore(composer);
+    const uploadingImage = uploads > 0;
     const setDraft = (value: string) => composer.setState({ draft: value });
     const setSending = (value: boolean) => composer.setState({ sending: value });
     const [cursorPos, setCursorPos] = useState(0);
     const [mentionIndex, setMentionIndex] = useState(0);
-    const [pickedMentions, setPickedMentions] = useState<OrgRoomMentionTarget[]>([]);
-    const [replyToMsg, setReplyToMsg] = useState<OrgRoomMessageView | null>(null);
-
+    const setPickedMentions = (fn: (current: OrgRoomMentionTarget[]) => OrgRoomMentionTarget[]) =>
+        composer.setState(s => ({ pickedMentions: fn(s.pickedMentions) }));
+    const setReplyToMsg = (value: OrgRoomMessageView | null) => composer.setState({ replyToMsg: value });
     const [rightDrawer, setRightDrawer] = useState<'info' | 'search' | 'thread' | null>(null);
-    useEffect(() => {
-        if (rightDrawer && typeof window !== 'undefined' && window.innerWidth < 1440) {
-            closeSplitPeek();
-        }
-    }, [rightDrawer, closeSplitPeek]);
     const [threadRootId, setThreadRootId] = useState<string | null>(null);
     const [profileTarget, setProfileTarget] = useState<ProfileCardTarget | null>(null);
     const [showBatchPicker, setShowBatchPicker] = useState(false);
@@ -271,26 +272,12 @@ export function OrgRoomView({
     const [showComposerEmoji, setShowComposerEmoji] = useState(false);
     const [reactionPickerMsgId, setReactionPickerMsgId] = useState<string | null>(null);
     const [readPopoverMsgId, setReadPopoverMsgId] = useState<string | null>(null);
-    const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
-    const [pendingImages, setPendingImages] = useState<Array<{ url: string; previewUrl: string; filename: string }>>([]);
-    const previews = useRef(new Set<string>());
-    const mounted = useRef(true);
-    useEffect(() => {
-        mounted.current = true;
-        const urls = previews.current;
-        return () => {
-            mounted.current = false;
-            for (const url of urls) URL.revokeObjectURL(url);
-            urls.clear();
-        };
-    }, []);
-    const [uploadingImage, setUploadingImage] = useState(false);
     const [nowMs, setNowMs] = useState(() => Date.now());
 
     const composerRef = useRef<HTMLTextAreaElement | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
-    const { scrollContainerRef, contentRef, handleScroll, scrollToBottom, isNearBottom, unseenCount } =
-        useRoomScroll(roomDetail?.messages);
+    const { loadingHistory, scrollContainerRef, contentRef, handleScroll, scrollToBottom, isNearBottom, unseenCount } =
+        useRoomScroll(roomDetail?.messages, readingSeq);
     const workByMessage = useMemo(
         () => indexRoomDispatches(roomDetail?.messages ?? [], roomDetail?.activeDispatches ?? []),
         [roomDetail?.messages, roomDetail?.activeDispatches],
@@ -527,30 +514,26 @@ export function OrgRoomView({
             toast.error(zh ? '单张图片不能超过 8MB' : 'Images must be 8MB or smaller');
             return;
         }
-        setUploadingImage(true);
+        composer.setState(s => ({ uploads: s.uploads + 1 }));
         try {
             const dataUrl = await fileToDataUrl(file);
             const res = await apiOrgs.uploadRoomImage(selectedRoomId, dataUrl, file.name || 'image.png');
-            if (!mounted.current) return;
-            const previewUrl = URL.createObjectURL(file);
-            previews.current.add(previewUrl);
-            setPendingImages((prev) => [...prev, { url: res.url, previewUrl, filename: file.name || 'image.png' }]);
+            composer.setState(s => ({
+                pendingImages: [...s.pendingImages, { url: res.url, file, filename: file.name || 'image.png' }],
+            }));
         } catch (err) {
             toast.error(err instanceof OrgApiError ? err.code : (zh ? '图片上传失败' : 'Image upload failed'));
         } finally {
-            setUploadingImage(false);
+            composer.setState(s => ({ uploads: s.uploads - 1 }));
         }
     };
 
     const removePendingImage = (idx: number) => {
-        setPendingImages((prev) => {
-            const target = prev[idx];
-            if (target) { previews.current.delete(target.previewUrl); URL.revokeObjectURL(target.previewUrl); }
-            return prev.filter((_, i) => i !== idx);
-        });
+        composer.setState(s => ({ pendingImages: s.pendingImages.filter((_, i) => i !== idx) }));
     };
 
     const handleSend = async () => {
+        const sent = composer.getState();
         const textBody = draft.trim();
         if ((!textBody && pendingImages.length === 0) || !selectedRoomId || sending || uploadingImage) return;
         const imgLines = pendingImages.map((img) => `![${img.filename.replace(/[\[\]()]/g, '') || 'image'}](${img.url})`);
@@ -564,14 +547,8 @@ export function OrgRoomView({
         setSending(true);
         try {
             await onSendMessage(body, replyToMsg?.id, activeTargets);
-            if (composer.getState().draft === draft) setDraft('');
-            setCursorPos(0);
-            setReplyToMsg(null);
-            setPickedMentions([]);
-            setPendingImages((prev) => {
-                for (const img of prev) { previews.current.delete(img.previewUrl); URL.revokeObjectURL(img.previewUrl); }
-                return [];
-            });
+            acknowledge(composer, sent);
+            if (!composer.getState().draft) setCursorPos(0);
         } catch {
             // The parent reports the failure. Keep the text and attachments for retry.
         } finally {
@@ -579,16 +556,19 @@ export function OrgRoomView({
         }
     };
 
-    const jumpToMessage = (messageId: string) => {
-        const el = document.querySelector(`[data-room-msg-id="${CSS.escape(messageId)}"]`);
-        if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            setHighlightedMsgId(messageId);
-            window.setTimeout(() => setHighlightedMsgId((cur) => (cur === messageId ? null : cur)), 1600);
-        } else {
-            toast.show(zh ? '该消息较早，暂不在当前加载窗口内' : 'Message is outside the currently loaded window', 'info');
+    const { highlightedMsgId, jumpToMessage, loadGap, busy } = useRoomHistory({
+        roomId: roomDetail?.room.id, focusMessageId, scrollContainerRef, handleScroll,
+        messages: roomDetail?.messages, loadingHistory, onLoadHistory, zh,
+    });
+    const linksByMessage = useMemo(() => {
+        const map = new Map<string, NonNullable<OrgRoomDetailView['issueLinks']>>();
+        for (const link of roomDetail?.issueLinks ?? []) {
+            const links = map.get(link.sourceMessageId) ?? [];
+            links.push(link);
+            map.set(link.sourceMessageId, links);
         }
-    };
+        return map;
+    }, [roomDetail?.issueLinks]);
 
     // Smart placeholder: reflect room's botReplyMode & never show fake "@agent-handle"
     const firstSuggestedAgent = roomAgents[0]?.handle ?? agents.find((a) => a.enabled && a.online)?.handle ?? agents.find((a) => a.enabled)?.handle ?? null;
@@ -699,7 +679,7 @@ export function OrgRoomView({
                 : undefined}
             actions={<>
                 <Button onClick={onRetryRoom}>{zh ? '重试' : 'Retry'}</Button>
-                <Button onClick={onMobileBack}>{zh ? '返回组织' : 'Back to organization'}</Button>
+                <Button onClick={onMobileBack}>{zh ? '返回群列表' : 'Back to rooms'}</Button>
             </>}
         /></div>;
     }
@@ -758,16 +738,15 @@ export function OrgRoomView({
             {/* Full-bleed slim 52px Feishu-style Room Top Bar (NO duplicate org header!) */}
             <header className="org-im-topbar">
                 <div className="org-im-topbar-left">
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        className={standalone ? 'org-room-return' : 'org-room-mobile-back'}
-                        aria-label={standalone ? (zh ? '在工作台打开' : 'Open in workspace') : (zh ? '返回群列表' : 'Back to rooms')}
-                        title={standalone ? (zh ? '在工作台打开' : 'Open in workspace') : undefined}
-                        onClick={standalone ? () => navigate(path, { replace: true }) : onMobileBack}
-                    >
-                        <ArrowLeft size={15} />
-                    </Button>
+                    {(!standalone || singleColumn || onShowRooms) && (
+                        <Button variant="ghost" size="sm"
+                            className={standalone ? 'org-room-list-toggle' : 'org-room-mobile-back'}
+                            aria-label={zh ? '返回群列表' : 'Back to rooms'}
+                            title={zh ? '显示群列表' : 'Show rooms'}
+                            onClick={onShowRooms ?? onMobileBack}>
+                            {onShowRooms ? <PanelLeftOpen size={16} /> : <ArrowLeft size={15} />}
+                        </Button>
+                    )}
                     <button
                         type="button"
                         className="org-im-room-identity-btn"
@@ -1051,7 +1030,15 @@ export function OrgRoomView({
                                         : null;
 
                                     return (
-                                        <div key={m.id} className="org-im-item-block" data-room-row={m.id}>
+                                        <div key={m.id} className="org-im-item-block" data-room-row={m.id} data-room-seq={m.seq}>
+                                            {(prev?.seq ?? 0) + 1 < m.seq && (
+                                                <div className="org-history-gap">
+                                                    <button type="button" disabled={busy} onClick={() => loadGap(m.seq, prev?.seq ?? 0)}>
+                                                        {prev ? (zh ? '展开中间的消息' : 'Show intervening messages')
+                                                            : (zh ? '加载更早的消息' : 'Load earlier messages')}
+                                                    </button>
+                                                </div>
+                                            )}
                                             {showTimeDivider && (
                                                 <div className="org-im-time-divider">
                                                     <span>{formatDividerTime(m.createdAt, zh)}</span>
@@ -1245,6 +1232,13 @@ export function OrgRoomView({
                                                             />
                                                         </div>
 
+                                                        {linksByMessage.get(m.id)?.map(issue => (
+                                                            <Link key={issue.id} className="org-source-link" data-source-issue={issue.id}
+                                                                to={`/org/${encodeURIComponent(orgSlug)}?tab=teams&team=${encodeURIComponent(issue.teamId)}&issue=${encodeURIComponent(issue.id)}`}
+                                                                target={standalone ? '_blank' : undefined} rel="noopener">
+                                                                <ExternalLink size={12} /> {issue.issueKey}
+                                                            </Link>
+                                                        ))}
                                                         {m.linkedSessionId && (
                                                             <div className="org-msg-workcard-row">
                                                                 <Link className="org-msg-workcard" to={orgSessionPath(orgSlug, m.linkedSessionId)}>
@@ -1674,7 +1668,7 @@ export function OrgRoomView({
                                 <div className="org-composer-img-strip" data-composer-img-strip>
                                     {pendingImages.map((img, i) => (
                                         <div key={`${img.url}-${i}`} className="org-composer-img-thumb">
-                                            <img src={img.previewUrl} alt={img.filename} />
+                                            <AttachmentPreview file={img.file} />
                                             <button
                                                 type="button"
                                                 className="org-composer-img-remove"
@@ -1813,6 +1807,8 @@ export function OrgRoomView({
                     <RoomSidePane kind="drawer" onClose={() => setRightDrawer(null)}>
                         {rightDrawer === 'thread' && threadRootMsg && (
                             <RoomThreadDrawer
+                                key={threadRootMsg.id}
+                                composer={roomComposer(drafts, selectedRoomId, threadRootMsg.id)}
                                 zh={zh}
                                 rootMessage={threadRootMsg}
                                 replies={repliesByRootId.get(threadRootMsg.id) ?? []}

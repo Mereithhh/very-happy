@@ -60,3 +60,12 @@ export const useRoomPrefsStore = create<RoomPrefsState>((set, get) => ({
         set({ mutedRoomIds: next });
     },
 }));
+
+// The workspace and dedicated room window share device preferences.
+if (typeof window !== 'undefined') {
+    window.addEventListener('storage', (event) => {
+        if (event.key !== STORAGE_KEY && event.key !== null) return;
+        const prefs = loadPrefs();
+        useRoomPrefsStore.setState({ pinnedRoomIds: prefs.pinned, mutedRoomIds: prefs.muted });
+    });
+}

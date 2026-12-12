@@ -163,7 +163,10 @@ export function RoomSearchDrawer({
                                 type="button"
                                 className="org-search-result-card"
                                 data-search-result-id={m.id}
-                                onClick={() => onJumpToMessage(m.id)}
+                                onClick={event => {
+                                    if (event.currentTarget.closest('.room-side-pane--overlay')) onClose();
+                                    onJumpToMessage(m.id);
+                                }}
                             >
                                 <div className="org-search-result-head">
                                     <span className="org-search-result-sender">

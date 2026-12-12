@@ -58,12 +58,13 @@ export function useFilesPanelWidth(opts?: Options) {
 }
 
 type ResizeOptions = Options & {
+    side?: 'left' | 'right';
     minWidth: number; maxWidth: number; restingWidth: number;
     setStored: (value: number | null) => void;
     labels: { label: string; hint: string };
 };
 
-/** Right-anchored panel, with bounds and persistence supplied by the host. */
+/** Edge-anchored panel, with bounds and persistence supplied by the host. */
 export function useRightPanelResize(opts: ResizeOptions) {
     const { minWidth, maxWidth, restingWidth, setStored, labels } = opts;
     // Live drag state; null when idle. Persisted only on release.
@@ -78,12 +79,10 @@ export function useRightPanelResize(opts: ResizeOptions) {
     setStoredRef.current = setStored;
 
     const begin = useCallback((handle: HTMLElement, clientX: number, clientY: number, pointerId: number | null) => {
-        // The panel's right edge, captured once: it is anchored right, so it
-        // doesn't move during the drag; the pointer only moves the LEFT edge.
-        const row = handle.parentElement;
+        const bounds = handle.parentElement?.getBoundingClientRect();
         dragRef.current = {
             pointerId, startX: clientX, startY: clientY,
-            edge: row ? row.getBoundingClientRect().right : window.innerWidth,
+            edge: optsRef.current.side === 'left' ? bounds?.left ?? 0 : bounds?.right ?? window.innerWidth,
             active: false, width: 0, collapse: false,
         };
     }, []);
@@ -98,8 +97,9 @@ export function useRightPanelResize(opts: ResizeOptions) {
             optsRef.current?.onDragStart?.();
         }
         const { minWidth, maxWidth } = optsRef.current;
-        drag.width = Math.min(maxWidth, Math.max(minWidth, Math.round(drag.edge - clientX)));
-        drag.collapse = shouldCollapseFilesPanel(drag.edge - clientX, !!optsRef.current?.onCollapse);
+        const nextWidth = optsRef.current.side === 'left' ? clientX - drag.edge : drag.edge - clientX;
+        drag.width = Math.min(maxWidth, Math.max(minWidth, Math.round(nextWidth)));
+        drag.collapse = shouldCollapseFilesPanel(nextWidth, !!optsRef.current?.onCollapse);
         setLive({ width: drag.width, collapse: drag.collapse });
     }, []);
 
@@ -181,7 +181,9 @@ export function useRightPanelResize(opts: ResizeOptions) {
             setStored(null); // null = responsive default, persisted
         },
         onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
-            const next = rightPanelKeyboardWidth(width, e.key, e.shiftKey, minWidth, maxWidth);
+            const key = opts.side !== 'left' ? e.key
+                : e.key === 'ArrowLeft' ? 'ArrowRight' : e.key === 'ArrowRight' ? 'ArrowLeft' : e.key;
+            const next = rightPanelKeyboardWidth(width, key, e.shiftKey, minWidth, maxWidth);
             if (next === null) return;
             e.preventDefault();
             setStored(next);

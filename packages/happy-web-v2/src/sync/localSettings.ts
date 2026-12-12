@@ -36,6 +36,8 @@ export const LocalSettingsSchema = z.object({
     // BOTH hosts (session FilesPanel sidebar + terminal file browser, B-088).
     // null = responsive default. Per-device (local) like sidebarWidth: panel
     // width is a screen-geometry preference, not account state.
+    roomListWidth: z.number().nullable(),
+    roomListCollapsed: z.boolean(),
     roomDrawerWidth: z.number().nullable(),
     roomPeekWidth: z.number().nullable(),
     filesPanelWidth: z.number().nullable().describe('User-dragged files panel width in px, shared by session and terminal hosts (null = responsive default)'),
@@ -208,6 +210,8 @@ export const localSettingsDefaults: LocalSettings = {
     acknowledgedCliVersions: {},
     dismissedHints: {},
     sidebarWidth: null,
+    roomListWidth: null,
+    roomListCollapsed: false,
     roomDrawerWidth: null,
     roomPeekWidth: null,
     filesPanelWidth: null,

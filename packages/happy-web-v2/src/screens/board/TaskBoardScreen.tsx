@@ -25,7 +25,8 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, MessageSquare, Mo
 import { BackButton } from '@/app/BackButton';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useLocalSettingMutable, storage } from '@/sync/storage';
-import { getCurrentAuth, useAuth } from '@/auth/AuthContext';
+import { TaskCompletionDialog } from './TaskCompletionDialog';
+import { useAuth } from '@/auth/AuthContext';
 import { notifyWebhook } from '@/sync/apiWebhook';
 import { useBoardTasks, type BoardTask } from '@/sync/boardTasks';
 import { planOrderWrites, visibleTasks } from '@/sync/boardTaskOps';
@@ -398,35 +399,16 @@ export function TaskBoardScreen() {
   }, [grouped, running, waiting]);
   useBoardFlip(boardRef, flipColumns, grouped ? 'tasks' : 'lifecycle');
 
-  // Task-level mark done: task record (existing setStatus) + ONE batch prompt
-  // for the sessions currently on the lane + ONE task-level notification
-  // (sessions completed in the batch don't notify individually).
   const setTaskStatus = useBoardTasks((s) => s.setStatus);
-  const markTaskDone = async (task: BoardTask, laneItems: BoardItem[]) => {
+  const [finishing, setFinishing] = useState<{ task: BoardTask; sessions: BoardItem[] } | null>(null);
+  const markTaskDone = (task: BoardTask, laneItems: BoardItem[]) => {
+    const sessions = laneItems.filter(item => item.kind === 'session');
+    if (sessions.length) setFinishing({ task, sessions });
+    else completeTask(task, 0);
+  };
+  const completeTask = (task: BoardTask, batched: number) => {
+    setFinishing(null);
     setTaskStatus(task.id, 'done');
-    const sessionItems = laneItems.filter((i) => i.kind === 'session');
-    let batched = 0;
-    if (sessionItems.length > 0) {
-      const ok = await Modal.confirm(
-        t('board.markDone') as string,
-        t('board.taskDoneSessionsPrompt', { count: sessionItems.length }) as string,
-        // destructive: this confirm batch-archives sessions AND kills their
-        // processes (markSessionDone is kill-first) — not recoverable. The flag
-        // also opts it out of the modal's Enter-to-confirm, so one stray Enter
-        // can't sweep a whole lane.
-        { destructive: true },
-      );
-      if (ok) {
-        for (const it of sessionItems) {
-          const session = storage.getState().sessions[it.key];
-          if (session) {
-            await markSessionDone(session, { notify: false }).catch(() => {});
-            batched++;
-          }
-        }
-      }
-    }
-    const credentials = getCurrentAuth()?.credentials;
     if (credentials) {
       void notifyWebhook(credentials, {
         title: `✅ 已完成 · ${task.title}`,
@@ -660,6 +642,19 @@ export function TaskBoardScreen() {
         </div>
       )}
 
+      {finishing && (
+        <TaskCompletionDialog
+          title={finishing.task.title}
+          sessions={finishing.sessions}
+          onClose={() => setFinishing(null)}
+          onComplete={count => completeTask(finishing.task, count)}
+          archive={async id => {
+            const session = storage.getState().sessions[id];
+            if (!session) throw new Error('Session unavailable');
+            await markSessionDone(session, { notify: false });
+          }}
+        />
+      )}
       {showNewTask && <TaskModal onClose={() => setShowNewTask(false)} />}
       {editTask && <TaskModal task={editTask} onClose={() => setEditTask(null)} />}
       {dispatchTask && (

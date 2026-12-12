@@ -33,6 +33,7 @@ import type { Session } from '@/sync/storageTypes';
 import { orgSessionPath, useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { getSessionName } from '@/utils/sessionUtils';
 import { ActionContextMenu, Spinner, toast, type MenuItemDef } from '@/ui';
+import { formatShortTime } from '@/screens/orgs/inboxRows';
 import { RoomAvatar } from '@/screens/orgs/RoomAvatar';
 
 interface OrgSidebarBodyProps {
@@ -48,27 +49,6 @@ interface OrgSidebarBodyProps {
     pathname: string;
     search: string;
     onNavigate: (path: string) => void;
-}
-
-function formatShortTime(ts: number | null | undefined, zh: boolean): string {
-    if (!ts) return '';
-    const d = new Date(ts);
-    const now = new Date();
-    const sameDay =
-        d.getFullYear() === now.getFullYear() &&
-        d.getMonth() === now.getMonth() &&
-        d.getDate() === now.getDate();
-    if (sameDay) {
-        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-    }
-    const yesterday = new Date(now);
-    yesterday.setDate(now.getDate() - 1);
-    const isYesterday =
-        d.getFullYear() === yesterday.getFullYear() &&
-        d.getMonth() === yesterday.getMonth() &&
-        d.getDate() === yesterday.getDate();
-    if (isYesterday) return zh ? '昨天' : 'Yest';
-    return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
 /**
@@ -168,6 +148,8 @@ export function OrgSidebarBody({
     const visibleChannels = showAllChannels || channelRooms.length <= CHANNEL_COLLAPSE_LIMIT
         ? channelRooms
         : channelRooms.slice(0, CHANNEL_COLLAPSE_LIMIT);
+    const activeChannel = channelRooms.find(r => r.id === activeRoomId);
+    if (activeChannel && !visibleChannels.includes(activeChannel)) visibleChannels.push(activeChannel);
     const hiddenChannelCount = Math.max(0, channelRooms.length - visibleChannels.length);
 
     const renderRoomRow = (r: OrgRoomSummaryView, indented = false) => {
@@ -183,12 +165,18 @@ export function OrgSidebarBody({
         const roomMenuItems: MenuItemDef[] = [
             {
                 key: 'open-tab',
-                label: zh ? '在新标签页打开' : 'Open in new tab',
+                label: zh ? '在工作台标签页打开' : 'Open in workbench tab',
                 icon: ExternalLink,
                 onSelect: () => {
                     openTab({ id: `room:${r.id}`, kind: 'room', path: roomPath, title: r.name, orgSlug: org.slug, roomId: r.id, workspaceScope: 'org' });
                     onNavigate(roomPath);
                 },
+            },
+            {
+                key: 'open-browser-tab',
+                label: zh ? '在浏览器单独打开群聊' : 'Open chat in browser tab',
+                icon: ExternalLink,
+                onSelect: () => { window.open(roomPath + '/standalone', '_blank', 'noopener'); },
             },
             {
                 key: 'pin-room',
@@ -209,8 +197,11 @@ export function OrgSidebarBody({
                 separatorBefore: true,
                 onSelect: () => {
                     const url = `${window.location.origin}${roomPath}`;
-                    navigator.clipboard?.writeText(url).catch(() => {});
-                    toast.success(zh ? '已复制群聊链接' : 'Room link copied');
+                    const fallback = () => { window.prompt(zh ? '复制群聊链接' : 'Copy room link', url); };
+                    if (!navigator.clipboard?.writeText) return fallback();
+                    void navigator.clipboard.writeText(url).then(() => {
+                        toast.success(zh ? '已复制群聊链接' : 'Room link copied');
+                    }, fallback);
                 },
             },
         ];
@@ -407,6 +398,12 @@ export function OrgSidebarBody({
                 <div className="sb-org-section-head">
                     <span>{zh ? '协作群' : 'Channels'}</span>
                     <span className="sb-org-count">{channelRooms.length}</span>
+                    <a className="org-icon-btn sb-room-browser" href={activeRoomId
+                        ? base + '/rooms/' + encodeURIComponent(activeRoomId) + '/standalone' : base + '/rooms'}
+                        target="_blank" rel="noopener" title={zh ? '单独打开群聊' : 'Open chat in browser tab'}
+                        aria-label={zh ? '单独打开群聊' : 'Open chat in browser tab'}>
+                        <ExternalLink size={13} />
+                    </a>
                 </div>
                 {loading && rooms.length === 0 ? (
                     <div className="sb-org-empty"><Spinner size={14} /></div>

@@ -158,9 +158,21 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
-    id: '2026-12-12h-room-focus',
+    id: '2026-12-12i-room-workspace',
     date: '2026-12-12',
     buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec12iroom.title',
+    summaryKey: 'changelog.releases.dec12iroom.summary',
+    itemKeys: [
+      'changelog.releases.dec12iroom.context',
+      'changelog.releases.dec12iroom.drafts',
+      'changelog.releases.dec12iroom.done',
+    ],
+  },
+  {
+    id: '2026-12-12h-room-focus',
+    date: '2026-12-12',
+    buildVersion: '208f222acbebbb53c6c3f49b5eaa55babc0ac9f0',
     titleKey: 'changelog.releases.dec12hroom.title',
     summaryKey: 'changelog.releases.dec12hroom.summary',
     itemKeys: [

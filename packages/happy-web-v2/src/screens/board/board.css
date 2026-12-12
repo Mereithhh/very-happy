@@ -649,3 +649,12 @@
   box-sizing: border-box;
   overflow: hidden;
 }
+
+.bd-finish-title, .bd-finish-sessions { overflow-wrap: anywhere; }
+.bd-finish-option { display: flex; gap: 8px; align-items: center; font-size: var(--fs-13); min-height: 44px; }
+.bd-finish-sessions { max-height: 24vh; overflow-y: auto; color: var(--text-dim); font-size: var(--fs-13); }
+.bd-finish-error, .bd-btn.bd-finish-danger { color: var(--danger); }
+.bd-finish-option ~ .bd-modal-actions { flex-wrap: wrap; }
+@media (pointer: coarse) {
+  .bd-finish-option ~ .bd-modal-actions .bd-btn { min-height: 44px; }
+}

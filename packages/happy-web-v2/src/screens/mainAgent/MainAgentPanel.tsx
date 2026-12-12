@@ -10,7 +10,8 @@
  * ready (transcript + composer; offline machine → message queues).
  */
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushPendingDrafts, registerDraftFlush } from '@/app/draftFlush';
+import { lazy, Suspense, useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useResolvedPath } from 'react-router-dom';
 import { ArrowLeft, Bot, ExternalLink, Maximize2, MoreHorizontal, PanelRightClose, RotateCcw, SendHorizontal, Server, Settings } from 'lucide-react';
 import { ActionDropdownMenu, Button, Spinner, StatusDot, type MenuItemDef } from '@/ui';
@@ -84,7 +85,7 @@ export function MainAgentPanel({ state, variant, onClose, headerAction, rootPath
     const menuItems: MenuItemDef[] = [
         ...(machine ? [{ key: 'machine', label: copy.headMachine(`${machineLabel(machine)} · ${statusText}`), icon: Server, disabled: true, onSelect: () => {} } satisfies MenuItemDef] : []),
         ...(session ? [{ key: 'new', label: copy.newConversation, icon: RotateCcw, disabled: actions.spawning, separatorBefore: !!machine, onSelect: () => { void onNewConversation(); } } satisfies MenuItemDef] : []),
-        ...(session ? [{ key: 'open', label: copy.openSession, icon: ExternalLink, onSelect: () => { navigate(`${appRoot.replace(/\/$/, '')}/session/${session.id}`); } } satisfies MenuItemDef] : []),
+        ...(session ? [{ key: 'open', label: copy.openSession, icon: ExternalLink, onSelect: () => { flushPendingDrafts(); navigate(`${appRoot.replace(/\/$/, '')}/session/${session.id}`); } } satisfies MenuItemDef] : []),
         { key: 'settings', label: copy.openSettings, icon: Settings, separatorBefore: !!machine && !session, onSelect: () => { navigate('/settings/main-agent'); } },
     ];
 
@@ -106,7 +107,7 @@ export function MainAgentPanel({ state, variant, onClose, headerAction, rootPath
                 <div className="ma-head-actions">
                     {headerAction}
                     {variant === 'dock' && (
-                        <Link className="ma-icon-btn ma-fullscreen" to={mainAgentPath(appRoot)}>
+                        <Link className="ma-icon-btn ma-fullscreen" onClick={flushPendingDrafts} to={mainAgentPath(appRoot)}>
                             <Maximize2 size={14} aria-hidden />
                             <span>{copy.fullscreen}</span>
                         </Link>
@@ -262,9 +263,35 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
     const latestFailure = useMemo(() => sessionTurnFailure(session), [session]);
     const pending = useMemo(() => derivePendingPermission(session?.agentState), [session?.agentState]);
 
-    // B-923: the draft lives in the store, so hiding the column (⌘⇧E, a narrower window) or moving to the page keeps it
-    const draft = useMainAgentStore((st) => st.composerDraft);
-    const setDraft = useMainAgentStore((st) => st.setComposerDraft);
+    // The dock and the full session share the same session draft. A local
+    // buffer avoids rebuilding the entire session list on each keystroke.
+    const [draft, renderDraft] = useState(session?.draft ?? '');
+    const draftRef = useRef(draft);
+    const dirty = useRef(false);
+    const setDraft = useCallback((value: string) => {
+        dirty.current = true;
+        draftRef.current = value;
+        renderDraft(value);
+    }, []);
+    const flush = useCallback(() => {
+        if (!dirty.current) return;
+        dirty.current = false;
+        storage.getState().updateSessionDraft(sessionId, draftRef.current || null);
+    }, [sessionId]);
+    useLayoutEffect(() => {
+        if (dirty.current) return;
+        draftRef.current = session?.draft ?? '';
+        renderDraft(draftRef.current);
+    }, [session?.draft]);
+    useLayoutEffect(() => {
+        const unregister = registerDraftFlush(flush);
+        return () => { unregister(); flush(); };
+    }, [flush]);
+    useEffect(() => {
+        if (!dirty.current) return;
+        const timer = window.setTimeout(flush, 400);
+        return () => window.clearTimeout(timer);
+    }, [draft, flush]);
     const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
     const send = useCallback((text: string) => {
@@ -288,14 +315,14 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
         const d = useMainAgentStore.getState().takePendingDraft();
         if (!d) return;
         if (d.send) send(d.text);
-        else setDraft(mergeComposerDraft(useMainAgentStore.getState().composerDraft, d.text));
+        else setDraft(mergeComposerDraft(draftRef.current, d.text));
         inputRef.current?.focus();
     }, [send, pendingDraft, setDraft]);
     const waiting = useMainAgentWaiting();
 
     // B-993: a transcript joins the draft; the owner edits and sends it
     const onTranscript = useCallback((text: string) => {
-        setDraft(mergeTranscript(useMainAgentStore.getState().composerDraft, text));
+        setDraft(mergeTranscript(draftRef.current, text));
         // touch: leave the soft keyboard closed — the send button is right there
         if (!window.matchMedia?.('(pointer: coarse)').matches) inputRef.current?.focus();
     }, [setDraft]);
@@ -304,6 +331,7 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
         if (!draft.trim()) return;
         send(draft);
         setDraft('');
+        flush();
     };
 
     return (

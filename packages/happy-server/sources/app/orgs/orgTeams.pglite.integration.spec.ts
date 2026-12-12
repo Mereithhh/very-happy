@@ -244,6 +244,24 @@ describe('B-1041 org teams, issues closed loop, cross-session handoffs, privacy 
         expect(fromMsg.sourceRoomId).toBe(room.id);
         expect(fromMsg.sourceMessageId).toBe(posted.message.id);
         expect(fromMsg.title).toContain('disk usage');
+        const next = await roomStore.postOrgRoomMessage(bob.id, room.id, { body: 'Newer message' });
+        const last = await roomStore.getOrgRoomDetail(bob.id, room.id, 1);
+        expect(last.messages.map(m => m.id)).toEqual([next.message.id]);
+        expect(last.issueLinks).toEqual([]);
+        const anchor = await roomStore.getOrgRoomDetail(bob.id, room.id, 1, undefined, posted.message.id);
+        expect(anchor.messages.map(m => m.id)).toEqual([posted.message.id]);
+        expect(anchor.issueLinks).toEqual([{
+            id: fromMsg.id, sourceMessageId: posted.message.id, teamId: infraTeamId, issueKey: fromMsg.issueKey,
+        }]);
+        await expect(roomStore.getOrgRoomDetail(carol.id, room.id, 1, undefined, posted.message.id))
+            .rejects.toMatchObject({ status: 403 });
+        const general = await roomStore.createOrgRoom(alice.id, orgId, { name: 'public-updates', visibility: 'org' });
+        await expect(roomStore.getOrgRoomDetail(alice.id, general.id, 1, undefined, posted.message.id))
+            .rejects.toMatchObject({ status: 404 });
+        const update = await roomStore.postOrgRoomMessage(alice.id, general.id, { body: 'Follow up with Infra' });
+        await teamStore.convertRoomMessageToIssue(alice.id, general.id, update.message.id, { teamId: infraTeamId });
+        expect((await roomStore.getOrgRoomDetail(alice.id, general.id)).issueLinks).toHaveLength(1);
+        expect((await roomStore.getOrgRoomDetail(carol.id, general.id)).issueLinks).toEqual([]);
     });
 
     it('runs cross-session direct Bot Handoff with approval wizard/trust_team, privilege attenuation, secret redaction, room escalation & Kill Switch', async () => {

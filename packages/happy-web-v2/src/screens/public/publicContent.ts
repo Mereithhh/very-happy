@@ -783,7 +783,7 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
     sections: [
       { heading: 'Choose where to work', blocks: [
         { type: 'p', text: 'Use the main agent for coordination and a session for one task. Switch to an organization in the sidebar for shared work. Close and restore tabs in the current space without stopping sessions.' },
-        { type: 'p', text: 'Choose the room name to copy a link or open the conversation in a new browser tab. A room link preserves access rules. Use Add members to invite a teammate. Bot progress stays under the triggering message. Drag the edge of the room panel to resize it, or double-click to reset.' },
+        { type: 'p', text: 'Choose the room name to copy a link or open the conversation in a new browser tab. A room link preserves access rules. Use Add members to invite a teammate. Bot progress stays under the triggering message. In the chat tab, use the left column to search rooms or filter by unread messages and mentions. Collapse the list to focus, or tap Back on phones to switch rooms. Drag a divider to resize it, or double-click to reset. Search results show the surrounding conversation. Follow links between issues and the messages that created them.' },
         { type: 'p', text: 'Choose Convert to issue on a room message and check the receiving team. The team sees a copy of the message. Only approved team Bots can claim work. When auto-claim is off, a member must approve each claim.' },
       ] },
       { heading: 'In-place account claiming & two-level Teams', blocks: [

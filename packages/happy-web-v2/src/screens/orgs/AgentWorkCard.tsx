@@ -152,18 +152,17 @@ export function AgentWorkCard({
             data-dispatch-status={d.status}
             data-dispatch-phase={d.phase ?? d.status}
         >
+            <span className="org-work-avatar" aria-hidden>
+                <ProviderLogo harness={agentHarness} model={agentModel} size={18} />
+                {isLive && <span className="org-pulse" />}
+            </span>
             <div className="org-work-card-top">
                 <div className="org-work-card-ident">
                     {isAwaiting ? (
                         <span className="org-work-state-icon is-awaiting" aria-hidden><HelpCircle size={14} /></span>
                     ) : isFailed ? (
                         <span className="org-work-state-icon is-failed" aria-hidden><AlertCircle size={14} /></span>
-                    ) : isLive ? (
-                        <span className="org-pulse" aria-hidden />
-                    ) : (
-                        <ProviderLogo harness={agentHarness} model={agentModel} size={14} />
-                    )}
-                    {isLive && <ProviderLogo harness={agentHarness} model={agentModel} size={13} />}
+                    ) : null}
                     <strong className="org-work-card-handle">@{d.agentHandle}</strong>
                     <span className={`org-work-phase-pill ${stateClass}`}>{phaseLabelOf(d, zh)}</span>
                     {showHandoff && (
