@@ -43,6 +43,7 @@ import type { PluginAudit, PluginInstallView, PluginPermission } from '@/plugins
 import type { PluginReviewDetail } from '@/sync/apiPlugins';
 import { diffValueText, permissionTextKey, reviewPanelRows } from '@/plugins/pluginReview';
 import { pluginPanelPath } from '@/plugins/pluginRoutes';
+import { PluginDirectory } from './PluginDirectory';
 import './plugins.css';
 
 type T = ReturnType<typeof useTranslation>['t'];
@@ -145,7 +146,7 @@ export function PluginsSettings() {
       <Header title={t('plugins.title')} />
       <ItemList>
         <p className="set-note plg-intro">
-          {t('plugins.intro')} {t('plugins.webPanelsNote')}
+          {t('plugins.intro')}
         </p>
         {status === 'unavailable' && <p className="set-note">{t('plugins.unavailable')}</p>}
         {status === 'loading' && (
@@ -160,12 +161,15 @@ export function PluginsSettings() {
                 {waiting.map((i) => row(i, true))}
               </ItemGroup>
             )}
-            <ItemGroup settingId="plugins.list" title={t('plugins.listTitle')}>
-              {rest.length === 0 && waiting.length === 0 && (
-                <Item title={t('plugins.setupGuide')} subtitle={t('plugins.empty')} multiline
-                  right={<ChevronRight size={16} />} onClick={() => navigate('/docs/plugins')} />
-              )}
-              {rest.map((i) => row(i, false))}
+            {rest.length > 0 && (
+              <ItemGroup settingId="plugins.list" title={t('plugins.listTitle')}>
+                {rest.map((i) => row(i, false))}
+              </ItemGroup>
+            )}
+            <PluginDirectory />
+            <ItemGroup footer={t('plugins.webPanelsNote')}>
+              <Item title={t('plugins.setupGuide')} multiline
+                right={<ChevronRight size={16} />} onClick={() => navigate('/docs/plugins')} />
             </ItemGroup>
           </>
         )}

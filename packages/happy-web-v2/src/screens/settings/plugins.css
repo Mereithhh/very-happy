@@ -141,3 +141,62 @@
     flex: 1;
   }
 }
+
+/* The directory is a single settings list. Only the chosen row reveals commands. */
+.plg-example + .plg-example {
+  border-top: 1px solid var(--line);
+}
+.plg-example > .vh-item {
+  align-items: center;
+  border-bottom: 0;
+}
+.plg-example [aria-expanded="true"] .vh-item__right {
+  transform: rotate(180deg);
+}
+.plg-setup {
+  padding: 0 var(--sp-4) var(--sp-4);
+  color: var(--text-dim);
+  font-size: var(--fs-13);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.plg-setup a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.plg-setup p {
+  margin: var(--sp-2) 0;
+}
+.plg-setup ol {
+  padding-inline-start: var(--sp-5);
+  margin: var(--sp-3) 0 0;
+  color: var(--text);
+}
+.plg-command {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  background: var(--fill-soft);
+  border-radius: var(--r-btn);
+  margin: var(--sp-1) 0 var(--sp-3);
+  padding: var(--sp-2);
+}
+.plg-command code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  white-space: pre-wrap;
+  user-select: all;
+}
+.plg-command button {
+  flex: none;
+}
+@media (pointer: coarse) {
+  .plg-command button, .plg-setup a {
+    min-height: 44px;
+  }
+}

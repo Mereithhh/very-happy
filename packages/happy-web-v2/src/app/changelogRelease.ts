@@ -190,6 +190,14 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
     ],
   },
   {
+    id: '2026-12-13-plugin-directory',
+    date: '2026-12-13',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec13b.title',
+    summaryKey: 'changelog.releases.dec13b.summary',
+    itemKeys: ['changelog.releases.dec13b.access'],
+  },
+  {
     id: '2026-12-13-claude-sdk',
     date: '2026-12-13',
     cliVersion: '0.2.260',
