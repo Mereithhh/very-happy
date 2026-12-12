@@ -200,3 +200,50 @@
     min-height: 44px;
   }
 }
+.plg-install {
+  display: grid;
+  gap: var(--sp-3);
+  margin: var(--sp-3) 0;
+}
+.plg-install > label, .plg-install > div:first-child {
+  display: grid;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.plg-install input {
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--text);
+  background: var(--fill-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--r-btn);
+  min-width: 0;
+  width: 100%;
+  min-height: 38px;
+  padding: var(--sp-2);
+}
+.plg-install fieldset {
+  border: 0;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+}
+.plg-grants, .plg-health {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  align-items: center;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.plg-grants {
+  margin-top: var(--sp-1);
+}
+.plg-setup summary {
+  cursor: pointer;
+  padding-block: var(--sp-2);
+}
+@media (pointer: coarse) {
+  .plg-install input { font-size: 16px; min-height: 44px; }
+  .plg-setup summary, .plg-install button, .plg-grants label { min-height: 44px; }
+}

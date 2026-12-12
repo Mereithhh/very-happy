@@ -593,6 +593,7 @@ if (isDirectEntry(process.argv[1])) {
     const port = Number.isInteger(rawPort) && rawPort >= 1024 && rawPort <= 65535 ? rawPort : 4313;
     const app = createApp();
     app.server.listen(port, '127.0.0.1', () => {
+        if (process.env.VH_PLUGIN_MANAGED === '1') process.send?.('listening');
         console.log(`Deploy Approval Gate listening on http://127.0.0.1:${port}`);
         console.log('Caller scripts authenticate with Bearer token from GATE_CALLER_TOKEN or ~/.happy/plugin-data/deploy-approval-gate/caller.token');
         const timer = setInterval(() => { app.expireStale().catch((err) => console.warn('[gate] expireStale failed:', err.message)); }, 10_000);

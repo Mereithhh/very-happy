@@ -138,6 +138,10 @@ export async function getPluginInstall(id: string): Promise<PluginReviewDetail> 
   return { install, review: { manifest, manifestHash: r.manifestHash, approvedManifest: parseManifest(r.approvedManifest), submittedAt: r.submittedAt ?? null, machineId: r.machineId } };
 }
 
+export async function installOfficialPlugin(input: import('@slopus/happy-wire').OfficialInstallRequest): Promise<PluginInstallView> {
+  return installOf(await request('/official', 'POST', input));
+}
+
 export async function approvePluginInstall(id: string, grants: PluginPermission[], manifestHash: string): Promise<PluginInstallView> {
   return installOf(await request(`/installs/${enc(id)}/approve`, 'POST', { grants, manifestHash }));
 }

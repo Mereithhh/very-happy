@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import { io as connect, type Socket as ClientSocket } from 'socket.io-client';
 import { z } from 'zod';
-import { AttentionItemAnySchema, AttentionPluginPayloadSchema } from '@slopus/happy-wire';
+import { officialManifest, pluginManifestHash, AttentionItemAnySchema, AttentionPluginPayloadSchema } from '@slopus/happy-wire';
 
 /**
  * B-974 end to end through the production `startApi()` on PGlite: real routes, auth (login vs machine
@@ -159,6 +159,7 @@ describe('B-974 plugins through startApi (pglite)', () => {
     it('plugins off: every route 404 plugins_disabled, plugin-op refused', async () => {
         expect(await call('GET', '/v1/plugins/installs')).toEqual({ status: 404, body: { error: 'plugins_disabled' } });
         expect((await call('GET', '/v1/features')).body).toEqual({ features: [] });
+        expect((await call('POST', '/v1/plugins/official', {})).status).toBe(404);
         expect((await call('POST', '/v1/plugins/installs', { machineId, manifest }, machineToken)).status).toBe(404);
         expect(await db.attentionItem.count({ where: { sessionId: null } })).toBe(0);
         expect(await op(machineSocket, { op: 'install.sync' })).toMatchObject({ ok: false, status: 404, error: 'plugins_disabled' });
@@ -180,6 +181,43 @@ describe('B-974 plugins through startApi (pglite)', () => {
         // On: validation applies again, and an unknown path is a plain not_found.
         expect((await call('POST', '/v1/plugins/installs/pi_x/mute', { muted: 'yes' })).status).toBe(400);
         expect(await call('GET', '/v1/plugins/no-such-route')).toEqual({ status: 404, body: { error: 'not_found' } });
+    });
+
+    it('official: owner and machine scoped, hash-bound, duplicate-safe, no manual takeover', async () => {
+        const pluginId = 'gpu-job-monitor';
+        const item = officialManifest({ pluginId })!;
+        const manifestHash = pluginManifestHash(item);
+        const request = { machineId, pluginId, manifestHash, grants: ['panel'] };
+        const url = '/v1/plugins/official';
+        expect((await call('POST', url, request, machineToken)).status).toBe(403);
+        expect((await call('POST', url, request, otherHuman)).status).toBe(404);
+        expect((await call('POST', url, { ...request, url: 'https://example.org' })).status).toBe(400);
+        expect((await call('POST', url, { ...request, pluginId: 'unknown' })).status).toBe(400);
+        expect((await call('POST', url, { ...request, grants: ['sessions.read'] })).status).toBe(400);
+        expect((await call('POST', url, { ...request, manifestHash: '0'.repeat(64) })).status).toBe(409);
+        expect((await call('POST', '/v1/plugins/installs', { machineId, manifest: item }, machineToken)).status).toBe(400);
+        await db.machine.create({ data: { id: 'no-dek', accountId, metadata: 'x' } });
+        expect((await call('POST', url, { ...request, machineId: 'no-dek' })).body.error).toBe('machine_unsupported');
+        const host = process.env.VH_PLUGIN_HOST!;
+        try {
+            delete process.env.VH_PLUGIN_HOST;
+            expect((await call('POST', url, request)).body.error).toBe('panel_unavailable');
+        } finally { process.env.VH_PLUGIN_HOST = host; }
+        const [a, b] = await Promise.all([call('POST', url, request), call('POST', url, request)]);
+        expect(a.body.install).toMatchObject({ state: 'enabled', official: item.official, grants: ['panel'] });
+        const id = a.body.install.id;
+        expect(b.body.install.id).toBe(id);
+        expect(await db.pluginAudit.count({ where: { installId: id, action: 'install.approved', actor: 'owner' } })).toBe(1);
+        expect((await call('POST', url, { ...request, grants: ['sidebar'] })).status).toBe(409);
+        const manual = { ...item, official: undefined };
+        expect((await call('POST', '/v1/plugins/installs', { machineId, manifest: manual }, machineToken)).status).toBe(409);
+        await call('POST', '/v1/plugins/installs/' + id + '/disable', {});
+        expect((await call('POST', url, request)).status).toBe(409);
+        expect((await call('DELETE', '/v1/plugins/installs/' + id)).status).toBe(200);
+        const pending = await call('POST', '/v1/plugins/installs', { machineId, manifest: manual }, machineToken);
+        expect(pending.status).toBe(201);
+        expect((await call('POST', url, request)).status).toBe(409);
+        await call('DELETE', '/v1/plugins/installs/' + pending.body.installId);
     });
 
     it('install: machine token submits (pending + review card); approval is the signed-in owner only, hash-bound', async () => {

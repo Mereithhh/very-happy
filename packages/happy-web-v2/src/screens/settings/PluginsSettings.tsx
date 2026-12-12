@@ -19,7 +19,8 @@ import { SettingsPage as Page, SettingsHeader as Header } from './SettingsLayout
 import { Badge, Button, Checkbox, Item, ItemGroup, ItemList, Spinner, StatusDot, toast } from '@/ui';
 import { Modal } from '@/modal';
 import { useTranslation } from '@/i18n/useTranslation';
-import { useMachine } from '@/sync/storage';
+import { useOfficialStatus } from './OfficialInstallation';
+import { useAllMachines, useMachine } from '@/sync/storage';
 import { isMachineOnline, machineLabel } from '@/utils/machineUtils';
 import {
   approvePluginInstall,
@@ -116,6 +117,7 @@ export function PluginsSettings() {
   const navigate = useNavigate();
   const status = usePluginsLoaded();
   const map = usePluginInstallMap();
+  const machines = useAllMachines({ includeOffline: true });
   const all = useMemo(() => Object.values(map).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)), [map]);
   const waiting = all.filter(needsReview);
   const rest = all.filter((i) => !needsReview(i));
@@ -166,7 +168,8 @@ export function PluginsSettings() {
                 {rest.map((i) => row(i, false))}
               </ItemGroup>
             )}
-            <PluginDirectory />
+            <PluginDirectory machines={machines} installs={all}
+              openInstall={i => navigate(`/settings/plugins/${encodeURIComponent(i.id)}${needsReview(i) ? '/review' : ''}`)} />
             <ItemGroup footer={t('plugins.webPanelsNote')}>
               <Item title={t('plugins.setupGuide')} multiline
                 right={<ChevronRight size={16} />} onClick={() => navigate('/docs/plugins')} />
@@ -199,6 +202,7 @@ export function PluginDetailSettings() {
   const { installId = '' } = useParams();
   const status = usePluginsLoaded();
   const install = usePluginInstall(installId);
+  const official = useOfficialStatus(install);
   const [busy, setBusy] = useState<string | null>(null);
   const [audit, setAudit] = useState<PluginAudit | null>(null);
 
@@ -254,12 +258,15 @@ export function PluginDetailSettings() {
     const ok = await Modal.confirm(t('plugins.detail.revokeConfirmTitle', { perm: permTitle(t, p) }), t('plugins.detail.revokeConfirmBody'), { confirmText: t('plugins.detail.revoke'), destructive: true });
     if (ok) await run(`revoke:${p}`, () => revokePluginGrants(install.id, [p]));
   };
+  const disableNote = install.official ? t('plugins.one.disableNote') : t('plugins.detail.disableSubtitle');
+  const removeNote = install.official ? t('plugins.one.removeNote') : t('plugins.detail.removeSubtitle');
+
   const disable = async () => {
-    const ok = await Modal.confirm(t('plugins.detail.disableConfirmTitle', { name: install.name }), t('plugins.detail.disableSubtitle'), { confirmText: t('plugins.detail.disable'), destructive: true });
+    const ok = await Modal.confirm(t('plugins.detail.disableConfirmTitle', { name: install.name }), disableNote, { confirmText: t('plugins.detail.disable'), destructive: true });
     if (ok) await run('disable', () => disablePluginInstall(install.id));
   };
   const remove = async () => {
-    const ok = await Modal.confirm(t('plugins.detail.removeConfirmTitle', { name: install.name }), t('plugins.detail.removeSubtitle'), { confirmText: t('plugins.detail.remove'), destructive: true });
+    const ok = await Modal.confirm(t('plugins.detail.removeConfirmTitle', { name: install.name }), removeNote, { confirmText: t('plugins.detail.remove'), destructive: true });
     if (!ok) return;
     await run('remove', async () => {
       await removePluginInstall(install.id);
@@ -286,6 +293,7 @@ export function PluginDetailSettings() {
             </span>
           </span>
         </div>
+        {official.status}
         {operator && (
           <p className="plg-alert" role="note">
             <AlertTriangle size={14} className="vh-icon-inline" /> {t('plugins.detail.operatorNote')}
@@ -303,7 +311,7 @@ export function PluginDetailSettings() {
             />
           </ItemGroup>
         )}
-        {install.panels.length > 0 && canOpenPanel(install, install.panels[0].id) && (
+        {official.ready && install.panels.length > 0 && canOpenPanel(install, install.panels[0].id) && (
           <ItemGroup title={t('plugins.detail.openPanel')}>
             {install.panels.map((p) => (
               <Item key={p.id} title={p.title} left={<ExternalLink size={18} />} right={<ChevronRight size={16} />} onClick={() => navigate(pluginPanelPath(install.id, p.id))} />
@@ -343,14 +351,14 @@ export function PluginDetailSettings() {
           {!operator && install.state !== 'pending' && install.state !== 'rejected' && (
             <Item
               title={enabled ? t('plugins.detail.disable') : t('plugins.detail.enable')}
-              subtitle={enabled ? t('plugins.detail.disableSubtitle') : undefined}
+              subtitle={enabled ? disableNote : undefined}
               multiline
               loading={busy === 'disable' || busy === 'enable'}
               disabled={!!busy}
               onClick={() => (enabled ? void disable() : void run('enable', () => enablePluginInstall(install.id)))}
             />
           )}
-          <Item title={t('plugins.detail.remove')} subtitle={t('plugins.detail.removeSubtitle')} multiline destructive loading={busy === 'remove'} disabled={!!busy} onClick={() => void remove()} />
+          <Item title={t('plugins.detail.remove')} subtitle={removeNote} multiline destructive loading={busy === 'remove'} disabled={!!busy} onClick={() => void remove()} />
         </ItemGroup>
         <ItemGroup title={t('plugins.detail.auditTitle')} footer={readsSensitive && audit ? t('plugins.detail.sensitiveReads', { count: audit.sensitiveReads24h }) : undefined}>
           {!audit && (

@@ -72,9 +72,26 @@ plugin process ──Bearer plugin token──▶ daemon /plugin/v1 ──machin
 
 ## Install and approve
 
-Everything starts from the CLI on the computer that runs the plugin. There is
-no "drop a file in a folder" install, so other local programs cannot add
-plugins silently.
+### Official plugins
+
+In **Settings → Plugins → Official plugins**, pick a connected computer running
+Very Happy CLI 0.2.261 or later. Review the source and permissions, then click
+**Install and enable**. The machine checks the bundled files and port before
+approval. The detail view reports when the plugin is running. If startup fails,
+fix the port conflict and retry or remove the installation. Disabling or
+removing it stops the managed process. Independent plugin data stays on disk.
+
+GitHub PR Watch takes an owner/repository name and uses the selected machine's
+existing `gh` login with reruns disabled. GPU monitoring covers the host by
+default. Deploy Approval Gate requires connecting your release script after
+installation. Custom environment variables, process selection, and third-party
+programs use the manual path. Existing manual installations stay manual.
+
+Panels require a configured panel domain. For old sign-ins without a machine
+data key, deselect panel and session widget permissions or use a machine with
+a newer sign-in. Neither type of installation isolates code from local files.
+
+### Manual installation
 
 1. Start your plugin, then register it:
    ```bash
@@ -235,10 +252,12 @@ Ask for the local dashboard, monitor, or approval gate you need—the agent writ
 the server, tests it with `node --test`, and runs `very-happy plugin add`; you
 review the manifest and approve it on the web.
 
-Very Happy curates plugins as a transparent, source-first directory rather than
-a one-click remote binary store because every plugin runs with its OS user's
-local rights. Community PRs adding audited plugins are welcome in
-[`examples/plugins/README.md`](../examples/plugins/README.md).
+The CLI build verifies the reviewed files against the shared catalog. To update
+a bundled plugin, review its source and permissions and run
+`node packages/happy-cli/scripts/bundle-official-plugins.mjs --catalog` at the
+repository root. Commit the regenerated catalog with the source. A digest change
+requires a new approval through removal and reinstallation. Community examples
+can be proposed in [the gallery](../examples/plugins/README.md).
 
 ## Compatibility
 

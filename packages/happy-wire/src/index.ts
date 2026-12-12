@@ -32,6 +32,7 @@ export * from './promptQueue';
 export * from './migrationProtocol';
 export * from './attention';
 export * from './plugins';
+export * from './officialPlugins';
 export * from './pluginCrypto';
 export * from './promptProvenance';
 export * from './wrapup';

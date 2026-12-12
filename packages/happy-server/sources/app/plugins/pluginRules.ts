@@ -112,6 +112,7 @@ export function installView(row: InstallRow, host: PluginHostConfig | null, env:
         id: row.id, machineId: row.machineId, pluginId: row.pluginId,
         name: shown?.name ?? row.pluginId, icon: shown?.icon ?? 'puzzle', version: shown?.version ?? '',
         description: shown?.description ?? null, publisher: shown?.publisher ?? null,
+        ...(approved?.official ? { official: approved.official } : {}),
         state,
         stateReason: operator ? operatorBlock(row, env) : row.disabledReason,
         grants: effectiveGrants(row),

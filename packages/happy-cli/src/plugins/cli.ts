@@ -196,7 +196,13 @@ export async function removePlugin(store: PluginStore, server: PluginServerApi, 
     } catch (error) {
         outcome = { serverNotified: false, serverError: (error as Error).message };
     }
-    store.remove(id);
+    if (current.source?.startsWith('builtin:')) {
+        // An offline removal (or a late sync response) must not reinstall this exact approval.
+        store.deleteCredentials(id);
+        store.writeInstall(id, { ...current, state: 'removed', localDisabled: true, grants: [], updatedAt: Date.now() });
+    } else {
+        store.remove(id);
+    }
     return outcome;
 }
 

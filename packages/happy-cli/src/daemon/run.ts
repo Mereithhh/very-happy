@@ -3079,6 +3079,7 @@ export async function startDaemon(): Promise<void> {
       modelConfigVersion: MODEL_CONFIG_CAPABILITY_VERSION,
       // B-719: this daemon serves `harness-install` (web gates the Install / Update buttons on it).
       harnessInstallVersion: HARNESS_INSTALL_CAPABILITY_VERSION,
+      officialPluginsVersion: 1,
       // B-755: this daemon serves `fs-mkdir` (web gates 「新建工作目录」 on it).
       fsMkdirVersion: FS_MKDIR_CAPABILITY_VERSION,
     })).catch(() => logger.debug('[DAEMON RUN] Teams capability publication will retry on reconnect'));

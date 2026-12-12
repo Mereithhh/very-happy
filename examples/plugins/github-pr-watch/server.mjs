@@ -694,6 +694,7 @@ if (isDirectEntry(process.argv[1])) {
     const intervalMs = Number.isFinite(rawInterval) ? Math.max(15_000, rawInterval) : 60_000;
     const app = createApp();
     app.server.listen(port, '127.0.0.1', () => {
+        if (process.env.VH_PLUGIN_MANAGED === '1') process.send?.('listening');
         console.log(`GitHub PR Watch listening on http://127.0.0.1:${port} (demo: ${process.env.PR_WATCH_DEMO === '1' ? 'on' : 'off'})`);
         app.refresh().catch((err) => console.warn('[pr-watch] refresh failed:', err.message));
         const timer = setInterval(() => { app.refresh().catch((err) => console.warn('[pr-watch] refresh failed:', err.message)); }, intervalMs);
