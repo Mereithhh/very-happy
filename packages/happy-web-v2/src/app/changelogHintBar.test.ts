@@ -6,6 +6,11 @@ import { pickChangelogHintSlot, type ChangelogHintSlotKind } from './changelogHi
 const slots = (...kinds: ChangelogHintSlotKind[]) => new Map(kinds.map((k) => [k, k] as const));
 
 describe('pickChangelogHintSlot', () => {
+  it('keeps the hint in the room during a split preview and falls back on other single-column pages', () => {
+    const layout = slots('page', 'session', 'room');
+    expect(pickChangelogHintSlot(layout, () => true)?.kind).toBe('room');
+    expect(pickChangelogHintSlot(layout, k => k === 'page')?.kind).toBe('page');
+  });
   it('desktop: the sidebar is on screen — the bar goes there', () => {
     expect(pickChangelogHintSlot(slots('session', 'sidebar'), () => true)?.kind).toBe('sidebar');
   });

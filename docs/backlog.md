@@ -144,6 +144,8 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1052 | Codex 增加 gpt-6.3-astra，Claude Agent SDK 升级至 0.3.346，现有会话保持原运行时 | update | Owner 12-12 | done | Web + CLI · [spec](../specs/2026-12-room-notices.md) |
+| B-1051 | 群聊图文发版通知，消息定位与可见已读，草稿和任务完成保护 | ux | Owner 12-12 | done | Web + Server · [spec](../specs/2026-12-room-notices.md) |
 | B-1050 | 群聊工作区双栏、跨群与话题草稿、未读、历史与 Issue 溯源、主 Agent 切换和任务完成反馈 | ux | Owner 12-12 | done | Web + Server · [spec](../specs/2026-12-room-focus.md) |
 | B-1049 | 侧栏底部分隔线、群聊 Bot 原位进度、群直达链接、可调右栏与独立浏览器标签 | ux | Owner 12-12 | done | Web · [spec](../specs/2026-12-room-focus.md) |
 | B-1048 | 工作台跨空间标签、组织群聊与 Issue、Bot 和新用户首次使用体验 | ux | Owner 12-12 | done | Web / Server · [spec](../specs/2026-12-workspace-continuity.md) |

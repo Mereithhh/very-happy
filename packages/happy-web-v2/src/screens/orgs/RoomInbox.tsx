@@ -5,6 +5,7 @@ import { BellOff, LayoutGrid, PanelLeftClose, Pin, Search, SquarePen, X } from '
 import type { OrgRoomSummaryView } from '@slopus/happy-wire';
 import { useRightPanelResize } from '@/screens/files/useFilesPanelWidth';
 import { useLocalSettingMutable } from '@/sync/storage';
+import { ChangelogHintSlot } from '@/app/ChangelogHintSlot';
 import { RoomAvatar } from './RoomAvatar';
 import { roomPath } from './orgWorkflow';
 import { formatShortTime, inboxRooms, type InboxFilter } from './inboxRows';
@@ -83,6 +84,7 @@ export function RoomInbox({ rooms, activeId, drafts, slug, name, zh, standalone,
                     )}
                 </div>
             )}
+            {!activeId && <ChangelogHintSlot kind="room" />}
             <div className="org-inbox-query">
                 <Search size={14} aria-hidden />
                 <input type="text" inputMode="search" autoComplete="off" value={query}

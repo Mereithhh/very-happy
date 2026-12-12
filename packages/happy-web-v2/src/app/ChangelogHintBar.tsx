@@ -40,7 +40,7 @@ function useHintSlot(active: boolean) {
   return active ? currentChangelogHintSlot() : null;
 }
 
-export function ChangelogHintBar({ count, suppressed, onOpen }: { count: number; suppressed: boolean; onOpen: () => void }) {
+export function ChangelogHintBar({ count, headline, suppressed, onOpen }: { count: number; headline?: string; suppressed: boolean; onOpen: () => void }) {
   const { t } = useTranslation();
   const hint = useChangelogHint();
   const updateWaiting = usePendingUpdate();
@@ -54,10 +54,10 @@ export function ChangelogHintBar({ count, suppressed, onOpen }: { count: number;
 
   if (!target) return null;
   return createPortal(
-    <div className="wn-hint" role="status" data-testid="changelog-hint" data-slot={target.kind}>
+    <div className="wn-hint" role="status" data-testid="changelog-hint" data-slot={target.kind} data-major={headline ? true : undefined}>
       <Sparkles size={14} aria-hidden="true" />
-      <span className="wn-hint-text">{t('changelog.hint', { count })}</span>
-      <button type="button" className="wn-hint-open" onClick={onOpen}>{t('changelog.hintOpen')}</button>
+      <span className="wn-hint-text" title={headline}>{headline || t('changelog.hint', { count })}</span>
+      <button type="button" className="wn-hint-open" aria-label={headline ? [t('changelog.hintOpen'), headline, t('changelog.hint', { count })].join(' · ') : undefined} onClick={onOpen}>{t('changelog.hintOpen')}</button>
       <button type="button" className="wn-hint-close" aria-label={t('common.close')} onClick={dismissChangelogHint}>
         <X size={14} aria-hidden="true" />
       </button>

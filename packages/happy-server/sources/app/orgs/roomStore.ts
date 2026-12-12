@@ -970,32 +970,31 @@ export async function listOrgRooms(accountId: string, orgId: string): Promise<Or
 export async function markOrgRoomRead(accountId: string, roomId: string, seq?: number): Promise<{ ok: true; lastReadSeq: number }> {
     const { room } = await resolveRoomAccess(accountId, roomId);
     const targetSeq = Math.min(room.lastMessageSeq, seq ?? room.lastMessageSeq);
+    // A slow device can finish its read after a newer receipt. Guard the
+    // write in SQL, including when two devices first open a public room.
+    const key = { roomId: room.id, accountId };
     const existing = await db.orgRoomParticipant.findUnique({
-        where: { roomId_accountId: { roomId: room.id, accountId } },
-        select: { id: true, lastReadSeq: true },
+        where: { roomId_accountId: key },
+        select: { lastReadSeq: true },
     });
-    const nextSeq = Math.max(existing?.lastReadSeq ?? 0, targetSeq);
-    let advanced = false;
-    if (existing) {
-        if (nextSeq > existing.lastReadSeq) {
-            await db.orgRoomParticipant.update({
-                where: { id: existing.id },
-                data: { lastReadSeq: nextSeq },
-            });
-            advanced = true;
-        }
-    } else {
-        await db.orgRoomParticipant.create({
-            data: {
-                roomId: room.id,
-                kind: 'human',
-                accountId,
-                addedByAccountId: accountId,
-                lastReadSeq: nextSeq,
-            },
-        });
-        advanced = nextSeq > 0;
+    if (existing && existing.lastReadSeq >= targetSeq) {
+        return { ok: true, lastReadSeq: existing.lastReadSeq };
     }
+    if (!existing) {
+        await db.orgRoomParticipant.createMany({
+            data: [{ ...key, kind: 'human', addedByAccountId: accountId, lastReadSeq: 0 }],
+            skipDuplicates: true,
+        });
+    }
+    const { count } = await db.orgRoomParticipant.updateMany({
+        where: { ...key, lastReadSeq: { lt: targetSeq } },
+        data: { lastReadSeq: targetSeq },
+    });
+    const advanced = count > 0;
+    const nextSeq = advanced ? targetSeq : (await db.orgRoomParticipant.findUniqueOrThrow({
+        where: { roomId_accountId: key },
+        select: { lastReadSeq: true },
+    })).lastReadSeq;
     if (advanced) {
         void broadcastRoomEvent(
             room.orgId,

@@ -60,6 +60,9 @@ import { ActionContextMenu, ActionDropdownMenu, Button, EmptyState, Spinner, toa
 import { ProviderLogo } from '@/ui/ProviderLogo';
 import { UserAvatar } from '@/ui/UserAvatar';
 import { useRoomHistory } from './useRoomHistory';
+import { ChangelogHintSlot } from '@/app/ChangelogHintSlot';
+import { useRoomRead } from './useRoomRead';
+import { roomSystemText } from './roomSystemText';
 import { useRoomScroll } from './useRoomScroll';
 import { AgentWorkCard } from './AgentWorkCard';
 import { MemberProfileCard, type ProfileCardTarget } from './MemberProfileCard';
@@ -104,6 +107,7 @@ interface OrgRoomViewProps {
     orgName: string;
     roomDetail: OrgRoomDetailView | null;
     readingSeq: { current: number | null };
+    onReadThrough?: (rid: string, seq: number) => Promise<void>;
     focusMessageId: string | null;
     onLoadHistory: (page: OrgRoomDetailView) => void;
     roomLoading: boolean;
@@ -213,7 +217,7 @@ export function OrgRoomView({
     c,
     orgSlug,
     orgName,
-    roomDetail, focusMessageId, onLoadHistory, readingSeq,
+    roomDetail, focusMessageId, onLoadHistory, readingSeq, onReadThrough,
     roomLoading,
     selectedRoomId,
     initialUnreadSeq,
@@ -556,9 +560,15 @@ export function OrgRoomView({
         }
     };
 
-    const { highlightedMsgId, jumpToMessage, loadGap, busy } = useRoomHistory({
+    const [covered, setCovered] = useState(false);
+    const { highlightedMsgId, jumpToMessage, loadGap, busy, positioning } = useRoomHistory({
         roomId: roomDetail?.room.id, focusMessageId, scrollContainerRef, handleScroll,
         messages: roomDetail?.messages, loadingHistory, onLoadHistory, zh,
+    });
+    useRoomRead({
+        roomId: roomDetail?.room.id, seq: roomDetail?.messages.at(-1)?.seq,
+        following: isNearBottom && !covered && !positioning && !roomLoading && !roomError,
+        stream: scrollContainerRef, onReadThrough,
     });
     const linksByMessage = useMemo(() => {
         const map = new Map<string, NonNullable<OrgRoomDetailView['issueLinks']>>();
@@ -923,6 +933,7 @@ export function OrgRoomView({
                 </div>
             </header>
 
+            <ChangelogHintSlot kind="room" />
             {/* B-1039: Feishu Pinned Message Banner */}
             {roomDetail.pinnedMessage && (
                 <div className="org-im-pinned-banner" data-room-pinned-banner>
@@ -1064,7 +1075,7 @@ export function OrgRoomView({
 
                                             {isSystem ? (
                                                 <div className="org-im-system-pill" data-room-msg-id={m.id}>
-                                                    <span>{m.body}</span>
+                                                    <span>{roomSystemText(m, zh)}</span>
                                                 </div>
                                             ) : isRecalled ? (
                                                 <div className="org-im-system-pill org-im-system-pill--recalled" data-room-msg-id={m.id}>
@@ -1207,6 +1218,13 @@ export function OrgRoomView({
                                                             </div>
                                                         )}
 
+                                                        {!quoted && m.replyToMessageId && (
+                                                            <button type="button" className="org-im-quote"
+                                                                onClick={() => jumpToMessage(m.replyToMessageId!)}>
+                                                                <CornerUpLeft size={13} aria-hidden />
+                                                                {zh ? '查看原消息' : 'View original message'}
+                                                            </button>
+                                                        )}
                                                         {quoted && (
                                                             <button
                                                                 type="button"
@@ -1804,7 +1822,7 @@ export function OrgRoomView({
                 </div>
 
                 {rightDrawer && (rightDrawer !== 'thread' || threadRootMsg) && (
-                    <RoomSidePane kind="drawer" onClose={() => setRightDrawer(null)}>
+                    <RoomSidePane kind="drawer" onOverlay={setCovered} onClose={() => setRightDrawer(null)}>
                         {rightDrawer === 'thread' && threadRootMsg && (
                             <RoomThreadDrawer
                                 key={threadRootMsg.id}

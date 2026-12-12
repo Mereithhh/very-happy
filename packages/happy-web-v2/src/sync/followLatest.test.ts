@@ -244,10 +244,15 @@ describe('lists without a session merge live catalogs', () => {
     it('a model only the server table knows becomes pickable', () => {
         const table: LatestModelTable = {
             version: 2,
-            agents: { codex: { tier: 'sol', pattern: '^gpt-(\\d+)(?:\\.(\\d+))?-sol$', models: [{ model: 'gpt-6.2-sol', label: 'gpt-6.2-sol' }] } },
+            agents: { codex: { tier: 'sol', pattern: '^gpt-(\\d+)(?:\\.(\\d+))?-sol$', models: [{ model: 'gpt-99-sol', label: 'gpt-99-sol' }] } },
         };
         const keys = withLatestTableModels('codex', getCodexModelModes(), table).map((m) => m.key);
-        expect(keys.slice(0, 2)).toEqual(['default', 'gpt-6.2-sol']);
+        expect(keys.slice(0, 2)).toEqual(['default', 'gpt-99-sol']);
+    });
+
+    it('keeps Follow latest on Sol when the catalog also includes a newer Astra', () => {
+        const catalog = models(['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra']);
+        expect(resolveDefaultModelMode({}, 'codex', { models: catalog, configuredModel: null })).toBe('gpt-6.2-sol');
     });
 
     it('machine context reads the CLI and agent versions', () => {

@@ -37,7 +37,7 @@ describe('QA26 P2-7: Settings folds what no machine runs as newest', () => {
         expect(runnableFromCatalogs('claude', [])).toBeNull();
         expect([...runnableFromCatalogs('claude', [{ models: [{ code: 'sonnet', value: 'Sonnet 5.5' }] } as never])!]).toEqual(['sonnet', 'claude-opus-5-5', 'claude-fable-5-2', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
         expect([...runnableFromCatalogs('codex', [{ models: [{ code: 'gpt-5.6-sol', value: 'x' }] } as never])!])
-            .toEqual(['gpt-5.6-sol', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna']);
+            .toEqual(['gpt-5.6-sol', 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna']);
     });
     it('Settings and the composer use the same names; Settings folds everything off the top list (1M twins too)', () => {
         const settings = readFileSync(new URL('../settings/SettingsRoutes.tsx', import.meta.url), 'utf8');

@@ -18,6 +18,7 @@ export function useRoomHistory({ roomId, focusMessageId, messages, scrollContain
     const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
     const [target, setTarget] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
+    const [positioned, setPositioned] = useState<string | null>(null);
     const request = useRef(0);
     useEffect(() => () => { request.current++; }, [roomId]);
 
@@ -36,13 +37,17 @@ export function useRoomHistory({ roomId, focusMessageId, messages, scrollContain
             }
             setTarget(id);
         } catch {
-            if (ticket === request.current) toast.error(zh ? '无法定位原消息，消息可能已撤回或无权访问' : 'Original message unavailable or restricted');
+            if (ticket === request.current) {
+                setPositioned(id);
+                toast.error(zh ? '无法定位原消息，消息可能已撤回或无权访问' : 'Original message unavailable or restricted');
+            }
         } finally {
             if (ticket === request.current) setBusy(false);
         }
     }, [loadingHistory, onLoadHistory, roomId, scrollContainerRef, zh]);
 
     useEffect(() => {
+        setPositioned(null);
         if (focusMessageId) void jumpToMessage(focusMessageId);
     }, [focusMessageId, jumpToMessage]);
 
@@ -55,6 +60,7 @@ export function useRoomHistory({ roomId, focusMessageId, messages, scrollContain
         const rect = row.getBoundingClientRect();
         el.scrollTop += rect.top - el.getBoundingClientRect().top - Math.max(0, (el.clientHeight - rect.height) / 2);
         handleScroll();
+        setPositioned(target);
         setHighlightedMsgId(target);
         setTarget(null);
     }, [target, messages, scrollContainerRef, handleScroll]);
@@ -82,5 +88,8 @@ export function useRoomHistory({ roomId, focusMessageId, messages, scrollContain
             if (ticket === request.current) setBusy(false);
         }
     };
-    return { highlightedMsgId, jumpToMessage, loadGap, busy };
+    // The tail renders before a deep link can fetch and scroll to an old
+    // message. It must not generate a receipt during that intermediate paint.
+    const positioning = !!focusMessageId && !positioned;
+    return { highlightedMsgId, jumpToMessage, loadGap, busy, positioning };
 }

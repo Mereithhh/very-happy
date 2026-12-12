@@ -33,6 +33,7 @@ export function WhatsNewScreen() {
   useEffect(() => { document.title = c.pageTitle; }, [c.pageTitle]);
   if (!pair) return null;
   const { web, cli } = pair;
+  const primary = web.highlights?.[0]?.action;
   const cliVersion = cli?.cliVersion ?? web.cliVersion;
   const command = cliVersion ? cliUpdateInstallCommand(cliVersion) : null;
   const date = new Intl.DateTimeFormat(lang, { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(`${web.date}T00:00:00`));
@@ -51,7 +52,7 @@ export function WhatsNewScreen() {
           <h1 id="wnp-title">{t(web.titleKey)}</h1>
           <p>{t(web.summaryKey)}</p>
           <div className="pub-actions">
-            <a className="pub-button is-primary" href={`${BASE}/`}>{c.openApp} <ArrowRight size={16} aria-hidden="true" /></a>
+            <a className="pub-button is-primary" href={`${BASE}${primary?.kind === 'link' ? primary.href : '/'}`}>{c.openApp} <ArrowRight size={16} aria-hidden="true" /></a>
             {command && <a className="pub-button" href="#upgrade">{c.updateCli} <ArrowDown size={16} aria-hidden="true" /></a>}
           </div>
           <div className="pub-meta mono"><span>{c.heroMeta}</span>{cliVersion && <span>CLI {cliVersion}</span>}<span>{c.example}</span></div>

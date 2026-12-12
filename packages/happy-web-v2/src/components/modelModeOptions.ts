@@ -280,6 +280,8 @@ export function catalogRunnableKeys(flavor: AgentFlavor, codes: readonly string[
  * everywhere and marks the gap (codexModelGate) instead of hiding them.
  */
 export const CODEX_KNOWN_MODELS: ReadonlyArray<{ key: string; since?: string }> = [
+    // Bundled in 0.177.3. Earlier clients may receive it from the live catalog.
+    { key: 'gpt-6.3-astra', since: '0.177.3' },
     { key: 'gpt-6.2-sol', since: '0.169.1' },
     { key: 'gpt-6.2-astra', since: '0.169.1' },
     { key: 'gpt-6.1-sol', since: '0.160.0' },

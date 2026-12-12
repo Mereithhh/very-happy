@@ -285,7 +285,17 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
     }, [session?.draft]);
     useLayoutEffect(() => {
         const unregister = registerDraftFlush(flush);
-        return () => { unregister(); flush(); };
+        // Browser refresh skips React cleanup. Only a dirty dock may write on
+        // page exit, so an idle tab can't replace a newer draft from elsewhere.
+        const onVisibility = () => { if (document.hidden) flush(); };
+        document.addEventListener('visibilitychange', onVisibility);
+        window.addEventListener('pagehide', flush);
+        return () => {
+            unregister();
+            document.removeEventListener('visibilitychange', onVisibility);
+            window.removeEventListener('pagehide', flush);
+            flush();
+        };
     }, [flush]);
     useEffect(() => {
         if (!dirty.current) return;

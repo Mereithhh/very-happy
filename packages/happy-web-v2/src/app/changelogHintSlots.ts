@@ -5,15 +5,17 @@
  * in this order —
  *   sidebar  just above the sidebar's own 「更新说明」 row, which steps aside for
  *            it (desktop, and the phone's list screen);
+ *   room     the main conversation before an embedded session preview;
  *   session  right under the session title bar, pushing the conversation down
  *            (phones inside a session, or a desktop with the sidebar folded).
- * No slot on screen (a phone on another page): the bar waits; the notes stay unread.
+ *   page     a fallback in the single-column shell, after the page content.
+ * No slot on screen: the bar waits and the notes stay unread.
  * Pure store, no React components, so Sidebar / SessionDetailScreen can import it cheaply.
  */
 import { useSyncExternalStore } from 'react';
 
-export type ChangelogHintSlotKind = 'sidebar' | 'session';
-export const CHANGELOG_HINT_SLOT_ORDER: readonly ChangelogHintSlotKind[] = ['sidebar', 'session'];
+export type ChangelogHintSlotKind = 'sidebar' | 'room' | 'session' | 'page';
+export const CHANGELOG_HINT_SLOT_ORDER: readonly ChangelogHintSlotKind[] = ['sidebar', 'room', 'session', 'page'];
 
 const slots = new Map<ChangelogHintSlotKind, HTMLElement>();
 let version = 0;

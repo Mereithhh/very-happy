@@ -70,7 +70,11 @@ describe('workspaceStore (B-1036)', () => {
         expect(useWorkspaceStore.getState().roomsByOrgId['org-1']?.[0]).toMatchObject({
             unreadCount: 3, hasUnreadMention: true, lastMessagePreview: 'latest',
         });
-        useWorkspaceStore.getState().markRoomReadLocal('org-1', 'room-1');
+        useWorkspaceStore.getState().markRoomReadLocal('org-1', 'room-1', 1);
+        expect(useWorkspaceStore.getState().roomsByOrgId['org-1']?.[0]?.unreadCount).toBe(1);
+        useWorkspaceStore.getState().markRoomReadLocal('org-1', 'room-1', 0);
+        expect(useWorkspaceStore.getState().orgs[0]?.unreadCount).toBe(1);
+        useWorkspaceStore.getState().markRoomReadLocal('org-1', 'room-1', 2);
         expect(useWorkspaceStore.getState().roomsByOrgId['org-1']?.[0]?.unreadCount).toBe(0);
         expect(useWorkspaceStore.getState().orgs[0]?.unreadCount).toBe(0);
     });

@@ -134,12 +134,16 @@ function HighlightCard({ highlight, onNavigate, headingLevel, inApp, motion }: {
         <p>{t(highlight.bodyKey)}</p>
         {(action || docsHref) && (
           <div className="wnh-actions">
-            {action && (
+            {action?.kind === 'link' && action.newTab ? (
+              <a className="wnh-try" target="_blank" rel="noopener" href={`${BASE}${action.href}`} onClick={onNavigate}>
+                {t('changelog.tryIt')}<ArrowRight size={14} aria-hidden="true" />
+              </a>
+            ) : action && (
               <button type="button" className="wnh-try" onClick={tryIt}>
                 {t('changelog.tryIt')}<ArrowRight size={14} aria-hidden="true" />
               </button>
             )}
-            {docsHref && <a className="wnh-docs" href={`${BASE}${docsHref}`} onClick={onNavigate}>{t('changelog.learnMore')}</a>}
+            {docsHref && <a className="wnh-docs" target={inApp ? '_blank' : undefined} rel="noopener" href={`${BASE}${docsHref}`} onClick={onNavigate}>{t('changelog.learnMore')}</a>}
           </div>
         )}
       </div>

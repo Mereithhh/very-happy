@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { parseCodexModelWindowsOutput, readCodexModelWindows } from './codexModelWindows';
 
 const dump = JSON.stringify({ models: [
+    { slug: 'gpt-6.3-astra', context_window: 272000, max_context_window: 872000, effective_context_window_percent: 95 },
     { slug: 'gpt-6.2-sol', context_window: 500000, max_context_window: 872000, effective_context_window_percent: 95 },
     { slug: 'gpt-5.5', context_window: 272000, max_context_window: 272000, effective_context_window_percent: 95 },
     { slug: 'broken' },
@@ -22,6 +23,7 @@ function fakeSpawn(stdout: string, code = 0) {
 describe('B-977 readCodexModelWindows', () => {
     it('parses `codex debug models` after a warning line', () => {
         const windows = parseCodexModelWindowsOutput(`WARNING: proceeding\n${dump}`);
+        expect(windows.get('gpt-6.3-astra')).toEqual({ window: 272000, maxWindow: 872000, effectivePercent: 95 });
         expect(windows.get('gpt-6.2-sol')).toEqual({ window: 500000, maxWindow: 872000, effectivePercent: 95 });
         expect(windows.get('gpt-5.5')).toEqual({ window: 272000, maxWindow: 272000, effectivePercent: 95 });
         expect(windows.has('broken')).toBe(false);
@@ -33,7 +35,7 @@ describe('B-977 readCodexModelWindows', () => {
         const spawn = fakeSpawn(dump);
         const windows = await readCodexModelWindows({ env: { CODEX_HOME: '/overlay' }, args: ['-c', 'model_provider="x"'], spawn: spawn as never });
         expect(spawn).toHaveBeenCalledWith('codex', ['-c', 'model_provider="x"', 'debug', 'models'], expect.objectContaining({ env: { CODEX_HOME: '/overlay' } }));
-        expect(windows.size).toBe(2);
+        expect(windows.size).toBe(3);
     });
 
     it('a failing command gives an empty catalog, never an error', async () => {
