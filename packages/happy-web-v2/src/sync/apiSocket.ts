@@ -98,7 +98,7 @@ class ApiSocket {
     private socket: Socket | null = null;
     private config: SyncSocketConfig | null = null;
     private encryption: Encryption | null = null;
-    private messageHandlers: Map<string, (data: any) => void> = new Map();
+    private messageHandlers: Map<string, Set<(data: any) => void>> = new Map();
     private reconnectedListeners: Set<() => void | Promise<void>> = new Set();
     private recoveredListeners: Set<() => void> = new Set();
     private livenessInFlight: Promise<LivenessResult> | null = null;
@@ -243,12 +243,20 @@ class ApiSocket {
     //
 
     onMessage(event: string, handler: (data: any) => void) {
-        this.messageHandlers.set(event, handler);
-        return () => this.messageHandlers.delete(event);
+        let handlers = this.messageHandlers.get(event);
+        if (!handlers) {
+            handlers = new Set();
+            this.messageHandlers.set(event, handlers);
+        }
+        handlers.add(handler);
+        return () => this.offMessage(event, handler);
     }
 
-    offMessage(event: string, _handler: (data: any) => void) {
-        this.messageHandlers.delete(event);
+    offMessage(event: string, handler: (data: any) => void) {
+        const handlers = this.messageHandlers.get(event);
+        if (!handlers) return;
+        handlers.delete(handler);
+        if (handlers.size === 0) this.messageHandlers.delete(event);
     }
 
     /**
@@ -970,8 +978,10 @@ class ApiSocket {
         this.relaySockets.set(machineId, socket);
         socket.onAny((event, data) => {
             if (this.relaySockets.get(machineId) !== socket) return;
-            const handler = this.messageHandlers.get(event);
-            if (handler) handler(data);
+            const handlers = this.messageHandlers.get(event);
+            if (handlers) {
+                for (const h of handlers) h(data);
+            }
         });
         socket.on('disconnect', () => {
             if (this.relaySockets.get(machineId) !== socket) return;
@@ -1080,9 +1090,9 @@ class ApiSocket {
             }
             if (shouldIgnoreLegacyRealtime(event, data?.machineId,
                 typeof data?.machineId === 'string' && this.relaySockets.get(data.machineId)?.connected === true)) return;
-            const handler = this.messageHandlers.get(event);
-            if (handler) {
-                handler(data);
+            const handlers = this.messageHandlers.get(event);
+            if (handlers) {
+                for (const h of handlers) h(data);
             }
         });
     }

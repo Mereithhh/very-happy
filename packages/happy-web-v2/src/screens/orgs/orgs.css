@@ -2061,7 +2061,7 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
-  z-index: 60;
+  z-index: var(--z-modal, 2000);
 }
 
 .org-picker-modal,
@@ -2747,7 +2747,7 @@
   position: fixed;
   inset: 0;
   background: var(--scrim);
-  z-index: 80;
+  z-index: var(--z-lightbox, 2100);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4194,7 +4194,7 @@
 .org-page[data-org-mobile="1"] .org-mobile-more-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  z-index: var(--z-sheet, 2010);
   background: var(--scrim);
   display: flex;
   align-items: flex-end;
@@ -4299,7 +4299,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.org-page,
 .org-b1041-panel {
   gap: var(--sp-6);
 }
@@ -4309,4 +4308,179 @@
 .org-drawer-room-desc {
   max-width: 65ch;
   line-height: 1.6;
+}
+
+/* B-1046: Customizable Group Avatar & Clickable Room Info Identity */
+.room-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: var(--r-md);
+  background: var(--fill-soft);
+  color: var(--text);
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+.room-avatar.is-private {
+  background: var(--warn-dim);
+  color: var(--warn);
+}
+.room-avatar--sm {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+}
+.room-avatar--md {
+  width: 32px;
+  height: 32px;
+}
+.room-avatar--lg {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--r-lg);
+}
+.room-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.room-avatar-emoji {
+  line-height: 1;
+  font-size: 15px;
+}
+.room-avatar--lg .room-avatar-emoji {
+  font-size: 24px;
+}
+
+.org-im-room-identity-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 8px 4px 4px;
+  margin: -4px 0 -4px -4px;
+  border: 0;
+  background: transparent;
+  border-radius: var(--r-md);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-micro) var(--ease);
+}
+.org-im-room-identity-btn:hover {
+  background: var(--fill-hover);
+}
+
+.org-drawer-room-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.org-drawer-avatar-btn {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.org-drawer-avatar-btn:disabled {
+  cursor: default;
+}
+.org-drawer-avatar-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg-1);
+  border: 1px solid var(--line-2);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.org-drawer-room-meta {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.org-drawer-room-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.org-drawer-room-stat {
+  font-size: var(--fs-12);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.org-avatar-editor {
+  margin: 8px 0;
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: var(--bg-0);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.org-avatar-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.org-avatar-emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+}
+.org-avatar-emoji-btn {
+  height: 32px;
+  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  background: var(--bg-1);
+  font-size: 16px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.org-avatar-emoji-btn:hover {
+  background: var(--fill-hover);
+}
+.org-avatar-emoji-btn.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+.org-avatar-color-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.org-avatar-color-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--line-2);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.org-avatar-color-dot.is-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }

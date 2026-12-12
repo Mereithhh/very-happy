@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import axios, { type AxiosInstance } from 'axios';
 import { homedir } from 'node:os';
 import {
@@ -12,6 +14,7 @@ import {
 import { configuration } from '@/configuration';
 import { readPersistedSessions, type PersistedSession } from '@/persistence';
 import { decodeBase64, decrypt } from '@/api/encryption';
+import { extractVisibleAssistantText, readSessionEnvelope } from '@/sessionProtocol/reader';
 import { sendUserMessage, waitForSessionKey } from '@/commands/sessionMessage';
 import type { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/registerCommonHandlers';
 import type { SpawnAgent } from '@/utils/spawnAgents';
@@ -134,78 +137,25 @@ export function formatOrgHandoffPrompt(h: OrgDaemonHandoffPayload): string {
     return sections.join('\n');
 }
 
-function extractSessionEnvelope(record: Record<string, unknown>): Record<string, unknown> | null {
-    const content = record.content as Record<string, unknown> | undefined;
-    if (!content || typeof content !== 'object') return null;
-    if (content.ev && typeof content.ev === 'object') return content;
-    if (content.type === 'session' && content.data && typeof content.data === 'object') {
-        const data = content.data as Record<string, unknown>;
-        if (data.ev && typeof data.ev === 'object') return data;
-    }
-    return null;
-}
-
-/**
- * Extracts visible assistant reply text from a decrypted `/v3/sessions/:id/messages` record.
- *
- * Supports ALL Very Happy wire formats across harnesses:
- * - Canonical Session Protocol (`role: 'session'`, direct `content.ev` or wrapped `content.type === 'session'`),
- *   used by Claude, Codex, and ACP/Gemini/Agy — skipping user messages, thinking blocks, and subagent chatter.
- * - Legacy raw Claude (`role: 'agent'`, `content.type === 'output'`, `data.type === 'assistant' | 'result'`).
- * - ACP / Codex / direct text (`role: 'agent' | 'assistant'`, `content.type === 'acp' | 'codex' | 'text'`).
- */
 export function extractAssistantTextFromRecord(record: unknown): string | null {
+    // B-1046: Delegate canonical parsing to shared `sessionProtocol/reader.ts`
+    const canonical = extractVisibleAssistantText(record);
+    if (canonical) return canonical;
     if (!record || typeof record !== 'object') return null;
     const obj = record as Record<string, unknown>;
-
-    // B-1044: Canonical Session Protocol envelope ({ role: 'session', content: { role: 'agent', ev: { t: 'text', text } } })
-    if (obj.role === 'session') {
-        const env = extractSessionEnvelope(obj);
-        if (!env) return null;
-        if (env.role === 'user') return null;
-        // Skip internal background subagent output — only surface the main room agent's reply.
-        if (typeof env.subagent === 'string' && env.subagent.length > 0) return null;
-        const ev = env.ev as Record<string, unknown>;
-        if (ev.t === 'text' && !ev.thinking && typeof ev.text === 'string' && ev.text.trim()) {
-            return ev.text.trim();
-        }
-        return null;
-    }
-
     if (obj.role !== 'agent' && obj.role !== 'assistant') return null;
     const content = obj.content as Record<string, unknown> | undefined;
     if (!content || typeof content !== 'object') return null;
-
-    // Normalized output format: { type: 'output', data: { type: 'assistant', message: { content: [...] } } }
     if (content.type === 'output' && content.data && typeof content.data === 'object') {
         const data = content.data as Record<string, unknown>;
-        if (data.type === 'assistant' && data.message && typeof data.message === 'object') {
-            const msg = data.message as Record<string, unknown>;
-            if (Array.isArray(msg.content)) {
-                const texts = msg.content
-                    .filter((b: any) => b && b.type === 'text' && typeof b.text === 'string')
-                    .map((b: any) => b.text.trim())
-                    .filter(Boolean);
-                if (texts.length > 0) return texts.join('\n\n');
-            }
-        }
-        // Claude SDK result record fallback
         if (data.type === 'result' && typeof data.result === 'string' && data.result.trim()) {
             return data.result.trim();
         }
     }
-    // ACP / direct text format: { type: 'acp', data: { type: 'message', message: '...' } } or { type: 'text', text: '...' }
     if (content.type === 'acp' && content.data && typeof content.data === 'object') {
         const data = content.data as Record<string, unknown>;
         if (data.type === 'thinking' || data.type === 'reasoning' || data.thinking) return null;
-        if (typeof data.message === 'string' && data.message.trim()) return data.message.trim();
         if (typeof data.text === 'string' && data.text.trim()) return data.text.trim();
-    }
-    if (content.type === 'codex' && content.data && typeof content.data === 'object') {
-        const data = content.data as Record<string, unknown>;
-        if (data.type === 'message' && typeof data.message === 'string' && data.message.trim()) {
-            return data.message.trim();
-        }
     }
     if (content.type === 'text' && typeof content.text === 'string' && content.text.trim()) {
         return content.text.trim();
@@ -213,12 +163,6 @@ export function extractAssistantTextFromRecord(record: unknown): string | null {
     return null;
 }
 
-/**
- * Extracts the assistant's final reply from a chronological list of decrypted records
- * occurring after a dispatch trigger. When a single turn streams multiple text chunks
- * (sharing the same `turn` id), joins them in chronological order; falls back to the
- * latest assistant text record for non-turn-tagged formats.
- */
 export function extractLatestTurnReplyFromRecords(records: readonly unknown[]): string | null {
     let targetTurn: string | null = null;
     const chunks: string[] = [];
@@ -228,14 +172,18 @@ export function extractLatestTurnReplyFromRecords(records: readonly unknown[]): 
         const text = extractAssistantTextFromRecord(rec);
         if (!text) continue;
 
-        const obj = rec as Record<string, unknown>;
-        const env = obj.role === 'session' ? extractSessionEnvelope(obj) : null;
-        const turnId = typeof env?.turn === 'string' && env.turn.length > 0 ? env.turn : null;
+        const env = readSessionEnvelope(rec);
+        const turnId = typeof env?.ev?.turn === 'string' && env.ev.turn.length > 0
+            ? env.ev.turn
+            : (typeof (rec as any)?.content?.turn === 'string' && (rec as any).content.turn.length > 0
+                ? (rec as any).content.turn
+                : (typeof (rec as any)?.content?.data?.turn === 'string' && (rec as any).content.data.turn.length > 0
+                    ? (rec as any).content.data.turn
+                    : null));
 
         if (chunks.length === 0) {
             targetTurn = turnId;
             chunks.push(text);
-            // Non-turn-tagged legacy formats: take the newest assistant message.
             if (!targetTurn) break;
         } else if (turnId && turnId === targetTurn) {
             chunks.push(text);
@@ -254,15 +202,26 @@ export interface OrgRoomWorkerDeps {
     token: string;
     spawn: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
     live: (sessionId: string) => boolean;
+    hasBackgroundTasks?: (sessionId: string) => boolean;
     log: (message: string) => void;
     serverUrl?: string;
     pollMs?: number;
     dispatchTimeoutMs?: number;
     hardTimeoutMs?: number;
     settleDelaysMs?: readonly number[];
+    /** Optional disk receipt file for surviving daemon restarts; pass null in unit tests. */
+    receiptFile?: string | null;
     http?: AxiosInstance;
     sendPrompt?: (sessionId: string, text: string, options: { localId: string; permissionMode: string }) => Promise<void>;
     readLatestReply?: (sessionId: string, sinceMs: number, localId?: string) => Promise<string | null>;
+}
+
+interface PersistedDispatchReceipt {
+    kind: 'room' | 'handoff';
+    dispatchId: string;
+    sessionId: string;
+    localId: string;
+    startedAt: number;
 }
 
 interface TrackedDispatch {
@@ -299,6 +258,57 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
     let closed = false;
     let disabledUntil = 0;
     const tracked = new Map<string, TrackedDispatch>(); // dispatchId -> tracked
+    const receiptPath = deps.receiptFile === undefined
+        ? join(configuration.happyHomeDir, 'org-rooms', 'dispatches.json')
+        : deps.receiptFile;
+
+    function persistReceipts(): void {
+        if (!receiptPath) return;
+        try {
+            mkdirSync(dirname(receiptPath), { recursive: true, mode: 0o700 });
+            const items: PersistedDispatchReceipt[] = [...tracked.values()].map((t) => ({
+                kind: t.kind,
+                dispatchId: t.dispatchId,
+                sessionId: t.sessionId,
+                localId: t.localId,
+                startedAt: t.startedAt,
+            }));
+            const tmp = `${receiptPath}.${process.pid}.${randomBytes(3).toString('hex')}.tmp`;
+            writeFileSync(tmp, JSON.stringify({ dispatches: items }, null, 2), { mode: 0o600 });
+            renameSync(tmp, receiptPath);
+        } catch {
+            // Best-effort receipt durability
+        }
+    }
+
+    function recoverReceipts(): void {
+        if (!receiptPath || !existsSync(receiptPath)) return;
+        try {
+            const parsed = JSON.parse(readFileSync(receiptPath, 'utf8')) as { dispatches?: PersistedDispatchReceipt[] };
+            const items = Array.isArray(parsed?.dispatches) ? parsed.dispatches : [];
+            const now = Date.now();
+            for (const item of items) {
+                if (!item?.dispatchId || !item?.sessionId || tracked.has(item.dispatchId)) continue;
+                if (now - item.startedAt > hardTimeoutMs) continue;
+                const entry: TrackedDispatch = {
+                    kind: item.kind === 'handoff' ? 'handoff' : 'room',
+                    dispatchId: item.dispatchId,
+                    sessionId: item.sessionId,
+                    localId: item.localId || `org-room-dispatch-${item.dispatchId}`,
+                    startedAt: item.startedAt,
+                    lastActivityAt: now,
+                    settling: false,
+                    timer: setTimeout(() => {}, 0),
+                };
+                clearTimeout(entry.timer);
+                tracked.set(item.dispatchId, entry);
+                armWatchdog(entry);
+                deps.log(`OrgRoom recovered in-flight ${entry.kind} ${entry.dispatchId} (session=${entry.sessionId})`);
+            }
+        } catch {
+            // Ignore malformed receipt file
+        }
+    }
 
     const sendPrompt = deps.sendPrompt ?? (async (sessionId, text, opts) => {
         const persisted = await waitForSessionKey(sessionId, 20_000);
@@ -366,6 +376,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         if (entry) {
             clearTimeout(entry.timer);
             tracked.delete(dispatchId);
+            persistReceipts();
         }
         // B-1041: Outbound secret redaction on CLI daemon side (defense in depth with server scanner)
         const safeReply = opts.replyBody ? redactOrgSecrets(opts.replyBody).text : undefined;
@@ -456,6 +467,8 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
                 const spawned = await deps.spawn({
                     directory,
                     agent: mapHarnessToSpawnAgent(d.harness),
+                    spawnedBy: 'org-room',
+                    permissionMode,
                     ...(d.model ? { model: d.model } : {}),
                     environmentVariables: {
                         VH_ORG_ROOM_ID: d.roomId,
@@ -498,6 +511,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
             };
             clearTimeout(entry.timer);
             tracked.set(d.dispatchId, entry);
+            persistReceipts();
             armWatchdog(entry);
 
             const prompt = formatOrgRoomDispatchPrompt(d);
@@ -524,6 +538,8 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
             const spawned = await deps.spawn({
                 directory,
                 agent: mapHarnessToSpawnAgent(h.harness),
+                spawnedBy: 'org-room',
+                permissionMode,
                 ...(h.model ? { model: h.model } : {}),
                 environmentVariables: {
                     VH_ORG_AGENT_ID: h.toAgentId,
@@ -559,6 +575,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
             };
             clearTimeout(entry.timer);
             tracked.set(h.handoffId, entry);
+            persistReceipts();
             armWatchdog(entry);
 
             const prompt = formatOrgHandoffPrompt(h);
@@ -618,6 +635,11 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
             if (event === 'turn_started') {
                 if (!entry.settling) armWatchdog(entry);
             } else if (event === 'turn_ended') {
+                // B-1046: Do not settle prematurely while background subagents/tasks are still running.
+                if (deps.hasBackgroundTasks?.(sessionId)) {
+                    if (!entry.settling) armWatchdog(entry);
+                    continue;
+                }
                 void settleAndComplete(entry);
             }
         }
@@ -651,9 +673,11 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         if (!entry) return;
         clearTimeout(entry.timer);
         tracked.delete(dispatchId);
+        persistReceipts();
         deps.log(`OrgRoom dispatch ${dispatchId} cancelled remotely`);
     }
 
+    recoverReceipts();
     const timer = setInterval(() => { void tick(); }, pollMs);
     timer.unref?.();
     void tick();

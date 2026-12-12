@@ -10,7 +10,7 @@
  * ready (transcript + composer; offline machine → message queues).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useResolvedPath } from 'react-router-dom';
 import { ArrowLeft, Bot, ExternalLink, Maximize2, MoreHorizontal, PanelRightClose, RotateCcw, SendHorizontal, Server, Settings } from 'lucide-react';
 import { ActionDropdownMenu, Button, Spinner, StatusDot, type MenuItemDef } from '@/ui';
@@ -19,8 +19,9 @@ import { Modal } from '@/modal';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useImeGuard } from '@/utils/ime';
 import { machineLabel } from '@/utils/machineUtils';
-import { useSession, useSessionMessages } from '@/sync/storage';
+import { storage, useSession, useSessionMessages } from '@/sync/storage';
 import { sync } from '@/sync/sync';
+import { PermissionCard } from '@/screens/session/PermissionCard';
 import { suggestionOptionLocalId } from '@slopus/happy-wire';
 import { derivePendingPermission, deriveTranscript } from '@/assistant/assistantView';
 import { sessionTurnFailure } from '@/sync/turnFailure';
@@ -38,13 +39,19 @@ import { mergeTranscript } from './mainAgentVoice';
 import { mainAgentPath } from './mainAgentNavigation';
 import './mainAgent.css';
 
-export function MainAgentPanel({ state, variant, onClose, headerAction, rootPath, showBack = true }: {
+const SessionDetailScreen = lazy(() =>
+    import('@/screens/session/SessionDetailScreen').then((m) => ({ default: m.SessionDetailScreen })),
+);
+
+export function MainAgentPanel({ state, variant, onClose, headerAction, rootPath, showBack = true, fullSession = false }: {
     state: MainAgentState;
     variant: 'dock' | 'page';
     onClose: () => void;
     headerAction?: ReactNode;
     rootPath?: string;
     showBack?: boolean;
+    /** B-1046: Render standard full-featured SessionDetailScreen (ChatList + AgentInput + PermissionCard) for the main /main-agent route. */
+    fullSession?: boolean;
 }) {
     const { lang } = useTranslation();
     const copy = mainAgentCopy(lang);
@@ -114,15 +121,61 @@ export function MainAgentPanel({ state, variant, onClose, headerAction, rootPath
                     )}
                 </div>
             </header>
-            <MainAgentBody state={state} copy={copy} actions={actions} />
+            <MainAgentBody state={state} fullSession={fullSession} copy={copy} actions={actions} />
         </section>
     );
 }
 
-function MainAgentBody({ state, copy, actions }: { state: MainAgentState; copy: MainAgentCopy; actions: ReturnType<typeof useMainAgentActions> }) {
+function MainAgentFullSession({
+    sessionId,
+    gates,
+    offlineMachine,
+    copy,
+}: {
+    sessionId: string;
+    gates: boolean;
+    offlineMachine: string | null;
+    copy: MainAgentCopy;
+}) {
+    const pendingDraft = useMainAgentStore((st) => st.pendingDraft);
+    useEffect(() => {
+        if (!pendingDraft) return;
+        const d = useMainAgentStore.getState().takePendingDraft();
+        if (!d) return;
+        if (d.send) {
+            const v = d.text.trim();
+            if (v) void sync.sendMessage(sessionId, v);
+        } else {
+            const current = storage.getState().sessions[sessionId]?.draft ?? '';
+            storage.getState().updateSessionDraft(sessionId, mergeComposerDraft(current, d.text));
+        }
+    }, [sessionId, pendingDraft]);
+
+    return (
+        <>
+            {offlineMachine && <div className="ma-banner" role="status">{copy.offlineBanner(offlineMachine)}</div>}
+            {!gates && <div className="ma-banner" role="status" data-gates="missing">{copy.gatesMissing}</div>}
+            <div className="ma-full-session-host" style={{ flex: '1 1 0', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                <Suspense fallback={<div className="ma-center"><Spinner size={20} /></div>}>
+                    <SessionDetailScreen key={sessionId} sessionIdOverride={sessionId} embedded hideHeader />
+                </Suspense>
+            </div>
+        </>
+    );
+}
+
+function MainAgentBody({ state, fullSession, copy, actions }: { state: MainAgentState; fullSession: boolean; copy: MainAgentCopy; actions: ReturnType<typeof useMainAgentActions> }) {
     const navigate = useNavigate();
     if (state.kind === 'loading') return <div className="ma-center"><Spinner size={20} /></div>;
-    if (state.kind === 'ready') return <MainAgentConversation key={state.session.id} sessionId={state.session.id} gates={hasMainAgentGates(state.session)} offlineMachine={state.offline ? (state.machine ? machineLabel(state.machine) : copy.statusOffline) : null} copy={copy} />;
+    if (state.kind === 'ready') {
+        const offlineMachine = state.offline ? (state.machine ? machineLabel(state.machine) : copy.statusOffline) : null;
+        // B-1046: On the full-page Main Agent view (/main-agent), render the exact same full-featured
+        // SessionDetailScreen (ChatList + PermissionCard + AgentInput) as every normal session.
+        if (fullSession) {
+            return <MainAgentFullSession key={state.session.id} sessionId={state.session.id} gates={hasMainAgentGates(state.session)} offlineMachine={offlineMachine} copy={copy} />;
+        }
+        return <MainAgentConversation key={state.session.id} sessionId={state.session.id} gates={hasMainAgentGates(state.session)} offlineMachine={offlineMachine} copy={copy} />;
+    }
     if (state.kind === 'upgrade') {
         return (
             <div className="ma-gate" role="status">
@@ -284,6 +337,7 @@ function MainAgentConversation({ sessionId, gates, offlineMachine, copy }: { ses
                     </div>
                 )}
             />
+            {pending && <PermissionCard key={`ma-permission:${sessionId}`} sessionId={sessionId} />}
             <form className="ma-composer" onSubmit={(ev) => { ev.preventDefault(); submit(); }}>
                 <textarea
                     ref={inputRef}

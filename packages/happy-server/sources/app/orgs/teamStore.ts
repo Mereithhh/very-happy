@@ -2067,35 +2067,25 @@ export async function completeOrgAgentHandoff(
     });
 
     for (const targetUid of new Set([handoff.fromAccountId, handoff.toOwnerAccountId])) {
+        const payload = {
+            type: 'org-handoff-event' as const,
+            orgId: handoff.orgId,
+            handoffId: handoff.id,
+            status: input.status,
+            fromSessionId: handoff.fromSessionId,
+            resultSessionId: updated.resultSessionId,
+            resultSummary: updated.resultSummary,
+            agentHandle: handoff.toAgent.handle,
+            timestamp: Date.now(),
+        };
+        // B-1046: `all-interested-in-session` already includes `user:${targetUid}:user-scoped`,
+        // so emitting a second `user-scoped-only` frame caused duplicate deliveries.
         eventRouter.emitEphemeral({
             userId: targetUid,
-            payload: {
-                type: 'org-handoff-event',
-                orgId: handoff.orgId,
-                handoffId: handoff.id,
-                status: input.status,
-                fromSessionId: handoff.fromSessionId,
-                resultSessionId: updated.resultSessionId,
-                resultSummary: updated.resultSummary,
-                agentHandle: handoff.toAgent.handle,
-                timestamp: Date.now(),
-            },
-            recipientFilter: { type: 'all-interested-in-session', sessionId: handoff.fromSessionId ?? '' },
-        });
-        eventRouter.emitEphemeral({
-            userId: targetUid,
-            payload: {
-                type: 'org-handoff-event',
-                orgId: handoff.orgId,
-                handoffId: handoff.id,
-                status: input.status,
-                fromSessionId: handoff.fromSessionId,
-                resultSessionId: updated.resultSessionId,
-                resultSummary: updated.resultSummary,
-                agentHandle: handoff.toAgent.handle,
-                timestamp: Date.now(),
-            },
-            recipientFilter: { type: 'user-scoped-only' },
+            payload,
+            recipientFilter: handoff.fromSessionId
+                ? { type: 'all-interested-in-session', sessionId: handoff.fromSessionId }
+                : { type: 'user-scoped-only' },
         });
     }
 

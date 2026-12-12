@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
+    Bot,
     Building2,
     Columns2,
     Copy,
@@ -27,15 +28,16 @@ import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { getSessionName } from '@/utils/sessionUtils';
 import { isImeGuardedEvent } from '@/utils/ime';
 import {
+    tabBelongsToWorkspace,
     useWorkbenchTabsStore,
     type WorkbenchTab,
     type RoomDispatchLiveState,
 } from '@/sync/workbenchTabsStore';
 import './workbenchTabs.css';
 
-function tabIcon(tab: WorkbenchTab, session?: Session) {
+function tabIcon(tab: WorkbenchTab, session?: Session, roomEmoji?: string | null) {
     switch (tab.kind) {
-        case 'room': return <Hash size={12} aria-hidden />;
+        case 'room': return roomEmoji ? <span aria-hidden style={{ fontSize: 12, lineHeight: 1 }}>{roomEmoji}</span> : <Hash size={12} aria-hidden />;
         case 'session': {
             const flavor = session?.metadata?.flavor;
             const model = session?.modelMode;
@@ -47,6 +49,7 @@ function tabIcon(tab: WorkbenchTab, session?: Session) {
         case 'terminal': return <TerminalSquare size={12} aria-hidden />;
         case 'project': return <FolderKanban size={12} aria-hidden />;
         case 'board': return <LayoutGrid size={12} aria-hidden />;
+        case 'main-agent': return <Bot size={12} aria-hidden />;
         case 'org': return <Building2 size={12} aria-hidden />;
     }
 }
@@ -82,10 +85,23 @@ export function WorkbenchTabBar() {
     const terminals = useTerminalSessions((s) => s.terminals);
     const projects = useProjects().projects;
     const orgs = useWorkspaceStore((s) => s.orgs);
+    const activeWorkspace = useWorkspaceStore((s) => s.activeWorkspace);
     const roomsByOrgId = useWorkspaceStore((s) => s.roomsByOrgId);
     const teamsByOrgId = useWorkspaceStore((s) => s.teamsByOrgId);
-    const selectOrg = useWorkspaceStore((s) => s.selectOrg);
-    const selectPersonal = useWorkspaceStore((s) => s.selectPersonal);
+    const setTabBarVisible = useWorkbenchTabsStore((s) => s.setTabBarVisible);
+
+    // B-1046: Workspace-scoped tabs — Personal space only shows Personal tabs, each Org only shows its own tabs,
+    // so clicking a tab NEVER violently flips the left sidebar.
+    const visibleTabs = useMemo(
+        () => tabs.filter((t) => tabBelongsToWorkspace(t, activeWorkspace)),
+        [tabs, activeWorkspace],
+    );
+    // Auto-hide TabBar when <= 1 tab in current workspace and no split peek is open, avoiding header duplication.
+    const shouldShowBar = visibleTabs.length > 1 || Boolean(splitPeek);
+    useEffect(() => {
+        setTabBarVisible(shouldShowBar);
+        return () => setTabBarVisible(false);
+    }, [shouldShowBar, setTabBarVisible]);
 
     const scrollRef = useRef<HTMLDivElement | null>(null);
     const [overflowState, setOverflowState] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
@@ -116,10 +132,10 @@ export function WorkbenchTabBar() {
     }, [activeTabId, updateOverflow]);
 
     const roomMap = useMemo(() => {
-        const m = new Map<string, { name: string; unread: number; mention: boolean }>();
+        const m = new Map<string, { name: string; unread: number; mention: boolean; avatarEmoji?: string | null }>();
         for (const list of Object.values(roomsByOrgId)) {
             for (const r of list) {
-                m.set(r.id, { name: r.name, unread: r.unreadCount ?? 0, mention: Boolean(r.hasUnreadMention) });
+                m.set(r.id, { name: r.name, unread: r.unreadCount ?? 0, mention: Boolean(r.hasUnreadMention), avatarEmoji: r.avatarEmoji });
             }
         }
         return m;
@@ -166,7 +182,9 @@ export function WorkbenchTabBar() {
             const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
             if (!digit) return;
             const idx = Number(digit) - 1;
-            const tab = useWorkbenchTabsStore.getState().tabs[idx];
+            const ws = useWorkspaceStore.getState().activeWorkspace;
+            const scoped = useWorkbenchTabsStore.getState().tabs.filter((t) => tabBelongsToWorkspace(t, ws));
+            const tab = scoped[idx];
             if (!tab) return;
             e.preventDefault();
             navigate(tab.path);
@@ -175,13 +193,9 @@ export function WorkbenchTabBar() {
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [navigate]);
 
-    const hasMixedSpaces = useMemo(() => {
-        const hasOrg = tabs.some((t) => Boolean(t.orgSlug) || t.workspaceScope === 'org');
-        const hasPersonal = tabs.some((t) => !t.orgSlug && t.workspaceScope !== 'org');
-        return hasOrg && hasPersonal;
-    }, [tabs]);
+    const hasMixedSpaces = false;
 
-    if (tabs.length === 0 && !splitPeek) return null;
+    if (!shouldShowBar) return null;
 
     const resolveTitle = (tab: WorkbenchTab): string => {
         if (tab.kind === 'room' && tab.roomId) {
@@ -229,6 +243,9 @@ export function WorkbenchTabBar() {
         if (tab.kind === 'board') {
             return zh ? '任务看板' : 'Task Board';
         }
+        if (tab.kind === 'main-agent') {
+            return zh ? '主 Agent' : 'Main Agent';
+        }
         return tab.title;
     };
 
@@ -253,20 +270,20 @@ export function WorkbenchTabBar() {
     };
 
     const handleSelectTab = (tab: WorkbenchTab) => {
-        if (tab.orgSlug) {
-            selectOrg(tab.orgSlug);
-        } else if (tab.workspaceScope !== 'org') {
-            selectPersonal();
-        }
         navigate(tab.path);
     };
 
     const handleCloseTab = (e: React.MouseEvent, tab: WorkbenchTab) => {
         e.stopPropagation();
         e.preventDefault();
-        const fallback = closeTab(tab.id);
+        const remainingInSpace = visibleTabs.filter((t) => t.id !== tab.id);
+        const closedIdx = visibleTabs.findIndex((t) => t.id === tab.id);
+        closeTab(tab.id);
         if (activeTabId === tab.id) {
-            navigate(fallback ? fallback.path : '/');
+            const fallback = remainingInSpace[closedIdx] ?? remainingInSpace[closedIdx - 1] ?? null;
+            if (fallback) navigate(fallback.path);
+            else if (activeWorkspace.kind === 'org') navigate(`/org/${encodeURIComponent(activeWorkspace.slug)}`);
+            else navigate('/');
         }
     };
 
@@ -307,14 +324,14 @@ export function WorkbenchTabBar() {
             data-workbench-tabbar
         >
             <div className="wb-tabbar-scroll" ref={scrollRef} onScroll={updateOverflow}>
-                {tabs.map((tab, index) => {
+                {visibleTabs.map((tab, index) => {
                     const isActive = tab.id === activeTabId;
                     const title = resolveTitle(tab);
                     const sig = resolveSignal(tab);
                     const tabSession = tab.sessionId ? sessionsById[tab.sessionId] : undefined;
                     const tabOrgName = tab.orgSlug ? orgBySlug.get(tab.orgSlug) : undefined;
-                    const hasRightTabs = tabs.slice(index + 1).some((t) => !t.pinned);
-                    const hasOtherTabs = tabs.some((t) => t.id !== tab.id && !t.pinned);
+                    const hasRightTabs = visibleTabs.slice(index + 1).some((t) => !t.pinned);
+                    const hasOtherTabs = visibleTabs.some((t) => t.id !== tab.id && !t.pinned);
                     const menuItems: MenuItemDef[] = [
                         {
                             key: 'pin',
@@ -390,7 +407,7 @@ export function WorkbenchTabBar() {
                                 {hasMixedSpaces && tabOrgName && (
                                     <span className="wb-tab-org-mark" title={tabOrgName}>{tabOrgName.slice(0, 1).toUpperCase()}</span>
                                 )}
-                                <span className="wb-tab-icon">{tabIcon(tab, tabSession)}</span>
+                                <span className="wb-tab-icon">{tabIcon(tab, tabSession, tab.roomId ? roomMap.get(tab.roomId)?.avatarEmoji : null)}</span>
                                 <span className="wb-tab-title">{title}</span>
                                 {sig.kind === 'working' && (
                                     <span className="wb-tab-dot wb-tab-dot--working" title={zh ? '运行中' : 'Working'} aria-label={zh ? '运行中' : 'Working'} />

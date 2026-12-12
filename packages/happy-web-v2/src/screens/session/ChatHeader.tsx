@@ -48,7 +48,8 @@ import { confirmExitTeamMode, teamExitTarget } from '@/screens/teams/teamExit';
 import { toggleNotesPanel } from '@/screens/notes/notesPanelState';
 import { useTranslation } from '@/i18n/useTranslation';
 import { ActionDropdownMenu, Spinner, type MenuItemDef } from '@/ui';
-import { useIsTablet } from '@/app/useMediaQuery';
+import { useIsDesktop, useIsTablet } from '@/app/useMediaQuery';
+import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { chatHeaderCompact, chatHeaderFoldsIdentity, planChatHeaderActions, type ChatHeaderActionKey } from './chatHeaderLayout';
 import { useElementWidth } from '@/app/useElementWidth';
 import { useImeGuard } from '@/utils/ime';
@@ -129,7 +130,10 @@ export function ChatHeader({
     const ime = useImeGuard();
     const headerRef = useRef<HTMLElement>(null);
     const headerWidth = useElementWidth(headerRef);
+    const viewportDesktop = useIsDesktop();
     const viewportTablet = useIsTablet();
+    const tabBarVisible = useWorkbenchTabsStore((s) => s.tabBarVisible);
+    const underDesktopTabs = viewportDesktop && tabBarVisible;
     const compact = chatHeaderCompact(headerWidth, viewportTablet);
     // B-798 P1-9: a phone-width header folds agent · machine and the relay badge into ⋯ 「会话信息」.
     const foldIdentity = chatHeaderFoldsIdentity(headerWidth, viewportTablet);
@@ -301,9 +305,9 @@ export function ChatHeader({
     };
 
     return (
-        <header className="ch" ref={headerRef}>
+        <header className={`ch${underDesktopTabs ? ' ch--under-tabs' : ''}`} ref={headerRef}>
             <PullReconnect surfaceRef={headerRef} disabled={editing} />
-            <BackButton />
+            {!underDesktopTabs && <BackButton />}
             <div className="ch-main">
                 {editing ? (
                     <div className="ch-rename">
@@ -361,7 +365,7 @@ export function ChatHeader({
             {!editing && plan.inline.map(renderAction)}
             {!editing && boardAction}
             {!editing && (infoItems.length > 0 || plan.overflow.length > 0 || !!forkItem || canStartTeam || !!exitTeam || canControlRuntime || canKeepAwake || sessionItems.length > 0) && (
-                <ActionDropdownMenu sheetTitle={title} items={[...plan.overflow.map(menuItem), ...infoItems, ...withSessionTools(sessionItems, [...(forkItem ? [forkItem] : []), ...(canControlRuntime ? [{key:'runtime-controls',label:t('runtimeControls.title'),icon:Bot,onSelect:()=>setRuntimeOpen(true)}] : []), ...(canKeepAwake ? [{key:'keep-awake',label:t('hibernation.keepAwake'),icon:Moon,checked:keepAwake,onSelect:toggleKeepAwake}] : []), ...(canStartTeam ? [{key:'team-adopt',label:lang.startsWith('zh') ? '用这个对话组建团队' : 'Start a team from this conversation',icon:Bot,onSelect:()=>navigateTeam(`/teams?fromSession=${encodeURIComponent(sessionId)}`)}] : []), ...(exitTeam ? [{key:'team-exit',label:t('teams.exitTeamMode'),icon:LogOut,onSelect:()=>void confirmExitTeamMode(exitTeam.team.id, machineId, sessionId)}] : [])]).map((item, i) => (i === 0 && plan.overflow.length + infoItems.length > 0 ? { ...item, separatorBefore: true } : item))]}>
+                <ActionDropdownMenu sheetTitle={title} items={[...plan.overflow.map(menuItem), ...infoItems, ...withSessionTools(sessionItems, [...(forkItem ? [forkItem] : []), ...(canControlRuntime ? [{key:'runtime-controls',label:t('runtimeControls.title'),icon:Bot,onSelect:()=>setRuntimeOpen(true)}] : []), ...(canKeepAwake ? [{key:'keep-awake',label:t('hibernation.keepAwake'),icon:Moon,checked:keepAwake,onSelect:toggleKeepAwake}] : []), ...(canStartTeam ? [{key:'team-adopt',label:lang.startsWith('zh') ? '用这个对话组建 Agent 编排' : 'Start an Agent Swarm from this conversation',icon:Bot,onSelect:()=>navigateTeam(`/teams?fromSession=${encodeURIComponent(sessionId)}`)}] : []), ...(exitTeam ? [{key:'team-exit',label:t('teams.exitTeamMode'),icon:LogOut,onSelect:()=>void confirmExitTeamMode(exitTeam.team.id, machineId, sessionId)}] : [])]).map((item, i) => (i === 0 && plan.overflow.length + infoItems.length > 0 ? { ...item, separatorBefore: true } : item))]}>
                     <button
                         type="button"
                         className={`ch-icon${overflowHasActive ? ' is-active' : ''}`}

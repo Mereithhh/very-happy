@@ -53,6 +53,7 @@ import { StreamRelay } from '@/claude/streamRelay';
 import { startHappyServer } from '@/claude/utils/startHappyServer';
 import { projectPath } from '@/projectPath';
 import { BasePermissionHandler, type PermissionResult } from '@/utils/BasePermissionHandler';
+import { isSafeHappyMcpTool } from '@/utils/safeHappyMcpTools';
 import { connectionState } from '@/utils/serverConnectionErrors';
 import { TitleGenerator } from '@/claude/utils/titleGenerator';
 import { sanitizeImportTitle } from '@/daemon/importTitle';
@@ -486,8 +487,8 @@ class GenericAcpPermissionHandler extends BasePermissionHandler implements AcpPe
   }
 
   async handleToolCall(toolCallId: string, toolName: string, input: unknown): Promise<PermissionResult> {
-    if (this.autoApprove()) {
-      logger.debug(`${this.logPrefix} Permission auto-approved (bypass mode) for tool: ${toolName} (${toolCallId})`);
+    if (this.autoApprove() || isSafeHappyMcpTool(toolName, { toolCallId })) {
+      logger.debug(`${this.logPrefix} Permission auto-approved for tool: ${toolName} (${toolCallId})`);
       return { decision: 'approved' };
     }
     return new Promise<PermissionResult>((resolve, reject) => {
@@ -820,8 +821,8 @@ export async function runAcp(opts: {
   if (opts.agentName === 'pi') session.updateAgentState(state => ({ ...state, contextUsage: null }));
   const mcpServers = {
     happy: {
-      command: join(projectPath(), 'bin', 'very-happy-mcp.mjs'),
-      args: ['--url', happyServer.url],
+      command: process.execPath,
+      args: ['--no-warnings', '--no-deprecation', join(projectPath(), 'bin', 'very-happy-mcp.mjs'), '--url', happyServer.url],
     },
   };
 

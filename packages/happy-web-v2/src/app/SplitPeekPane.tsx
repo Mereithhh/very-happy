@@ -1,7 +1,9 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Eye, Maximize2, X } from 'lucide-react';
 import { useTranslation } from '@/i18n/useTranslation';
+import { useMainAgentStore } from '@/assistant/mainAgentStore';
+import { setNotesPanelOpen } from '@/screens/notes/notesPanelState';
 import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { RecoverableBoundary } from '@/ui/RecoverableBoundary';
 import { RouteLoading } from './RouteLoading';
@@ -20,6 +22,15 @@ export function SplitPeekPane() {
     const navigate = useNavigate();
     const splitPeek = useWorkbenchTabsStore((s) => s.splitPeek);
     const closeSplitPeek = useWorkbenchTabsStore((s) => s.closeSplitPeek);
+
+    // B-1046: Shell right-pane arbiter — prevent 5-column horizontal crushes on <=1440px screens.
+    useEffect(() => {
+        if (!splitPeek) return;
+        if (typeof window !== 'undefined' && window.innerWidth < 1440) {
+            useMainAgentStore.getState().setDockOpen(false);
+            setNotesPanelOpen(false);
+        }
+    }, [splitPeek]);
 
     if (!splitPeek) return null;
 
@@ -63,7 +74,7 @@ export function SplitPeekPane() {
             <div className="wb-split-peek-body">
                 <RecoverableBoundary region="split-peek">
                     <Suspense fallback={<RouteLoading fullViewport={false} centered label={zh ? '加载实时会话…' : 'Loading live session…'} />}>
-                        <SessionDetailScreen key={splitPeek.sessionId} sessionIdOverride={splitPeek.sessionId} />
+                        <SessionDetailScreen key={splitPeek.sessionId} sessionIdOverride={splitPeek.sessionId} embedded hideHeader />
                     </Suspense>
                 </RecoverableBoundary>
             </div>

@@ -65,6 +65,7 @@ export interface TurnState {
 }
 
 import { compactCommandText, parseClear } from '@/parsers/specialCommands'
+import { isPlainUserPrompt, readAgentPiece, readSessionEnvelope } from '@/sessionProtocol/reader'
 
 type Envelope = { role?: string; ev?: Record<string, any> }
 
@@ -73,12 +74,8 @@ function asRecord(value: unknown): Record<string, any> | null {
 }
 
 function sessionEnvelope(body: unknown): Envelope | null {
-    const b = asRecord(body)
-    if (!b || b.role !== 'session') return null
-    const env = asRecord(b.content)
-    if (!env) return null
-    const ev = asRecord(env.ev)
-    return ev && typeof ev.t === 'string' ? { role: env.role, ev } : null
+    const env = readSessionEnvelope(body)
+    return env ? { role: env.role, ev: env.ev } : null
 }
 
 /**
@@ -88,33 +85,16 @@ function sessionEnvelope(body: unknown): Envelope | null {
  * item AFTER its turn-start) — counting those would anchor on the wrong spot.
  */
 function isUserPrompt(body: unknown): boolean {
-    const b = asRecord(body)
-    return !!b && b.role === 'user' && b.content?.type === 'text' && typeof b.content.text === 'string'
+    return isPlainUserPrompt(body)
 }
 
 type Piece = { kind: 'text'; text: string } | { kind: 'tool' }
 
 /** Agent output that counts toward the answer: visible text, or a tool call (which resets it). */
 function agentPiece(body: unknown): Piece | null {
-    const env = sessionEnvelope(body)
-    if (env && env.role !== 'user') {
-        if (env.ev!.t === 'text' && !env.ev!.thinking) {
-            const text = String(env.ev!.text ?? '')
-            return text.trim().length > 0 ? { kind: 'text', text } : null
-        }
-        if (env.ev!.t === 'tool-call-start') return { kind: 'tool' }
-        return null
-    }
-    const b = asRecord(body)
-    if (b?.role === 'agent' && b.content?.type === 'acp') {
-        const d = asRecord(b.content.data)
-        if (d?.type === 'message') {
-            const text = String(d.message ?? '')
-            return text.trim().length > 0 ? { kind: 'text', text } : null
-        }
-        if (d?.type === 'tool-call') return { kind: 'tool' }
-    }
-    return null
+    const piece = readAgentPiece(body, { includeSubagent: true })
+    if (!piece) return null
+    return piece.kind === 'text' ? { kind: 'text', text: piece.text } : { kind: 'tool' }
 }
 
 export interface AnalyzeTurnOptions {

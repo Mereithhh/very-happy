@@ -146,6 +146,9 @@ async function assertContextReadAccess(accountId: string, scope: ContextScope, s
         requireOrg(tm && tm.status === 'active', 'team_access_denied', 403);
         return;
     }
+    if (scope === 'agent') {
+        throw new OrgError('unsupported_context_scope', 400);
+    }
     requireOrg(scopeId === accountId, 'forbidden', 403);
 }
 
@@ -162,6 +165,9 @@ async function assertContextWriteAccess(accountId: string, scope: ContextScope, 
         const tm = await db.orgTeamMember.findUnique({ where: { teamId_accountId: { teamId: team.id, accountId } } });
         requireOrg(tm && tm.status === 'active' && tm.role === 'lead', 'team_lead_required', 403);
         return;
+    }
+    if (scope === 'agent') {
+        throw new OrgError('unsupported_context_scope', 400);
     }
     requireOrg(scopeId === accountId, 'forbidden', 403);
 }
@@ -223,7 +229,7 @@ export async function putContextDoc(
         }
         const nextVersion = currentVersion + 1;
         const title = input.title ?? existing?.title ?? (slug === CONTEXT_INDEX_SLUG
-            ? (scope === 'personal' ? 'Personal Global Context' : 'Organization Context')
+            ? (scope === 'personal' ? 'Personal Global Context' : scope === 'team' ? 'Team Context' : 'Organization Context')
             : slug);
         const doc = existing
             ? await tx.contextDocument.update({
@@ -480,10 +486,16 @@ export async function getEffectiveContext(
             include: { org: { select: { slug: true } } },
         });
         if (found) {
-            const canSee = found.visibility === 'org' || !!(await db.orgRoomParticipant.findUnique({
+            // B-1046: Enforce strict team-room isolation (matching roomStore.resolveRoomAccess)
+            const isTeamScoped = found.visibility === 'team' || found.teamId != null;
+            const isExplicitParticipant = !!(await db.orgRoomParticipant.findUnique({
                 where: { roomId_accountId: { roomId: found.id, accountId } },
                 select: { id: true },
             }));
+            const inOwningTeam = Boolean(
+                found.teamId && found.visibility !== 'private' && activeTeamIds.includes(found.teamId),
+            );
+            const canSee = (!isTeamScoped && found.visibility === 'org') || inOwningTeam || isExplicitParticipant;
             if (canSee) {
                 const desc = found.description ? truncateUtf8(found.description, EFFECTIVE_CONTEXT_ROOM_BYTES).text : null;
                 room = { roomId: found.id, orgSlug: found.org.slug, name: found.name, description: desc };

@@ -570,8 +570,8 @@ export async function runGemini(opts: {
   const bridgeCommand = join(projectPath(), 'bin', 'very-happy-mcp.mjs');
   const mcpServers = {
     happy: {
-      command: bridgeCommand,
-      args: ['--url', happyServer.url]
+      command: process.execPath,
+      args: ['--no-warnings', '--no-deprecation', bridgeCommand, '--url', happyServer.url]
     }
   };
 

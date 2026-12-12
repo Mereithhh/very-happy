@@ -13,6 +13,7 @@ import {
     PermissionResult,
     PendingRequest
 } from '@/utils/BasePermissionHandler';
+import { isSafeHappyMcpTool } from '@/utils/safeHappyMcpTools';
 
 // Re-export types for backwards compatibility
 export type { PermissionResult, PendingRequest };
@@ -57,6 +58,9 @@ export class CodexPermissionHandler extends BasePermissionHandler {
     }
 
     private shouldAutoApprove(toolName: string, toolCallId: string, serverName?: string): boolean {
+        if (isSafeHappyMcpTool(toolName, { toolCallId, serverName, requireServerMatch: true })) {
+            return true;
+        }
         if (toolName.startsWith(`mcp__${HAPPY_MCP_SERVER_NAME}__`)) {
             return CodexPermissionHandler.ALWAYS_AUTO_APPROVE_NAMES.has(toolName);
         }

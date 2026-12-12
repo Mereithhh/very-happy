@@ -28,7 +28,7 @@ import { startCaffeinate, stopCaffeinate } from '@/utils/caffeinate';
 import packageJson from '../../package.json';
 import { getEnvironmentInfo } from '@/ui/doctor';
 import { spawnHappyCLI } from '@/utils/spawnHappyCLI';
-import { writeDaemonState, DaemonLocallyPersistedState, readDaemonState, readDaemonStatePidSync, acquireDaemonLock, releaseDaemonLock, readPersistedSessions, persistSession, deletePersistedSessions } from '@/persistence';
+import { writeDaemonState, DaemonLocallyPersistedState, readDaemonState, readDaemonStatePidSync, acquireDaemonLock, releaseDaemonLock, readPersistedSessions, persistSession, deletePersistedSessions, touchPersistedSessions } from '@/persistence';
 import type { PersistedSession } from '@/persistence';
 
 import { cleanupDaemonState, isDaemonRunningCurrentlyInstalledHappyVersion, stopDaemon } from './controlClient';
@@ -230,23 +230,21 @@ export async function startDaemon(): Promise<void> {
   // In case the setup malfunctions - our signal handlers will not properly
   // shut down. We will force exit the process with code 1.
   let requestShutdown: (source: ShutdownSource, errorMessage?: string) => void;
+  let shutdownForceTimer: ReturnType<typeof setTimeout> | null = null;
   let resolvesWhenShutdownRequested = new Promise<({ source: ShutdownSource, errorMessage?: string })>((resolve) => {
     requestShutdown = (source, errorMessage) => {
       logger.debug(`[DAEMON RUN] Requesting shutdown (source: ${source}, errorMessage: ${errorMessage})`);
 
-      // Fallback - in case startup malfunctions - we force exit rather than hang.
-      // B-477: the code still follows the shutdown source. This timer is not
-      // cleared, so it races a slow-but-healthy cleanup; a hard-coded 1 meant a
-      // user-requested stop that took over a second looked like a crash and
-      // KeepAlive brought the daemon back.
-      setTimeout(async () => {
+      if (shutdownForceTimer) clearTimeout(shutdownForceTimer);
+      shutdownForceTimer = setTimeout(async () => {
         logger.debug(`[DAEMON RUN] Shutdown did not complete in time, forcing exit with code ${daemonExitCode(source)}`);
 
         // Give time for logs to be flushed
         await new Promise(resolve => setTimeout(resolve, 100))
 
         process.exit(daemonExitCode(source));
-      }, 1_000);
+      }, 3_000);
+      shutdownForceTimer.unref?.();
 
       // Start graceful shutdown
       resolve({ source, errorMessage });
@@ -434,6 +432,7 @@ export async function startDaemon(): Promise<void> {
           agentStateVersion: s.agentStateVersion,
         },
         pid: 0,
+        ...(s.orgEnv ? { orgEnv: s.orgEnv } : {}),
       };
       // B-272: by persisted pid first, then by the daemon-spawned
       // `--resume <id>` command line — the record's hostPid can be stale
@@ -494,6 +493,7 @@ export async function startDaemon(): Promise<void> {
 
       // Persist encryption data to disk so it survives daemon restarts
       if (encryption) {
+        const trackedByPid = pidToTrackedSession.get(pid);
         persistSession(sessionId, {
           encryptionKey: encodeBase64(encryption.encryptionKey),
           encryptionVariant: encryption.encryptionVariant,
@@ -502,6 +502,7 @@ export async function startDaemon(): Promise<void> {
           agentStateVersion: encryption.agentStateVersion,
           metadata: sessionMetadata,
           savedAt: Date.now(),
+          ...(trackedByPid?.orgEnv ? { orgEnv: trackedByPid.orgEnv } : {}),
         });
       }
 
@@ -1346,6 +1347,7 @@ export async function startDaemon(): Promise<void> {
         agentStateVersion: encryption.agentStateVersion,
         metadata: mergeRestoreMetadata(metadata, live?.happySessionMetadataFromLocalWebhook),
         savedAt: Date.now(),
+        ...(live?.orgEnv ?? fallback.orgEnv ? { orgEnv: live?.orgEnv ?? fallback.orgEnv } : {}),
       });
     };
 
@@ -1529,6 +1531,8 @@ export async function startDaemon(): Promise<void> {
             ...teamEnv,
             // B-874c: an issue run's binding rides every relaunch (digest, MCP context).
             ...issueRelaunchEnv(metadata),
+            // B-1046: OrgRoom security & room bindings must ride resume as well as restart.
+            ...(tracked.orgEnv ?? {}),
           },
         });
         if (result.type === 'success') {
@@ -2792,8 +2796,15 @@ export async function startDaemon(): Promise<void> {
       // replaced bundle; it is not an upgrade. B-817b: so does an exit that
       // would take the wrappers with it (a hand-written systemd unit with the
       // default KillMode=control-group, a container's init).
+      // B-1046: Keep live sessions fresh in sessions.json so >14d sessions are never silently pruned.
+      const liveIdsForTouch = new Set<string>();
+      for (const s of pidToTrackedSession.values()) {
+        if (s.happySessionId && isPidAlive(s.pid)) liveIdsForTouch.add(s.happySessionId);
+      }
+      touchPersistedSessions(liveIdsForTouch);
+
       const sessionsHold = () => handoverWaitsForSessions({ bundleReplaced, relayMove: !!relayMove, sparesWrappers: handoverSparesWrappers }) && (turnActivity.hasActiveTurn() || backgroundTasks.hasAny());
-      if ((bundleReplaced || relayMove) && !teamWorker?.busy && !automationRunner?.busy && !updateController.isRunning() && !harnessInstaller?.isRunning() && !sessionsHold()) {
+      if ((bundleReplaced || relayMove) && !teamWorker?.busy && !automationRunner?.busy && !orgRoomWorker?.busy && !issueWorker?.busy && !updateController.isRunning() && !harnessInstaller?.isRunning() && !sessionsHold()) {
         // TODO: We probably do not want to keep this in-process self-restart logic long-term.
         // A native service manager would make startup and upgrades much simpler: the CLI would
         // ask the OS to start the latest daemon instead of hand-rolling respawn/kill behavior here.
@@ -2817,21 +2828,26 @@ export async function startDaemon(): Promise<void> {
           // still-finishing install is picked up moments later.
           return;
         }
-        if (teamWorker?.busy || automationRunner?.busy || updateController.isRunning() || harnessInstaller?.isRunning() || sessionsHold()) return;
+        if (teamWorker?.busy || automationRunner?.busy || orgRoomWorker?.busy || issueWorker?.busy || updateController.isRunning() || harnessInstaller?.isRunning() || sessionsHold()) return;
         lastHandoverHold = null;
         logger.debug(relayMove
           ? `[DAEMON RUN] Relay moved to ${relayMove.serverUrl}; handing off to a new daemon on the new settings`
           : '[DAEMON RUN] Daemon bundle replaced on disk and verified, handing off to new daemon');
+        webPanelsSync.stop();
+        const handoverScrollbackFlush = apiMachine.flushTerminalScrollback();
         teamWorker?.stop();
         automationRunner?.stop();
         orgRoomWorker?.stop();
         issueWorker?.stop();
         mainAgentProactive?.stop();
         projectPresence?.stop();
+        currentWorktreeService()?.stopAll();
 
         clearInterval(restartOnStaleVersionAndHeartbeat);
         clearInterval(cliUpdateInterval);
         clearInterval(agentAutoUpdateInterval);
+        clearInterval(autoRestartSweep);
+        idleRestart?.stop();
         policyAnnouncements.stop();
         policyRefresh.stop();
         stopAgentVersionChecks();
@@ -2840,6 +2856,8 @@ export async function startDaemon(): Promise<void> {
         stopAccountWatch();
         globalChannelSync.stop();
         accountService.dispose();
+        await handoverScrollbackFlush;
+        try { await mirrorManager.shutdown(); } catch {}
 
         // Release ownership BEFORE spawning the new daemon. Otherwise the spawned
         // `very-happy daemon start` reads our still-present daemon.state.json, sees
@@ -2960,12 +2978,13 @@ export async function startDaemon(): Promise<void> {
       log: message => logger.debug(`[DAEMON RUN] ${message}`),
     });
 
-    // B-1034: OrgRoom @mention dispatch worker — wakes on `org-room-dispatch` WS event + 15s fallback poll.
+    // B-1034 / B-1046: OrgRoom @mention dispatch worker — wakes on `org-room-dispatch` WS event + 15s fallback poll.
     orgRoomWorker = createOrgRoomWorker({
       machineId,
       token: credentials.token,
       spawn: spawnSession,
       live: id => [...pidToTrackedSession.values()].some(s => s.happySessionId === id && isPidAlive(s.pid)),
+      hasBackgroundTasks: id => backgroundTasks.count(id) > 0,
       log: message => logger.debug(`[DAEMON RUN] ${message}`),
     });
     apiMachine.setOrgRoomDispatchHandler(() => orgRoomWorker?.wake());
@@ -3130,6 +3149,10 @@ export async function startDaemon(): Promise<void> {
       // B-477: an exception-sourced shutdown must not report success, or
       // launchd's KeepAlive.SuccessfulExit=false leaves the machine with no
       // daemon until a human notices. See daemon/shutdownExit.ts.
+      if (shutdownForceTimer) {
+        clearTimeout(shutdownForceTimer);
+        shutdownForceTimer = null;
+      }
       logger.debug(`[DAEMON RUN] Cleanup completed, exiting process with code ${daemonExitCode(source)}`);
       process.exit(daemonExitCode(source));
     };

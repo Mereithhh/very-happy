@@ -97,6 +97,7 @@ export const OrgRoomDispatchStatusSchema = z.enum([
     'awaiting_input',
     'completed',
     'failed',
+    'timed_out',
     'cancelled',
 ]);
 export type OrgRoomDispatchStatus = z.infer<typeof OrgRoomDispatchStatusSchema>;
@@ -112,6 +113,7 @@ export const OrgRoomDispatchPhaseSchema = z.enum([
     'writing',
     'completed',
     'failed',
+    'timed_out',
     'cancelled',
 ]);
 export type OrgRoomDispatchPhase = z.infer<typeof OrgRoomDispatchPhaseSchema>;
@@ -259,6 +261,9 @@ export const OrgRoomCreateSchema = z.object({
     slug: z.string().trim().toLowerCase().regex(ORG_SLUG_PATTERN).optional(),
     name: z.string().trim().min(1).max(80),
     description: z.string().trim().max(400).optional(),
+    avatarUrl: z.string().trim().max(512).nullable().optional(),
+    avatarEmoji: z.string().trim().max(16).nullable().optional(),
+    avatarColor: z.string().trim().max(32).nullable().optional(),
     visibility: OrgRoomVisibilitySchema.optional(),
     teamId: z.string().trim().min(1).max(128).nullable().optional(),
     kind: z.enum(['channel', 'issue', 'handoff']).optional(),
@@ -284,6 +289,9 @@ export type OrgRoomParticipantsBatchAdd = z.infer<typeof OrgRoomParticipantsBatc
 export const OrgRoomUpdateSchema = z.object({
     name: z.string().trim().min(1).max(80).optional(),
     description: z.string().trim().max(400).nullable().optional(),
+    avatarUrl: z.string().trim().max(512).nullable().optional(),
+    avatarEmoji: z.string().trim().max(16).nullable().optional(),
+    avatarColor: z.string().trim().max(32).nullable().optional(),
 });
 export type OrgRoomUpdate = z.infer<typeof OrgRoomUpdateSchema>;
 
@@ -535,6 +543,9 @@ export interface OrgRoomSummaryView {
     slug: string;
     name: string;
     description: string | null;
+    avatarUrl?: string | null;
+    avatarEmoji?: string | null;
+    avatarColor?: string | null;
     visibility: OrgRoomVisibility;
     participantCount: number;
     agentHandles: string[];

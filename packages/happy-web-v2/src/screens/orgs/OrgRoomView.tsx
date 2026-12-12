@@ -57,6 +57,7 @@ import { AgentWorkCard } from './AgentWorkCard';
 import { MemberProfileCard, type ProfileCardTarget } from './MemberProfileCard';
 import { QUICK_REACTIONS, RoomEmojiPicker } from './RoomEmojiPicker';
 import { RoomInfoDrawer } from './RoomInfoDrawer';
+import { RoomAvatar } from './RoomAvatar';
 import { RoomMemberPickerModal } from './RoomMemberPickerModal';
 import { RoomMessageBody } from './RoomMessageBody';
 import { RoomSearchDrawer } from './RoomSearchDrawer';
@@ -106,7 +107,13 @@ interface OrgRoomViewProps {
     onOpenLinkedIssue?: () => void;
     onBatchInvite: (selection: { accountIds: string[]; agentIds: string[] }) => Promise<void>;
     onRemoveParticipant: (participantId: string) => Promise<void>;
-    onUpdateRoom: (input: { name?: string; description?: string | null }) => Promise<void>;
+    onUpdateRoom: (input: {
+        name?: string;
+        description?: string | null;
+        avatarUrl?: string | null;
+        avatarEmoji?: string | null;
+        avatarColor?: string | null;
+    }) => Promise<void>;
     onRetryDispatch: (dispatchId: string, handle: string) => Promise<void>;
     onCancelDispatch: (dispatchId: string, handle: string) => Promise<void>;
     onOpenMyProfile: () => void;
@@ -213,6 +220,7 @@ export function OrgRoomView({
     const isDesktop = useIsDesktop();
     const navigate = useNavigate();
     const openSplitPeek = useWorkbenchTabsStore((s) => s.openSplitPeek);
+    const closeSplitPeek = useWorkbenchTabsStore((s) => s.closeSplitPeek);
     const hasSplitPeek = useWorkbenchTabsStore((s) => Boolean(s.splitPeek));
     const [draft, setDraft] = useState('');
     const [cursorPos, setCursorPos] = useState(0);
@@ -222,6 +230,11 @@ export function OrgRoomView({
     const [sending, setSending] = useState(false);
 
     const [rightDrawer, setRightDrawer] = useState<'info' | 'search' | 'thread' | null>(null);
+    useEffect(() => {
+        if (rightDrawer && typeof window !== 'undefined' && window.innerWidth < 1440) {
+            closeSplitPeek();
+        }
+    }, [rightDrawer, closeSplitPeek]);
     const [threadRootId, setThreadRootId] = useState<string | null>(null);
     const [profileTarget, setProfileTarget] = useState<ProfileCardTarget | null>(null);
     const [showBatchPicker, setShowBatchPicker] = useState(false);
@@ -686,40 +699,46 @@ export function OrgRoomView({
                     >
                         <ArrowLeft size={15} />
                     </Button>
-                    <span className={`org-im-room-icon ${roomDetail.room.visibility === 'private' || roomDetail.room.visibility === 'team' ? 'is-private' : ''}`}>
-                        {roomDetail.room.visibility === 'private' ? <Lock size={14} /> : roomDetail.room.visibility === 'team' ? <Layers size={14} /> : <Hash size={15} />}
-                    </span>
-                    <div className="org-im-title-wrap">
-                        <div className="org-im-title-row">
-                            <h1 className="org-im-title">{roomDetail.room.name}</h1>
-                            {(roomDetail.room.visibility === 'team' || roomDetail.room.teamId) && (
-                                <span className="org-badge org-badge--subtle" data-room-team-isolated title={zh ? '仅所属团队成员可见' : 'Visible only to team members'}>
-                                    <Lock size={10} /> {zh ? '仅团队可见' : 'Team only'}
-                                </span>
-                            )}
-                            {linkedIssue && (
-                                <span className="org-warroom-issue-meta" data-warroom-issue-badge={linkedIssue.issueKey}>
-                                    <span className="org-issue-key">{linkedIssue.issueKey}</span>
-                                    <span className={`org-status-pill is-${linkedIssue.status}`}>
-                                        {linkedIssue.status === 'in_review' ? (zh ? '待验收' : 'Review')
-                                            : linkedIssue.status === 'awaiting_input' ? (zh ? '待拍板' : 'Needs input')
-                                                : linkedIssue.status === 'in_progress' ? (zh ? '执行中' : 'In progress')
-                                                    : linkedIssue.status === 'done' ? (zh ? '已完成' : 'Done')
-                                                        : linkedIssue.status === 'cancelled' ? (zh ? '已取消' : 'Cancelled')
-                                                            : linkedIssue.status === 'triage' ? (zh ? '待分拣' : 'Triage')
-                                                                : linkedIssue.status === 'open' ? (zh ? '待认领' : 'Open')
-                                                                    : (zh ? '已认领' : 'Claimed')}
+                    <button
+                        type="button"
+                        className="org-im-room-identity-btn"
+                        data-room-header-info-trigger
+                        title={zh ? '点击查看群聊信息与群头像设置' : 'View group info & avatar settings'}
+                        onClick={() => setRightDrawer((v) => (v === 'info' ? null : 'info'))}
+                    >
+                        <RoomAvatar room={roomDetail.room} size="md" />
+                        <div className="org-im-title-wrap">
+                            <div className="org-im-title-row">
+                                <h1 className="org-im-title">{roomDetail.room.name}</h1>
+                                {(roomDetail.room.visibility === 'team' || roomDetail.room.teamId) && (
+                                    <span className="org-badge org-badge--subtle" data-room-team-isolated title={zh ? '仅所属团队成员可见' : 'Visible only to team members'}>
+                                        <Lock size={10} /> {zh ? '仅团队可见' : 'Team only'}
                                     </span>
+                                )}
+                                {linkedIssue && (
+                                    <span className="org-warroom-issue-meta" data-warroom-issue-badge={linkedIssue.issueKey}>
+                                        <span className="org-issue-key">{linkedIssue.issueKey}</span>
+                                        <span className={`org-status-pill is-${linkedIssue.status}`}>
+                                            {linkedIssue.status === 'in_review' ? (zh ? '待验收' : 'Review')
+                                                : linkedIssue.status === 'awaiting_input' ? (zh ? '待拍板' : 'Needs input')
+                                                    : linkedIssue.status === 'in_progress' ? (zh ? '执行中' : 'In progress')
+                                                        : linkedIssue.status === 'done' ? (zh ? '已完成' : 'Done')
+                                                            : linkedIssue.status === 'cancelled' ? (zh ? '已取消' : 'Cancelled')
+                                                                : linkedIssue.status === 'triage' ? (zh ? '待分拣' : 'Triage')
+                                                                    : linkedIssue.status === 'open' ? (zh ? '待认领' : 'Open')
+                                                                        : (zh ? '已认领' : 'Claimed')}
+                                        </span>
+                                    </span>
+                                )}
+                                <span className="org-im-count-chip" title={zh ? '群参与者总数' : 'Participants'}>
+                                    <Users size={11} /> {roomDetail.participants.length}
                                 </span>
+                            </div>
+                            {roomDetail.room.description && (
+                                <div className="org-im-subtitle">{roomDetail.room.description}</div>
                             )}
-                            <span className="org-im-count-chip" title={zh ? '群参与者总数' : 'Participants'}>
-                                <Users size={11} /> {roomDetail.participants.length}
-                            </span>
                         </div>
-                        {roomDetail.room.description && (
-                            <div className="org-im-subtitle">{roomDetail.room.description}</div>
-                        )}
-                    </div>
+                    </button>
                 </div>
 
                 <div className="org-im-topbar-right">
@@ -833,17 +852,18 @@ export function OrgRoomView({
                     >
                         <Search size={15} />
                     </button>
-                    <button
-                        type="button"
-                        className={`org-icon-btn ${rightDrawer === 'info' ? 'is-active' : ''}`}
+                    <Button
+                        variant={rightDrawer === 'info' ? 'secondary' : 'ghost'}
+                        size="sm"
                         data-room-drawer-toggle
-                        title={zh ? '群聊设置与成员' : 'Room info & members'}
-                        aria-label={zh ? '群聊设置与成员' : 'Room info & members'}
+                        title={zh ? '群聊信息、群头像与成员' : 'Group info, avatar & members'}
+                        aria-label={zh ? '群聊信息' : 'Group info'}
                         aria-pressed={rightDrawer === 'info'}
                         onClick={() => setRightDrawer((v) => (v === 'info' ? null : 'info'))}
                     >
-                        <PanelRight size={15} />
-                    </button>
+                        <PanelRight size={14} />
+                        <span className="org-hide-xs">{zh ? '群信息' : 'Info'}</span>
+                    </Button>
                 </div>
             </header>
 

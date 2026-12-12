@@ -1349,7 +1349,7 @@ export const en = {
         groupContent: 'Conversation content',
         // B-895: projects / teams as search results
         groupProjects: 'Projects',
-        groupTeams: 'Teams',
+        groupTeams: 'Agent Swarm',
         actionNewChat: 'New chat',
         actionNewChatAdvanced: 'New chat (choose options)…',
         actionNewChatWithQuery: ({ query }: { query: string }) => `New chat: ${query}`,
@@ -1776,7 +1776,7 @@ export const en = {
         agentAny: 'Any agent',
         machineLabel: 'Machine',
         // B-895: why a row matched (second line)
-        teamLabel: 'Team',
+        teamLabel: 'Swarm',
         sharerLabel: 'Shared by',
         archivedCoverage: 'Archived chats are searched among the newest loaded ones only; older archived chats still show up under Conversation content by what was said.',
         machineAny: 'Any machine',
@@ -2225,7 +2225,7 @@ export const en = {
             operateTerminals: 'Terminal access…',
             terminalPending: 'Accept to operate',
             // C-146: the project's teams on the shared page (team pages themselves stay the owner's).
-            teams: 'Teams',
+            teams: 'Agent Swarm',
             teamLead: 'Lead',
             otherSessions: 'Other sessions',
             teamOwnerOnly: 'Team pages are only open to the team’s owner',
@@ -2505,7 +2505,7 @@ export const en = {
         resetEntries: 'Reset',
         // phone chip row: short labels, the aria-label says 新建项目/新建团队
         chipProject: 'Project',
-        chipTeam: 'Team',
+        chipTeam: 'Swarm',
         filterAll: 'All',
         filterActive: 'Active',
         filterArchived: 'Archived',

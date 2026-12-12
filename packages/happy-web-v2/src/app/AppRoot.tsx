@@ -121,13 +121,31 @@ function Lazy({ children, fullViewport = true, centered = false }: { children: R
   );
 }
 
+function GlobalAuthenticatedNotices() {
+  const { isAuthenticated } = useAuth();
+  if (!isAuthenticated) return null;
+  return (
+    <>
+      <CliUpdateBanner />
+      <MigrationBanner />
+      <FirstMachineWelcome />
+      <DeferredChangelogNotice />
+      <DeferredFeedbackPrompt />
+      <DeferredGlobalNotice />
+      <BundleUpdatedNotice />
+      <UpdatePrompt />
+      <AuthExpiredNotice />
+    </>
+  );
+}
+
 function RequireAuth() {
   const { isAuthenticated } = useAuth();
   const location = useLocation();
   if (!isAuthenticated) {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
-  return <><Outlet /><CliUpdateBanner /><MigrationBanner /><FirstMachineWelcome /><DeferredChangelogNotice /><DeferredFeedbackPrompt /><DeferredGlobalNotice /><BundleUpdatedNotice /><UpdatePrompt /><AuthExpiredNotice /></>;
+  return <Outlet />;
 }
 
 /** Global back lives HERE, once, as the common parent of `/` (RootGate) and
@@ -139,14 +157,19 @@ function RequireAuth() {
  *  walked into the previous chat. One instance above both keeps the trail. */
 export function BackNavRoot() {
   useGlobalBackNav();
-  return <Outlet />;
+  return (
+    <>
+      <Outlet />
+      <GlobalAuthenticatedNotices />
+    </>
+  );
 }
 
 function RootGate() {
   const { isAuthenticated } = useAuth();
   // B-624: a white-labelled relay has no marketing page — straight to login.
   if (!isAuthenticated) return BRAND.landingEnabled ? <Lazy><LandingScreen /></Lazy> : <Navigate to="/login" replace />;
-  return <><AppLayout /><CliUpdateBanner /><MigrationBanner /><FirstMachineWelcome /><DeferredChangelogNotice /><DeferredFeedbackPrompt /><DeferredGlobalNotice /><BundleUpdatedNotice /><UpdatePrompt /><AuthExpiredNotice /></>;
+  return <AppLayout />;
 }
 
 function DeferredChangelogNotice() {

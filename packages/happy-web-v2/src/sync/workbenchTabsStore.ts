@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type WorkbenchTabKind = 'room' | 'session' | 'terminal' | 'project' | 'board' | 'org';
+export type WorkbenchTabKind = 'room' | 'session' | 'terminal' | 'project' | 'board' | 'main-agent' | 'org';
 
 export interface WorkbenchTab {
     id: string;
@@ -17,6 +17,16 @@ export interface WorkbenchTab {
     workspaceScope?: 'personal' | 'org';
     pinned?: boolean;
     lastActiveAt: number;
+}
+
+export function tabBelongsToWorkspace(
+    tab: WorkbenchTab,
+    activeWorkspace: { kind: 'personal' } | { kind: 'org'; slug: string },
+): boolean {
+    if (activeWorkspace.kind === 'org') {
+        return tab.orgSlug === activeWorkspace.slug;
+    }
+    return !tab.orgSlug && tab.workspaceScope !== 'org';
 }
 
 export interface SplitPeekTarget {
@@ -44,6 +54,7 @@ export function parseTrackableRoute(pathname: string, search = ''): Omit<Workben
             title: `#${roomId.slice(0, 8)}`,
             orgSlug,
             roomId,
+            workspaceScope: 'org',
         };
     }
 
@@ -56,22 +67,28 @@ export function parseTrackableRoute(pathname: string, search = ''): Omit<Workben
             path: cleanPath,
             title: sessionId.slice(0, 12),
             sessionId,
+            workspaceScope: 'personal',
         };
     }
 
     const terminalMatch = /^\/terminal\/([^/]+)$/.exec(cleanPath);
     if (terminalMatch) {
-        const terminalId = decodeURIComponent(terminalMatch[1]);
+        const machineId = decodeURIComponent(terminalMatch[1]);
+        const params = new URLSearchParams(search);
+        const tid = params.get('tid')?.trim() || '';
+        const terminalId = tid || machineId;
+        const fullPath = tid ? `${cleanPath}?tid=${encodeURIComponent(tid)}` : cleanPath;
         return {
             id: `terminal:${terminalId}`,
             kind: 'terminal',
-            path: cleanPath,
+            path: fullPath,
             title: 'Terminal',
             terminalId,
+            workspaceScope: 'personal',
         };
     }
 
-    const projectMatch = /^\/project\/([^/]+)$/.exec(cleanPath);
+    const projectMatch = /^\/projects?\/([^/]+)$/.exec(cleanPath);
     if (projectMatch) {
         const projectId = decodeURIComponent(projectMatch[1]);
         return {
@@ -80,6 +97,17 @@ export function parseTrackableRoute(pathname: string, search = ''): Omit<Workben
             path: cleanPath,
             title: 'Project',
             projectId,
+            workspaceScope: 'personal',
+        };
+    }
+
+    if (cleanPath === '/main-agent') {
+        return {
+            id: 'main-agent',
+            kind: 'main-agent',
+            path: '/main-agent',
+            title: 'Main Agent',
+            workspaceScope: 'personal',
         };
     }
 
@@ -89,33 +117,12 @@ export function parseTrackableRoute(pathname: string, search = ''): Omit<Workben
             kind: 'board',
             path: '/board',
             title: 'Task Board',
+            workspaceScope: 'personal',
         };
     }
 
-    const orgMatch = /^\/org\/([^/]+)$/.exec(cleanPath);
-    if (orgMatch) {
-        const orgSlug = decodeURIComponent(orgMatch[1]);
-        const params = new URLSearchParams(search);
-        const tab = params.get('tab') || 'rooms';
-        const teamId = params.get('team') || undefined;
-        const qs = new URLSearchParams();
-        if (tab && tab !== 'rooms') qs.set('tab', tab);
-        if (teamId) qs.set('team', teamId);
-        const qsStr = qs.toString();
-        const fullPath = qsStr ? `${cleanPath}?${qsStr}` : cleanPath;
-        const tabId = teamId ? `org:${orgSlug}:${tab}:${teamId}` : `org:${orgSlug}:${tab}`;
-        return {
-            id: tabId,
-            kind: 'org',
-            path: fullPath,
-            title: orgSlug,
-            orgSlug,
-            orgTab: tab,
-            orgTeamId: teamId,
-            workspaceScope: 'org',
-        };
-    }
-
+    // B-1046: Only track active work objects (rooms, sessions, terminals, projects, main-agent, board).
+    // Org admin/settings/people/security/context sub-pages do NOT pollute the workbench tab bar.
     return null;
 }
 
@@ -160,8 +167,10 @@ interface WorkbenchTabsState {
     tabs: WorkbenchTab[];
     closedTabs: WorkbenchTab[];
     activeTabId: string | null;
+    tabBarVisible: boolean;
     splitPeek: SplitPeekTarget | null;
     roomLiveState: Record<string, RoomDispatchLiveState>;
+    setTabBarVisible: (visible: boolean) => void;
     touchRoute: (pathname: string, search?: string, titleOverride?: string) => WorkbenchTab | null;
     openTab: (tab: Omit<WorkbenchTab, 'lastActiveAt'>) => void;
     closeTab: (id: string) => WorkbenchTab | null;
@@ -177,11 +186,16 @@ interface WorkbenchTabsState {
 }
 
 export const useWorkbenchTabsStore = create<WorkbenchTabsState>((set, get) => ({
-    tabs: loadInitialTabs(),
+    tabs: loadInitialTabs().filter((t) => t.kind !== 'org'),
     closedTabs: [],
     activeTabId: null,
+    tabBarVisible: false,
     splitPeek: null,
     roomLiveState: {},
+
+    setTabBarVisible: (visible) => {
+        if (get().tabBarVisible !== visible) set({ tabBarVisible: visible });
+    },
 
     touchRoute: (pathname, search = '', titleOverride) => {
         const parsed = parseTrackableRoute(pathname, search);

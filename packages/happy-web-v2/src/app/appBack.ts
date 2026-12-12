@@ -109,6 +109,7 @@ export function navHubFor(pathname: string): BackOrigin | null {
   if (p === '/') return 'home';
   if (p === '/board') return 'board';
   if (p === '/teams' || /^\/teams\/[^/]+$/.test(p)) return p as BackOrigin;
+  if (/^\/org\/[^/]+$/.test(p)) return p as BackOrigin;
   return null;
 }
 
@@ -137,7 +138,13 @@ function backParentInApp(p: string, origin: BackOrigin | null): string | null {
   if (p === '/teams') return '/';
   if (p.startsWith('/teams/')) return '/teams';
   if (p === '/board') return '/';
-  if (p === '/assistant') return '/';
+  if (p === '/assistant' || p === '/main-agent') return '/';
+  if (p === '/orgs') return '/';
+  const orgRoomMatch = /^(\/org\/[^/]+)\/rooms\/[^/]+$/.exec(p);
+  if (orgRoomMatch) return orgRoomMatch[1];
+  if (/^\/org\/[^/]+$/.test(p)) return '/';
+  if (p.startsWith('/issues/')) return '/issues';
+  if (p.startsWith('/artifacts/')) return '/';
   if (p.startsWith('/session/')) return hub;
   if (p === '/terminal') return '/'; // the picker is a chooser, not a hub child
   if (p.startsWith('/terminal/')) return hub;
@@ -161,7 +168,9 @@ function backParentInApp(p: string, origin: BackOrigin | null): string | null {
  */
 export function isListDetail(pathname: string): boolean {
   const p = inApp(pathname);
-  return p.startsWith('/session/') || /^\/terminal\/[^/]+$/.test(p);
+  return p.startsWith('/session/')
+    || /^\/terminal\/[^/]+$/.test(p)
+    || /^\/org\/[^/]+\/rooms\/[^/]+$/.test(p);
 }
 
 /** Last stack position holding `pathname`, or −1 (normalized, so `/` ≈ `//`). */
