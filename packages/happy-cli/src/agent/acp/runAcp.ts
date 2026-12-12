@@ -819,11 +819,17 @@ export async function runAcp(opts: {
     } } : {}),
   });
   if (opts.agentName === 'pi') session.updateAgentState(state => ({ ...state, contextUsage: null }));
+  const bridgeEntrypoint = join(projectPath(), 'bin', 'very-happy-mcp.mjs');
   const mcpServers = {
-    happy: {
-      command: process.execPath,
-      args: ['--no-warnings', '--no-deprecation', join(projectPath(), 'bin', 'very-happy-mcp.mjs'), '--url', happyServer.url],
-    },
+    happy: process.platform === 'win32'
+      ? {
+          command: process.execPath,
+          args: ['--no-warnings', '--no-deprecation', bridgeEntrypoint, '--url', happyServer.url],
+        }
+      : {
+          command: bridgeEntrypoint,
+          args: ['--url', happyServer.url],
+        },
   };
 
   // pi-acp ignores `mcpServers`, so the agent child also gets the in-process

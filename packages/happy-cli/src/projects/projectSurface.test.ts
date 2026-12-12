@@ -32,10 +32,11 @@ describe('project tool surface across runners', () => {
         expect(source).toContain('const parent = (client.getMetadata?.() as { parentSessionId?: unknown } | null | undefined)?.parentSessionId;');
         expect(source).toContain('...PROJECT_TOOL_NAMES,');
     });
-    it('Codex: forwarded by the stdio bridge without new literal registrations', () => {
+    it('Codex: forwarded dynamically by the stdio bridge without literal registrations', () => {
         const source = read('../codex/happyMcpStdioBridge.ts');
-        expect(source).toContain('registerProjectTools(server, async (name, args) => {');
-        expect(source.match(/registerTool\(/g)).toHaveLength(3);
+        expect(source).toContain('ListToolsRequestSchema');
+        expect(source).toContain('CallToolRequestSchema');
+        expect(source.match(/registerTool\(/g)).toBeNull();
     });
     it('pi: picked up by dynamic tools/list over HAPPY_MCP_URL', () => {
         expect(PI_TEAMS_EXTENSION).toContain("await rpc('tools/list', {})");

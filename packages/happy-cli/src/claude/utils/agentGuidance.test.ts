@@ -49,11 +49,13 @@ describe('AGENT_GUIDANCE', () => {
 });
 
 describe('工具描述同源（B-130 D2）', () => {
-    it('B-562: 三处注册点都声明了可选的 download 参数（stdio bridge 不声明会被 SDK 剥掉）', () => {
-        // reportProgressTool.ts registers report_progress only — no open_preview there.
-        for (const rel of REGISTRATION_POINTS.filter((r) => r !== 'claude/utils/reportProgressTool.ts')) {
+    it('B-562: 注册点都声明了可选的 download 参数（stdio bridge 改为动态转发 ListTools/CallTool，不再二次解析剥参数）', () => {
+        for (const rel of REGISTRATION_POINTS.filter((r) => r !== 'claude/utils/reportProgressTool.ts' && r !== 'codex/happyMcpStdioBridge.ts')) {
             expect(read(rel), rel).toMatch(/download: z\.boolean\(\)\.optional\(\)\.describe\(PREVIEW_DOWNLOAD_PARAM_DESCRIPTION\)/);
         }
+        const bridge = read('codex/happyMcpStdioBridge.ts');
+        expect(bridge).toContain('ListToolsRequestSchema');
+        expect(bridge).toContain('CallToolRequestSchema');
     });
 
     it('三处注册点都不内联描述字面量，只引用共享常量', () => {
@@ -80,8 +82,8 @@ describe('工具描述同源（B-130 D2）', () => {
         expect(httpMcp).toContain('CLIPBOARD_TOOL_DESCRIPTION');
 
         const bridge = read('codex/happyMcpStdioBridge.ts');
-        expect(bridge).toContain('PREVIEW_TOOL_DESCRIPTION');
-        expect(bridge).toContain('CLIPBOARD_TOOL_DESCRIPTION');
+        expect(bridge).toContain('ListToolsRequestSchema');
+        expect(bridge).toContain('CallToolRequestSchema');
 
         const stdio = read('commands/mcp.ts');
         expect(stdio).toContain('CLIPBOARD_TOOL_DESCRIPTION');

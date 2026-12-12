@@ -24,8 +24,10 @@ describe('report_progress across runners', () => {
         expect(source).toContain('...withoutPhase((metadata as { board?: Record<string, unknown> })?.board),');
         expect(source).toContain('if (!shouldAcceptSelfReport(selfReportState, now, attention, phase)) {');
     });
-    it('Codex / Gemini / ACP: the stdio bridge forwards it by name and Codex auto-approves it', () => {
-        expect(read('../../codex/happyMcpStdioBridge.ts')).toContain('registerReportProgressTool(server, async (args) => (await ensureHttpClient()).callTool({ name: REPORT_PROGRESS_TOOL_NAME, arguments: args }) as any);');
+    it('Codex / Gemini / ACP: the stdio bridge dynamically forwards all tools and Codex auto-approves report_progress', () => {
+        const bridge = read('../../codex/happyMcpStdioBridge.ts');
+        expect(bridge).toContain('ListToolsRequestSchema');
+        expect(bridge).toContain('CallToolRequestSchema');
         expect(read('../../codex/utils/permissionHandler.ts')).toContain("'mcp__happy__report_progress',");
         // the bare-name list is gated by the elicitation's server, which runCodex passes through
         const runCodex = read('../../codex/runCodex.ts');

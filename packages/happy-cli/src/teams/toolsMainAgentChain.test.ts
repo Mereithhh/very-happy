@@ -96,6 +96,8 @@ describe('B-972: every entry point wraps the raw server', () => {
         const src = (p: string) => readFileSync(join(__dirname, '..', p), 'utf8');
         expect(src('claude/utils/startHappyServer.ts')).toContain('const inner = withRequiredSchema(server);');
         expect(src('commands/mcp.ts')).toContain('registerTeamsTools(withRequiredSchema(server), process.env.HAPPY_SESSION_ID);');
-        expect(src('codex/happyMcpStdioBridge.ts')).toContain('registerTeamsTools(withRequiredSchema(server), undefined, {');
+        const bridge = src('codex/happyMcpStdioBridge.ts');
+        expect(bridge).toContain('ListToolsRequestSchema');
+        expect(bridge).toContain('CallToolRequestSchema');
     });
 });

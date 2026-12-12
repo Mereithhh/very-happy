@@ -33,9 +33,10 @@ describe('shutdown scrollback flush wiring (B-550)', () => {
         expect(cleanup).toBeLessThan(lock);
     });
 
-    it('cannot reject into the cleanup and stays well inside the 1s forced exit', () => {
+    it('cannot reject into the cleanup and stays well inside the forced exit window', () => {
         expect(machine).toMatch(/flushTerminalScrollback\(\): Promise<void> \{\s*return this\.webTerminal\.flushScrollbackForShutdown\(\)\.catch\(\(\) => undefined\);/);
-        expect(run).toContain('}, 1_000);');
+        expect(run).toContain('}, 3_000);');
+        expect(run).toContain('clearTimeout(shutdownForceTimer);');
         expect(SHUTDOWN_FLUSH_BUDGET_MS).toBeLessThanOrEqual(400);
     });
 });
