@@ -132,6 +132,7 @@ function OrgHub({ standalone }: { standalone: boolean }) {
     const [wizardOpen, setWizardOpen] = useState(false);
     const [wizardAgent, setWizardAgent] = useState<OrgAgentView | null>(null);
     const [guideOpen, setGuideOpen] = useState(false);
+    const [welcome, setWelcome] = useState(false);
     const guideTurn = useOverlayTurn(guideOpen, OVERLAY_PRIORITY.interaction);
     const guideAutoCheckedOrgRef = useRef<string | null>(null);
     const rooms = useWorkspaceStore(s => org ? s.roomsByOrgId[org.id] : undefined) ?? [];
@@ -341,6 +342,15 @@ function OrgHub({ standalone }: { standalone: boolean }) {
             setGuideOpen(true);
         }
     }, [searchParams, setSearchParams, routeRoomId, standalone]);
+
+    // Consume the successful join once, after permission-filtered rooms have loaded.
+    useEffect(() => {
+        if (standalone || loading || !org || routeRoomId || location.state?.joinedOrgId !== org.id) return;
+        guideAutoCheckedOrgRef.current = org.id;
+        setWelcome(true);
+        setGuideOpen(true);
+        navigate(location.pathname, { replace: true, state: null });
+    }, [loading, org, location.state, location.pathname, navigate, routeRoomId, standalone]);
 
     // B-1047: Offer the tour in an empty workspace. Existing rooms remain directly accessible.
     useEffect(() => {
@@ -930,6 +940,8 @@ function OrgHub({ standalone }: { standalone: boolean }) {
         );
     }
 
+    const channels = rooms.filter(r => !r.kind || r.kind === 'channel');
+    const firstChannel = channels.find(r => r.visibility === 'org') ?? channels[0];
     const totalRoomUnread = rooms.reduce((sum, r) => sum + (r.unreadCount ?? 0), 0);
     const pendingAttention = pendingAttentionByOrgId[org.id] ?? 0;
     const isOrgFrozen = Boolean(freezeByOrgId[org.id]);
@@ -1005,12 +1017,15 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                     zh={c.zh}
                     orgName={org.name}
                     hasMyBot={myRegisteredAgentsCount > 0}
-                    hasRooms={rooms.length > 0}
-                    hasTeams={teams.length > 0}
-                    firstRoomName={rooms[0]?.name ?? null}
+                    welcome={welcome}
+                    role={org.role}
+                    onOpenPeople={() => selectTab('people')}
+                    hasRooms={!!firstChannel}
+                    firstRoomName={firstChannel?.name ?? null}
                     onClose={(dismissed) => {
                         if (dismissed && myAccountId) markOrgOnboardingDismissed(org.id, myAccountId);
                         setGuideOpen(false);
+                        setWelcome(false);
                         if (searchParams.get('guide')) {
                             const next = new URLSearchParams(searchParams);
                             next.delete('guide');
@@ -1019,7 +1034,7 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                     }}
                     onOpenBotWizard={() => { setWizardAgent(null); setWizardOpen(true); }}
                     onOpenRoom={() => {
-                        const first = rooms[0];
+                        const first = firstChannel;
                         if (first) {
                             setTab('rooms');
                             navigate(`/org/${encodeURIComponent(org.slug)}/rooms/${encodeURIComponent(first.id)}`);

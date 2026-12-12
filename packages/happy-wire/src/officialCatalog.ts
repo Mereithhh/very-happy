@@ -5,7 +5,7 @@ export const OFFICIAL_CATALOG = {
             "schema": "vh-plugin/v1",
             "id": "github-pr-watch",
             "name": "GitHub PR Watch",
-            "version": "0.1.0",
+            "version": "0.2.0",
             "description": "Watch open pull requests and CI checks for a local Git repo, show live status in a session widget, and push failing-check decision cards.",
             "publisher": {
                 "name": "Very Happy"
@@ -35,14 +35,18 @@ export const OFFICIAL_CATALOG = {
             },
             "sessionWidget": true
         },
-        "digest": "dbc916edfe8cf35bf0fe66848f5fa6797940e9f61168e6197892805e01e719bd"
+        "files": [
+            "server.mjs",
+            "verify.mjs"
+        ],
+        "digest": "9c4fae5b9869a9cc8ab0603a8a011bf3d9c3235a0d7feb1d4cba6ed4b2842eb1"
     },
     "gpu-job-monitor": {
         "manifest": {
             "schema": "vh-plugin/v1",
             "id": "gpu-job-monitor",
             "name": "GPU & Job Monitor",
-            "version": "0.1.0",
+            "version": "0.2.0",
             "description": "Live GPU utilization, VRAM, temperature, and compute-process telemetry panel with mobile Needs-you alerts on high VRAM, heat, or watched job exit.",
             "publisher": {
                 "name": "Very Happy"
@@ -70,14 +74,20 @@ export const OFFICIAL_CATALOG = {
                 "url": "http://127.0.0.1:4312/vh/callback"
             }
         },
-        "digest": "770cdba2f3a4635d98941324c54e8f5f726ceda9d564ffc3675bccdb9f948812"
+        "files": [
+            "server.mjs",
+            "verify.mjs",
+            "telemetry.mjs",
+            "panel.html"
+        ],
+        "digest": "4ee78e93c35c1511140f850a4c71029692932c2482327284a6a8a58739158cf5"
     },
     "deploy-approval-gate": {
         "manifest": {
             "schema": "vh-plugin/v1",
             "id": "deploy-approval-gate",
             "name": "Deploy Approval Gate",
-            "version": "0.1.0",
+            "version": "0.2.0",
             "description": "Human-in-the-loop release and high-risk action approval gate: scripts submit requests and block until you tap Approve or Reject on mobile or web.",
             "publisher": {
                 "name": "Very Happy"
@@ -105,14 +115,18 @@ export const OFFICIAL_CATALOG = {
                 "url": "http://127.0.0.1:4313/vh/callback"
             }
         },
-        "digest": "37866139548362ff9b98c06c8cce0fed7094ea8eaaaf36382eb92ed981c6af45"
+        "files": [
+            "server.mjs",
+            "verify.mjs"
+        ],
+        "digest": "83ffdcbd74b5220eee50893e14b4bd74dffb71fa0667af9f431baf15f94d6239"
     },
     "hello-board": {
         "manifest": {
             "schema": "vh-plugin/v1",
             "id": "hello-board",
             "name": "Hello Board",
-            "version": "0.1.0",
+            "version": "0.2.0",
             "description": "Demo of all four extension points: a counter panel, a sidebar badge, decision cards and a session widget.",
             "publisher": {
                 "name": "Example"
@@ -142,6 +156,10 @@ export const OFFICIAL_CATALOG = {
             },
             "sessionWidget": true
         },
-        "digest": "f947bdf1a2ee1bdd353bce3e9406018ffc6ab75c155c9efaacd3e6e5f7fee554"
+        "files": [
+            "server.mjs",
+            "verify.mjs"
+        ],
+        "digest": "7def0d47da9b75e7c98ef2023550023297dc7e30c7cbd20eee0e0d51292d32f1"
     }
 } as const;

@@ -19,7 +19,7 @@ export const officialPlugins = examples.map(item => ({ ...OFFICIAL_CATALOG[item.
 
 // Keep links and commands on the same reviewed source. Never interpolate
 // names, publishers, URLs or commands from a user's registered manifests.
-const ref = 'v0.2.261';
+const ref = 'v0.2.262';
 const folder = '$HOME/vh-examples-' + ref;
 export const cloneExamples = `git clone --depth 1 --filter=blob:none --sparse --branch ${ref} ${REPO_URL}.git "${folder}" && git -C "${folder}" sparse-checkout set examples/plugins`;
 
@@ -30,7 +30,7 @@ export function PluginDirectory({ machines = [], installs = [], openInstall = ()
   const [expanded, setExpanded] = useState<string>();
   return (
     <ItemGroup title={t('plugins.catalog.title')} settingId="plugins.catalog">
-      {officialPlugins.map(({ id, name, key, icon: Icon }) => {
+      {officialPlugins.map(({ id, key, icon: Icon }) => {
         const path = `examples/plugins/${id}`;
         const open = expanded === id;
         const steps = [
@@ -39,7 +39,7 @@ export function PluginDirectory({ machines = [], installs = [], openInstall = ()
           { label: t('plugins.catalog.register'), command: `very-happy plugin add "${folder}/${path}/vh-plugin.json"` },
         ];
         return (
-          <div key={id} className="plg-example">
+          <div key={id} className="plg-example" data-plugin={key}>
             <button type="button" className="vh-item is-interactive is-multiline"
               aria-expanded={open} aria-controls={open ? 'plg-' + id : undefined}
               onClick={event => {
@@ -48,12 +48,15 @@ export function PluginDirectory({ machines = [], installs = [], openInstall = ()
                 // Folding a long preceding example can lift this row above the viewport.
                 if (!open) requestAnimationFrame(() => row.scrollIntoView?.({ block: 'nearest' }));
               }}>
-              <span className="vh-item__left"><Icon size={18} aria-hidden /></span>
+              <span className="vh-item__left plg-symbol"><Icon size={19} aria-hidden /></span>
               <span className="vh-item__text">
-                <span className="vh-item__title">{name}</span>
+                <span className="vh-item__title">{t(`plugins.catalog.${key}.name`)}</span>
                 <span className="vh-item__subtitle">{t(`plugins.catalog.${key}.summary`)}</span>
               </span>
-              <span className="vh-item__right"><ChevronDown size={16} aria-hidden /></span>
+              <span className="vh-item__right">
+                {installs.some(i => i.official && i.pluginId === id) && <span className="plg-installed">{t('plugins.listTitle')}</span>}
+                <ChevronDown size={16} aria-hidden />
+              </span>
             </button>
             {open && (
               <div className="plg-setup" id={'plg-' + id}>

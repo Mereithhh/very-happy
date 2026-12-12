@@ -5,6 +5,7 @@ import type { OrgJoinPreviewView } from '@slopus/happy-wire';
 import { useTranslation } from '@/i18n/useTranslation';
 import { apiOrgs, OrgApiError } from '@/sync/apiOrgs';
 import { Button, Input, Spinner, toast } from '@/ui';
+import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { orgCopy } from './orgCopy';
 import './orgs.css';
 
@@ -51,8 +52,11 @@ export function OrgJoinScreen() {
         setErrorMsg(null);
         try {
             const { org } = await apiOrgs.joinOrg(slug, payload);
-            toast.success(c.zh ? `已加入 ${org.name}` : `Joined ${org.name}`);
-            navigate(`/org/${encodeURIComponent(org.slug)}`, { replace: true });
+            // Membership changed even if the workspace list was loaded before the invitation.
+            const workspace = useWorkspaceStore.getState();
+            void workspace.loadOrgs();
+            workspace.selectOrg(org.slug);
+            navigate(`/org/${encodeURIComponent(org.slug)}`, { replace: true, state: { joinedOrgId: org.id } });
         } catch (err) {
             if (err instanceof OrgApiError) {
                 if (err.code === 'email_owned_by_empty_account') {

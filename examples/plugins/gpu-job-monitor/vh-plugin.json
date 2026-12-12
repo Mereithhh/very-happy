@@ -2,7 +2,7 @@
   "schema": "vh-plugin/v1",
   "id": "gpu-job-monitor",
   "name": "GPU & Job Monitor",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Live GPU utilization, VRAM, temperature, and compute-process telemetry panel with mobile Needs-you alerts on high VRAM, heat, or watched job exit.",
   "publisher": { "name": "Very Happy" },
   "icon": "server",

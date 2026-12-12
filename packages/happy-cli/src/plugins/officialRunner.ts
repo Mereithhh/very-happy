@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import {
-    OFFICIAL_CATALOG, officialManifest, isOfficialPluginId, OfficialSelectionSchema,
+    OFFICIAL_CATALOG, OFFICIAL_CATALOG_V1, officialManifest, isOfficialPluginId, OfficialSelectionSchema,
     type OfficialSelection, type OfficialPluginId,
 } from '@slopus/happy-wire';
 import { projectPath } from '@/projectPath';
@@ -19,20 +19,22 @@ const good = { ok: true } as const;
 export function verifiedOfficial(id: string, raw: unknown, hash: string | null): PluginManifest | null {
     const parsed = PluginManifestSchema.safeParse(raw);
     if (!parsed.success || !parsed.data.official || !isOfficialPluginId(id)) return null;
-    const canonical = officialManifest({ pluginId: id, repository: parsed.data.official.repository });
+    const version = parsed.data.official.digest === OFFICIAL_CATALOG_V1[id].digest ? 1 : 2;
+    const canonical = officialManifest({ pluginId: id, repository: parsed.data.official.repository }, version);
     if (!canonical || manifestHash(canonical) !== hash || manifestHash(parsed.data) !== hash) return null;
     return canonical;
 }
 
-function bundle(id: OfficialPluginId): string | null {
-    const dir = join(projectPath(), 'dist', 'official', id);
+function bundle(id: OfficialPluginId, version: 1 | 2 = 2): string | null {
+    const dir = join(projectPath(), 'dist', version === 1 ? 'official-v1' : 'official', id);
+    const files = version === 1 ? ['server.mjs', 'verify.mjs'] : OFFICIAL_CATALOG[id].files;
     const hash = createHash('sha256');
     try {
-        for (const name of ['server.mjs', 'verify.mjs']) {
+        for (const name of files) {
             hash.update(name).update('\0').update(readFileSync(join(dir, name))).update('\0');
         }
     } catch { return null; }
-    return hash.digest('hex') === OFFICIAL_CATALOG[id].digest ? join(dir, 'server.mjs') : null;
+    return hash.digest('hex') === (version === 1 ? OFFICIAL_CATALOG_V1 : OFFICIAL_CATALOG)[id].digest ? join(dir, 'server.mjs') : null;
 }
 
 // Never inherit agent credentials, NODE_OPTIONS, proxy targets, or plugin-specific overrides.
@@ -56,13 +58,19 @@ function available(port: number): Promise<boolean> {
     });
 }
 
-export async function preflight(store: PluginStore, raw: unknown, expectedHash: unknown): Promise<Result> {
+export async function preflight(store: PluginStore, raw: unknown, expectedHash: unknown, upgradeId?: string): Promise<Result> {
     const input = OfficialSelectionSchema.safeParse(raw);
     if (!input.success) return fail('invalid_request');
     const { pluginId, repository } = input.data;
     const manifest = officialManifest(input.data);
     if (!manifest || manifestHash(manifest) !== expectedHash || !bundle(pluginId)) return fail('incompatible');
     const local = store.readInstall(pluginId);
+    if (upgradeId) {
+        const approved = store.readApprovedManifest(pluginId);
+        if (local?.installId !== upgradeId || local.state === 'removed' || !approved?.official
+            || approved.official.repository !== repository || approved.official.digest !== OFFICIAL_CATALOG_V1[pluginId].digest) return fail('conflict');
+        return good;
+    }
     if (local && local.state !== 'removed') return fail('conflict');
     if (!await available(Number(new URL(OFFICIAL_CATALOG[pluginId].manifest.callback.url).port))) return fail('port_busy');
     if (repository) {
@@ -80,6 +88,7 @@ type Worker = { child: ChildProcess; hash: string; ready: boolean; result: Promi
 
 /** Only a verified install.sync row can reach start. The browser has no process API. */
 export class OfficialRunner {
+    private epoch = 0;
     private workers = new Map<string, Worker>();
     private errors = new Map<string, Failure>();
 
@@ -93,6 +102,7 @@ export class OfficialRunner {
         return this.workers.get(key)?.result ?? Promise.resolve(fail(this.errors.get(key) ?? 'unavailable'));
     }
     stopExcept(keep: Set<string>): void {
+        if (keep.size === 0) this.epoch++;
         for (const [key, worker] of this.workers) {
             if (keep.has(key)) continue;
             this.workers.delete(key);
@@ -100,15 +110,25 @@ export class OfficialRunner {
         }
         for (const key of this.errors.keys()) if (!keep.has(key)) this.errors.delete(key);
     }
-    start(key: string, selection: OfficialSelection, hash: string): Promise<Result> {
+    async start(key: string, selection: OfficialSelection, hash: string): Promise<Result> {
+        const epoch = this.epoch;
         const previous = this.workers.get(key);
         if (previous && previous.hash === hash) return previous.result;
         if (previous) {
             this.workers.delete(key);
-            previous.child.kill();
+            // Wait for the old listener to close before binding the same port.
+            await new Promise<void>(resolve => {
+                const timeout = setTimeout(resolve, 2500);
+                previous.child.once('exit', () => { clearTimeout(timeout); resolve(); });
+                previous.child.kill();
+            });
+            if (this.epoch !== epoch) return fail('unavailable');
         }
-        const manifest = officialManifest(selection);
-        const path = manifest && manifestHash(manifest) === hash && bundle(selection.pluginId);
+        const version = [1, 2].find(v => {
+            const manifest = officialManifest(selection, v === 1 ? 1 : 2);
+            return manifest && manifestHash(manifest) === hash;
+        });
+        const path = version && bundle(selection.pluginId, version === 1 ? 1 : 2);
         if (!path) {
             this.errors.set(key, 'incompatible');
             return Promise.resolve(fail('incompatible'));

@@ -4,6 +4,8 @@
  * `@slopus/happy-wire`; this file only combines them for the Web.
  */
 import {
+  isOfficialPluginId,
+  OFFICIAL_CATALOG_V1,
   isPluginEmojiIcon,
   isPluginIconName,
   isPluginPermissionSensitive,
@@ -140,4 +142,20 @@ export function iconKind(icon: string | null | undefined): { kind: 'builtin'; na
   if (icon && isPluginIconName(icon)) return { kind: 'builtin', name: icon };
   if (icon && isPluginEmojiIcon(icon)) return { kind: 'emoji', text: icon };
   return { kind: 'builtin', name: 'puzzle' };
+}
+
+export function hasOfficialUpdate(install: PluginInstallView): boolean {
+  return install.state === 'enabled' && isOfficialPluginId(install.pluginId)
+    && install.official?.digest === OFFICIAL_CATALOG_V1[install.pluginId].digest;
+}
+
+const catalogKeys = {
+  'github-pr-watch': 'github', 'gpu-job-monitor': 'gpu', 'deploy-approval-gate': 'deploy', 'hello-board': 'hello',
+} as const;
+
+// Local manifests can reuse IDs. Only authenticated distributions get a localized official title.
+export function pluginTitle(t: ReturnType<typeof import('@/i18n/useTranslation').useTranslation>['t'],
+  install: PluginInstallView, fallback = install.name): string {
+  return install.official && isOfficialPluginId(install.pluginId)
+    ? t(`plugins.catalog.${catalogKeys[install.pluginId]}.name`) : fallback;
 }

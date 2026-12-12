@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-13-resource-guide',
+    date: '2026-12-13',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.262',
+    titleKey: 'changelog.releases.dec13d.title',
+    summaryKey: 'changelog.releases.dec13d.summary',
+    itemKeys: ['changelog.releases.dec13d.monitor', 'changelog.releases.dec13d.update', 'changelog.releases.dec13d.org'],
+  },
+  {
     id: '2026-12-13-official-install',
     date: '2026-12-13',
     buildVersion: __APP_VERSION__,

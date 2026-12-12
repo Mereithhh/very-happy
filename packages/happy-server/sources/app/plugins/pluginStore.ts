@@ -262,7 +262,10 @@ export async function submitInstall(accountId: string, input: { machineId: strin
 export async function installOfficial(accountId: string, input: OfficialInstallRequest) {
     assertPluginsEnabled(accountId);
     const { machineId, pluginId } = input;
-    const manifest = officialManifest(input);
+    const current = officialManifest(input);
+    const previous = officialManifest(input, 1);
+    // Older clients submit the exact v1 hash. Upgrades always target the current package.
+    const manifest = !input.upgrade && previous && pluginManifestHash(previous) === input.manifestHash ? previous : current;
     requirePlugin(manifest, 'invalid_request', 400);
     const manifestHash = pluginManifestHash(manifest);
     requirePlugin(input.manifestHash === manifestHash, 'manifest_changed', 409);
@@ -275,10 +278,31 @@ export async function installOfficial(accountId: string, input: OfficialInstallR
         const existing = await tx.pluginInstall.findUnique({ where: { machineId_pluginId: { machineId, pluginId } } }) as InstallRow | null;
         if (existing) {
             requirePlugin(existing.accountId === accountId, 'not_found', 404);
+            if (input.upgrade) {
+                const { installId, fromHash } = input.upgrade;
+                requirePlugin(installId === existing.id && previous && fromHash === pluginManifestHash(previous)
+                    && existing.manifestHash === fromHash && !existing.pendingManifest && effectiveState(existing) === 'enabled'
+                    && effectiveGrants(existing).join() === grants.join(), 'version_conflict', 409);
+                // The prior hash includes the repository. Pin all permission-bearing surfaces except the program digest.
+                const withoutProgram = (m: PluginManifest) => pluginPrivilegedHash({ ...m, official: undefined });
+                requirePlugin(withoutProgram(previous) === withoutProgram(manifest), 'manifest_changed', 409);
+                const updated = await tx.pluginInstall.update({
+                    where: { id: existing.id, manifestHash: fromHash },
+                    data: { manifest: json(manifest), manifestHash, privilegedHash: pluginPrivilegedHash(manifest),
+                        approvedAt: new Date(), frameEpoch: { increment: 1 } },
+                }) as InstallRow;
+                requirePlugin(effectiveState(updated) === 'enabled', 'disabled_by_operator', 403);
+                await audit(tx, { accountId, installId, actor: 'owner', action: 'install.approved',
+                    detail: { source: 'official', pluginId, machineId, fromHash, manifestHash, grants } });
+                await installChanged(tx, updated);
+                announceInstall(tx, updated);
+                return { install: view(updated) };
+            }
             requirePlugin(existing.manifestHash === manifestHash && effectiveState(existing) === 'enabled'
                 && effectiveGrants(existing).join() === grants.join(), 'version_conflict', 409);
             return { install: view(existing) };
         }
+        requirePlugin(!input.upgrade, 'not_found', 404);
         const id = newInstallId();
         const row = await tx.pluginInstall.create({ data: {
             id, accountId, machineId, pluginId, grants, state: 'enabled', approvedAt: new Date(),
