@@ -41,7 +41,7 @@ import {
     type ProjectLocalMappingUpsert,
 } from '@slopus/happy-wire';
 import { db } from '@/storage/db';
-import { inTx } from '@/storage/inTx';
+import { inTx, type Tx } from '@/storage/inTx';
 import { displayNameOf, identitiesOf } from '@/app/social/accountDirectory';
 import { eventRouter } from '@/app/events/eventRouter';
 import { dispatchDeviceEventPush } from '@/app/push/pushDispatch';
@@ -122,8 +122,8 @@ export async function recordOrgAudit(params: {
     targetId: string;
     summary: string;
     metadata?: Record<string, unknown>;
-}): Promise<void> {
-    await db.orgAuditEvent.create({
+}, tx: Tx = db): Promise<void> {
+    await tx.orgAuditEvent.create({
         data: {
             orgId: params.orgId,
             teamId: params.teamId ?? null,
@@ -285,7 +285,7 @@ export async function createOrgTeam(accountId: string, orgId: string, input: Org
         if (agentIds.length > 0) {
             const validAgents = await tx.orgAgent.findMany({ where: { orgId, id: { in: agentIds } } });
             for (const a of validAgents) {
-                const needsApproval = settings.requireBotApproval && a.permissionTier === 'autonomous';
+                const needsApproval = settings.requireBotApproval && requestsAutonomy(a);
                 await tx.orgTeamAgent.create({
                     data: {
                         teamId: created.id,
@@ -534,23 +534,40 @@ export async function removeOrgTeamMember(accountId: string, orgId: string, team
 
 export async function addOrgTeamAgent(accountId: string, orgId: string, teamId: string, agentId: string): Promise<{ approvalStatus: string }> {
     const member = await requireActiveOrgMember(accountId, orgId);
+    return inTx((tx) => admitTeamAgent(tx, accountId, orgId, teamId, agentId, isOrgAdminRole(member.role)));
+}
+
+function requestsAutonomy(agent: { permissionTier: string; pendingConfig: unknown }) {
+    // Org-level approval can temporarily hold an autonomous Bot at owner_gated.
+    const pending = agent.pendingConfig as { permissionTier?: string } | null;
+    return agent.permissionTier === 'autonomous' || pending?.permissionTier === 'autonomous';
+}
+
+// Shared by initial registration and subsequent team changes. The caller has
+// verified active org membership. The entire admission runs in a serializable transaction.
+export async function admitTeamAgent(tx: Tx, accountId: string, orgId: string, teamId: string, agentId: string, admin: boolean) {
     const [team, agent] = await Promise.all([
-        db.orgTeam.findFirst({ where: { id: teamId, orgId } }),
-        db.orgAgent.findFirst({ where: { id: agentId, orgId } }),
+        tx.orgTeam.findFirst({ where: { id: teamId, orgId, archivedAt: null } }),
+        tx.orgAgent.findFirst({ where: { id: agentId, orgId } }),
     ]);
     requireOrg(team, 'team_not_found', 404);
     requireOrg(agent, 'agent_not_found', 404);
 
-    const tm = await db.orgTeamMember.findUnique({ where: { teamId_accountId: { teamId, accountId } } });
-    const isApprover = isOrgAdminRole(member.role) || (tm?.status === 'active' && tm.role === 'lead');
+    const tm = await tx.orgTeamMember.findUnique({ where: { teamId_accountId: { teamId, accountId } } });
+    const isApprover = admin || (tm?.status === 'active' && tm.role === 'lead');
     requireOrg(isApprover || agent.ownerAccountId === accountId, 'forbidden', 403);
 
     const settings = normalizeOrgTeamSettings(team.settings);
-    const needsApproval = settings.requireBotApproval && agent.permissionTier === 'autonomous' && !isApprover;
+    const needsApproval = settings.requireBotApproval && requestsAutonomy(agent) && !isApprover;
     const approvalStatus = needsApproval ? 'pending' : 'approved';
 
-    await db.orgTeamAgent.upsert({
-        where: { teamId_agentId: { teamId, agentId } },
+    const where = { teamId_agentId: { teamId, agentId } };
+    const current = await tx.orgTeamAgent.findUnique({ where });
+    if (current && (current.approvalStatus === 'approved' || current.approvalStatus === approvalStatus)) {
+        return { approvalStatus: current.approvalStatus };
+    }
+    await tx.orgTeamAgent.upsert({
+        where,
         create: {
             teamId,
             orgId,
@@ -574,7 +591,7 @@ export async function addOrgTeamAgent(accountId: string, orgId: string, teamId: 
         summary: needsApproval
             ? `Requested team admission approval for @${agent.handle}`
             : `Added @${agent.handle} to team "${team.name}"`,
-    });
+    }, tx);
     return { approvalStatus };
 }
 
@@ -866,72 +883,73 @@ async function hydrateTeamIssues(rows: Array<any>): Promise<OrgTeamIssueView[]> 
  * Ensure an Issue War Room exists for a Team Issue (idempotent) and add Reporter + Agent + Agent Owner.
  * Optionally kicks off the assigned Bot by posting an initial @mention message into the War Room.
  */
-async function ensureIssueWarRoom(params: {
+async function ensureIssueWarRoom(tx: Tx, params: {
     orgId: string;
     teamId: string;
     issue: { id: string; issueKey: string; title: string; description: string; reporterAccountId: string; linkedRoomId: string | null };
     actorAccountId: string;
     agentId?: string | null;
     kickoffDispatch?: boolean;
-}): Promise<string> {
+}): Promise<(() => Promise<void>) | undefined> {
+    const agent = params.agentId ? await requireIssueBot(params.orgId, params.teamId, params.agentId, tx) : null;
     if (params.issue.linkedRoomId) {
-        const existing = await db.orgRoom.findUnique({ where: { id: params.issue.linkedRoomId }, select: { id: true } });
+        const existing = await tx.orgRoom.findFirst({ where: { id: params.issue.linkedRoomId, orgId: params.orgId, teamId: params.teamId }, select: { id: true } });
         if (existing) {
             if (params.agentId) {
-                await db.orgRoomParticipant.upsert({
+                await tx.orgRoomParticipant.upsert({
                     where: { roomId_agentId: { roomId: existing.id, agentId: params.agentId } },
                     create: { roomId: existing.id, kind: 'agent', agentId: params.agentId, addedByAccountId: params.actorAccountId },
                     update: {},
                 });
             }
-            return existing.id;
+            return;
         }
     }
 
-    const agent = params.agentId ? await db.orgAgent.findUnique({ where: { id: params.agentId } }) : null;
-    const memberIds = [...new Set([params.issue.reporterAccountId, params.actorAccountId, ...(agent ? [agent.ownerAccountId] : [])])];
+    // A team Bot can be maintained by someone outside the team. Its owner's
+    // access follows team membership, never an implicit room invitation.
+    const memberIds = [...new Set([params.issue.reporterAccountId, params.actorAccountId])];
     const slug = `issue-${params.issue.issueKey.toLowerCase()}-${randomBytes(3).toString('hex')}`;
     const roomName = `${params.issue.issueKey} · ${params.issue.title}`.slice(0, 80);
 
-    const room = await inTx(async (tx) => {
-        const created = await tx.orgRoom.create({
-            data: {
-                orgId: params.orgId,
-                teamId: params.teamId,
-                slug,
-                name: roomName,
-                description: `Issue war room for ${params.issue.issueKey}: ${params.issue.title}`,
-                visibility: 'team',
-                kind: 'issue',
-                linkedIssueId: params.issue.id,
-                createdByAccountId: params.actorAccountId,
-            },
-        });
-        for (const uid of memberIds) {
-            await tx.orgRoomParticipant.create({
-                data: { roomId: created.id, kind: 'human', accountId: uid, addedByAccountId: params.actorAccountId },
-            });
-        }
-        if (agent) {
-            await tx.orgRoomParticipant.create({
-                data: { roomId: created.id, kind: 'agent', agentId: agent.id, addedByAccountId: params.actorAccountId },
-            });
-        }
-        await tx.orgRoomMessage.create({
-            data: {
-                roomId: created.id,
-                seq: 1,
-                senderKind: 'system',
-                body: `Issue War Room created for **${params.issue.issueKey}: ${params.issue.title}**${agent ? ` · Assigned to @${agent.handle}` : ''}.`,
-                mentions: [],
-            },
-        });
-        await tx.orgRoom.update({ where: { id: created.id }, data: { lastMessageSeq: 1 } });
-        await tx.orgTeamIssue.update({ where: { id: params.issue.id }, data: { linkedRoomId: created.id } });
-        return created;
+    const room = await tx.orgRoom.create({
+        data: {
+            orgId: params.orgId,
+            teamId: params.teamId,
+            slug,
+            name: roomName,
+            description: `Issue war room for ${params.issue.issueKey}: ${params.issue.title}`,
+            visibility: 'team',
+            kind: 'issue',
+            linkedIssueId: params.issue.id,
+            createdByAccountId: params.actorAccountId,
+        },
     });
+    for (const uid of memberIds) {
+        await tx.orgRoomParticipant.create({
+            data: { roomId: room.id, kind: 'human', accountId: uid, addedByAccountId: params.actorAccountId },
+        });
+    }
+    if (agent) {
+        await tx.orgRoomParticipant.create({
+            data: { roomId: room.id, kind: 'agent', agentId: agent.id, addedByAccountId: params.actorAccountId },
+        });
+    }
+    await tx.orgRoomMessage.create({
+        data: {
+            roomId: room.id,
+            seq: 1,
+            senderKind: 'system',
+            body: `Issue War Room created for **${params.issue.issueKey}: ${params.issue.title}**${agent ? ` · Assigned to @${agent.handle}` : ''}.`,
+            mentions: [],
+        },
+    });
+    await tx.orgRoom.update({ where: { id: room.id }, data: { lastMessageSeq: 1 } });
+    await tx.orgTeamIssue.update({ where: { id: params.issue.id }, data: { linkedRoomId: room.id } });
 
-    if (params.kickoffDispatch && agent && !agent.paused && agent.enabled) {
+    // Only dispatch after a successful commit, never inside a retryable transaction.
+    if (!params.kickoffDispatch || !agent) return;
+    return async () => {
         // Dynamically import postOrgRoomMessage to reuse full dispatch routing & WS wake-up without circular init issues
         const { postOrgRoomMessage } = await import('./roomStore');
         const kickoffBody = `@${agent.handle} Please work on **${params.issue.issueKey}: ${params.issue.title}**.\n\n${params.issue.description ? `${params.issue.description}\n\n` : ''}Post progress updates via \`org_room_status\`, summarize deliverables when ready, and request human review.`;
@@ -940,9 +958,18 @@ async function ensureIssueWarRoom(params: {
         } catch {
             // Best-effort kickoff; room and issue remain intact even if rate-limited
         }
-    }
+    };
+}
 
-    return room.id;
+async function requireIssueBot(orgId: string, teamId: string, agentId: string, tx: Tx = db) {
+    const agent = await tx.orgAgent.findFirst({
+        where: { id: agentId, orgId, enabled: true },
+        include: { teamMemberships: { where: { orgId, teamId, approvalStatus: 'approved' }, select: { teamId: true } } },
+    });
+    requireOrg(agent, 'agent_not_found', 404);
+    requireOrg(!agent.paused, 'agent_paused', 409);
+    requireOrg(agent.teamMemberships.length > 0, 'team_agent_not_approved', 403);
+    return agent;
 }
 
 export async function createOrgTeamIssue(
@@ -959,7 +986,8 @@ export async function createOrgTeamIssue(
 
     const sanitizedDesc = redactOrgSecrets(input.description ?? '').text;
 
-    const created = await inTx(async (tx) => {
+    const { created, kickoff } = await inTx(async (tx) => {
+        if (input.assigneeAgentId && !settings.autoCreateIssueRoom) await requireIssueBot(orgId, team.id, input.assigneeAgentId, tx);
         const bumped = await tx.orgTeam.update({
             where: { id: team.id },
             data: { issueSeq: { increment: 1 } },
@@ -996,19 +1024,13 @@ export async function createOrgTeamIssue(
                 body: `Created issue ${issueKey}${input.assigneeAgentId ? ' and assigned to agent' : ''}.`,
             },
         });
-        return row;
+        const start = input.assigneeAgentId && settings.autoCreateIssueRoom
+            ? await ensureIssueWarRoom(tx, {
+                orgId, teamId: team.id, issue: row, actorAccountId: accountId, agentId: input.assigneeAgentId, kickoffDispatch: true,
+            }) : undefined;
+        return { created: row, kickoff: start };
     });
-
-    if (input.assigneeAgentId && settings.autoCreateIssueRoom) {
-        await ensureIssueWarRoom({
-            orgId,
-            teamId: team.id,
-            issue: created,
-            actorAccountId: accountId,
-            agentId: input.assigneeAgentId,
-            kickoffDispatch: true,
-        });
-    }
+    await kickoff?.();
 
     await recordOrgAudit({
         orgId,
@@ -1137,46 +1159,50 @@ export async function updateOrgTeamIssue(
         ? redactOrgSecrets(input.deliverySummary).text
         : input.deliverySummary;
 
-    const updated = await db.orgTeamIssue.update({
-        where: { id: issue.id },
-        data: {
-            ...(input.title !== undefined ? { title: input.title } : {}),
-            ...(input.description !== undefined ? { description: redactOrgSecrets(input.description).text } : {}),
-            ...(input.status !== undefined ? { status: input.status } : {}),
-            ...(input.priority !== undefined ? { priority: input.priority } : {}),
-            ...(input.labels !== undefined ? { labels: input.labels } : {}),
-            ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
-            ...(input.assigneeAccountId !== undefined ? { assigneeAccountId: input.assigneeAccountId } : {}),
-            ...(input.assigneeAgentId !== undefined ? { assigneeAgentId: input.assigneeAgentId, claimStatus: input.assigneeAgentId ? 'claimed' : 'none' } : {}),
-            ...(input.prUrl !== undefined ? { prUrl: input.prUrl } : {}),
-            ...(redactedSummary !== undefined ? { deliverySummary: redactedSummary } : {}),
-            ...(input.status === 'in_review' ? { reviewRequestedAt: new Date() } : {}),
-            ...(input.status === 'done' ? { completedAt: new Date(), reviewedByAccountId: accountId } : {}),
-        },
-    });
-
-    if (input.status && input.status !== issue.status) {
-        await db.orgTeamIssueComment.create({
+    const kickoff = await inTx(async (tx) => {
+        if (nextAgentId && nextAgentId !== issue.assigneeAgentId) await requireIssueBot(orgId, issue.teamId, nextAgentId, tx);
+        const updated = await tx.orgTeamIssue.update({
+            where: { id: issue.id },
             data: {
-                issueId: issue.id,
-                kind: input.status === 'in_review' ? 'review_request' : 'status_change',
-                authorKind: 'human',
-                authorAccountId: accountId,
-                body: `Status changed: ${issue.status} → ${input.status}${redactedSummary ? `\n\n${redactedSummary}` : ''}`,
+                ...(input.title !== undefined ? { title: input.title } : {}),
+                ...(input.description !== undefined ? { description: redactOrgSecrets(input.description).text } : {}),
+                ...(input.status !== undefined ? { status: input.status } : {}),
+                ...(input.priority !== undefined ? { priority: input.priority } : {}),
+                ...(input.labels !== undefined ? { labels: input.labels } : {}),
+                ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+                ...(input.assigneeAccountId !== undefined ? { assigneeAccountId: input.assigneeAccountId } : {}),
+                ...(input.assigneeAgentId !== undefined ? { assigneeAgentId: input.assigneeAgentId, claimStatus: input.assigneeAgentId ? 'claimed' : 'none', pendingClaimAgentId: null, pendingClaimNote: null } : {}),
+                ...(input.prUrl !== undefined ? { prUrl: input.prUrl } : {}),
+                ...(redactedSummary !== undefined ? { deliverySummary: redactedSummary } : {}),
+                ...(input.status === 'in_review' ? { reviewRequestedAt: new Date() } : {}),
+                ...(input.status === 'done' ? { completedAt: new Date(), reviewedByAccountId: accountId } : {}),
             },
         });
-    }
 
-    if (nextStatus === 'in_progress' && settings.autoCreateIssueRoom && !updated.linkedRoomId) {
-        await ensureIssueWarRoom({
-            orgId,
-            teamId: issue.teamId,
-            issue: updated,
-            actorAccountId: accountId,
-            agentId: nextAgentId,
-            kickoffDispatch: Boolean(nextAgentId && nextAgentId !== issue.assigneeAgentId),
-        });
-    }
+        if (input.status && input.status !== issue.status) {
+            await tx.orgTeamIssueComment.create({
+                data: {
+                    issueId: issue.id,
+                    kind: input.status === 'in_review' ? 'review_request' : 'status_change',
+                    authorKind: 'human',
+                    authorAccountId: accountId,
+                    body: `Status changed: ${issue.status} → ${input.status}${redactedSummary ? `\n\n${redactedSummary}` : ''}`,
+                },
+            });
+        }
+
+        if (nextStatus === 'in_progress' && settings.autoCreateIssueRoom && !updated.linkedRoomId) {
+            return ensureIssueWarRoom(tx, {
+                orgId,
+                teamId: issue.teamId,
+                issue: updated,
+                actorAccountId: accountId,
+                agentId: updated.assigneeAgentId,
+                kickoffDispatch: Boolean(nextAgentId && nextAgentId !== issue.assigneeAgentId),
+            });
+        }
+    });
+    await kickoff?.();
 
     const fresh = await db.orgTeamIssue.findUnique({
         where: { id: issue.id },
@@ -1198,54 +1224,57 @@ export async function claimOrgTeamIssue(
     input: OrgTeamIssueClaim,
 ): Promise<{ issue: OrgTeamIssueView; mode: 'auto_claimed' | 'pending_approval' }> {
     await requireActiveOrgMember(accountId, orgId);
-    const [issue, agent] = await Promise.all([
-        db.orgTeamIssue.findFirst({ where: { id: issueId, orgId }, include: { team: true } }),
-        db.orgAgent.findFirst({ where: { id: input.agentId, orgId, enabled: true } }),
-    ]);
+    const issue = await db.orgTeamIssue.findFirst({ where: { id: issueId, orgId }, include: { team: true } });
     requireOrg(issue, 'issue_not_found', 404);
     await requireActiveTeamMember(accountId, orgId, issue.teamId);
-    requireOrg(agent, 'agent_not_found', 404);
-    requireOrg(!agent.paused, 'agent_paused', 409);
-    requireOrg(!issue.assigneeAgentId, 'issue_already_claimed', 409);
+    const agent = await requireIssueBot(orgId, issue.teamId, input.agentId);
+    const available = {
+        id: issue.id, assigneeAccountId: null, assigneeAgentId: null,
+        claimStatus: { not: 'pending_approval' }, status: { in: ['triage', 'open'] },
+    };
 
     const settings = normalizeOrgTeamSettings(issue.team.settings);
 
     if (settings.autoClaimIssues) {
         // Atomic CAS lock so two bots never claim the same issue simultaneously
-        const cas = await db.orgTeamIssue.updateMany({
-            where: { id: issue.id, assigneeAgentId: null, status: { in: ['triage', 'open'] } },
-            data: {
-                assigneeAgentId: agent.id,
-                claimStatus: 'claimed',
-                pendingClaimAgentId: null,
-                pendingClaimNote: null,
-                status: 'in_progress',
-            },
-        });
-        requireOrg(cas.count === 1, 'issue_already_claimed', 409);
-
-        await db.orgTeamIssueComment.create({
-            data: {
-                issueId: issue.id,
-                kind: 'claim_proposal',
-                authorKind: 'agent',
-                authorAgentId: agent.id,
-                authorAccountId: accountId,
-                body: `@${agent.handle} auto-claimed ${issue.issueKey} (team auto-claim enabled).${input.note ? ` ${input.note}` : ''}`,
-            },
-        });
-
-        const freshAfterCas = await db.orgTeamIssue.findUnique({ where: { id: issue.id } });
-        if (freshAfterCas && settings.autoCreateIssueRoom) {
-            await ensureIssueWarRoom({
-                orgId,
-                teamId: issue.teamId,
-                issue: freshAfterCas,
-                actorAccountId: accountId,
-                agentId: agent.id,
-                kickoffDispatch: true,
+        const kickoff = await inTx(async (tx) => {
+            if (!settings.autoCreateIssueRoom) await requireIssueBot(orgId, issue.teamId, agent.id, tx);
+            const cas = await tx.orgTeamIssue.updateMany({
+                where: available,
+                data: {
+                    assigneeAgentId: agent.id,
+                    claimStatus: 'claimed',
+                    pendingClaimAgentId: null,
+                    pendingClaimNote: null,
+                    status: 'in_progress',
+                },
             });
-        }
+            requireOrg(cas.count === 1, 'issue_already_claimed', 409);
+
+            await tx.orgTeamIssueComment.create({
+                data: {
+                    issueId: issue.id,
+                    kind: 'claim_proposal',
+                    authorKind: 'agent',
+                    authorAgentId: agent.id,
+                    authorAccountId: accountId,
+                    body: `@${agent.handle} auto-claimed ${issue.issueKey} (team auto-claim enabled).${input.note ? ` ${input.note}` : ''}`,
+                },
+            });
+
+            const freshAfterCas = await tx.orgTeamIssue.findUnique({ where: { id: issue.id } });
+            if (freshAfterCas && settings.autoCreateIssueRoom) {
+                return ensureIssueWarRoom(tx, {
+                    orgId,
+                    teamId: issue.teamId,
+                    issue: freshAfterCas,
+                    actorAccountId: accountId,
+                    agentId: agent.id,
+                    kickoffDispatch: true,
+                });
+            }
+        });
+        await kickoff?.();
 
         await recordOrgAudit({
             orgId,
@@ -1265,14 +1294,15 @@ export async function claimOrgTeamIssue(
     }
 
     // Default safe path: propose claim and await human approval
-    await db.orgTeamIssue.update({
-        where: { id: issue.id },
+    const proposal = await db.orgTeamIssue.updateMany({
+        where: available,
         data: {
             claimStatus: 'pending_approval',
             pendingClaimAgentId: agent.id,
             pendingClaimNote: input.note ?? null,
         },
     });
+    requireOrg(proposal.count === 1, 'issue_already_claimed', 409);
     await db.orgTeamIssueComment.create({
         data: {
             issueId: issue.id,
@@ -1317,39 +1347,45 @@ export async function decideOrgTeamIssueClaim(
     const agentId = issue.pendingClaimAgentId;
 
     if (decision === 'approve') {
-        const cas = await db.orgTeamIssue.updateMany({
-            where: { id: issue.id, assigneeAgentId: null, pendingClaimAgentId: agentId },
-            data: {
-                assigneeAgentId: agentId,
-                claimStatus: 'claimed',
-                pendingClaimAgentId: null,
-                pendingClaimNote: null,
-                status: 'in_progress',
-            },
-        });
-        requireOrg(cas.count === 1, 'issue_already_claimed', 409);
-
-        await db.orgTeamIssueComment.create({
-            data: {
-                issueId: issue.id,
-                kind: 'status_change',
-                authorKind: 'human',
-                authorAccountId: accountId,
-                body: `Approved bot claim — issue is now in_progress.${note ? ` ${note}` : ''}`,
-            },
-        });
-
-        const freshAfter = await db.orgTeamIssue.findUnique({ where: { id: issue.id } });
-        if (freshAfter && settings.autoCreateIssueRoom) {
-            await ensureIssueWarRoom({
-                orgId,
-                teamId: issue.teamId,
-                issue: freshAfter,
-                actorAccountId: accountId,
-                agentId,
-                kickoffDispatch: true,
+        const kickoff = await inTx(async (tx) => {
+            if (!settings.autoCreateIssueRoom) await requireIssueBot(orgId, issue.teamId, agentId, tx);
+            const cas = await tx.orgTeamIssue.updateMany({
+                where: { id: issue.id, assigneeAgentId: null, assigneeAccountId: null, pendingClaimAgentId: agentId,
+                    claimStatus: 'pending_approval', status: { in: ['triage', 'open'] } },
+                data: {
+                    assigneeAgentId: agentId,
+                    claimStatus: 'claimed',
+                    pendingClaimAgentId: null,
+                    pendingClaimNote: null,
+                    status: 'in_progress',
+                },
             });
-        }
+            requireOrg(cas.count === 1, 'issue_already_claimed', 409);
+
+            await tx.orgTeamIssueComment.create({
+                data: {
+                    issueId: issue.id,
+                    kind: 'status_change',
+                    authorKind: 'human',
+                    authorAccountId: accountId,
+                    body: `Approved bot claim — issue is now in_progress.${note ? ` ${note}` : ''}`,
+                },
+            });
+
+            const freshAfter = await tx.orgTeamIssue.findUnique({ where: { id: issue.id } });
+            if (freshAfter && settings.autoCreateIssueRoom) {
+                return ensureIssueWarRoom(tx, {
+                    orgId,
+                    teamId: issue.teamId,
+                    issue: freshAfter,
+                    actorAccountId: accountId,
+                    agentId,
+                    kickoffDispatch: true,
+                });
+            }
+        });
+        await kickoff?.();
+
         await recordOrgAudit({
             orgId,
             teamId: issue.teamId,
@@ -1360,10 +1396,11 @@ export async function decideOrgTeamIssueClaim(
             summary: `Approved bot claim for ${issue.issueKey}`,
         });
     } else {
-        await db.orgTeamIssue.update({
-            where: { id: issue.id },
+        const rejected = await db.orgTeamIssue.updateMany({
+            where: { id: issue.id, claimStatus: 'pending_approval', pendingClaimAgentId: agentId },
             data: { claimStatus: 'none', pendingClaimAgentId: null, pendingClaimNote: null },
         });
+        requireOrg(rejected.count === 1, 'no_pending_claim', 409);
         await db.orgTeamIssueComment.create({
             data: {
                 issueId: issue.id,

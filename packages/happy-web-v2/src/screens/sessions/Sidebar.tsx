@@ -1654,7 +1654,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
           orgAttention={orgAttention}
           onSelectPersonal={() => {
             selectPersonalWs();
-            if (location.pathname.startsWith('/org/')) navigate('/');
+            if (activeOrg || location.pathname.startsWith('/org/')) navigate('/');
           }}
           onSelectOrg={(orgSlug) => {
             selectOrgWs(orgSlug);

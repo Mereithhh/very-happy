@@ -158,9 +158,20 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
-    id: '2026-12-12f-proactive-bot-skills-progressive-ux',
+    id: '2026-12-12g-workspace-continuity',
     date: '2026-12-12',
     buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec12gspaces.title',
+    summaryKey: 'changelog.releases.dec12gspaces.summary',
+    itemKeys: [
+      'changelog.releases.dec12gspaces.tabs',
+      'changelog.releases.dec12gspaces.rooms',
+      'changelog.releases.dec12gspaces.teams',
+    ],
+  },
+  {
+    id: '2026-12-12f-proactive-bot-skills-progressive-ux',
+    date: '2026-12-12',
     cliVersion: '0.2.259',
     titleKey: 'changelog.releases.dec12fproactive.title',
     summaryKey: 'changelog.releases.dec12fproactive.summary',

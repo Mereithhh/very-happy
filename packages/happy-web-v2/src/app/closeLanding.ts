@@ -1,3 +1,5 @@
+import type { NavigateFunction } from 'react-router-dom';
+
 /**
  * B-933: remember where an archive/close flow is about to land you, so the
  * landing page does not act on the user's behalf.
@@ -31,4 +33,10 @@ export function isCloseLanding(sessionId: string, now: number = Date.now()): boo
 
 export function resetCloseLandingForTest(): void {
     lastLanding = null;
+}
+
+/** Close removes the current visit and must never auto-wake the next tab. */
+export function navigateAfterTabClose(navigate: NavigateFunction, path: string): void {
+    markCloseLanding(path);
+    navigate(path, { replace: true });
 }

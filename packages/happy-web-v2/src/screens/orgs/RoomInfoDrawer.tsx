@@ -11,6 +11,7 @@ interface RoomInfoDrawerProps {
     roomDetail: OrgRoomDetailView;
     myAccountId: string | null;
     isAdmin: boolean;
+    canEditReplyMode: boolean;
     onClose: () => void;
     onOpenBatchInvite: () => void;
     onOpenSearch?: () => void;
@@ -46,6 +47,7 @@ export function RoomInfoDrawer({
     roomDetail,
     myAccountId,
     isAdmin,
+    canEditReplyMode,
     onClose,
     onOpenBatchInvite,
     onOpenSearch,
@@ -386,7 +388,7 @@ export function RoomInfoDrawer({
                     <div className="org-drawer-section-head">
                         <span><Sparkles size={12} /> {zh ? '群内 Bot 主动响应' : 'Bot proactivity'}</span>
                     </div>
-                    <div className="org-vis-segmented" role="radiogroup">
+                    <div className="org-vis-segmented org-reply-modes" role="radiogroup" aria-label={zh ? 'Bot 响应方式' : 'Bot replies'}>
                         {([
                             ['smart', zh ? '智能响应' : 'Smart'],
                             ['mention_only', zh ? '仅 @ 时' : '@ only'],
@@ -400,11 +402,11 @@ export function RoomInfoDrawer({
                                     type="button"
                                     role="radio"
                                     aria-checked={active}
-                                    disabled={!isAdmin || saving}
+                                    disabled={!canEditReplyMode || saving}
                                     className={`org-vis-seg-btn ${active ? 'is-on' : ''}`}
                                     data-bot-reply-mode-opt={mode}
                                     onClick={async () => {
-                                        if (!isAdmin || active || saving) return;
+                                        if (!canEditReplyMode || active || saving) return;
                                         setSaving(true);
                                         try {
                                             await onUpdateRoom({ botReplyMode: mode });

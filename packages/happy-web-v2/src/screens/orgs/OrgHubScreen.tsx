@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { OVERLAY_PRIORITY, useOverlayTurn } from '@/app/overlayQueue';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
     AlertTriangle,
     BookOpen,
@@ -48,7 +49,7 @@ import { apiSocket } from '@/sync/apiSocket';
 import { sync } from '@/sync/sync';
 import { useRoomPrefsStore } from '@/sync/roomPrefsStore';
 import { useWorkspaceStore } from '@/sync/workspaceStore';
-import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
+import { orgSessionPath, useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { getSessionName } from '@/utils/sessionUtils';
 import {
     apiOrgs,
@@ -58,7 +59,7 @@ import {
     setActiveOrgRoomId,
     subscribeOrgRoomEvents,
 } from '@/sync/apiOrgs';
-import { ActionContextMenu, Button, Input, Spinner, toast, type MenuItemDef } from '@/ui';
+import { ActionContextMenu, Button, EmptyState, Input, Spinner, toast, type MenuItemDef } from '@/ui';
 import { ProviderLogo } from '@/ui/ProviderLogo';
 import { SelectMenu } from '@/ui/SelectMenu';
 import { WorkspaceSwitcher } from '../sessions/WorkspaceSwitcher';
@@ -66,9 +67,10 @@ import { AgentPolicyWizardModal } from './AgentPolicyWizardModal';
 import { OrgOnboardingGuide, isOrgOnboardingDismissed, markOrgOnboardingDismissed } from './OrgOnboardingGuide';
 import { ContextDocsEditor } from './ContextDocsEditor';
 import { CreateRoomModal } from './CreateRoomModal';
-import { OrgRoomView } from './OrgRoomView';
+import { OrgRoomView, type RoomDrafts } from './OrgRoomView';
 import { OrgTodosPanel } from './OrgTodosPanel';
 import { TeamWorkspacePanel } from './TeamWorkspacePanel';
+import { defaultIssueTeam } from './orgWorkflow';
 import { orgCopy } from './orgCopy';
 import './orgs.css';
 
@@ -81,6 +83,13 @@ function normalizeHubTab(v: string | null): HubTab | null {
 }
 
 export function OrgHubScreen() {
+    const { slug } = useParams();
+    // A new organization owns a fresh set of members, dialogs and requests.
+    return <OrgHub key={slug} />;
+}
+
+function OrgHub() {
+    const location = useLocation();
     const { slug = '', roomId: routeRoomId } = useParams();
     const [searchParams, setSearchParams] = useSearchParams();
     const navigate = useNavigate();
@@ -111,18 +120,40 @@ export function OrgHubScreen() {
     const [wizardOpen, setWizardOpen] = useState(false);
     const [wizardAgent, setWizardAgent] = useState<OrgAgentView | null>(null);
     const [guideOpen, setGuideOpen] = useState(false);
+    const guideTurn = useOverlayTurn(guideOpen, OVERLAY_PRIORITY.interaction);
     const guideAutoCheckedOrgRef = useRef<string | null>(null);
     const [rooms, setRooms] = useState<OrgRoomSummaryView[]>([]);
     const [shares, setShares] = useState<OrgSessionShareView[]>([]);
     const [invites, setInvites] = useState<OrgInviteView[]>([]);
 
-    const [selectedRoomId, setSelectedRoomId] = useState<string | null>(routeRoomId ?? null);
-    const [mobileRoomOpen, setMobileRoomOpen] = useState(Boolean(routeRoomId));
+    const [previewId, setPreviewId] = useState<string | null>(null);
+    const mobileRoomOpen = Boolean(routeRoomId);
+    const selectedRoomId = tab === 'rooms' ? routeRoomId ?? (isDesktop ? previewId : null) : null;
+    const drafts = useRef<RoomDrafts>(new Map());
+    const roomRequest = useRef(0);
+    const currentRoom = useRef<string | null>(null);
+    const orgRequest = useRef(0);
+    const [loadError, setLoadError] = useState('');
+    const [roomError, setRoomError] = useState(false);
+    useLayoutEffect(() => {
+        currentRoom.current = selectedRoomId;
+        setRoomError(false);
+        setRoomDetail(null);
+        setInitialUnreadSeq(null);
+        setConvertMsg(null);
+        return () => {
+            currentRoom.current = null;
+            roomRequest.current++;
+        };
+    }, [selectedRoomId]);
+    useLayoutEffect(() => () => { orgRequest.current++; }, []);
     const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
-    const [roomDetail, setRoomDetail] = useState<OrgRoomDetailView | null>(null);
+    const [loadedRoom, setRoomDetail] = useState<OrgRoomDetailView | null>(null);
+    const roomDetail = loadedRoom?.room.id === selectedRoomId && loadedRoom.room.orgId === org?.id ? loadedRoom : null;
     const [roomLoading, setRoomLoading] = useState(false);
     const [initialUnreadSeq, setInitialUnreadSeq] = useState<number | null>(null);
-    const [linkedIssue, setLinkedIssue] = useState<OrgTeamIssueView | null>(null);
+    const [loadedIssue, setLinkedIssue] = useState<OrgTeamIssueView | null>(null);
+    const linkedIssue = loadedIssue?.id === roomDetail?.room.linkedIssueId ? loadedIssue : null;
 
     const [retryingDispatchId, setRetryingDispatchId] = useState<string | null>(null);
     const [cancellingDispatchId, setCancellingDispatchId] = useState<string | null>(null);
@@ -153,14 +184,16 @@ export function OrgHubScreen() {
 
     const isAdmin = org?.role === 'owner' || org?.role === 'admin';
     const isOwner = org?.role === 'owner';
+    const issueTeams = teams.filter((team) => team.myRole != null);
 
-    const selectTab = useCallback((nextTab: HubTab, opts?: { team?: string | null }) => {
+    const selectTab = useCallback((nextTab: HubTab, opts?: { team?: string | null; issue?: string }) => {
         setTab(nextTab);
         setMobileMoreOpen(false);
         if (!slug) return;
         const params = new URLSearchParams();
         if (nextTab !== 'rooms') params.set('tab', nextTab);
         if (opts?.team) params.set('team', opts.team);
+        if (opts?.issue) params.set('issue', opts.issue);
         const qs = params.toString();
         const target = `/org/${encodeURIComponent(slug)}${qs ? `?${qs}` : ''}`;
         if (routeRoomId) {
@@ -170,15 +203,12 @@ export function OrgHubScreen() {
         }
     }, [slug, routeRoomId, navigate, setSearchParams]);
 
-    const routeRoomIdRef = useRef(routeRoomId);
-    routeRoomIdRef.current = routeRoomId;
-
     const loadOrgData = useCallback(async (opts?: { silent?: boolean }) => {
         if (!slug) return;
+        const request = ++orgRequest.current;
         if (!opts?.silent) setLoading(true);
         try {
             const { org: loaded } = await apiOrgs.getOrg(slug);
-            setOrg(loaded);
             const [mRes, aRes, rRes, sRes, tRes, secRes] = await Promise.all([
                 apiOrgs.listMembers(loaded.id, loaded.role === 'owner' || loaded.role === 'admin'),
                 apiOrgs.listAgents(loaded.id),
@@ -187,6 +217,9 @@ export function OrgHubScreen() {
                 apiOrgs.listTeams(loaded.id).catch(() => ({ teams: [] })),
                 apiOrgs.getSecuritySettings(loaded.id).catch(() => null),
             ]);
+            if (request !== orgRequest.current) return;
+            setOrg(loaded);
+            setLoadError('');
             setMembers(mRes.members);
             setAgents(aRes.agents);
             setRooms(rRes.rooms);
@@ -198,24 +231,23 @@ export function OrgHubScreen() {
             if (secRes) {
                 useWorkspaceStore.getState().setOrgFreezeLocal(loaded.id, Boolean(secRes.security.freezeExternalHandoffs));
             }
-            // B-1042: Always give desktop newcomers a live room instead of a blank placeholder.
-            // Prefer a 0-unread room first so existing unread badges stay accurate, then #general, then first room.
-            if (!routeRoomIdRef.current && rRes.rooms.length > 0) {
-                const safeDefault =
-                    rRes.rooms.find((r) => (r.unreadCount ?? 0) === 0)
-                    ?? rRes.rooms.find((r) => r.name.toLowerCase() === 'general')
-                    ?? rRes.rooms[0]
-                    ?? null;
-                setSelectedRoomId((prev) => prev ?? safeDefault?.id ?? null);
-            }
+            // Desktop may preview a read room. The mobile list never opens one,
+            // and only explicit room routes can send a read receipt.
+            setPreviewId((prev) => {
+                const read = rRes.rooms.filter((r) => r.unreadCount === 0);
+                return read.find((r) => r.id === prev)?.id ?? read[0]?.id ?? null;
+            });
             if (loaded.role === 'owner' || loaded.role === 'admin') {
                 const iRes = await apiOrgs.listInvites(loaded.id);
-                setInvites(iRes.invites);
+                if (request === orgRequest.current) setInvites(iRes.invites);
             }
         } catch (err) {
-            toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '加载组织失败' : 'Failed to load organization'));
+            if (request !== orgRequest.current) return;
+            const message = err instanceof OrgApiError ? err.code : (c.zh ? '加载组织失败' : 'Failed to load organization');
+            setLoadError(message);
+            if (opts?.silent) toast.error(message);
         } finally {
-            if (!opts?.silent) setLoading(false);
+            if (request === orgRequest.current) setLoading(false);
         }
     }, [slug, c.zh]);
 
@@ -224,12 +256,6 @@ export function OrgHubScreen() {
         const ws = useWorkspaceStore.getState();
         if (!ws.loaded) void ws.loadOrgs();
         if (slug) ws.syncFromPath(`/org/${encodeURIComponent(slug)}`);
-        setRoomDetail(null);
-        setSelectedRoomId(routeRoomId ?? null);
-        setMobileRoomOpen(Boolean(routeRoomId));
-        setInitialUnreadSeq(null);
-        setQuickDismissed(false);
-        setShowNewRoom(false);
     }, [slug]);
 
     useEffect(() => {
@@ -238,8 +264,6 @@ export function OrgHubScreen() {
 
     useEffect(() => {
         if (routeRoomId) {
-            setSelectedRoomId(routeRoomId);
-            setMobileRoomOpen(true);
             setTab('rooms');
         }
     }, [routeRoomId]);
@@ -272,14 +296,14 @@ export function OrgHubScreen() {
         }
     }, [searchParams, setSearchParams, routeRoomId]);
 
-    // B-1047: Auto-show interactive onboarding once for new org collaborators who have not registered a Bot yet
+    // B-1047: Offer the tour in an empty workspace. Existing rooms remain directly accessible.
     useEffect(() => {
-        if (loading || !org || guideAutoCheckedOrgRef.current === org.id) return;
+        if (loading || !org || !myAccountId || routeRoomId || tab !== 'rooms' || guideAutoCheckedOrgRef.current === org.id) return;
         guideAutoCheckedOrgRef.current = org.id;
-        if (!isOrgOnboardingDismissed(org.id) && agents.filter((a) => a.ownerAccountId === myAccountId).length === 0) {
+        if (!rooms.length && !isOrgOnboardingDismissed(org.id, myAccountId) && agents.filter((a) => a.ownerAccountId === myAccountId).length === 0) {
             setGuideOpen(true);
         }
-    }, [loading, org, agents, myAccountId]);
+    }, [loading, org, agents, rooms.length, myAccountId, routeRoomId, tab]);
 
     // Load linked Issue metadata when opening an Issue War Room
     useEffect(() => {
@@ -297,14 +321,15 @@ export function OrgHubScreen() {
 
     // Track active room so live notifications suppress double-counting for the room currently open
     useEffect(() => {
-        const active = tab === 'rooms' ? selectedRoomId : null;
+        const active = tab === 'rooms' ? routeRoomId ?? null : null;
         setActiveOrgRoomId(active);
         return () => { setActiveOrgRoomId(null); };
-    }, [tab, selectedRoomId]);
+    }, [tab, routeRoomId]);
 
     const markCurrentRoomRead = useCallback(async (rid: string, seq?: number) => {
         try {
             await apiOrgs.markRoomRead(rid, seq);
+            if (currentRoom.current !== rid) return;
             const cleared = roomsRef.current.find(r => r.id === rid)?.unreadCount ?? 0;
             setRooms((prev) => prev.map(r => r.id === rid ? { ...r, unreadCount: 0, hasUnreadMention: false } : r));
             if (org) useWorkspaceStore.getState().markRoomReadLocal(org.id, rid);
@@ -313,23 +338,28 @@ export function OrgHubScreen() {
     }, [org]);
 
     const loadRoomDetail = useCallback(async (rid: string) => {
+        if (!org || currentRoom.current !== rid) return;
+        const request = ++roomRequest.current;
+        setRoomError(false);
         setRoomLoading(true);
         try {
             const summary = roomsRef.current.find((r) => r.id === rid);
             const unreadBefore = summary?.unreadCount ?? 0;
             const detail = await apiOrgs.getRoom(rid, 100);
+            if (request !== roomRequest.current || currentRoom.current !== rid) return;
+            if (detail.room.orgId !== org.id || detail.room.id !== rid) throw new Error('Room outside workspace');
             setRoomDetail(detail);
             const lastSeq = detail.messages[detail.messages.length - 1]?.seq ?? detail.room.lastMessageSeq ?? 0;
             setInitialUnreadSeq(unreadBefore > 0 && lastSeq >= unreadBefore ? lastSeq - unreadBefore : null);
-            if (typeof lastSeq === 'number' && lastSeq > 0) {
+            if (routeRoomId === rid && typeof lastSeq === 'number' && lastSeq > 0) {
                 void markCurrentRoomRead(rid, lastSeq);
             }
         } catch {
-            toast.error(c.zh ? '加载群聊失败' : 'Failed to load room');
+            if (request === roomRequest.current) setRoomError(true);
         } finally {
-            setRoomLoading(false);
+            if (request === roomRequest.current) setRoomLoading(false);
         }
-    }, [c.zh, markCurrentRoomRead]);
+    }, [org, routeRoomId, markCurrentRoomRead]);
 
     useEffect(() => {
         if (tab === 'rooms' && selectedRoomId) {
@@ -378,11 +408,13 @@ export function OrgHubScreen() {
                     return;
                 }
                 setRoomDetail((prev) => reduceOrgRoomEvent(prev, evt));
-                if (evt.kind === 'message' && evt.payload && typeof evt.payload === 'object') {
-                    const msg = evt.payload as { seq?: number };
-                    if (typeof msg.seq === 'number') void markCurrentRoomRead(evt.roomId, msg.seq);
+                if (evt.roomId === routeRoomId) {
+                    if (evt.kind === 'message' && evt.payload && typeof evt.payload === 'object') {
+                        const msg = evt.payload as { seq?: number };
+                        if (typeof msg.seq === 'number') void markCurrentRoomRead(evt.roomId, msg.seq);
+                    }
+                    return;
                 }
-                return;
             }
             if (evt.kind === 'message') {
                 const msg = evt.payload && typeof evt.payload === 'object'
@@ -397,7 +429,7 @@ export function OrgHubScreen() {
                 }
             }
         });
-    }, [org, selectedRoomId, tab, myAccountId, loadRoomDetail, markCurrentRoomRead]);
+    }, [org, routeRoomId, selectedRoomId, tab, myAccountId, loadRoomDetail, markCurrentRoomRead]);
 
     // B-1046: Re-sync active room & org list after WebSocket reconnect or tab resume so missed ephemeral frames are recovered.
     useEffect(() => {
@@ -696,8 +728,6 @@ export function OrgHubScreen() {
             const nextRooms = [room, ...rooms];
             setRooms(nextRooms);
             useWorkspaceStore.getState().setOrgRooms(org.id, nextRooms);
-            setSelectedRoomId(room.id);
-            setMobileRoomOpen(true);
             setShowNewRoom(false);
             setNewRoomDefaultTeamId(null);
             navigate(`/org/${encodeURIComponent(org.slug)}/rooms/${encodeURIComponent(room.id)}`);
@@ -806,7 +836,7 @@ export function OrgHubScreen() {
         const firstLine = body.replace(/\s+/g, ' ').trim().slice(0, 100);
         setConvertMsg({ id: messageId, body });
         setConvertTitle(firstLine || (c.zh ? '来自群聊的需求' : 'Issue from room message'));
-        setConvertTeamId(teams[0]?.id ?? '');
+        setConvertTeamId(defaultIssueTeam(issueTeams, roomDetail?.room.teamId));
         setConvertPriority('medium');
         setConvertNewTeamName('');
         setConvertNewTeamPrefix('ENG');
@@ -817,6 +847,7 @@ export function OrgHubScreen() {
         setConvertingIssue(true);
         try {
             let targetTeamId = convertTeamId;
+            if (issueTeams.length && !issueTeams.some((team) => team.id === targetTeamId)) return;
             if (!targetTeamId) {
                 const name = convertNewTeamName.trim();
                 if (!name) {
@@ -829,6 +860,7 @@ export function OrgHubScreen() {
                 const slugVal = rawSlug.length >= 2 ? rawSlug : `team-${Math.random().toString(36).slice(2, 6)}`;
                 const { team } = await apiOrgs.createTeam(org.id, { name, slug: slugVal, keyPrefix: prefix });
                 targetTeamId = team.id;
+                setConvertTeamId(team.id);
                 const nextTeams = [...teams, team];
                 setTeams(nextTeams);
                 useWorkspaceStore.getState().setOrgTeams(org.id, nextTeams);
@@ -845,7 +877,7 @@ export function OrgHubScreen() {
                 {
                     button: {
                         label: c.zh ? `查看 ${issue.issueKey}` : `Open ${issue.issueKey}`,
-                        onClick: () => selectTab('teams', { team: issue.teamId }),
+                        onClick: () => navigate(`/org/${encodeURIComponent(org.slug)}?tab=teams&team=${encodeURIComponent(issue.teamId)}&issue=${encodeURIComponent(issue.id)}`),
                     },
                 },
             );
@@ -863,6 +895,16 @@ export function OrgHubScreen() {
         toast.success(c.copiedJoinLink(url));
     };
 
+    if (!loading && !org && loadError) {
+        return <div className="org-page"><EmptyState
+            title={c.zh ? '无法打开组织' : 'Cannot open organization'}
+            description={loadError}
+            actions={<>
+                <Button onClick={() => void loadOrgData()}>{c.zh ? '重试' : 'Retry'}</Button>
+                <Button onClick={() => navigate('/orgs')}>{c.zh ? '查看组织' : 'Organizations'}</Button>
+            </>}
+        /></div>;
+    }
     if (loading || !org) {
         return (
             <div className="org-page">
@@ -941,17 +983,16 @@ export function OrgHubScreen() {
             )}
 
             {/* B-1047: Interactive Org Onboarding Walkthrough */}
-            {guideOpen && (
+            {guideOpen && guideTurn && (
                 <OrgOnboardingGuide
                     zh={c.zh}
-                    orgId={org.id}
                     orgName={org.name}
                     hasMyBot={myRegisteredAgentsCount > 0}
                     hasRooms={rooms.length > 0}
                     hasTeams={teams.length > 0}
                     firstRoomName={rooms[0]?.name ?? null}
                     onClose={(dismissed) => {
-                        if (dismissed) markOrgOnboardingDismissed(org.id);
+                        if (dismissed && myAccountId) markOrgOnboardingDismissed(org.id, myAccountId);
                         setGuideOpen(false);
                         if (searchParams.get('guide')) {
                             const next = new URLSearchParams(searchParams);
@@ -964,8 +1005,6 @@ export function OrgHubScreen() {
                         const first = rooms[0];
                         if (first) {
                             setTab('rooms');
-                            setSelectedRoomId(first.id);
-                            setMobileRoomOpen(true);
                             navigate(`/org/${encodeURIComponent(org.slug)}/rooms/${encodeURIComponent(first.id)}`);
                         }
                     }}
@@ -982,7 +1021,7 @@ export function OrgHubScreen() {
                     teams={teams}
                     myMachines={myMachines}
                     onClose={() => { setWizardOpen(false); setWizardAgent(null); }}
-                    onSaved={loadOrgData}
+                    onSaved={() => loadOrgData({ silent: true })}
                 />
             )}
 
@@ -1008,14 +1047,16 @@ export function OrgHubScreen() {
                                     placeholder={c.zh ? '一句话描述需求' : 'Short summary'}
                                 />
                             </div>
-                            {teams.length > 0 ? (
+                            <div className="org-muted">{c.zh ? '原消息会复制到 Issue，接收团队的成员都能看到。' : 'The receiving team will see a copy of this message.'}</div>
+                            {issueTeams.length > 0 ? (
                                 <div className="org-form-grid">
                                     <div className="org-field">
                                         <label className="org-field-label">{c.zh ? '归属 Team' : 'Target Team'}</label>
                                         <SelectMenu
-                                            value={convertTeamId || teams[0]!.id}
+                                            value={convertTeamId}
+                                            placeholder={c.zh ? '选择接收原消息的团队' : 'Choose a team to receive the message'}
                                             label={c.zh ? '归属 Team' : 'Target Team'}
-                                            options={teams.map((t) => ({ value: t.id, label: `${t.keyPrefix} · ${t.name}` }))}
+                                            options={issueTeams.map((t) => ({ value: t.id, label: `${t.keyPrefix} · ${t.name}` }))}
                                             onChange={(v) => setConvertTeamId(v)}
                                         />
                                     </div>
@@ -1037,7 +1078,7 @@ export function OrgHubScreen() {
                             ) : (
                                 <div className="org-stack">
                                     <div className="org-muted">
-                                        {c.zh ? '组织尚无 Team，填写下方名称将自动创建首个 Team 并转单：' : 'No team yet — create your first Team inline:'}
+                                        {c.zh ? '你还没有可提交的团队。填写名称即可新建团队并转为 Issue。' : 'Create a team to receive this issue.'}
                                     </div>
                                     <div className="org-form-grid">
                                         <div className="org-field">
@@ -1063,7 +1104,7 @@ export function OrgHubScreen() {
                                 <Button variant="ghost" size="sm" onClick={() => setConvertMsg(null)} disabled={convertingIssue}>
                                     {c.cancel}
                                 </Button>
-                                <Button variant="primary" size="sm" data-convert-issue-submit onClick={() => void submitConvertMessageToIssue()} disabled={convertingIssue}>
+                                <Button variant="primary" size="sm" data-convert-issue-submit onClick={() => void submitConvertMessageToIssue()} disabled={convertingIssue || (issueTeams.length > 0 && !issueTeams.some((t) => t.id === convertTeamId))}>
                                     {convertingIssue ? c.saving : (c.zh ? '创建 Issue' : 'Create Issue')}
                                 </Button>
                             </div>
@@ -1101,9 +1142,9 @@ export function OrgHubScreen() {
                                 type="button"
                                 className={`org-room-item ${(isDesktop || mobileRoomOpen) && selectedRoomId === r.id ? 'org-room-item--active' : ''}`}
                                 onClick={() => {
-                                    setSelectedRoomId(r.id);
-                                    setMobileRoomOpen(true);
-                                    navigate(`/org/${encodeURIComponent(org.slug)}/rooms/${encodeURIComponent(r.id)}`, { replace: true });
+                                    navigate(`/org/${encodeURIComponent(org.slug)}/rooms/${encodeURIComponent(r.id)}`, {
+                                        state: { roomList: org.slug },
+                                    });
                                 }}
                             >
                                 <span className="org-room-item-top">
@@ -1123,6 +1164,11 @@ export function OrgHubScreen() {
                     </div>
 
                     <OrgRoomView
+                        key={selectedRoomId ?? 'list'}
+                        drafts={drafts.current}
+                        canEditReplyMode={isAdmin || teams.some((t) => t.id === roomDetail?.room.teamId && t.myRole === 'lead')}
+                        roomError={roomError}
+                        onRetryRoom={() => { if (selectedRoomId) void loadRoomDetail(selectedRoomId); }}
                         c={c}
                         orgSlug={org.slug}
                         orgName={org.name}
@@ -1142,8 +1188,9 @@ export function OrgHubScreen() {
                         onQuickRegisterAgent={handleQuickRegisterAgent}
                         onDismissQuickAgent={() => setQuickDismissed(true)}
                         onMobileBack={() => {
-                            setMobileRoomOpen(false);
-                            navigate(`/org/${encodeURIComponent(org.slug)}`, { replace: true });
+                            if (!routeRoomId) setPreviewId(null);
+                            else if (location.state?.roomList === org.slug) navigate(-1);
+                            else navigate(`/org/${encodeURIComponent(org.slug)}`, { replace: true });
                         }}
                         onCopyJoinLink={copyJoinLink}
                         onSendMessage={handleSendMessage}
@@ -1154,7 +1201,7 @@ export function OrgHubScreen() {
                         onConvertToIssue={openConvertMessageToIssue}
                         linkedIssue={linkedIssue}
                         onReviewLinkedIssue={handleReviewLinkedIssue}
-                        onOpenLinkedIssue={linkedIssue ? () => selectTab('teams', { team: linkedIssue.teamId }) : undefined}
+                        onOpenLinkedIssue={linkedIssue ? () => selectTab('teams', { team: linkedIssue.teamId, issue: linkedIssue.id }) : undefined}
                         onBatchInvite={handleBatchInviteToRoom}
                         onRemoveParticipant={handleRemoveParticipant}
                         onUpdateRoom={handleUpdateRoom}
@@ -1217,11 +1264,14 @@ export function OrgHubScreen() {
                         isAdmin={isAdmin}
                         myAccountId={myAccountId}
                         initialTeamId={searchParams.get('team')}
+                        initialIssueId={searchParams.get('issue')}
+                        createTeam={searchParams.get('newTeam') === '1'}
+                        onTeamChange={(team) => selectTab('teams', { team })}
                         members={members}
                         agents={agents}
                         myMachines={myMachines}
                         onCreateTeamRoom={(tid) => { setNewRoomDefaultTeamId(tid); setShowNewRoom(true); }}
-                        onRefreshOrg={loadOrgData}
+                        onRefreshOrg={() => loadOrgData({ silent: true })}
                     />
                 )}
 
@@ -1236,7 +1286,7 @@ export function OrgHubScreen() {
                         teams={teams}
                         agents={agents}
                         onOpenTeam={(teamId) => selectTab('teams', { team: teamId })}
-                        onRefreshOrg={loadOrgData}
+                        onRefreshOrg={() => loadOrgData({ silent: true })}
                     />
                 )}
 
@@ -1512,7 +1562,7 @@ export function OrgHubScreen() {
                             myAccountId={myAccountId}
                             agents={agents}
                             myMachines={myMachines}
-                            onRefreshOrg={loadOrgData}
+                            onRefreshOrg={() => loadOrgData({ silent: true })}
                         />
                         <div className="org-card">
                             <div style={{ fontWeight: 600, fontSize: 15 }}>
@@ -1530,7 +1580,7 @@ export function OrgHubScreen() {
                                 return (
                                 <div key={s.id} className="org-card-row">
                                     <div>
-                                        <Link to={`/session/${encodeURIComponent(s.sessionId)}`} className="org-link">
+                                        <Link to={orgSessionPath(org.slug, s.sessionId)} className="org-link">
                                             {title}
                                         </Link>
                                         <div className="org-faint">
@@ -1538,7 +1588,7 @@ export function OrgHubScreen() {
                                         </div>
                                     </div>
                                     <div className="org-actions">
-                                        <Link className="org-msg-workcard" to={`/session/${encodeURIComponent(s.sessionId)}`}>
+                                        <Link className="org-msg-workcard" to={orgSessionPath(org.slug, s.sessionId)}>
                                             <ExternalLink size={12} /> {c.enter}
                                         </Link>
                                         <Button
@@ -1577,7 +1627,7 @@ export function OrgHubScreen() {
                             members={members}
                             agents={agents}
                             myMachines={myMachines}
-                            onRefreshOrg={loadOrgData}
+                            onRefreshOrg={() => loadOrgData({ silent: true })}
                         />
                     </div>
                 )}
@@ -1591,7 +1641,7 @@ export function OrgHubScreen() {
                         type="button"
                         className={`org-mobile-org-tab ${tab === 'rooms' ? 'is-active' : ''}`}
                         data-mobile-org-tab="rooms"
-                        onClick={() => { setMobileRoomOpen(false); selectTab('rooms'); }}
+                        onClick={() => { selectTab('rooms'); }}
                     >
                         <MessageSquare size={18} />
                         <span>{c.zh ? '群聊' : 'Rooms'}</span>
@@ -1642,6 +1692,9 @@ export function OrgHubScreen() {
                                 <X size={15} />
                             </button>
                         </div>
+                        <button type="button" className="org-mobile-more-item" onClick={() => { setMobileMoreOpen(false); setGuideOpen(true); }}>
+                            <span className="org-row-title"><BookOpen size={15} /> {c.zh ? '协作指南' : 'Collaboration guide'}</span>
+                        </button>
                         <button type="button" className={`org-mobile-more-item ${tab === 'people' ? 'is-active' : ''}`} onClick={() => selectTab('people')}>
                             <span className="org-row-title"><Users size={15} /> {c.zh ? '成员与 Bot' : 'People & Bots'}</span>
                             <span className="org-faint">{members.length} / {agents.length}</span>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Lock, Shield, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import type {
     ContextDocSummaryView,
@@ -14,6 +14,7 @@ import type {
     OrgAgentWorktreePolicy,
     OrgTeamSummaryView,
 } from '@slopus/happy-wire';
+import { botSaveResult, defaultIssueTeam } from './orgWorkflow';
 import { apiOrgs } from '@/sync/apiOrgs';
 import { Button, Checkbox, Input, toast } from '@/ui';
 import { ProviderLogo } from '@/ui/ProviderLogo';
@@ -141,7 +142,11 @@ export function AgentPolicyWizardModal({
     const [callerScope, setCallerScope] = useState<OrgAgentCallerScope>(editingAgent?.callerScope ?? 'team_members');
     const [acceptMode, setAcceptMode] = useState<OrgAgentAcceptMode>(editingAgent?.acceptMode ?? 'team_auto_cross_approve');
     const [permissionTier, setPermissionTier] = useState<OrgAgentPermissionTier>(editingAgent?.permissionTier ?? 'owner_gated');
-    const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>(editingAgent?.teamIds ?? (teams[0] ? [teams[0].id] : []));
+    const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>(() => editingAgent?.teamIds ?? [defaultIssueTeam(teams)].filter(Boolean));
+    const savedTeams = useRef(new Set(editingAgent?.teamIds ?? []));
+    const pendingTeams = useRef(new Set<string>());
+    const [teamError, setTeamError] = useState('');
+    const teamName = (id: string) => teams.find((team) => team.id === id)?.name ?? id;
 
     // Host Pool & Guardrails
     const [machineIds, setMachineIds] = useState<string[]>(
@@ -196,6 +201,7 @@ export function AgentPolicyWizardModal({
             return;
         }
         setSaving(true);
+        setTeamError('');
         try {
             const capabilities = capabilitiesText.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean);
             const allowedDirectories = allowedDirsText.split('\n').map((s) => s.trim()).filter(Boolean);
@@ -224,16 +230,29 @@ export function AgentPolicyWizardModal({
                     paused,
                     policyConfigured: true,
                 };
-                await apiOrgs.updateAgent(orgId, editingAgent.id, payload);
-                const prevTeams = new Set(editingAgent.teamIds ?? []);
-                const nextTeams = new Set(selectedTeamIds);
-                const toAdd = [...nextTeams].filter((tid) => !prevTeams.has(tid));
-                const toRemove = [...prevTeams].filter((tid) => !nextTeams.has(tid));
-                await Promise.all([
-                    ...toAdd.map((tid) => apiOrgs.addTeamAgent(orgId, tid, editingAgent.id).catch(() => {})),
-                    ...toRemove.map((tid) => apiOrgs.removeTeamAgent(orgId, tid, editingAgent.id).catch(() => {})),
-                ]);
-                toast.success(zh ? `已保存 @${editingAgent.handle} 的配置` : `Saved configuration for @${editingAgent.handle}`);
+                const { agent } = await apiOrgs.updateAgent(orgId, editingAgent.id, payload);
+                const next = new Set(selectedTeamIds);
+                const saved = savedTeams.current;
+                const changes = [...new Set([...next, ...saved])].filter((id) => next.has(id) !== saved.has(id));
+                const results = await Promise.allSettled(changes.map(async (id) => {
+                    if (next.has(id)) {
+                        const { approvalStatus } = await apiOrgs.addTeamAgent(orgId, id, editingAgent.id);
+                        saved.add(id);
+                        if (approvalStatus === 'pending') pendingTeams.current.add(id);
+                    } else {
+                        await apiOrgs.removeTeamAgent(orgId, id, editingAgent.id);
+                        saved.delete(id);
+                        pendingTeams.current.delete(id);
+                    }
+                }));
+                const failed = changes.filter((_, index) => results[index].status === 'rejected');
+                if (failed.length) {
+                    const names = failed.map(teamName).join(zh ? '、' : ', ');
+                    setTeamError(zh ? `配置已保存，以下团队未更新，请重试：${names}` : `Settings saved. Retry team changes for ${names}.`);
+                    await onSaved();
+                    return;
+                }
+                toast.success(botSaveResult(zh, agent, [...pendingTeams.current].map(teamName)));
             } else {
                 const payload: OrgAgentCreate = {
                     handle: handle.trim().toLowerCase().replace(/^@+/, ''),
@@ -259,7 +278,8 @@ export function AgentPolicyWizardModal({
                     teamIds: selectedTeamIds,
                 };
                 const { agent } = await apiOrgs.createAgent(orgId, payload);
-                toast.success(zh ? `已启用 @${agent.handle}，现在可以直接在群里呼叫它` : `Enabled @${agent.handle} — ready to use in rooms`);
+                const pending = selectedTeamIds.filter((id) => !agent.teamIds?.includes(id));
+                toast.success(botSaveResult(zh, agent, pending.map(teamName)));
             }
             await onSaved();
             onClose();
@@ -396,6 +416,28 @@ export function AgentPolicyWizardModal({
                                 </span>
                             </div>
                         </div>
+
+                        {teams.length > 0 && (
+                            <div className="org-field">
+                                <span>{zh ? '加入团队' : 'Join teams'}</span>
+                                <div className="org-chip-picker">
+                                    {teams.map((t) => {
+                                        const active = selectedTeamIds.includes(t.id);
+                                        return (
+                                            <button
+                                                key={t.id}
+                                                type="button"
+                                                aria-pressed={active}
+                                                className={`org-pick-chip${active ? ' is-selected' : ''}`}
+                                                onClick={() => setSelectedTeamIds((cur) => cur.includes(t.id) ? cur.filter((x) => x !== t.id) : [...cur, t.id])}
+                                            >
+                                                <span>{t.name} ({t.keyPrefix})</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
 
                         {/* Layer 2: Collapsible Progressive Advanced Disclosure */}
                         <div className="org-progressive-block" data-bot-advanced-section>
@@ -556,26 +598,7 @@ export function AgentPolicyWizardModal({
                                                 </div>
                                             </div>
 
-                                            {teams.length > 0 && (
-                                                <div className="org-field">
-                                                    <span>{zh ? '所属 Team' : 'Assigned Teams'}</span>
-                                                    <div className="org-chip-picker">
-                                                        {teams.map((t) => {
-                                                            const active = selectedTeamIds.includes(t.id);
-                                                            return (
-                                                                <button
-                                                                    key={t.id}
-                                                                    type="button"
-                                                                    className={`org-pick-chip${active ? ' is-selected' : ''}`}
-                                                                    onClick={() => setSelectedTeamIds((cur) => cur.includes(t.id) ? cur.filter((x) => x !== t.id) : [...cur, t.id])}
-                                                                >
-                                                                    <span>{t.name} ({t.keyPrefix})</span>
-                                                                </button>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                </div>
-                                            )}
+
                                         </div>
                                     )}
 
@@ -661,11 +684,12 @@ export function AgentPolicyWizardModal({
                     </div>
                 </div>
 
+                {teamError && <div role="alert" className="org-wizard-team-error">{teamError}</div>}
                 <div className="org-modal-foot">
                     <Button onClick={onClose}>{zh ? '取消' : 'Cancel'}</Button>
                     <div className="org-modal-foot-right">
                         <Button variant="primary" loading={saving} data-bot-wizard-submit onClick={() => void handleSubmit()}>
-                            <Sparkles size={14} /> {editingAgent ? (zh ? '保存配置' : 'Save') : (zh ? '完成并启用 Bot' : 'Create & Enable Bot')}
+                            <Sparkles size={14} /> {editingAgent ? (zh ? '保存配置' : 'Save') : (zh ? '创建 Bot' : 'Create Bot')}
                         </Button>
                     </div>
                 </div>

@@ -47,7 +47,7 @@ describe('first-machine command sequence', () => {
       daemon: 'very-happy daemon start',
     });
     expect(firstRunScreen).toContain('<ConnectMachineGuide />');
-    expect(screen).toContain('<Command value={bootstrapCommand} />');
+    expect(screen).toContain('<Command value={bootstrapCommand} installer />');
     expect(screen).toContain('<ShellCommands posix={commands.daemon} powershell={commands.daemonPowerShell} />');
     expect(screen.indexOf("t('onboarding.linkTitle')")).toBeLessThan(screen.indexOf("t('onboarding.daemonTitle')"));
     expect(screen).not.toContain("t('onboarding.startTitle')");

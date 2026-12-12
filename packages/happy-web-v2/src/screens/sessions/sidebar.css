@@ -575,7 +575,10 @@
     min-height: 44px;
     height: 44px;
   }
-  .sb-me-trigger--compact { min-height: 44px; }
+  .sb-footer--unified { flex-wrap: wrap; }
+  .sb-footer--unified .sb-me-wrap--compact { flex: 1 0 44px; }
+  .sb-footer--unified .sb-footer-tools { flex-wrap: wrap; max-width: 100%; }
+  .sb-me-trigger--compact { min-height: 44px; min-width: 44px; }
 }
 
 .sb-row-badge {

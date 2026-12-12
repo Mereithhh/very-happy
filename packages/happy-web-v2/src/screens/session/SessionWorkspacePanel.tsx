@@ -54,7 +54,7 @@ export function SessionWorkspacePanel({ sessionId, panel, subagentTarget, btwAll
   const openMachinePanel = (id: string) => setSearchParams(withMachinePanel(searchParams, id), { replace: true });
   // B-994: Artifacts v2 — hidden until `/v2/artifacts` answers (a 404 server never shows it).
   const artifactsSupported = useAgentArtifactsSupported();
-  useEffect(() => { void ensureAgentArtifactsSupport(); }, []);
+  useEffect(() => { void ensureAgentArtifactsSupport().catch(() => { /* Retry the optional probe on next mount. */ }); }, []);
   const artifactsTitle = artifactCopy(lang.startsWith('zh')).sessionTabTitle;
   const filesActive = visible && panel !== 'btw' && panel !== 'subagent' && panel !== 'notes' && panel !== 'web' && panel !== 'machine-panel' && panel !== 'board' && panel !== 'artifacts' && !isHistoryPanel(panel);
   if (filesActive) filesTab.current = panel;

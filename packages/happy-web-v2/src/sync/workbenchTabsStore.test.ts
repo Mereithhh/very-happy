@@ -5,6 +5,7 @@ describe('B-1040 / B-1046 workbenchTabsStore', () => {
     beforeEach(() => {
         useWorkbenchTabsStore.setState({
             tabs: [],
+            closedTabs: [],
             activeTabId: null,
             tabBarVisible: false,
             splitPeek: null,
@@ -46,6 +47,7 @@ describe('B-1040 / B-1046 workbenchTabsStore', () => {
         expect(parseTrackableRoute('/org/acme', '?tab=security')).toBeNull();
         expect(parseTrackableRoute('/settings/context')).toBeNull();
         expect(parseTrackableRoute('/profile')).toBeNull();
+        expect(parseTrackableRoute('/session/%E0%')).toBeNull();
     });
 
     it('scopes tabs strictly to the active workspace so personal and org tabs never cross-flip', () => {
@@ -81,5 +83,50 @@ describe('B-1040 / B-1046 workbenchTabsStore', () => {
 
         useWorkbenchTabsStore.getState().setRoomLiveState('r1', 'awaiting_input');
         expect(useWorkbenchTabsStore.getState().roomLiveState.r1).toBe('awaiting_input');
+    });
+});
+
+describe('workspace-local tab navigation', () => {
+    const state = useWorkbenchTabsStore.getState;
+    const org = { kind: 'org', slug: 'alpha' } as const;
+    const personal = { kind: 'personal' } as const;
+    const ids = () => state().tabs.map((t) => t.id);
+    beforeEach(() => {
+        useWorkbenchTabsStore.setState({ tabs: [], closedTabs: [], activeTabId: null });
+        for (const path of ['/session/s', '/org/alpha/rooms/a', '/org/beta/rooms/b', '/org/alpha/rooms/c']) {
+            state().touchRoute(path);
+        }
+    });
+
+    it('never closes or selects a hidden neighbour, including on the last close', () => {
+        expect(state().closeTab('room:c')?.id).toBe('room:a');
+        expect(state().closeTab('room:a')).toBeNull();
+        expect(state().activeTabId).toBeNull();
+        expect(state().reopenClosedTab(personal)).toBeNull();
+        expect(state().reopenClosedTab(org)?.id).toBe('room:a');
+    });
+
+    it('closes right and others locally, protects pins and updates the actual active id', () => {
+        expect(state().closeTabsToRight('room:a')?.id).toBe('room:a');
+        expect(ids()).toEqual(['session:s', 'room:a', 'room:b']);
+        state().reopenClosedTab(org);
+        state().closeOtherTabs('room:a');
+        expect(state().activeTabId).toBe('room:a');
+        state().togglePinTab('room:a');
+        state().reopenClosedTab(org);
+        expect(state().closeAllUnpinned(org)?.id).toBe('room:a');
+        expect(ids()).toEqual(['room:a', 'session:s', 'room:b']);
+    });
+
+    it('retains independent shared tabs and only safe navigation parameters', () => {
+        const shared = state().touchRoute('/session/s', '?org=alpha&panel=browse&once=discard')!;
+        expect(shared.path).toBe('/session/s?org=alpha&panel=browse');
+        expect(tabBelongsToWorkspace(shared, org)).toBe(true);
+        expect(ids()).toContain('session:s');
+        expect(state().touchRoute('/main-agent', '?inbox=1&once=discard')?.path).toBe('/main-agent?inbox=1');
+        for (let i = 0; i < 14; i++) state().touchRoute('/org/alpha/rooms/r' + i);
+        expect(ids()).toContain('room:b');
+        expect(ids()).toContain('session:s');
+        expect(state().tabs.filter((t) => tabBelongsToWorkspace(t, org))).toHaveLength(12);
     });
 });

@@ -65,6 +65,23 @@
   border-radius: var(--r-sm);
   background: var(--bg-0);
 }
+.fr-installer { flex: 1; min-width: 0; }
+.fr-installer summary { display: flex; align-items: center; min-height: 44px; font-size: var(--fs-13); }
+.fr-installer code { display: block; margin-top: var(--sp-2); }
+.fr-command .fr-copy-installer {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  align-self: flex-start;
+  width: auto;
+  padding: 0 var(--sp-3);
+  color: var(--bg-0);
+  background: var(--text);
+  border-radius: var(--r-btn);
+}
+@media (hover: hover) and (pointer: fine) {
+  .fr-command .fr-copy-installer:hover { color: var(--bg-0); opacity: .9; }
+}
 .fr-command code { min-width: 0; white-space: pre-wrap; line-height: 1.55; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-12); }
 .fr-command button { width: 44px; height: 44px; flex: none; display: grid; place-items: center; color: var(--text-dim); }
 @media (hover: hover) and (pointer: fine) { .fr-command button:hover { color: var(--text); } }
@@ -74,21 +91,21 @@
   width: min(100%, 720px);
   box-sizing: border-box;
   padding-left: var(--sp-3);
-  border-left: 2px solid var(--warn);
+  border-left: 1px solid var(--warn);
   color: var(--text-dim);
   font-size: var(--fs-12);
   line-height: 1.5;
 }
-.fr-recovery {
+.fr-org { margin-top: var(--sp-4); max-width: 100%; overflow-wrap: anywhere; }
+.fr-disclosure {
   width: min(100%, 720px);
-  padding: var(--sp-4) var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--bg-1);
+  border-top: 1px solid var(--line);
+  padding-top: var(--sp-2);
 }
-.fr-recovery h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-14); }
-.fr-recovery ul { margin: 0; padding-left: var(--sp-5); color: var(--text-dim); font-size: var(--fs-12); line-height: 1.6; }
-.fr-recovery code { color: var(--text); }
+.fr-disclosure > .vh-summary { min-height: 44px; font-size: var(--fs-14); font-weight: 600; }
+.fr-disclosure > ul { margin: 0; padding-left: var(--sp-5); color: var(--text-dim); font-size: var(--fs-13); line-height: 1.6; }
+.fr-guides { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); }
+.fr-guides > p { margin: 0; font-size: var(--fs-14); line-height: 1.6; }
 .fr-actions { width: min(100%, 720px); display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 @media (max-width: 599px) {
   .fr-page { padding: var(--sp-6) var(--sp-4); }

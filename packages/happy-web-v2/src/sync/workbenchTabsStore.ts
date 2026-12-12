@@ -1,4 +1,13 @@
 import { create } from 'zustand';
+import type { ActiveWorkspace } from './workspaceStore';
+
+export function workspaceHome(ws: ActiveWorkspace): string {
+    return ws.kind === 'org' ? `/org/${encodeURIComponent(ws.slug)}` : '/';
+}
+
+export function orgSessionPath(slug: string, sessionId: string): string {
+    return `/session/${encodeURIComponent(sessionId)}?org=${encodeURIComponent(slug)}`;
+}
 
 export type WorkbenchTabKind = 'room' | 'session' | 'terminal' | 'project' | 'board' | 'main-agent' | 'org';
 
@@ -21,7 +30,7 @@ export interface WorkbenchTab {
 
 export function tabBelongsToWorkspace(
     tab: WorkbenchTab,
-    activeWorkspace: { kind: 'personal' } | { kind: 'org'; slug: string },
+    activeWorkspace: ActiveWorkspace,
 ): boolean {
     if (activeWorkspace.kind === 'org') {
         return tab.orgSlug === activeWorkspace.slug;
@@ -42,6 +51,15 @@ const MAX_UNPINNED_TABS = 12;
 const MAX_CLOSED_HISTORY = 15;
 
 export function parseTrackableRoute(pathname: string, search = ''): Omit<WorkbenchTab, 'lastActiveAt'> | null {
+    try {
+        return parseTabPath(pathname, search);
+    } catch (error) {
+        if (error instanceof URIError) return null;
+        throw error;
+    }
+}
+
+function parseTabPath(pathname: string, search: string): Omit<WorkbenchTab, 'lastActiveAt'> | null {
     const cleanPath = pathname.replace(/\/+$/, '') || '/';
     const roomMatch = /^\/org\/([^/]+)\/rooms\/([^/]+)$/.exec(cleanPath);
     if (roomMatch) {
@@ -61,13 +79,25 @@ export function parseTrackableRoute(pathname: string, search = ''): Omit<Workben
     const sessionMatch = /^\/session\/([^/]+)$/.exec(cleanPath);
     if (sessionMatch) {
         const sessionId = decodeURIComponent(sessionMatch[1]);
+        const query = new URLSearchParams(search);
+        const orgSlug = query.get('org') || '';
+        const scoped = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(orgSlug);
+        // A share and the owner's original session can be open independently.
+        // Never persist one-shot actions or arbitrary link parameters.
+        const params = new URLSearchParams();
+        if (scoped) params.set('org', orgSlug);
+        for (const key of ['panel', 'sub', 'art', 'wp', 'review']) {
+            const value = query.get(key);
+            if (value) params.set(key, value);
+        }
         return {
-            id: `session:${sessionId}`,
+            id: scoped ? `org:${orgSlug}:session:${sessionId}` : `session:${sessionId}`,
             kind: 'session',
-            path: cleanPath,
+            path: params.size ? `${cleanPath}?${params}` : cleanPath,
             title: sessionId.slice(0, 12),
             sessionId,
-            workspaceScope: 'personal',
+            ...(scoped ? { orgSlug } : {}),
+            workspaceScope: scoped ? 'org' : 'personal',
         };
     }
 
@@ -105,7 +135,7 @@ export function parseTrackableRoute(pathname: string, search = ''): Omit<Workben
         return {
             id: 'main-agent',
             kind: 'main-agent',
-            path: '/main-agent',
+            path: new URLSearchParams(search).get('inbox') === '1' ? '/main-agent?inbox=1' : '/main-agent',
             title: 'Main Agent',
             workspaceScope: 'personal',
         };
@@ -135,7 +165,7 @@ function loadInitialTabs(): WorkbenchTab[] {
         return parsed.filter(
             (t: unknown): t is WorkbenchTab =>
                 Boolean(t && typeof t === 'object' && typeof (t as WorkbenchTab).id === 'string' && typeof (t as WorkbenchTab).path === 'string'),
-        ).slice(0, MAX_UNPINNED_TABS + 8);
+        ).filter((t) => t.workspaceScope !== 'org' || Boolean(t.orgSlug));
     } catch {
         return [];
     }
@@ -152,15 +182,22 @@ function persistTabs(tabs: WorkbenchTab[]): void {
 }
 
 function enforceCap(tabs: WorkbenchTab[], keepId: string): WorkbenchTab[] {
-    const pinned = tabs.filter((t) => t.pinned);
-    const unpinned = tabs.filter((t) => !t.pinned);
+    const slug = tabs.find((t) => t.id === keepId)?.orgSlug;
+    const unpinned = tabs.filter((t) => !t.pinned && t.orgSlug === slug);
     if (unpinned.length <= MAX_UNPINNED_TABS) return tabs;
     const removable = unpinned
         .filter((t) => t.id !== keepId)
         .sort((a, b) => a.lastActiveAt - b.lastActiveAt);
     const dropCount = unpinned.length - MAX_UNPINNED_TABS;
     const dropIds = new Set(removable.slice(0, dropCount).map((t) => t.id));
-    return [...pinned, ...unpinned.filter((t) => !dropIds.has(t.id))];
+    return tabs.filter((t) => !dropIds.has(t.id));
+}
+
+function rememberClosed(history: WorkbenchTab[], removed: WorkbenchTab[]): WorkbenchTab[] {
+    if (!removed.length) return history;
+    const slug = removed[0].orgSlug;
+    const local = history.filter((t) => t.orgSlug === slug && !removed.some((r) => r.id === t.id));
+    return [...[...removed].reverse().concat(local).slice(0, MAX_CLOSED_HISTORY), ...history.filter((t) => t.orgSlug !== slug)];
 }
 
 interface WorkbenchTabsState {
@@ -174,15 +211,36 @@ interface WorkbenchTabsState {
     touchRoute: (pathname: string, search?: string, titleOverride?: string) => WorkbenchTab | null;
     openTab: (tab: Omit<WorkbenchTab, 'lastActiveAt'>) => void;
     closeTab: (id: string) => WorkbenchTab | null;
-    reopenClosedTab: () => WorkbenchTab | null;
+    reopenClosedTab: (workspace: ActiveWorkspace) => WorkbenchTab | null;
     closeOtherTabs: (id: string) => void;
-    closeTabsToRight: (id: string) => void;
-    closeAllUnpinned: () => WorkbenchTab | null;
+    closeTabsToRight: (id: string) => WorkbenchTab | null;
+    closeAllUnpinned: (workspace: ActiveWorkspace) => WorkbenchTab | null;
     togglePinTab: (id: string) => void;
     updateTabTitle: (id: string, title: string) => void;
     openSplitPeek: (target: SplitPeekTarget) => void;
     closeSplitPeek: () => void;
     setRoomLiveState: (roomId: string, state: RoomDispatchLiveState) => void;
+}
+
+function closeMatching(
+    get: () => WorkbenchTabsState,
+    set: (patch: Partial<WorkbenchTabsState>) => void,
+    matches: (t: WorkbenchTab, index: number) => boolean,
+    adjacent?: WorkbenchTab,
+) {
+    const { tabs, closedTabs, activeTabId } = get();
+    const removed = tabs.filter((t, i) => !t.pinned && matches(t, i));
+    if (!removed.length) return null;
+    const next = tabs.filter((t) => !removed.includes(t));
+    const active = removed.find((t) => t.id === activeTabId);
+    const fallback = active ? adjacent ?? next.filter((t) => t.orgSlug === active.orgSlug).at(-1) ?? null : null;
+    persistTabs(next);
+    set({
+        tabs: next,
+        closedTabs: rememberClosed(closedTabs, removed),
+        ...(active ? { activeTabId: fallback?.id ?? null } : {}),
+    });
+    return fallback;
 }
 
 export const useWorkbenchTabsStore = create<WorkbenchTabsState>((set, get) => ({
@@ -251,8 +309,10 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>((set, get) => ({
         const closed = prev[idx]!;
         const nextTabs = prev.filter((t) => t.id !== id);
         const wasActive = get().activeTabId === id;
-        const fallback = wasActive ? (nextTabs[idx] ?? nextTabs[idx - 1] ?? null) : null;
-        const nextClosed = [closed, ...get().closedTabs.filter((t) => t.id !== closed.id)].slice(0, MAX_CLOSED_HISTORY);
+        const scoped = prev.filter((t) => t.orgSlug === closed.orgSlug);
+        const pos = scoped.indexOf(closed);
+        const fallback = wasActive ? (scoped[pos + 1] ?? scoped[pos - 1] ?? null) : null;
+        const nextClosed = rememberClosed(get().closedTabs, [closed]);
         persistTabs(nextTabs);
         set({
             tabs: nextTabs,
@@ -262,9 +322,11 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>((set, get) => ({
         return fallback;
     },
 
-    reopenClosedTab: () => {
-        const [latest, ...rest] = get().closedTabs;
+    reopenClosedTab: (workspace) => {
+        const { tabs, closedTabs } = get();
+        const latest = closedTabs.find((t) => tabBelongsToWorkspace(t, workspace) && !tabs.some((open) => open.id === t.id));
         if (!latest) return null;
+        const rest = closedTabs.filter((t) => t.id !== latest.id);
         const now = Date.now();
         const restored: WorkbenchTab = { ...latest, lastActiveAt: now };
         const prev = get().tabs.filter((t) => t.id !== restored.id);
@@ -275,48 +337,18 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>((set, get) => ({
     },
 
     closeOtherTabs: (id) => {
-        const prev = get().tabs;
-        const removed = prev.filter((t) => t.id !== id && !t.pinned);
-        const nextTabs = prev.filter((t) => t.id === id || t.pinned);
-        const nextClosed = [...removed.reverse(), ...get().closedTabs.filter((c) => !removed.some((r) => r.id === c.id))].slice(0, MAX_CLOSED_HISTORY);
-        persistTabs(nextTabs);
-        set({ tabs: nextTabs, closedTabs: nextClosed });
+        const anchor = get().tabs.find((t) => t.id === id);
+        if (anchor) closeMatching(get, set, (t) => t.id !== id && t.orgSlug === anchor.orgSlug, anchor);
     },
 
     closeTabsToRight: (id) => {
-        const prev = get().tabs;
-        const idx = prev.findIndex((t) => t.id === id);
-        if (idx < 0) return;
-        const removed = prev.filter((t, i) => i > idx && !t.pinned);
-        const nextTabs = prev.filter((t, i) => i <= idx || t.pinned);
-        const nextClosed = [...removed.reverse(), ...get().closedTabs.filter((c) => !removed.some((r) => r.id === c.id))].slice(0, MAX_CLOSED_HISTORY);
-        const curActive = get().activeTabId;
-        const stillHasActive = curActive ? nextTabs.some((t) => t.id === curActive) : false;
-        persistTabs(nextTabs);
-        set({
-            tabs: nextTabs,
-            closedTabs: nextClosed,
-            ...(!stillHasActive ? { activeTabId: id } : {}),
-        });
+        const tabs = get().tabs;
+        const idx = tabs.findIndex((t) => t.id === id);
+        if (idx < 0) return null;
+        return closeMatching(get, set, (t, i) => i > idx && t.orgSlug === tabs[idx].orgSlug, tabs[idx]);
     },
 
-    closeAllUnpinned: () => {
-        const prev = get().tabs;
-        const removed = prev.filter((t) => !t.pinned);
-        if (removed.length === 0) return get().tabs[0] ?? null;
-        const nextTabs = prev.filter((t) => t.pinned);
-        const nextClosed = [...removed.reverse(), ...get().closedTabs.filter((c) => !removed.some((r) => r.id === c.id))].slice(0, MAX_CLOSED_HISTORY);
-        const curActive = get().activeTabId;
-        const stillHasActive = curActive ? nextTabs.some((t) => t.id === curActive) : false;
-        const fallback = stillHasActive ? (nextTabs.find((t) => t.id === curActive) ?? null) : (nextTabs[nextTabs.length - 1] ?? null);
-        persistTabs(nextTabs);
-        set({
-            tabs: nextTabs,
-            closedTabs: nextClosed,
-            ...(!stillHasActive ? { activeTabId: fallback?.id ?? null } : {}),
-        });
-        return fallback;
-    },
+    closeAllUnpinned: (ws) => closeMatching(get, set, (t) => tabBelongsToWorkspace(t, ws)),
 
     togglePinTab: (id) => {
         const prev = get().tabs;

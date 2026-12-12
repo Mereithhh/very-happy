@@ -8,6 +8,7 @@
  * 抽成组件而不是复制一份，是为了让 env 前缀（自托管 origin）与命令顺序
  * 只有一处定义；FirstRunScreen 与 /machine/connect 都渲染它。
  */
+import { Summary } from '@/ui/Summary';
 import { useState } from 'react';
 import { Check, Copy, LogIn, PackagePlus, Power } from 'lucide-react';
 import { useToast } from '@/ui';
@@ -18,7 +19,7 @@ import './firstRun.css';
 
 const INSTALL_COMMAND = 'npm install -g very-happy-cli';
 
-export function Command({ value }: { value: string }) {
+export function Command({ value, installer = false }: { value: string; installer?: boolean }) {
   const [copied, setCopied] = useState(false);
   const toast = useToast();
   const { t } = useTranslation();
@@ -33,8 +34,15 @@ export function Command({ value }: { value: string }) {
   }
   return (
     <div className="fr-command">
-      <code>{value}</code>
-      <button type="button" onClick={copy} aria-label={`${t('common.copy')} ${value}`}>
+      {installer ? (
+        <details className="fr-installer">
+          <Summary>{t('onboarding.showCommand')}</Summary>
+          <code>{value}</code>
+        </details>
+      ) : <code>{value}</code>}
+      <button type="button" className={installer ? 'fr-copy-installer' : undefined} onClick={copy}
+        aria-label={installer ? t('onboarding.copyCommand') : `${t('common.copy')} ${value}`}>
+        {installer && <span>{copied ? t('common.copied') : t('common.copy')}</span>}
         {copied ? <Check size={15} /> : <Copy size={15} />}
       </button>
     </div>
@@ -64,7 +72,7 @@ export function ConnectMachineGuide() {
         <div className="eyebrow">{t('onboarding.fastPathEyebrow')}</div>
         <h2 id="fr-fast-path-title">{t('onboarding.fastPathTitle')}</h2>
         <p>{t('onboarding.fastPathDescription')}</p>
-        <Command value={bootstrapCommand} />
+        <Command value={bootstrapCommand} installer />
         <p className="fr-runtime-help">
           {t('onboarding.runtimeHelpBefore')}{' '}
           <a href="https://nodejs.org/en/download" target="_blank" rel="noreferrer">{t('onboarding.runtimeHelpLink')}</a>
@@ -72,20 +80,23 @@ export function ConnectMachineGuide() {
         </p>
       </section>
 
-      <ol className="fr-steps">
-        <li>
-          <div className="fr-step-icon"><PackagePlus size={19} /></div>
-          <div><h2>{t('onboarding.installTitle')}</h2><p>{t('onboarding.installDescription')}</p><Command value={INSTALL_COMMAND} /></div>
-        </li>
-        <li>
-          <div className="fr-step-icon"><LogIn size={19} /></div>
-          <div><h2>{t('onboarding.linkTitle')}</h2><p>{t('onboarding.linkDescription')}</p><ShellCommands posix={commands.login} powershell={commands.loginPowerShell} /></div>
-        </li>
-        <li>
-          <div className="fr-step-icon"><Power size={19} /></div>
-          <div><h2>{t('onboarding.daemonTitle')}</h2><p>{t('onboarding.daemonDescription')}</p><ShellCommands posix={commands.daemon} powershell={commands.daemonPowerShell} /></div>
-        </li>
-      </ol>
+      <details className="fr-disclosure">
+        <Summary>{t('onboarding.manualSetup')}</Summary>
+        <ol className="fr-steps">
+          <li>
+            <div className="fr-step-icon"><PackagePlus size={19} /></div>
+            <div><h2>{t('onboarding.installTitle')}</h2><p>{t('onboarding.installDescription')}</p><Command value={INSTALL_COMMAND} /></div>
+          </li>
+          <li>
+            <div className="fr-step-icon"><LogIn size={19} /></div>
+            <div><h2>{t('onboarding.linkTitle')}</h2><p>{t('onboarding.linkDescription')}</p><ShellCommands posix={commands.login} powershell={commands.loginPowerShell} /></div>
+          </li>
+          <li>
+            <div className="fr-step-icon"><Power size={19} /></div>
+            <div><h2>{t('onboarding.daemonTitle')}</h2><p>{t('onboarding.daemonDescription')}</p><ShellCommands posix={commands.daemon} powershell={commands.daemonPowerShell} /></div>
+          </li>
+        </ol>
+      </details>
     </>
   );
 }

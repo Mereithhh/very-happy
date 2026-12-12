@@ -44,6 +44,8 @@ import { NetworkBanner } from '@/app/NetworkBanner';
 import { MainAgentDockSlot, MainAgentHost } from '@/screens/mainAgent/MainAgentShell';
 import { mainAgentRoute } from '@/screens/mainAgent/mainAgentNavigation';
 import { NotificationLandingBar } from '@/app/NotificationLandingBar';
+import { parseTrackableRoute, useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
+import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { WorkbenchTabBar } from '@/app/WorkbenchTabBar';
 import { SplitPeekPane } from '@/app/SplitPeekPane';
 
@@ -132,6 +134,42 @@ export function AppLayout({ rootPath = '/' }: { rootPath?: string } = {}) {
   const fullMainAgent = mainAgentRoute(location.pathname, rootPath) === 'page';
   const mode = fullMainAgent && !isDesktop ? 'single' : appShellMode({ settings, desktop: isDesktop, touchDrawer, collapsed, atRoot, firstRun, workspaceGuide });
   const drawer = mode === 'drawer';
+  // Route identity also applies on phones, where the sidebar may be unmounted.
+  const workspace = useWorkspaceStore((s) => s.activeWorkspace);
+  const orgsLoaded = useWorkspaceStore((s) => s.loaded);
+  const orgListFailed = useWorkspaceStore((s) => s.orgListFailed);
+  const orgs = useWorkspaceStore((s) => s.orgs);
+  const scope = workspace.kind === 'org' ? workspace.slug : null;
+  useEffect(() => {
+    const route = parseTrackableRoute(location.pathname, location.search);
+    if (!route || route.kind === 'room') return;
+    const ws = useWorkspaceStore.getState();
+    if (route.orgSlug) {
+      if (!orgsLoaded) {
+        void ws.loadOrgs();
+        return;
+      }
+      if (!orgs.some((o) => o.slug === route.orgSlug)) {
+        if (orgListFailed) {
+          const retry = () => { void ws.loadOrgs(); };
+          window.addEventListener('online', retry);
+          window.addEventListener('focus', retry);
+          return () => {
+            window.removeEventListener('online', retry);
+            window.removeEventListener('focus', retry);
+          };
+        }
+        const params = new URLSearchParams(location.search);
+        params.delete('org');
+        navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash }, { replace: true, state: location.state });
+        return;
+      }
+      if (ws.activeWorkspace.kind !== 'org' || ws.activeWorkspace.slug !== route.orgSlug) ws.selectOrg(route.orgSlug);
+    } else if (ws.activeWorkspace.kind === 'org') ws.selectPersonal();
+  }, [location, navigate, orgsLoaded, orgListFailed, orgs]);
+  useEffect(() => {
+    useWorkbenchTabsStore.getState().closeSplitPeek();
+  }, [scope]);
   // B-946: back goes to the conversation behind only while a sidebar is on
   // screen; the single-pane shell sends it (and the edge swipe) to the list.
   useEffect(() => setPinnedSidebar(pinnedSidebar(mode)), [mode]);

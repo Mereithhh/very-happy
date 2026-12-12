@@ -430,4 +430,54 @@ describe('B-1041 org teams, issues closed loop, cross-session handoffs, privacy 
             status: 403,
         });
     });
+
+    it('holds autonomous Bots for team approval on both create and later join', async () => {
+        const team = await teamStore.createOrgTeam(alice.id, orgId, {
+            slug: 'guarded', name: 'Guarded', keyPrefix: 'GRD', memberAccountIds: [bob.id],
+            settings: { requireBotApproval: true },
+        });
+        await teamStore.updateOrgSecuritySettings(alice.id, orgId, { requireAutonomousBotApproval: true });
+        await expect(roomStore.createOrgAgent(bob.id, orgId, {
+            handle: 'pending-bot', displayName: 'Pending Bot', machineIds: ['mach-bob'],
+            permissionTier: 'autonomous', teamIds: [team.id, 'other-org-team'],
+        })).rejects.toMatchObject({ code: 'team_not_found' });
+        const bot = await roomStore.createOrgAgent(bob.id, orgId, {
+            handle: 'pending-bot', displayName: 'Pending Bot', machineIds: ['mach-bob'],
+            permissionTier: 'autonomous', teamIds: [team.id],
+        });
+        expect(bot).toMatchObject({ permissionTier: 'owner_gated', hasPendingConfig: true });
+        expect(bot.teamIds).not.toContain(team.id);
+        const issue = await teamStore.createOrgTeamIssue(alice.id, orgId, team.id, { title: 'Guarded issue' });
+        const claim = () => teamStore.claimOrgTeamIssue(bob.id, orgId, issue.id, { agentId: bot.id });
+        const denied = { code: 'team_agent_not_approved', status: 403 };
+        await expect(claim()).rejects.toMatchObject(denied);
+        await expect(teamStore.createOrgTeamIssue(alice.id, orgId, team.id, {
+            title: 'Do not create', assigneeAgentId: bot.id,
+        })).rejects.toMatchObject(denied);
+        await expect(teamStore.updateOrgTeamIssue(alice.id, orgId, issue.id, { assigneeAgentId: bot.id })).rejects.toMatchObject(denied);
+        const membership = () => db.orgTeamAgent.findUnique({
+            where: { teamId_agentId: { teamId: team.id, agentId: bot.id } },
+        });
+        expect(await membership()).toMatchObject({ approvalStatus: 'pending' });
+        expect(await teamStore.addOrgTeamAgent(bob.id, orgId, team.id, bot.id)).toMatchObject({ approvalStatus: 'pending' });
+        await expect(teamStore.decideOrgTeamAgentApproval(bob.id, orgId, team.id, bot.id, 'approve')).rejects.toMatchObject({ status: 403 });
+        await teamStore.decideOrgTeamAgentApproval(alice.id, orgId, team.id, bot.id, 'approve');
+        const approved = (await roomStore.listOrgAgents(bob.id, orgId)).find((a) => a.id === bot.id);
+        expect(approved?.teamIds).toContain(team.id);
+        await teamStore.addOrgTeamAgent(bob.id, orgId, team.id, bot.id);
+        expect(await membership()).toMatchObject({ approvalStatus: 'approved', approvedByAccountId: alice.id });
+        // Legacy manual unassignment left an inert agent ID behind.
+        await db.orgTeamIssue.update({ where: { id: issue.id }, data: { claimStatus: 'none', pendingClaimAgentId: bot.id } });
+        const results = await Promise.allSettled([claim(), claim()]);
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        expect(results.find((r) => r.status === 'rejected')).toMatchObject({ reason: { code: 'issue_already_claimed' } });
+        await teamStore.removeOrgTeamAgent(alice.id, orgId, team.id, bot.id);
+        await expect(teamStore.decideOrgTeamIssueClaim(alice.id, orgId, issue.id, 'approve')).rejects.toMatchObject(denied);
+        await teamStore.decideOrgTeamIssueClaim(alice.id, orgId, issue.id, 'reject');
+        await teamStore.addOrgTeamAgent(alice.id, orgId, team.id, bot.id);
+        await teamStore.updateOrgTeamIssue(alice.id, orgId, issue.id, { assigneeAccountId: alice.id });
+        await expect(claim()).rejects.toMatchObject({ code: 'issue_already_claimed' });
+        await teamStore.updateOrgTeamIssue(alice.id, orgId, issue.id, { assigneeAccountId: null, status: 'done' });
+        await expect(claim()).rejects.toMatchObject({ code: 'issue_already_claimed' });
+    });
 });

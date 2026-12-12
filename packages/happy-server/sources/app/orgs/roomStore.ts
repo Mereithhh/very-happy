@@ -51,6 +51,7 @@ import { dispatchDeviceEventPush } from '@/app/push/pushDispatch';
 import { getLocalFilesDir, isLocalStorage, putLocalFile, s3bucket, s3client } from '@/storage/files';
 import { getCoordinationRedis } from '@/app/release/redisCoordination';
 import { OrgError, requireOrg } from './errors';
+import { admitTeamAgent } from './teamStore';
 import { isOrgAdminRole, requireActiveOrgMember } from './orgStore';
 
 const ROOM_PUSH_THROTTLE_MS = 30_000;
@@ -622,49 +623,43 @@ export async function createOrgAgent(accountId: string, orgId: string, input: Or
     const requestedTier = input.permissionTier ?? 'owner_gated';
     const needsAdminApproval = Boolean(sec.requireAutonomousBotApproval) && requestedTier === 'autonomous' && !isOrgAdminRole(member.role);
 
-    const created = await db.orgAgent.create({
-        data: {
-            orgId,
-            ownerAccountId: accountId,
-            handle,
-            displayName: input.displayName,
-            description: input.description ?? null,
-            harness: input.harness ?? 'claude',
-            model: input.model ?? null,
-            directory: input.directory ?? null,
-            machineIds,
-            offlinePolicy: input.offlinePolicy ?? 'fallback',
-            permissionTier: needsAdminApproval ? 'owner_gated' : requestedTier,
-            systemInstructions: input.systemInstructions ?? '',
-            mountedContextSlugs: (input.mountedContextSlugs ?? []) as any,
-            allowedTools: (input.allowedTools ?? []) as any,
-            allowedDirectories: (input.allowedDirectories ?? []) as any,
-            worktreePolicy: input.worktreePolicy ?? 'auto',
-            callerScope: input.callerScope ?? 'team_members',
-            allowedCallerIds: (input.allowedCallerIds ?? []) as any,
-            acceptMode: input.acceptMode ?? 'team_auto_cross_approve',
-            trustedTeamIds: (input.trustedTeamIds ?? []) as any,
-            capabilities: input.capabilities ?? [],
-            maxConcurrency: input.maxConcurrency ?? 2,
-            paused: input.paused ?? false,
-            approvalStatus: needsAdminApproval ? 'pending' : 'approved',
-            pendingConfig: needsAdminApproval ? ({ permissionTier: requestedTier } as any) : undefined,
-            policyConfigured: input.policyConfigured ?? false,
-            enabled: true,
-        },
-    });
-    if (input.teamIds && input.teamIds.length > 0) {
-        for (const tid of [...new Set(input.teamIds)]) {
-            const team = await db.orgTeam.findFirst({ where: { id: tid, orgId, archivedAt: null }, select: { id: true } });
-            if (team) {
-                await db.orgTeamAgent.upsert({
-                    where: { teamId_agentId: { teamId: team.id, agentId: created.id } },
-                    create: { teamId: team.id, orgId, agentId: created.id, approvalStatus: 'approved', approvedByAccountId: accountId, addedByAccountId: accountId },
-                    update: {},
-                });
-            }
+    const created = await inTx(async (tx) => {
+        const agent = await tx.orgAgent.create({
+            data: {
+                orgId,
+                ownerAccountId: accountId,
+                handle,
+                displayName: input.displayName,
+                description: input.description ?? null,
+                harness: input.harness ?? 'claude',
+                model: input.model ?? null,
+                directory: input.directory ?? null,
+                machineIds,
+                offlinePolicy: input.offlinePolicy ?? 'fallback',
+                permissionTier: needsAdminApproval ? 'owner_gated' : requestedTier,
+                systemInstructions: input.systemInstructions ?? '',
+                mountedContextSlugs: (input.mountedContextSlugs ?? []) as any,
+                allowedTools: (input.allowedTools ?? []) as any,
+                allowedDirectories: (input.allowedDirectories ?? []) as any,
+                worktreePolicy: input.worktreePolicy ?? 'auto',
+                callerScope: input.callerScope ?? 'team_members',
+                allowedCallerIds: (input.allowedCallerIds ?? []) as any,
+                acceptMode: input.acceptMode ?? 'team_auto_cross_approve',
+                trustedTeamIds: (input.trustedTeamIds ?? []) as any,
+                capabilities: input.capabilities ?? [],
+                maxConcurrency: input.maxConcurrency ?? 2,
+                paused: input.paused ?? false,
+                approvalStatus: needsAdminApproval ? 'pending' : 'approved',
+                pendingConfig: needsAdminApproval ? ({ permissionTier: requestedTier } as any) : undefined,
+                policyConfigured: input.policyConfigured ?? false,
+                enabled: true,
+            },
+        });
+        for (const teamId of new Set(input.teamIds ?? [])) {
+            await admitTeamAgent(tx, accountId, orgId, teamId, agent.id, isOrgAdminRole(member.role));
         }
-    }
+        return agent;
+    });
     return (await enrichAgents([created]))[0];
 }
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowLeft, ArrowRight, Check, Clipboard, PackageOpen, Sparkles, X } from 'lucide-react';
 import { useTranslation } from '@/i18n/useTranslation';
-import { useAllMachines } from '@/sync/storage';
+import { useAllMachines, storage } from '@/sync/storage';
 import { useToast } from '@/ui';
 import { cliUpdateInstallCommand } from './cliUpdatePolicy';
 import {
@@ -70,7 +70,10 @@ export function ChangelogNotice() {
   // they leave the 「有 N 条更新说明」 bar instead, which stays until they are read.
   const decideAuto = () => changelogAutoShownThisVisit() ? 'none' : changelogAutoAction({
     pending: currentPendingChangelog().length,
-    deepLink: enteredByDeepLink(),
+    // Keep setup accessible before the first connection. The update hint
+    // remains available and the release is only marked read when opened.
+    deepLink: enteredByDeepLink() || (window.location.pathname === '/' && machines.length === 0
+      && Object.keys(storage.getState().sessions).length === 0),
     interacted: userHasInteracted(),
   });
   // B-976: a page loaded in the background decides once someone looks at it.

@@ -4,17 +4,17 @@ import { Button } from '@/ui';
 
 const STORAGE_PREFIX = 'vh.org.onboarding.v1:';
 
-export function isOrgOnboardingDismissed(orgId: string): boolean {
+export function isOrgOnboardingDismissed(orgId: string, accountId: string): boolean {
     try {
-        return localStorage.getItem(`${STORAGE_PREFIX}${orgId}`) === '1';
+        return localStorage.getItem(`${STORAGE_PREFIX}${accountId}:${orgId}`) === '1';
     } catch {
         return false;
     }
 }
 
-export function markOrgOnboardingDismissed(orgId: string): void {
+export function markOrgOnboardingDismissed(orgId: string, accountId: string): void {
     try {
-        localStorage.setItem(`${STORAGE_PREFIX}${orgId}`, '1');
+        localStorage.setItem(`${STORAGE_PREFIX}${accountId}:${orgId}`, '1');
     } catch {
         // Private browsing or storage quota — ignore gracefully
     }
@@ -22,7 +22,6 @@ export function markOrgOnboardingDismissed(orgId: string): void {
 
 interface OrgOnboardingGuideProps {
     zh: boolean;
-    orgId: string;
     orgName: string;
     hasMyBot: boolean;
     hasRooms: boolean;
@@ -42,7 +41,6 @@ interface OrgOnboardingGuideProps {
  */
 export function OrgOnboardingGuide({
     zh,
-    orgId,
     orgName,
     hasMyBot,
     hasRooms,
@@ -82,7 +80,6 @@ export function OrgOnboardingGuide({
     const completedCount = steps.filter((s) => s.done).length;
 
     const handleFinish = () => {
-        markOrgOnboardingDismissed(orgId);
         onClose(true);
     };
 
@@ -300,7 +297,7 @@ export function OrgOnboardingGuide({
 
                 <div className="org-modal-foot">
                     <Button variant="ghost" size="sm" onClick={() => handleFinish()}>
-                        {zh ? '暂跳过（可随时在左侧重开）' : 'Skip (reopen anytime in sidebar)'}
+                        {zh ? '暂时跳过' : 'Skip for now'}
                     </Button>
                     <div className="org-modal-foot-right">
                         {step > 0 && (
