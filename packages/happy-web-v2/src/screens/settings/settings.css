@@ -573,6 +573,8 @@ input.set-value:focus {
  .settings-search { margin:0; min-height:44px; }
  .settings-navigation[data-searching="true"] nav { display:grid; max-height:40dvh; overflow-y:auto; margin-top:var(--sp-2); }
  .settings-content .set-page { padding:var(--sp-4); }
+ /* Match the decorative field to the actual narrow page inset. */
+ .settings-content .set-header > .set-header__ascii { inset-inline:calc(-1 * var(--sp-4)); }
 }
 @media (pointer:coarse) { .settings-navigation nav a { min-height:44px; } }
 

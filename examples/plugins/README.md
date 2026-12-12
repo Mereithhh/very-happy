@@ -5,6 +5,8 @@ Official zero-dependency Node 20+ plugins you can audit, copy, run locally, and 
 > [!TIP]
 > **Build your own plugin with any coding agent in 2 minutes.** Point Claude Code, Codex, Antigravity, Gemini CLI, or pi at [`skills/very-happy-plugins/SKILL.md`](../../skills/very-happy-plugins/SKILL.md) and describe the local dashboard, monitor, or approval gate you want.
 
+Open **Settings → Plugins → Official examples** to inspect permissions and copy the setup commands on a connected computer. The directory never runs code or grants permissions.
+
 ## Official plugins
 
 | Plugin | Port | Permissions | What it adds | Quick preview |
