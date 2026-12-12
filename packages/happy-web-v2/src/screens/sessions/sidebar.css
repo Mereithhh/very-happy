@@ -570,12 +570,12 @@
   .sb-footer-settings { min-width: 44px; }
   .sb-footer--unified .sb-footer-btn,
   .sb-footer--unified .sb-theme-toggle {
-    min-width: 36px;
-    width: 36px;
-    min-height: 36px;
-    height: 36px;
+    min-width: 44px;
+    width: 44px;
+    min-height: 44px;
+    height: 44px;
   }
-  .sb-me-trigger--compact { min-height: 40px; }
+  .sb-me-trigger--compact { min-height: 44px; }
 }
 
 .sb-row-badge {

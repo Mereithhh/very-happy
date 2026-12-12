@@ -5,6 +5,8 @@ import {
     ArrowRightLeft,
     Check,
     CheckCircle2,
+    ChevronDown,
+    ChevronRight,
     Columns2,
     ExternalLink,
     FolderGit2,
@@ -134,6 +136,7 @@ export function TeamWorkspacePanel({
     const [discoverable, setDiscoverable] = useState<OrgDiscoverableAgentView[]>([]);
     const [orgProjects, setOrgProjects] = useState<OrgProjectView[]>([]);
     const [security, setSecurity] = useState<OrgSecuritySettings | null>(null);
+    const [showSecAdvanced, setShowSecAdvanced] = useState(false);
     const [auditEvents, setAuditEvents] = useState<OrgAuditEventView[]>([]);
 
     // Create Team form
@@ -1461,30 +1464,40 @@ export function TeamWorkspacePanel({
                         ))}
                     </div>
 
-                    <details className="org-progressive-details" style={{ marginTop: 10 }}>
-                        <summary className="org-progressive-summary">
-                            {zh ? '细粒度安全开关（高级）' : 'Granular security toggles (advanced)'}
-                        </summary>
-                        <div className="org-toggle-grid" style={{ marginTop: 8 }}>
-                            <Checkbox
-                                className="org-check-row"
-                                disabled={!isAdmin}
-                                data-kill-switch-freeze=""
-                                checked={security.freezeExternalHandoffs}
-                                onCheckedChange={(checked) => void handleToggleSecurity('freezeExternalHandoffs', checked)}
-                            >
-                                {zh ? '紧急熔断：冻结所有跨人外部 Bot Handoff（仅管理员可切）' : 'Emergency Kill Switch: Freeze all external Bot handoffs'}
-                            </Checkbox>
-                            <Checkbox
-                                className="org-check-row"
-                                disabled={!isAdmin}
-                                checked={security.requireAutonomousBotApproval}
-                                onCheckedChange={(checked) => void handleToggleSecurity('requireAutonomousBotApproval', checked)}
-                            >
-                                {zh ? '注册/提权 Autonomous 级 Bot 必须经组织管理员审批' : 'Require Org Admin approval for Autonomous tier bots'}
-                            </Checkbox>
-                        </div>
-                    </details>
+                    <div className="org-progressive-block" style={{ marginTop: 10 }}>
+                        <button
+                            type="button"
+                            className="org-progressive-toggle"
+                            aria-expanded={showSecAdvanced}
+                            onClick={() => setShowSecAdvanced((v) => !v)}
+                        >
+                            {showSecAdvanced ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                            <span>{zh ? '细粒度安全开关（高级）' : 'Granular security toggles (advanced)'}</span>
+                        </button>
+                        {showSecAdvanced && (
+                            <div className="org-progressive-body">
+                                <div className="org-toggle-grid">
+                                    <Checkbox
+                                        className="org-check-row"
+                                        disabled={!isAdmin}
+                                        data-kill-switch-freeze=""
+                                        checked={security.freezeExternalHandoffs}
+                                        onCheckedChange={(checked) => void handleToggleSecurity('freezeExternalHandoffs', checked)}
+                                    >
+                                        {zh ? '紧急熔断：冻结所有跨人外部 Bot Handoff（仅管理员可切）' : 'Emergency Kill Switch: Freeze all external Bot handoffs'}
+                                    </Checkbox>
+                                    <Checkbox
+                                        className="org-check-row"
+                                        disabled={!isAdmin}
+                                        checked={security.requireAutonomousBotApproval}
+                                        onCheckedChange={(checked) => void handleToggleSecurity('requireAutonomousBotApproval', checked)}
+                                    >
+                                        {zh ? '注册/提权 Autonomous 级 Bot 必须经组织管理员审批' : 'Require Org Admin approval for Autonomous tier bots'}
+                                    </Checkbox>
+                                </div>
+                            </div>
+                        )}
+                    </div>
                 </div>
             )}
 

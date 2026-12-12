@@ -2177,13 +2177,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
       {/* B-976: the 「有 N 条更新说明」 bar takes this row's place while it shows */}
       <ChangelogHintSlot kind="sidebar" />
       <DeferredMajorUpdateEntry />
-      <SidebarFooter
-        onSettings={() => navigate('/settings')}
-        onHelp={() => navigate('/help')}
-        onToggleNotes={toggleNotesPanel}
-        onOpenProfile={() => navigate('/profile')}
-        onOpenAccountSettings={() => navigate('/settings/account')}
-      />
+      <SidebarFooter onSettings={() => navigate('/settings')} onHelp={() => navigate('/help')} onToggleNotes={toggleNotesPanel} onOpenProfile={() => navigate('/profile')} onOpenAccountSettings={() => navigate('/settings/account')} />
 
       {showNew && <NewSessionModal initialLocation={newLocation} onClose={() => setShowNew(false)} />}
       {showNewTerminal && <NewTerminalModal onClose={() => setShowNewTerminal(false)} />}

@@ -4538,7 +4538,7 @@
     font-weight: 600;
     text-align: left;
     cursor: pointer;
-    transition: background var(--dur-fast) var(--ease-out);
+    transition: background var(--dur-snap) var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -4602,7 +4602,7 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+    transition: background var(--dur-snap) var(--ease-out), color var(--dur-snap) var(--ease-out);
 }
 
 .org-onboarding-step.is-active {
