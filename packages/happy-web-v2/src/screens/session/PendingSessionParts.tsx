@@ -1,3 +1,5 @@
+import { NewProjectChat } from '@/app/NewProjectChat';
+import { useWorkspaceStore } from '@/sync/workspaceStore';
 /**
  * B-516: header + body of an optimistic pending session page. The layout
  * slots are SessionDetailScreen's own (single tree), so the composer below
@@ -202,6 +204,7 @@ function DraftTarget({ record }: { record: PendingSessionRecord }) {
         [record.machineId, recents, presets],
     );
     const liveProjects = projectsSnap.projects.filter((p) => !p.archivedAt);
+    const personal = useWorkspaceStore((s) => s.activeWorkspace.kind === 'personal');
     const joining = record.onSpawnedProject ? liveProjects.find((p) => p.id === record.onSpawnedProject!.projectId) : undefined;
     const suggested = suggestProjectFor({ machineId: record.machineId, path: record.path }, liveProjects);
     const projectHint = projectsSnap.status === 'ready' ? draftProjectHint(joining, suggested, zh) : null;
@@ -222,8 +225,11 @@ function DraftTarget({ record }: { record: PendingSessionRecord }) {
 
     return (
         <section className="ps-card ps-draft" data-testid="draft-target" aria-labelledby={`${id}-draft-title`}>
-            <div className="ps-card-title" id={`${id}-draft-title`}>{t('pendingSession.draftTitle')}</div>
-            <p className="ps-card-text">{t('pendingSession.draftHint')}</p>
+            <div className="ps-draft-heading">
+                <div className="ps-card-title" id={`${id}-draft-title`}>{joining?.name ?? t('pendingSession.draftTitle')}</div>
+                {personal && <NewProjectChat draft={{ projectId: joining?.id, target: { machineId: record.machineId, path: record.path } }} />}
+            </div>
+            <p className="ps-card-text ps-draft-destination">{machineName} · {record.path || t('pendingSession.draftMachine')}</p>
             <details className="ps-settings" open={!machine || !isMachineOnline(machine) || !record.path}>
                 <Summary>{zh ? '调整会话设置' : 'Session settings'}</Summary>
             <div className="ps-draft-grid">

@@ -1,7 +1,7 @@
 import { useTeamNavigationCopy } from '@/screens/sessions/teamNavigationCopy';
 import { GlobalContextSettings } from './GlobalContextSettings';
 import { CHAT_TEXT_SCALE, CHAT_TEXT_SIZES, useChatTextSize } from '@/ui/chatTextSize';
-import { useAsciiMotion } from '@/ui/asciiField/asciiMotionPreference';
+import { useChatMotion } from '@/ui/asciiField/asciiMotionPreference';
 import { EffortSegments } from '@/components/EffortSegments';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Routes, Route, useNavigate } from 'react-router-dom';
@@ -375,7 +375,7 @@ function Appearance() {
   // B-582: device-local chat type scale (ui/chatTextSize.ts), not synced.
   const [chatTextSize, setChatTextSize] = useChatTextSize();
   // B-720: device-local switch for every AsciiField backdrop (ui/asciiField).
-  const [backgroundMotion, setBackgroundMotion] = useAsciiMotion();
+  const [backgroundMotion, setBackgroundMotion] = useChatMotion();
   const [preferredLanguage, setPreferredLanguage] = useSettingMutable('preferredLanguage');
   // device-local: what `/` shows when nothing is open (empty detail vs board)
   const [homeView, setHomeView] = useLocalSettingMutable('homeView');

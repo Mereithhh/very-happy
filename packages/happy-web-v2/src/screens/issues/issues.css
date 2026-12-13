@@ -221,9 +221,17 @@ a.is-tl-author { text-decoration: underline; text-decoration-color: var(--line-2
 }
 @media (max-width: 720px) {
   .is-screen { padding: 12px 16px 32px; }
-  .is-row-project, .is-row-due { display: none; }
+  .is-row-due { display: none; }
+  .is-row-main { flex-wrap: wrap; min-width: 0; }
+  .is-rows .is-row-main > .is-key { order: 3; }
+  .is-rows .is-row-title { flex: 1 1 75%; }
+  .is-rows .is-row-meta { order: 4; flex: 1 1 50%; }
+  .is-row-project { color: var(--text-dim); flex: 1 1 auto; min-width: 0; }
+  .is-col-cards .is-row-title { flex: 1 1 100%; order: 3; }
+  .is-col-cards .is-row-act { align-self: flex-start; }
   .is-row-meta .is-label { display: none; }
-  .is-board { grid-auto-columns: minmax(78vw, 1fr); }
+  .is-board { grid-auto-columns: minmax(calc(50% - 5px), 1fr); scroll-snap-type: x proximity; }
+  .is-board > * { min-width: 0; scroll-snap-align: start; }
   .is-screen[data-testid="issues-screen"] { padding: 8px 12px 32px; gap: 8px; }
   .is-screen[data-testid="issues-screen"] .is-head { flex-wrap: nowrap; gap: var(--sp-1); }
   .is-screen[data-testid="issues-screen"] .is-head-actions { flex-wrap: nowrap; gap: var(--sp-1); }
@@ -285,3 +293,10 @@ a.is-tl-author { text-decoration: underline; text-decoration-color: var(--line-2
 .is-linked h2 { margin: 0; font-size: var(--fs-16); }
 .is-linked p { margin: 0; line-height: 1.65; white-space: pre-wrap; }
 .is-linked-head { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+
+@media (max-width: 350px) {
+  .is-board { grid-auto-columns: 90%; }
+  .is-screen[data-testid="issues-screen"] .is-head .is-primary { font-size: 0; width: 44px; padding: 0; }
+}
+.is-linked .is-review-bar { flex-wrap: wrap; }
+.is-linked .is-dec-acts { flex-wrap: wrap; }

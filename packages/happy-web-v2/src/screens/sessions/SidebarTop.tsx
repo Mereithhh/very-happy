@@ -230,6 +230,7 @@ export function SidebarFooter(props: {
 }) {
   const { t } = useTranslation();
   const unified = Boolean(props.onOpenProfile);
+  const [inboxRequest, setInboxRequest] = useState(0);
   return (
     <footer className={`sb-footer${unified ? ' sb-footer--unified' : ''}`}>
       {props.onOpenProfile && (
@@ -239,12 +240,15 @@ export function SidebarFooter(props: {
           onOpenAccountSettings={props.onOpenAccountSettings ?? props.onSettings}
           onOpenSettings={props.onSettings}
           onOpenHelp={props.onHelp}
+          onNotifications={() => setInboxRequest((value) => value + 1)}
+          onToggleNotes={props.onToggleNotes}
         />
       )}
       <div className={unified ? 'sb-footer-tools' : 'sb-footer-tools sb-footer-tools--legacy'}>
         <button type="button" className="sb-footer-btn sb-footer-settings" onClick={props.onSettings} aria-label={t('tabs.settings')} title={t('tabs.settings')}>
           <Settings size={16} /> <span className={unified ? 'sb-footer-sr' : undefined}>{t('tabs.settings')}</span>
         </button>
+        {!unified && <>
         <button type="button" className="sb-footer-btn sb-footer-help" onClick={props.onHelp} aria-label={t('sidebar.help')} title={t('sidebar.openHelp')}>
           <CircleHelp size={16} /> <span className={unified ? 'sb-footer-sr' : undefined}>{t('sidebar.help')}</span>
         </button>
@@ -258,9 +262,10 @@ export function SidebarFooter(props: {
         >
           <StickyNote size={16} />
         </button>
+        </>}
         <QuickThemeToggle className="sb-footer-btn sb-footer-icon sb-theme-toggle" />
         {/* Notification center: bell + unread badge + panel */}
-        <NotificationBell className="sb-footer-bell" />
+        <NotificationBell className="sb-footer-bell" openRequest={inboxRequest} unreadOnly={unified} />
       </div>
     </footer>
   );

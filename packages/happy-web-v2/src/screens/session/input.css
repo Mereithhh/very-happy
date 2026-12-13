@@ -638,3 +638,14 @@
 @media (hover: hover) and (pointer: fine) { .ci-side-chat:hover { background: var(--fill-selected); } }
 .ci-side-chat:active { background: var(--fill-selected); }
 @media (pointer: coarse) { .ci-side-chat { height: 44px; } }
+
+.ci-target {
+  min-width: 0;
+  flex: 1 1 7em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+.ci-status:has(.ci-target) .ci-hint { white-space: normal; }
+.ci-model-controls .me-trigger .mm-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

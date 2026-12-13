@@ -42,8 +42,8 @@ describe('clampFilesPanelWidth', () => {
 });
 
 describe('filesPanelDefaultWidth', () => {
-    it('uses 36vw on roomy viewports', () => {
-        expect(filesPanelDefaultWidth(1440)).toBe(518);
+    it('reserves the conversation on roomy viewports', () => {
+        expect(filesPanelDefaultWidth(1440)).toBe(356);
     });
     it('keeps a readable minimum on narrow viewports', () => {
         expect(filesPanelDefaultWidth(880)).toBe(320);
@@ -55,11 +55,11 @@ describe('filesPanelDefaultWidth', () => {
 
 describe('resolveFilesPanelWidth', () => {
     it('null / undefined = responsive default', () => {
-        expect(resolveFilesPanelWidth(null, 1440)).toBe(518);
-        expect(resolveFilesPanelWidth(undefined, 1440)).toBe(518);
+        expect(resolveFilesPanelWidth(null, 1440)).toBe(356);
+        expect(resolveFilesPanelWidth(undefined, 1440)).toBe(356);
     });
     it('garbage stored values = responsive default (corrupted blob safety)', () => {
-        expect(resolveFilesPanelWidth(NaN, 1440)).toBe(518);
+        expect(resolveFilesPanelWidth(NaN, 1440)).toBe(356);
     });
     it('stored width clamps against the CURRENT viewport (big-monitor value on a laptop)', () => {
         expect(resolveFilesPanelWidth(1500, 1280)).toBe(768); // floor(1280*0.6)

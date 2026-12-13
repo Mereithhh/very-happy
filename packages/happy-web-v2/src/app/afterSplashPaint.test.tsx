@@ -55,6 +55,6 @@ describe('B-823 useAfterSplashPaint', () => {
   it('the session screen gates its transcript on it', () => {
     const screen = readFileSync(resolve(__dirname, '../screens/session/SessionDetailScreen.tsx'), 'utf8');
     expect(screen).toContain('const transcriptNow = useAfterSplashPaint();');
-    expect(screen).toContain('(transcriptNow ? <ChatList key={id} sessionId={id} showLiveStatus={!mirror} /> : <ColdTranscriptPlaceholder />)');
+    expect(screen).toMatch(/\(transcriptNow \? <ChatList key=\{id\} sessionId=\{id\} showLiveStatus=\{!mirror\}[\s\S]*?\/> : <ColdTranscriptPlaceholder \/>\)/);
   });
 });

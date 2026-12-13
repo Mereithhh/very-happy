@@ -1,3 +1,4 @@
+import { useSession } from '@/sync/storage';
 /**
  * B-583: commit / push / open-PR dialog for the session's working directory.
  *
@@ -84,11 +85,12 @@ export function GitActionDialog({
 }) {
     const { lang } = useTranslation();
     const zh = lang.startsWith('zh');
+    const cwd = useSession(sessionId)?.metadata?.path;
     const hasComposer = useHasComposer(sessionId);
     const titleRef = useRef<HTMLHeadingElement>(null);
     const [mode, setMode] = useState<GitDialogMode>(initialMode);
     const [phase, setPhase] = useState<Phase>({ kind: 'edit' });
-    const [selected, setSelected] = useState<Set<string>>(() => new Set(candidates.map((c) => c.path)));
+    const [selected, setSelected] = useState<Set<string>>(() => new Set<string>());
     const [message, setMessage] = useState('');
     const [pushAfter, setPushAfter] = useState(readPushAfter);
     const [prTitle, setPrTitle] = useState('');
@@ -111,7 +113,7 @@ export function GitActionDialog({
         abort.current = new AbortController();
         setMode(initialMode);
         setPhase({ kind: 'edit' });
-        setSelected(new Set(candidates.map((c) => c.path)));
+        setSelected(new Set<string>());
         setMessage('');
         setBuildError(null);
         const last = splitMessage(probe.lastCommitMessage);
@@ -241,7 +243,8 @@ export function GitActionDialog({
     const commitBody = (
         <>
             <fieldset className="gd-files" disabled={running}>
-                <legend className="gd-sr">{zh ? '要提交的文件' : 'Files to commit'}</legend>
+                <legend className="gd-mono">{[cwd, probe.branch ?? 'HEAD'].filter(Boolean).join(' · ')}</legend>
+                <span className="gd-sr">{zh ? '要提交的文件' : 'Files to commit'}</span>
                 <label className="gd-file gd-file--all">
                     <Checkbox checked={allSelected} indeterminate={!allSelected && chosen.length > 0}
                         onChange={() => setSelected(allSelected ? new Set() : new Set(candidates.map((c) => c.path)))}/>

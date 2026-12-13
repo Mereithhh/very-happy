@@ -63,7 +63,7 @@ function ago(at: number, now: number): string {
 
 const PANEL_W = 380;
 
-export function NotificationBell({ className }: { className?: string }) {
+export function NotificationBell({ className, openRequest = 0, unreadOnly }: { className?: string; openRequest?: number; unreadOnly?: boolean }) {
     const { t } = useTranslation();
     const { entries, unreadCount, markEntryRead, markEntryUnread, markAllRead } = useInbox();
     const navigate = useNavigate();
@@ -76,7 +76,7 @@ export function NotificationBell({ className }: { className?: string }) {
     const toggle = useCallback(() => {
         setOpen((was) => {
             if (!was && btnRef.current && typeof window !== 'undefined') {
-                const r = btnRef.current.getBoundingClientRect();
+                const r = (btnRef.current.hidden ? btnRef.current.closest('footer') ?? btnRef.current : btnRef.current).getBoundingClientRect();
                 // The bell lives in the sidebar FOOTER now (B-065): a panel
                 // dropped downward from there overflows the screen edge. Flip
                 // upward whenever the bell sits in the lower half.
@@ -91,6 +91,12 @@ export function NotificationBell({ className }: { className?: string }) {
         });
     }, []);
 
+    const seen = useRef(openRequest);
+    useEffect(() => {
+        if (seen.current === openRequest) return;
+        seen.current = openRequest;
+        if (!open) toggle();
+    }, [openRequest, open, toggle]);
     const close = useCallback(() => setOpen(false), []);
 
     useEffect(() => {
@@ -131,6 +137,7 @@ export function NotificationBell({ className }: { className?: string }) {
         <>
             <button
                 ref={btnRef}
+                hidden={unreadOnly && !unreadCount && !open}
                 className={`sb-icon-btn nc-bell-btn${className ? ` ${className}` : ''}`}
                 title={t('notifications.inboxTitle')}
                 aria-label={t('notifications.inboxTitle')}

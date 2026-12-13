@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowUp, Bot, MessageSquarePlus, PanelLeftOpen, TerminalSquare } from 'lucide-react';
+import { ArrowRight, Bot, MessageSquarePlus, PanelLeftOpen, TerminalSquare } from 'lucide-react';
 import { Button } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
 import { prefetchSessionDetail } from '@/app/prefetchSessionDetail';
@@ -57,12 +57,12 @@ function EmptyDetailAsk({ copy, lang }: { copy: ReturnType<typeof mainAgentCopy>
     <form className="empty-detail__ask" data-testid="empty-detail-ask" onSubmit={(e) => { e.preventDefault(); askOrOpenMainAgent(text, lang); setText(''); }}>
       <label className="empty-detail__ask-label" htmlFor="empty-detail-ask-input"><Bot size={14} aria-hidden />{copy.emptyDetailTitle}</label>
       <div className="empty-detail__ask-row">
-        <input id="empty-detail-ask-input" className="empty-detail__ask-input" type="text" enterKeyHint="send" value={text}
+        <input id="empty-detail-ask-input" className="empty-detail__ask-input" type="text" enterKeyHint="go" value={text}
           placeholder={copy.emptyDetailPlaceholder}
           onChange={(e) => setText(e.target.value)}
           onCompositionStart={ime.onCompositionStart} onCompositionEnd={ime.onCompositionEnd}
           onKeyDown={(e) => { if (e.key === 'Enter' && ime.isGuarded(e.nativeEvent)) e.preventDefault(); }} />
-        <button type="submit" className="empty-detail__ask-send" aria-label={copy.homeOpen} title={copy.homeOpen}><ArrowUp size={18} aria-hidden /></button>
+        <button type="submit" className="empty-detail__ask-send" aria-label={text.trim() ? copy.editAsk : copy.homeOpen} title={copy.editAsk}><span>{text.trim() ? copy.editAsk : copy.homeOpen}</span><ArrowRight size={18} aria-hidden /></button>
       </div>
     </form>
   );

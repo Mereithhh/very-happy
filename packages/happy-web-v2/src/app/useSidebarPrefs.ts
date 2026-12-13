@@ -6,7 +6,7 @@ const COLLAPSED_KEY = 'vh.sidebar.collapsed';
 const NAV_PINNED_KEY = 'vh.sidebar.navPinned';
 export const SIDEBAR_MIN = 240;
 export const SIDEBAR_MAX = 560;
-const DEFAULT_WIDTH = 260;
+const DEFAULT_WIDTH = 256;
 
 function loadWidth(): number {
   const n = Number(localStorage.getItem(WIDTH_KEY));

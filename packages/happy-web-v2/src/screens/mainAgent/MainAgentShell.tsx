@@ -12,7 +12,7 @@
 
 import { type ReactNode, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useResolvedPath } from 'react-router-dom';
-import { ArrowUp, Bot, Inbox } from 'lucide-react';
+import { ArrowRight, ArrowUp, Bot, Inbox } from 'lucide-react';
 import { StatusDot } from '@/ui';
 import { useIsDesktop, useMediaQuery } from '@/app/useMediaQuery';
 import { useTranslation } from '@/i18n/useTranslation';
@@ -238,9 +238,11 @@ function MainAgentHomeBar({ shortcuts, copy, lang, state, dot, statusText, waiti
         updateQuickAsk(ask, null);
     }, [ask, text, pageVisible]);
     const ime = useImeGuard();
+    const value = text.trim();
+    const direct = !!value && !value.startsWith('/') && state.kind === 'ready' && !state.offline;
+    const submitLabel = direct ? copy.send : value ? copy.editAsk : copy.homeOpen;
     const submit = () => {
-        const value = text.trim();
-        if (value && !value.startsWith('/') && state.kind === 'ready' && !state.offline) {
+        if (direct && state.kind === 'ready') {
             if (!startQuickAsk(state.session.id, value)) return;
         } else {
             askOrOpenMainAgent(text, lang, [], 'page');
@@ -254,13 +256,13 @@ function MainAgentHomeBar({ shortcuts, copy, lang, state, dot, statusText, waiti
                     <Bot size={17} aria-hidden className="sb-ma-ask-icon" />
                     {state.kind === 'ready' && dot !== 'idle' && <StatusDot status={mainAgentStatusDot(dot)} pulse={dot === 'thinking'} title={statusText} />}
                 </button>
-                <input className="sb-ma-ask-input" type="text" enterKeyHint="send" value={text}
+                <input className="sb-ma-ask-input" type="text" enterKeyHint={direct ? 'send' : 'go'} value={text}
                     placeholder={copy.homeAsk} aria-label={copy.homeAsk}
                     onChange={(e) => setText(e.target.value)}
                     onCompositionStart={ime.onCompositionStart} onCompositionEnd={ime.onCompositionEnd}
                     onKeyDown={(e) => { if (e.key === 'Enter' && ime.isGuarded(e.nativeEvent)) e.preventDefault(); }} />
-                <button type="submit" className="sb-ma-ask-send" disabled={!!ask && !!text.trim()} aria-label={text.trim() ? copy.send : copy.homeOpen} title={text.trim() ? copy.send : copy.homeOpen}>
-                    <ArrowUp size={18} aria-hidden />
+                <button type="submit" className="sb-ma-ask-send" disabled={!!ask && !!text.trim()} aria-label={submitLabel} title={submitLabel}>
+                    {direct ? <ArrowUp size={18} aria-hidden /> : <ArrowRight size={18} aria-hidden />}
                 </button>
             </form>
             <div className="sb-ma-status-row">

@@ -125,6 +125,7 @@ export function SessionDetailScreen({
         ? spawnAccountBlockText(pendingSpawnAccount, pendingMachine ? machineLabel(pendingMachine) : pending.machineId.slice(0, 8), t)
         : null;
     const [routeSearchParams, setRouteSearchParams] = useSearchParams();
+    const [changesRequest, requestChanges] = useState<{ sessionId: string; review: boolean }>();
     const [embeddedSearchParams, setEmbeddedSearchParams] = useState<URLSearchParams>(() => new URLSearchParams());
     const searchParams = embedded ? embeddedSearchParams : routeSearchParams;
     const panelTab = readSessionPanel(searchParams.get('panel'));
@@ -508,7 +509,11 @@ export function SessionDetailScreen({
                     {/* B-752: calm ASCII field behind the transcript (fixed, not scrolled). */}
                     <ChatBackdrop sessionId={id} />
                     {session
-                        ? (transcriptNow ? <ChatList key={id} sessionId={id} showLiveStatus={!mirror} /> : <ColdTranscriptPlaceholder />)
+                        ? (transcriptNow ? <ChatList key={id} sessionId={id} showLiveStatus={!mirror}
+                            onChanges={mirror || sharedWithMe ? undefined : (review) => {
+                                requestChanges({ sessionId: id, review });
+                                setPanel('changed', panelOpen);
+                            }} /> : <ColdTranscriptPlaceholder />)
                         : <PendingSessionBody record={pending!} />}
                     {session && <ChatSyncStatus sessionId={id} />}
                 </div>
@@ -558,7 +563,9 @@ export function SessionDetailScreen({
                         <div className="app-resize-handle sd-files-handle" {...filesHandleProps} />
                     )}
                     <aside className={`sd-files${filesCollapseArmed ? ' sd-files--collapse-armed' : ''}`} hidden={!panelOpen} style={{ ...(filesWide ? { width: filesWidth } : {}), ...(!panelOpen ? { display: 'none' } : {}) }}>
-                        <SessionWorkspacePanel key={id} sessionId={id} visible={panelOpen} panel={retainedPanel.tab} subagentTarget={retainedPanel.subagentTarget}
+                        <SessionWorkspacePanel key={id} sessionId={id}
+                            changesRequest={changesRequest?.sessionId === id ? changesRequest : undefined}
+                            onChangesHandled={() => requestChanges(undefined)} visible={panelOpen} panel={retainedPanel.tab} subagentTarget={retainedPanel.subagentTarget}
                             btwAllowed={btwAllowed} onPanel={tab=>setPanel(tab,true)}
                             onSubagent={messageId=>openSubagent(messageId,true)} onClose={()=>setPanel(null,true)}/>
 

@@ -1,3 +1,4 @@
+import { ScopedApproval } from './ScopedApproval';
 import { canClaimIssue, claimResult, roomPath } from './orgWorkflow';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -424,9 +425,13 @@ export function TeamWorkspacePanel({
         return claimResult(zh, decision, issue.linkedRoomId);
     });
 
-    const handleReviewIssue = async (issueId: string, decision: 'approve' | 'request_changes', archiveRoom = false) => {
+    const handleReviewIssue = async (issue: OrgTeamIssueView, decision: 'approve' | 'request_changes', archiveRoom = false) => {
         try {
-            await apiOrgs.reviewTeamIssue(orgId, issueId, { decision, archiveRoom });
+            if (issue.status !== 'in_review' || !teams.some((team) => team.id === issue.teamId && team.myRole)) return;
+            await apiOrgs.reviewTeamIssue(orgId, issue.id, {
+                decision, archiveRoom, expectedUpdatedAt: issue.updatedAt,
+                expectedRoomId: archiveRoom ? issue.linkedRoomId ?? undefined : undefined,
+            });
             toast.success(
                 decision === 'approve'
                     ? (zh ? '验收通过，Issue 已完成并沉淀摘要' : 'Review approved — Issue completed')
@@ -839,7 +844,7 @@ export function TeamWorkspacePanel({
                                         <div key={i.id} className="org-attention-row">
                                             <span className="org-issue-key mono">{i.issueKey}</span>
                                             <span className="org-attention-title">{i.title}</span>
-                                            {i.claimStatus === 'pending_approval' && selectedTeam?.myRole && (
+                                            {i.claimStatus === 'pending_approval' && teams.some((team) => team.id === i.teamId && team.myRole) && (
                                                 <div className="org-inline-btns">
                                                     <span className="org-chip is-warn">@{i.pendingClaimAgentHandle} {zh ? '申请认领' : 'proposes claim'}</span>
                                                     <Button size="sm" variant="primary" data-approve-claim={i.id} disabled={pendingClaims.has(i.id)} onClick={() => void handleDecideClaim(i.id, 'approve')}>
@@ -848,7 +853,7 @@ export function TeamWorkspacePanel({
                                                     <Button size="sm" disabled={pendingClaims.has(i.id)} onClick={() => void handleDecideClaim(i.id, 'reject')}>{zh ? '拒绝' : 'Reject'}</Button>
                                                 </div>
                                             )}
-                                            {i.status === 'awaiting_input' && (
+                                            {i.status === 'awaiting_input' && teams.some((team) => team.id === i.teamId && team.myRole) && (
                                                 <div className="org-inline-btns">
                                                     {i.linkedRoomId && (
                                                         <Button size="sm" variant="primary" onClick={() => navigate(`/org/${encodeURIComponent(orgSlug)}/rooms/${encodeURIComponent(i.linkedRoomId!)}`)}>
@@ -863,12 +868,14 @@ export function TeamWorkspacePanel({
                                                     </Button>
                                                 </div>
                                             )}
-                                            {i.status === 'in_review' && (
+                                            {teams.some((team) => team.id === i.teamId && team.myRole) && i.status === 'in_review' && (
                                                 <div className="org-inline-btns">
-                                                    <Button size="sm" variant="primary" data-approve-review={i.id} onClick={() => void handleReviewIssue(i.id, 'approve', true)}>
-                                                        <CheckCircle2 size={12} /> {zh ? '验收通过并归档群' : 'Approve & Archive'}
+                                                    <Button size="sm" variant="primary" data-approve-review={i.id} onClick={() => void handleReviewIssue(i, 'approve')}>
+                                                        <CheckCircle2 size={12} /> {zh ? '验收通过' : 'Approve'}
                                                     </Button>
-                                                    <Button size="sm" onClick={() => void handleReviewIssue(i.id, 'request_changes')}>{zh ? '退回修改' : 'Request Changes'}</Button>
+                                                    {i.linkedRoomId && <ScopedApproval kind="archive" id={i.id} zh={zh} orgId={orgId} orgSlug={orgSlug}
+                                                        roomId={i.linkedRoomId} updatedAt={i.updatedAt} issueKey={i.issueKey} onConfirm={() => handleReviewIssue(i, 'approve', true)} />}
+                                                    <Button size="sm" onClick={() => void handleReviewIssue(i, 'request_changes')}>{zh ? '退回修改' : 'Request Changes'}</Button>
                                                 </div>
                                             )}
                                         </div>
@@ -1104,7 +1111,7 @@ export function TeamWorkspacePanel({
                                                 )}
                                             </button>
                                             <div className="org-issue-actions">
-                                                {selectedTeam?.myRole && canClaimIssue(issue) && myOwnedAgents.length > 0 && (
+                                                {teams.some((team) => team.id === issue.teamId && team.myRole) && canClaimIssue(issue) && myOwnedAgents.length > 0 && (
                                                     <div data-claim-select={issue.issueKey}>
                                                         <SelectMenu
                                                             size="sm"
@@ -1170,10 +1177,12 @@ export function TeamWorkspacePanel({
                                             label: zh ? ISSUE_STATUS_LABELS[st].zh : ISSUE_STATUS_LABELS[st].en,
                                         }))}
                                     />
-                                    {activeIssueDetail.issue.status === 'in_review' && (
-                                        <Button size="sm" variant="primary" onClick={() => void handleReviewIssue(activeIssueDetail.issue.id, 'approve', true)}>
-                                            <CheckCircle2 size={13} /> {zh ? '验收通过 & 完成' : 'Approve & Complete'}
+                                    {teams.some((team) => team.id === activeIssueDetail.issue.teamId && team.myRole) && activeIssueDetail.issue.status === 'in_review' && (<>
+                                        <Button size="sm" variant="primary" onClick={() => void handleReviewIssue(activeIssueDetail.issue, 'approve')}>
+                                            <CheckCircle2 size={13} /> {zh ? '验收通过' : 'Approve'}
                                         </Button>
+                                        {activeIssueDetail.issue.linkedRoomId && <ScopedApproval kind="archive" id={activeIssueDetail.issue.id} zh={zh} orgId={orgId} orgSlug={orgSlug}
+                                            roomId={activeIssueDetail.issue.linkedRoomId} updatedAt={activeIssueDetail.issue.updatedAt} issueKey={activeIssueDetail.issue.issueKey} onConfirm={() => handleReviewIssue(activeIssueDetail.issue, 'approve', true)} />}</>
                                     )}
                                 </div>
                                 <div className="org-timeline">
@@ -1236,11 +1245,9 @@ export function TeamWorkspacePanel({
                                         <Button size="sm" variant="primary" data-handoff-approve-once={h.id} onClick={() => void handleDecideHandoff(h.id, 'approve_once')}>
                                             {zh ? '批准本次' : 'Approve once'}
                                         </Button>
-                                        {h.teamId && (
-                                            <Button size="sm" data-handoff-trust-team={h.id} onClick={() => void handleDecideHandoff(h.id, 'trust_team')}>
-                                                {zh ? '批准并信任该 Team' : 'Approve & Trust Team'}
-                                            </Button>
-                                        )}
+                                         {h.teamId && <ScopedApproval kind="trust" id={h.id} zh={zh} orgId={orgId} orgSlug={orgSlug}
+                                            teamId={h.teamId} team={teams.find(t => t.id === h.teamId)?.name ?? h.teamId} bot={h.toAgentHandle}
+                                            onConfirm={() => handleDecideHandoff(h.id, 'trust_team')} />}
                                         <Button size="sm" onClick={() => void handleDecideHandoff(h.id, 'reject')}>{zh ? '拒绝' : 'Reject'}</Button>
                                     </div>
                                 </div>

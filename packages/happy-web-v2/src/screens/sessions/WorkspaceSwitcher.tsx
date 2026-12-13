@@ -46,11 +46,11 @@ export function WorkspaceSwitcher({
                 className="sb-brand sb-brand--button"
                 type="button"
                 onClick={onOpenHelp}
-                title={t('sidebar.openHelp')}
+                title={`${BRAND.name} · ${t('sidebar.openHelp')}`}
                 aria-label={t('sidebar.openHelp')}
             >
                 <BrandIcon size={18} />
-                <span>{BRAND.name}</span>
+                <span>{activeWorkspace.kind === 'org' ? (zh ? '组织空间' : 'Organization') : (zh ? '个人空间' : 'Personal')}</span>
                 <BrandEnvBadge />
             </button>
         );
@@ -62,7 +62,7 @@ export function WorkspaceSwitcher({
 
     const triggerLabel = activeOrg
         ? activeOrg.name
-        : (zh ? '个人空间' : 'Personal');
+        : activeWorkspace.kind === 'org' ? (zh ? '组织空间' : 'Organization') : (zh ? '个人空间' : 'Personal');
 
     const items: MenuItemDef[] = [
         {

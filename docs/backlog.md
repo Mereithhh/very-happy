@@ -144,6 +144,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1058 | 工作台按确认稿复核，补齐消息结果、窄屏操作、审批与更新反馈 | ux | Owner 12-13 | done | [设计](../specs/2026-12-workspace-alignment.md) |
 | B-1057 | 工作台布局和会话连续性，主 Agent、项目草稿、组织待办及自动化 | ux | Owner 12-13 | done | [设计](../specs/2026-12-workbench-flow.md) |
 | B-1056 | 插件 UI 设计指南与作者入口 | ux | Owner 12-13 | done | [设计指南](plugin-ui.md) |
 | B-1055 | 官方插件面板与保留权限的更新、机器资源趋势和组织新成员指南 | feat | Owner 12-13 | done | [spec](../specs/2026-12-official-panels.md) |

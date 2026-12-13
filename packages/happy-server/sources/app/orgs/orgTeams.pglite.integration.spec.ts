@@ -210,14 +210,20 @@ describe('B-1041 org teams, issues closed loop, cross-session handoffs, privacy 
         expect(approved.linkedRoomId).toBeTruthy();
 
         // Human review -> done + archive war room
-        await teamStore.updateOrgTeamIssue(alice.id, orgId, issue1.id, {
+        const reviewed = await teamStore.updateOrgTeamIssue(alice.id, orgId, issue1.id, {
             status: 'in_review',
             deliverySummary: 'Raised memory limit to 2Gi in PR #88',
         });
+        await expect(teamStore.reviewOrgTeamIssue(bob.id, orgId, issue1.id, {
+            decision: 'approve', archiveRoom: true, expectedRoomId: 'another-room',
+        })).rejects.toMatchObject({ code: 'issue_review_changed' });
         const done = await teamStore.reviewOrgTeamIssue(bob.id, orgId, issue1.id, {
             decision: 'approve',
-            archiveRoom: true,
+            archiveRoom: true, expectedRoomId: approved.linkedRoomId!, expectedUpdatedAt: reviewed.updatedAt,
         });
+        await expect(teamStore.reviewOrgTeamIssue(bob.id, orgId, issue1.id, {
+            decision: 'request_changes', expectedUpdatedAt: reviewed.updatedAt,
+        })).rejects.toMatchObject({ code: 'issue_review_changed' });
         expect(done.status).toBe('done');
         const warRoom = await db.orgRoom.findUnique({ where: { id: approved.linkedRoomId! } });
         expect(warRoom?.archivedAt).not.toBeNull();

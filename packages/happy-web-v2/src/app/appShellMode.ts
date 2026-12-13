@@ -1,20 +1,13 @@
 /**
  * Which shell the workspace renders (B-795, iPhone Duo / foldables).
  *
- * - expanded / collapsed: the two-pane desktop shell (fine pointer, or a wide
- *   touch screen ≥1100px such as an iPad in landscape).
- * - drawer: a touch screen that clears the two-pane query but is narrower than
- *   1100px — an unfolded foldable (iPhone Duo 890×626, Galaxy Fold ≈ 884) or an
- *   iPad in portrait. A pinned 260px sidebar left ~630px for the conversation
- *   on a 626px-tall screen, so the content keeps the width and the sidebar is a
- *   rail + overlay drawer (UISplitViewController's portrait overlay, Material's
- *   medium-width rail). It closes on navigation, scrim tap and Escape.
+ * - expanded / collapsed: desktop and regular tablets, respecting user choice.
+ * - drawer: narrow touch windows and short unfolded phones (e.g. 890 × 626).
  * - list / single: phones (the list at the root, otherwise one screen).
  */
 export type AppShellMode = 'expanded' | 'collapsed' | 'drawer' | 'single' | 'list';
 
-/** Touch screens below this width get the drawer instead of a pinned sidebar (matches the 1100px inline-panel breakpoint). */
-export const TOUCH_DRAWER_MQ = '(pointer: coarse) and (max-width: 1099px)';
+export const TOUCH_DRAWER_MQ = '(pointer: coarse) and (max-width: 819px), (pointer: coarse) and (max-width: 1099px) and (max-height: 719px)';
 
 export function appShellMode(input: {
   settings: boolean;

@@ -168,6 +168,9 @@ export const OrgTeamIssueReviewSchema = z.object({
     decision: z.enum(['approve', 'request_changes']),
     note: z.string().trim().max(1000).optional(),
     archiveRoom: z.boolean().optional(),
+    /** Web binds a decision to the reviewed version. Older callers omit both. */
+    expectedUpdatedAt: z.number().int().nonnegative().optional(),
+    expectedRoomId: z.string().min(1).max(128).optional(),
 });
 export type OrgTeamIssueReview = z.infer<typeof OrgTeamIssueReviewSchema>;
 

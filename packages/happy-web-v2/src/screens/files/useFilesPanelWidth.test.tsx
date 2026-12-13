@@ -171,7 +171,7 @@ describe('B-609 files panel separator', () => {
         await act(async () => root.render(<Fixture />));
         await act(async () => handle().dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true })));
         expect(persisted.writes).toEqual([null]);
-        expect(width()).toBe(Math.floor(1440 * 0.36));
+        expect(width()).toBe(356);
     });
 
     it('keyboard: arrows step 16px (Shift 64px), Home/End jump to min/max', async () => {

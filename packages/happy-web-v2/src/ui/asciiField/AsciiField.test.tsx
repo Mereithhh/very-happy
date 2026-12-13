@@ -69,7 +69,7 @@ describe('B-720 AsciiField wrapper', () => {
     expect(host.querySelector('[data-ascii-field]')).toBeNull();
     expect(localStorage.getItem(ASCII_MOTION_STORAGE)).toBe('off');
     act(() => setAsciiMotion(true));
-    expect(localStorage.getItem(ASCII_MOTION_STORAGE)).toBeNull();
+    expect(localStorage.getItem(ASCII_MOTION_STORAGE)).toBe('on');
     await e.flushIdle();
     expect(e.startAsciiField).toHaveBeenCalledTimes(2);
   });

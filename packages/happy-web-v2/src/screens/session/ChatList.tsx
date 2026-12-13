@@ -24,6 +24,7 @@ import { SessionLiveStatusBar } from './SessionLiveStatusBar';
 import { LiveStreamView } from './LiveStreamView';
 import { endLiveStreamTurn, useHasLiveDraft } from '@/sync/liveStreamStore';
 import { TurnActivityView } from './TurnActivityView';
+import { TurnTests } from './TurnTestResults';
 import { TurnDiffRollup } from './TurnDiffRollup';
 import { CompactionDivider } from './CompactionDivider';
 import { buildChatRows, newestTurnOpenerId } from './chatTurns';
@@ -87,10 +88,12 @@ import { ChatAnnotationEditor } from './chatAnnotations/ChatAnnotationEditor';
 
 export function ChatList({
     sessionId,
+    onChanges,
     showLiveStatus = true,
 }: {
     sessionId: string;
     showLiveStatus?: boolean;
+    onChanges?: (review: boolean) => void;
 }) {
     const { t } = useTranslation();
     const toast = useToast();
@@ -889,8 +892,10 @@ export function ChatList({
             />
             {pointers(row)}
             </Fragment>
+        ) : row.type === 'turn-tests' ? (
+            <TurnTests key={row.key} runs={row.runs} />
         ) : row.type === 'turn-diff' ? (
-            <TurnDiffRollup key={row.key} sessionId={sessionId} diff={row.diff} />
+            <TurnDiffRollup key={row.key} sessionId={sessionId} diff={row.diff} onChanges={onChanges} />
         ) : row.type === 'compaction' ? (
             <CompactionDivider key={row.key} state={row.state} startedAt={row.startedAt}
                 durationSeconds={row.durationSeconds} error={row.error} />

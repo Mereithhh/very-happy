@@ -1,3 +1,4 @@
+import { Summary } from '@/ui/Summary';
 import { useAllMachines } from '@/sync/storage';
 import { isMachineOnline } from '@/utils/machineUtils';
 import { useState } from 'react';
@@ -67,19 +68,37 @@ export function HelpScreen() {
           <p>{online ? t('workspaceGuide.compactIntro') : machines.length ? (zh ? '在原来的电脑上启动 Very Happy 服务，或连接另一台电脑。' : 'Restart Very Happy on the existing machine or connect another computer.') : (zh ? '先连接存放项目的电脑，再新建会话。' : 'Connect the computer with your project, then start a chat.')}</p>
           <div className="help-screen__actions" aria-label={t('workspaceGuide.stepsLabel')}>
             {!online && <Button variant="primary" onClick={() => navigate('/machine/connect')} leftIcon={<PlusCircle size={16} />}>{t('connectMachine.title')}</Button>}
-            <Button variant={online ? 'primary' : 'secondary'} loading={creatingChat} onPointerDown={prefetchSessionDetail} onClick={() => void createChatOrConfigure(navigate, () => setShowNewChat(true))} leftIcon={<MessageSquarePlus size={16} />}>{t('workspaceGuide.createChat')}</Button>
+            {online && <Button variant="primary" loading={creatingChat} onPointerDown={prefetchSessionDetail} onClick={() => void createChatOrConfigure(navigate, () => setShowNewChat(true))} leftIcon={<MessageSquarePlus size={16} />}>{t('workspaceGuide.createChat')}</Button>}
+          </div>
+          <div className="help-paths">
+            <button type="button" onClick={() => navigate('/main-agent')}>
+              <MessageSquare size={17} aria-hidden /><strong>{zh ? '问主 Agent' : 'Ask the main agent'}</strong>
+              <span>{zh ? '跨项目查进度，整理待办' : 'Check progress and plan across projects'}</span>
+            </button>
+            <button type="button" onClick={() => navigate('/projects')}>
+              <FolderKanban size={17} aria-hidden /><strong>{zh ? '进入项目' : 'Open a project'}</strong>
+              <span>{zh ? '选定目录，继续上次的工作' : 'Choose a folder and resume a conversation'}</span>
+            </button>
+          </div>
+        </section>
+        <div className="help-screen__actions">
+          <Button variant="ghost" onClick={() => navigate('/changelog')}>{t('settings.whatsNew')}</Button>
+          <Button variant="ghost" onClick={() => navigate('/whats-new')}>{zh ? '精选亮点' : 'Highlights'}</Button>
+        </div>
+        <details className="help-guides">
+          <Summary>{zh ? '连接与诊断、终端、团队和更多教程' : 'Connection help, terminals, teams and more guides'}</Summary>
+          <div className="help-screen__actions">
             {online && <Button variant="secondary" onClick={() => navigate('/machine/connect')} leftIcon={<PlusCircle size={16} />}>{t('connectMachine.title')}</Button>}
             <Button variant="secondary" onClick={() => createTerminalOrPick(navigate)} leftIcon={<TerminalSquare size={16} />}>{t('workspaceGuide.createTerminal')}</Button>
             {/* B-836: the feedback form, one tap from 帮助 on every layout */}
             <Button variant="ghost" data-action="feedback" onClick={() => navigate('/settings/feedback')} leftIcon={<MessageSquareHeart size={16} />}>{t('feedback.title')}</Button>
           </div>
-        </section>
-
-        <MachineWorkflowGuide />
-        <TeamGettingStarted />
-        <AutomationsGettingStarted />
-        <OrgGettingStarted />
-        <AgentSkillsGuide />
+          <MachineWorkflowGuide />
+          <TeamGettingStarted />
+          <AutomationsGettingStarted />
+          <OrgGettingStarted />
+          <AgentSkillsGuide />
+        </details>
 
         <section className="help-screen__topics" aria-labelledby="help-topics-title">
           <div className="help-screen__section-head">
@@ -118,7 +137,6 @@ export function HelpScreen() {
           <span>{t('workspaceGuide.learnMore')}</span>
           <button type="button" onClick={() => navigate('/machine/connect')}><PlusCircle size={14} />{t('connectMachine.title')}</button>
           <button type="button" onClick={() => navigate('/settings')}><Settings size={14} />{t('workspaceGuide.openSettings')}</button>
-          <button type="button" onClick={() => navigate('/changelog')}>{t('settings.whatsNew')} <ArrowRight size={13} /></button>
           <button type="button" onClick={() => navigate('/settings/machines')}>{lang.startsWith('zh') ? '机器与 CLI 更新' : 'Machines and CLI updates'} <ArrowRight size={13} /></button>
           <button type="button" onClick={() => navigate('/docs/quickstart')}>{t('workspaceGuide.quickStart')} <ArrowRight size={13} /></button>
           <button type="button" onClick={() => navigate('/docs/organizations')}>{lang.startsWith('zh') ? '组织协作与全局上下文' : 'Organizations & Global Context'} <ArrowRight size={13} /></button>

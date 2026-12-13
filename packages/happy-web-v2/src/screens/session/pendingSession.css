@@ -154,3 +154,8 @@
 .ps-draft-arrange:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 @media (hover: hover) { .ps-draft-arrange:hover { background: var(--fill-hover); } }
 @media (pointer: coarse) { .ps-draft-arrange { min-height: 44px; } }
+
+.ps-draft-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.ps-draft-heading .ps-card-title { min-width: 0; overflow-wrap: anywhere; }
+.ps-draft-heading button { flex: none; }
+.ps-draft-destination { overflow-wrap: anywhere; }

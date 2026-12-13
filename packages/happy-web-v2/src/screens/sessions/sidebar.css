@@ -237,7 +237,7 @@
   contain-intrinsic-size: none auto 40px;
 }
 /* Selection is a quiet surface; attention/unread keep their independent signals. */
-.sb-row { border-radius: var(--r-sm); }
+.sb-row { border-radius: var(--r-btn); }
 .sb-row.is-selected { background: var(--fill-selected); } /* B-614 (CDS): selected = alpha-2 fill, no ring */
 .sb-row.is-selected .sb-row-title, .sb-row--attention .sb-row-title { font-weight: 600; }
 .sb-row--unread .sb-row-title { font-weight: 500; }
@@ -290,7 +290,7 @@
   min-width: 0;
   text-align: left;
   padding: 5px var(--sp-2);
-  min-height: 32px;
+  min-height: 36px;
   color: var(--text);
 }
 .sb-row-icon {
@@ -359,7 +359,25 @@
    before click, and a hover that makes content appear (the kebab) swallows the
    first tap — rows needed two taps to open. Touch keeps the kebab always
    visible instead (also removes an invisible 34px tap target). */
-@media (hover: hover) {
+.sb-row-age { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .sb-row-age {
+    display: block;
+    width: 40px;
+    margin-right: -40px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: none;
+    align-self: center;
+    text-align: center;
+    font-size: var(--fs-12);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-dim);
+    pointer-events: none;
+  }
+  .sb-row-age + .sb-row-menu { width: 40px; }
+  .sb-row:is(:hover, :focus-within, :has(.sb-row-menu[data-state='open'])) .sb-row-age { visibility: hidden; }
   /* :not(.is-selected) — this rule sits after .sb-row.is-selected, so an
      unscoped hover used to drop the selected row BACK to --bg-2 (i.e. hovering
      the open session made its highlight weaker, the reported "选中态不明显"). */
@@ -832,7 +850,7 @@
 .sb-list-tools { display:flex; align-items:center; flex:1; gap:2px; margin:var(--sp-1) 0; }
 .sb-list-tools .sb-icon-btn { width:26px; height:28px; }
 .sb-products { display:flex; flex-direction:column; gap:2px; padding:var(--sp-2); }
-.sb-products > button, .sb-products .sb-nav-btn { display:flex; align-items:center; gap:var(--sp-2); width:100%; min-height:32px; padding:5px var(--sp-2); font-size:var(--workspace-primary-size); text-align:left; border-radius:var(--r-sm); }
+.sb-products > button, .sb-products .sb-nav-btn { display:flex; align-items:center; gap:var(--sp-2); width:100%; min-height:35px; padding:5px var(--sp-2); font-size:var(--workspace-primary-size); text-align:left; border-radius:var(--r-sm); }
 .sb-products button:focus-visible { outline:none; box-shadow:none; background: var(--fill-hover); }
 @media (hover: hover) and (pointer: fine) { .sb-products button:hover { outline:none; box-shadow:none; background: var(--fill-hover); } }
 .sb-products > button > svg, .sb-products .sb-nav-btn > svg:first-child { width:18px; flex-shrink:0; }
@@ -1886,3 +1904,7 @@
 @media (pointer: coarse) {
   .sb-org-section-head .sb-room-browser { width: 44px; height: 44px; }
 }
+
+.sb-footer .sb-footer-bell[hidden] { display: none; }
+.sb-footer--unified .sb-me-trigger--compact { overflow: hidden; }
+.sb-ws-trigger .sb-ws-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

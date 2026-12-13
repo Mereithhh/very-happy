@@ -8,7 +8,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowUpRight, AtSign, Check, CornerUpLeft, MoreHorizontal, RotateCw, Square, Trash2, UserRoundCog, X } from 'lucide-react';
+import { ArrowUpRight, AtSign, MoreHorizontal, RotateCw, Square, Trash2, UserRoundCog, X } from 'lucide-react';
 import { isIssueRunActive, ISSUE_LIMITS, type IssueCommentView, type IssueRunView, type IssueView } from '@slopus/happy-wire';
 import { BackButton } from '@/app/BackButton';
 import { Modal } from '@/modal';
@@ -18,7 +18,7 @@ import { useImeGuard } from '@/utils/ime';
 import { useProjects } from '@/sync/projects';
 import { IssuesApiError } from '@/sync/apiIssues';
 import {
-    acceptIssue, cancelIssueRun, commentOnIssue, deleteIssue, loadIssueDetail, startIssueRun, updateIssue, useIssuesAvailability, useIssuesStore,
+    cancelIssueRun, commentOnIssue, deleteIssue, loadIssueDetail, startIssueRun, updateIssue, useIssuesAvailability, useIssuesStore,
 } from '@/sync/issuesStore';
 import { useIssuesSync } from '@/sync/issuesSync';
 import { Markdown } from '@/screens/session/Markdown';
@@ -27,7 +27,7 @@ import {
 } from './issuesModel';
 import { assigneeText, issuePath, sessionPath, StatusGlyph, useIssuesBase, useMachineNames } from './IssueParts';
 import { AssigneeDialog, priorityOptions, projectOptions, statusOptions } from './IssueDialogs';
-import { confirmReturn } from './IssueDecisions';
+import { IssueReviewActions } from './IssueReviewActions';
 import { useIssuesCopy, type IssuesCopy } from './issuesCopy';
 import { issueErrorText } from './issueErrors';
 import { IssueAskMainAgent } from '@/assistant/askMainAgentEntries';
@@ -80,15 +80,7 @@ function IssueDetail({ issue, comments, children }: { issue: IssueView; comments
                 </span>
             </header>
             <TitleEditor issue={issue} copy={copy} />
-            {issue.status === 'in_review' && (
-                <div className="is-review-bar" data-testid="issue-review-bar">
-                    <span>{issue.key} · {copy.statuses.in_review}</span>
-                    <span className="is-dec-acts">
-                        <button type="button" className="is-primary" disabled={!!busy} onClick={() => void guard('done', () => acceptIssue(issue.id), copy.accepted)}><Check size={14} aria-hidden />{copy.accept}</button>
-                        <button type="button" className="is-soft" disabled={!!busy} onClick={() => void guard('ret', async () => { if (await confirmReturn(issue, copy)) toast.success(copy.rejected); })}><CornerUpLeft size={14} aria-hidden />{copy.reject}</button>
-                    </span>
-                </div>
-            )}
+            <IssueReviewActions issue={issue} busy={!!busy} guard={guard} />
             {agentIdleStillInProgress(issue, runs) && <p className="is-idle-banner" data-testid="issue-idle-still"><span className="is-idle-still">{copy.idleStill}</span> {copy.idleStillHint}</p>}
             <div className="is-detail-grid">
                 <div className="is-detail-main">

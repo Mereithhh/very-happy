@@ -16,7 +16,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AsciiField } from '@/ui/asciiField/AsciiField';
 import { backdropPace } from '@/ui/asciiField/asciiFieldModel';
-import { useAsciiMotion } from '@/ui/asciiField/asciiMotionPreference';
+import { useChatMotion } from '@/ui/asciiField/asciiMotionPreference';
 import { useSession } from '@/sync/storage';
 import { isAgentWorkLive } from '@/sync/agentLiveness';
 import { useHeartbeatFresh } from '@/sync/heartbeatLease';
@@ -36,7 +36,7 @@ export function backdropLayout(width: number): BackdropLayout {
 }
 
 export function ChatBackdrop({ sessionId }: { sessionId: string }) {
-    const [enabled] = useAsciiMotion();
+    const [enabled] = useChatMotion();
     if (!enabled) return null;
     return <ChatBackdropField sessionId={sessionId} />;
 }

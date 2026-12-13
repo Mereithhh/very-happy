@@ -813,7 +813,7 @@ export function OrgRoomView({
                                     <ExternalLink size={13} />
                                 </Button>
                             )}
-                            {onReviewLinkedIssue && linkedIssue.status !== 'done' && linkedIssue.status !== 'cancelled' && (
+                            {onReviewLinkedIssue && linkedIssue.status === 'in_review' && (
                                 <Button
                                     variant={linkedIssue.status === 'in_review' ? 'primary' : 'secondary'}
                                     size="sm"

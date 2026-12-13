@@ -5,7 +5,8 @@
  * tooltip. Nothing renders when the server has no plugins (404) or no
  * install has a sidebar entry.
  */
-import { useMemo } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useAllMachines } from '@/sync/storage';
@@ -18,6 +19,9 @@ import './pluginSurfaces.css';
 
 export function PluginSidebarGroup() {
   const { t } = useTranslation();
+  const [folded, setFolded] = useState(() => {
+    try { return localStorage.getItem('vh.sidebar.pluginsFolded') === '1'; } catch { return false; }
+  });
   const navigate = useNavigate();
   const location = useLocation();
   const available = usePluginsAvailable();
@@ -28,10 +32,17 @@ export function PluginSidebarGroup() {
   if (!available || rows.length === 0) return null;
   return (
     <div className="plg-sb" role="group" aria-label={t('plugins.sidebar.group')}>
-      <div className="plg-sb-title">{t('plugins.sidebar.group')}</div>
+      <button type="button" className="plg-sb-title" aria-expanded={!folded} onClick={() => {
+        try { localStorage.setItem('vh.sidebar.pluginsFolded', folded ? '0' : '1'); } catch { /* session only */ }
+        setFolded(!folded);
+      }}>
+        {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+        {t('plugins.sidebar.group')} · {rows.length}
+      </button>
       {rows.map((i) => {
         const path = pluginPanelPath(i.id, i.sidebar!.panel);
         const current = location.pathname === `/plugins/${encodeURIComponent(i.id)}/${encodeURIComponent(i.sidebar!.panel)}` || location.pathname.startsWith(`/plugins/${encodeURIComponent(i.id)}/`);
+        if (folded && !current && (i.muted || i.badge?.tone !== 'attention')) return null;
         const offline = !online.has(i.machineId);
         const badge = formatBadge(i.badge);
         const label = pluginTitle(t, i, i.sidebar!.title);

@@ -189,6 +189,10 @@ try {
                     await shot(page, `${tag}-05c-session-issue-chip`);
                     await chip.click();
                 }
+                const linked = page.locator('section.is-linked');
+                await linked.waitFor();
+                check(await linked.getAttribute('aria-label') === key, `${tag}: linked panel belongs to ${key}`);
+                await linked.locator('button').filter({ hasText: /打开任务详情|Open issue/ }).click();
                 await page.waitForURL(new RegExp(`/dev/device/issues/${key}$`), { timeout: 10000 }).then(() => check(true, `${tag}: the header entry opens ${key}`), () => check(false, `${tag}: the header entry opens ${key}`, page.url()));
 
                 // list / board views with seeded data (screens only)
@@ -200,7 +204,8 @@ try {
                     const o2 = await noOverflow(page);
                     check(o2.body <= o2.vw + 1, `${tag}: list has no horizontal overflow`, JSON.stringify(o2));
                     check(await page.locator('.is-idle-still').count() > 0, `${tag}: idle-but-in-progress marker shown`);
-                    await page.locator('.vh-segmented button', { hasText: lang === 'zh-CN' ? '看板' : 'Board' }).click();
+                    if (d.coarse) await page.getByTestId('issues-switch').click();
+                    else await page.locator('.vh-segmented button', { hasText: lang === 'zh-CN' ? '看板' : 'Board' }).click();
                     await page.waitForSelector('[data-testid="issues-board"]');
                     await shot(page, `${tag}-07-board`);
                     await page.locator('.is-tabs button').nth(2).click();
@@ -208,7 +213,7 @@ try {
                     await shot(page, `${tag}-08-waiting`);
                     check((await page.locator('[data-testid="issue-decisions"] [data-kind="failed"]').count()) === 1, `${tag}: failed sessionless run in 等我处理`);
                     // ⌘K: issue rows by key; no match → 「新建 issue：<查询>」
-                    await page.keyboard.press('Control+k');
+                    await page.keyboard.press('ControlOrMeta+k');
                     const input = page.locator('.cp-search-input');
                     await input.waitFor();
                     await input.fill('VH-4');
@@ -238,7 +243,7 @@ try {
                     const caps = await off.evaluate(() => [...document.querySelectorAll('[data-cap]')].map((e) => e.getAttribute('data-cap')));
                     check(!caps.includes('issues') && !caps.includes('board'), `${tag}: switch off → no Issues / 运行中 entries`, caps.join(','));
                     await shot(off, `${tag}-10-off-sidebar`);
-                    await off.keyboard.press('Control+k');
+                    await off.keyboard.press('ControlOrMeta+k');
                     const offInput = off.locator('.cp-search-input');
                     await offInput.waitFor();
                     await offInput.fill('VH-1');

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronUp, CircleHelp, Copy, Settings, Shield, User } from 'lucide-react';
+import { Bell, StickyNote, Check, ChevronUp, CircleHelp, Copy, Settings, Shield, User } from 'lucide-react';
 import type { ProfileStatusKind } from '@slopus/happy-wire';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useProfile } from '@/sync/storage';
@@ -12,6 +12,8 @@ interface SidebarMeBarProps {
     onOpenAccountSettings: () => void;
     onOpenSettings?: () => void;
     onOpenHelp?: () => void;
+    onToggleNotes?: () => void;
+    onNotifications?: () => void;
     compact?: boolean;
 }
 
@@ -27,7 +29,7 @@ const STATUS_OPTIONS: Array<{ kind: ProfileStatusKind; zh: string; en: string }>
  * Displays avatar, live status dot, display name & custom status phrase,
  * with a clean CDS popover for instant status switching and jumping to /profile.
  */
-export function SidebarMeBar({ onOpenProfile, onOpenAccountSettings, onOpenSettings, onOpenHelp, compact = false }: SidebarMeBarProps) {
+export function SidebarMeBar({ onOpenProfile, onOpenAccountSettings, onOpenSettings, onOpenHelp, onToggleNotes, onNotifications, compact = false }: SidebarMeBarProps) {
     const { lang } = useTranslation();
     const zh = lang.toLowerCase().startsWith('zh');
     const profile = useProfile();
@@ -208,6 +210,12 @@ export function SidebarMeBar({ onOpenProfile, onOpenAccountSettings, onOpenSetti
                                 <span>{zh ? '全部设置' : 'All settings'}</span>
                             </button>
                         )}
+                        {onToggleNotes && <button type="button" className="sb-me-pop-item" onClick={() => { setOpen(false); onToggleNotes(); }}>
+                            <StickyNote size={14} /><span>{zh ? '笔记' : 'Notes'} · ⌘J</span>
+                        </button>}
+                        {onNotifications && <button type="button" className="sb-me-pop-item" onClick={() => { setOpen(false); onNotifications(); }}>
+                            <Bell size={14} /><span>{zh ? '通知中心' : 'Notifications'}</span>
+                        </button>}
                         {onOpenHelp && (
                             <button
                                 type="button"
