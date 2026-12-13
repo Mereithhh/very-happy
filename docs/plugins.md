@@ -70,6 +70,9 @@ plugin process ──Bearer plugin token──▶ daemon /plugin/v1 ──machin
 - Card buttons only call back into the plugin; they can never trigger a Very
   Happy action. Links in cards show their full domain and ask before opening.
 
+For layout, theme integration and browser acceptance checks, see the
+[plugin UI design guide](plugin-ui.md).
+
 ## Install and approve
 
 ### Official plugins
