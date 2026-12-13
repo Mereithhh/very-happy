@@ -635,7 +635,7 @@ export class AccountService {
 
     isRebinding(sessionId: string): boolean { return this.rebinding.has(sessionId); }
 
-    async bind(params: unknown, waitForRestart = false): Promise<AgentProfileBindResult> {
+    async bind(params: unknown): Promise<AgentProfileBindResult> {
         const parsed = AgentProfileBindRequestSchema.safeParse(params);
         if (!parsed.success) throw new AccountError('invalid-params', parsed.error.issues[0]?.message ?? 'invalid params');
         const { sessionId, accountId, model, restart } = parsed.data;
@@ -648,7 +648,6 @@ export class AccountService {
         // real result (including rollback) after a pending response.
         this.rebinding.add(sessionId);
         const completion = this.completeBind(sessionId, previous).finally(() => this.rebinding.delete(sessionId));
-        if (waitForRestart) return completion;
         return Promise.race([
             completion,
             new Promise<AgentProfileBindResult>(resolve =>

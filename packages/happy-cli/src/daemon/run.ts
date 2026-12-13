@@ -2976,8 +2976,9 @@ export async function startDaemon(): Promise<void> {
           sessionAccount: (id: string) => accountServiceRef!.sessionAccount(id),
           resolve: (agent: 'claude' | 'codex' | 'dsh' | 'gemini' | 'agy', requested: string | null | undefined) => accountServiceRef!.resolveSpawnAccount(agent, requested),
           rebind: async (sessionId: string, accountId: string | null) => {
-            const result = await accountServiceRef!.bind({ sessionId, accountId }, true);
-            if (result.restart === 'pending' || result.restart === 'failed' ||
+            const result = await accountServiceRef!.bind({ sessionId, accountId });
+            if (result.restart === 'failed') throw new Error(result.error ?? 'restart failed');
+            if (result.restart === 'pending' ||
                 (result.restart === 'skipped' && findTrackedSessionById(sessionId))) {
               throw new Error(result.error ?? 'Account switch has not been confirmed');
             }
