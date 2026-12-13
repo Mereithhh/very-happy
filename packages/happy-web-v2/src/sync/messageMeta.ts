@@ -1,8 +1,8 @@
 import type { Session } from './storageTypes';
 import type { Settings } from './settings';
-import { getAgentDefaultOverride, getCodeAgentDefaults, isPiAgent, normalizeAgentKey, resolveDefaultModelMode } from './agentDefaults';
+import { hasIndependentAcpModes, canSetGeminiModel, getAgentDefaultOverride, getCodeAgentDefaults, isPiAgent, normalizeAgentKey, resolveDefaultModelMode } from './agentDefaults';
 import { getLatestModelTable } from './latestModels';
-import { isLatestModelMode, type LatestModelTable } from '@slopus/happy-wire';
+import { ACP_SESSION_MODE_CAPABILITY, isLegacyMessageMode, isLatestModelMode, type LatestModelTable } from '@slopus/happy-wire';
 import { normalizeClaudeOutboundMode } from './permissionModeOutbound';
 import { getEffortLevelsForModel } from '@/components/modelModeOptions';
 import type { PermissionModeKey } from '@/components/PermissionModeSelector';
@@ -12,6 +12,7 @@ import { codexContextModelOf, codexContextOptions, explicitCodexContextPick, res
 
 export type MessageModeMeta = {
     permissionMode?: PermissionModeKey;
+    acpMode?: string;
     model?: string | null;
     effort?: string | null;
     /** B-977: Codex context window ('standard' | 'extended'); the wrapper applies it from the next turn. */
@@ -28,6 +29,26 @@ export function resolveMessageModeMeta(
 ): MessageModeMeta {
     // B-849b: the session's own choice (wrapper-recorded intent, a pending
     // local pick, else what it runs) — never another device's account default.
+    if (sessionIn.metadata?.flavor === 'openclaw') return {};
+    if (hasIndependentAcpModes(sessionIn.metadata)) {
+        const { permissionMode, modelMode, effortLevel, metadata } = sessionIn;
+        // Unidentified ACP adapters have no account default slot. Accept only
+        // values this session itself advertises, never Claude/pi vocabulary.
+        const result: MessageModeMeta = {};
+        if (permissionMode && metadata?.operatingModes?.some(mode => mode.code === permissionMode)) {
+            if (isLegacyMessageMode(permissionMode)) result.permissionMode = permissionMode as PermissionModeKey;
+            else if (metadata.capabilities?.includes(ACP_SESSION_MODE_CAPABILITY)) result.acpMode = permissionMode;
+        }
+        if (modelMode && metadata?.models?.some(model => model.code === modelMode)) {
+            result.model = modelMode;
+            result.modelIntent = modelMode;
+        }
+        if (effortLevel && metadata?.thoughtLevels?.some(level => level.code === effortLevel)) {
+            result.effort = effortLevel;
+            result.effortIntent = effortLevel;
+        }
+        return result;
+    }
     const session = withRunPicks(sessionIn);
     const agentOverrides = getAgentDefaultOverride(settings?.agentDefaultOverrides, session.metadata?.flavor);
     const meta: MessageModeMeta = {};
@@ -89,18 +110,17 @@ export function resolveMessageModeMeta(
         : (!isClaude && followsLatest && resolvedDefault === 'default'
             ? (typeof session.metadata?.stickyModel === 'string' ? 'default' : undefined)
             : resolvedDefault);
-    // B-849a (B-846 short term): Gemini's model is the machine config's — its
-    // wrapper writes any sent model into the machine-wide ~/.gemini config, so
-    // the Web never sends one (the picker is read-only for Gemini).
-    if (modelMode !== undefined && normalizeAgentKey(session.metadata?.flavor) !== 'gemini') {
+    const sendModel = session.metadata?.flavor !== 'gemini' || canSetGeminiModel(session.metadata);
+    if (modelMode !== undefined && sendModel) {
         meta.model = modelMode === 'default' ? null : modelMode;
         // B-849b: the choice, not just its resolution — 「跟随最新」 stays latest.
         meta.modelIntent = session.modelMode && !isLatestModelMode(session.modelMode)
             ? session.modelMode
             : followsLatest ? 'latest' : modelMode;
-    } else if (followsLatest && normalizeAgentKey(session.metadata?.flavor) !== 'gemini') {
+    } else if (followsLatest && sendModel) {
         // Codex following latest defers to its machine config and sends no
         // model; the choice is still the session's to record.
+        if (session.metadata?.flavor === 'gemini') meta.model = null;
         meta.modelIntent = 'latest';
     }
 
@@ -152,6 +172,11 @@ export function resolveMessageModeMeta(
         }
     }
 
+    if (meta.permissionMode && !isLegacyMessageMode(meta.permissionMode)) {
+        if (session.metadata?.capabilities?.includes(ACP_SESSION_MODE_CAPABILITY)
+            && session.metadata.operatingModes?.some(mode => mode.code === meta.permissionMode)) meta.acpMode = meta.permissionMode;
+        delete meta.permissionMode;
+    }
     return meta;
 }
 

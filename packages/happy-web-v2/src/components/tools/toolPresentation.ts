@@ -15,7 +15,7 @@
 import type { ToolCall } from '@/sync/typesMessage';
 import { t } from '@/text';
 import { stringifyToolCommand } from '@/utils/toolCommand';
-import { countLines, countReplacement, toolFileEdits, unifiedDiffRender, countUnifiedDiff, type FileEdit } from '@/screens/session/turnDiffs';
+import { acpBlockEdits, codexPatchEdits, unifiedDiffRender, countUnifiedDiff, type FileEdit } from '@/screens/session/turnDiffs';
 import { parseJsonText } from './toolKeyValues';
 
 export type ToolVerb =
@@ -181,25 +181,14 @@ function unifiedDiffEdit(path: string, diff: string): FileEdit {
 export function patchEdits(tool: Pick<ToolCall, 'name' | 'input' | 'result' | 'state'>): FileEdit[] {
     const input = obj(tool.input);
     if (tool.name === 'CodexPatch' || tool.name === 'GeminiPatch') {
-        const changes = Array.isArray(input.changes)
-            ? Object.fromEntries(input.changes.map(obj).filter((c) => str(c.path)).map((c) => [c.path as string, c]))
-            : input.changes;
-        return toolFileEdits({ ...(tool as ToolCall), name: 'CodexPatch', state: 'completed', input: { ...input, changes } });
+        return codexPatchEdits(input);
     }
     if (tool.name === 'CodexDiff' || tool.name === 'GeminiDiff') {
         const diff = str(input.unified_diff);
         if (!diff) return [];
         return [unifiedDiffEdit(str(input.filePath) ?? str(input.path) ?? diffFilePath(diff) ?? '', diff)];
     }
-    const blocks = [...(Array.isArray(input.items) ? input.items : []), ...(Array.isArray(tool.result) ? tool.result : [])].map(obj);
-    const edits: FileEdit[] = [];
-    for (const b of blocks) {
-        if (b.type !== 'diff' || typeof b.newText !== 'string') continue;
-        const oldText = typeof b.oldText === 'string' ? b.oldText : '';
-        const counts = oldText === '' ? { added: countLines(b.newText), removed: 0 } : countReplacement(oldText, b.newText);
-        edits.push({ path: str(b.path) ?? '', added: counts?.added ?? null, removed: counts?.removed ?? null, renders: [{ oldText, newText: b.newText }] });
-    }
-    return edits;
+    return acpBlockEdits(input, tool.result);
 }
 
 export function isPatchTool(tool: Pick<ToolCall, 'name' | 'input'>): boolean {

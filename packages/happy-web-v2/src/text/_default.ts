@@ -1081,6 +1081,7 @@ export const en = {
                 return remainder === 0 ? `Elapsed ${minutes}m` : `Elapsed ${minutes}m ${remainder}s`;
             },
             modelLabel: 'Model',
+            gatewayPermissions: 'Gateway permissions',
             permissionLabel: 'permissions',
             permissionModeState: {
                 pending: '· switching',
@@ -3873,6 +3874,14 @@ export const en = {
                 model: 'The Codex picker now includes gpt-6.3-astra. Your current choice stays the same.',
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
+            },
+            dec14a: {
+                title: 'Verified automation targets and clearer tool results',
+                summary: 'Choose permissions by agent and see when a patch was declined, a stop is unconfirmed or test output is incomplete.',
+                targets: 'Automations check the agent, directory and account before reusing a session. Changing the launch target starts a separate session and preserves the old one.',
+                control: 'Antigravity confirms permission changes. New Gemini sessions support individual model choices. OpenClaw shows gateway permissions and warns if a stop is unconfirmed.',
+                results: 'Failed and declined Codex patches stay out of file changes. pi tool errors and truncated subagent tests retain their actual status.',
+                reconnect: 'Terminal starts wait for a connection. Existing sessions keep running. Open a new session after upgrading for the new runner controls.',
             },
             dec13f: {
                 tagline: 'More room for conversation',
@@ -6874,10 +6883,10 @@ export const en = {
         fieldModel: 'Model',
         fieldModelHint: 'optional — blank uses the agent default',
         fieldPermissionMode: 'Permission mode',
-        fieldPermissionDefault: 'daemon default',
+        fieldPermissionDefault: 'Launch default',
         fieldWorktree: 'Run in a fresh git worktree',
         fieldStickyKey: 'Sticky key',
-        fieldStickyKeyHint: 'optional template, e.g. conv-{{payload.conversationId}} — runs with the same key continue the same session',
+        fieldStickyKeyHint: 'Optional template, e.g. conv-{{payload.conversationId}}. The same key reuses the session until the machine, project, agent, directory, worktree, model or permissions change.',
         fieldPrompt: 'Task instructions',
         fieldPromptHint: 'templates: {{payload}}, {{payload.field}}, {{run.id}}, {{automation.name}}, {{now}}',
         fieldSession: 'Session id',
@@ -6899,6 +6908,7 @@ export const en = {
         errTz: 'Unknown IANA time zone',
         errInterval: 'Between 1m and 366d, e.g. 15m or 1h30m',
         errOnce: 'Pick a date and time',
+        errPermission: 'Choose a supported permission mode for this agent',
         errAgent: 'Pick an agent',
         errDirectory: 'Directory is required',
         errPrompt: 'Prompt is required',

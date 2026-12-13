@@ -28,6 +28,8 @@ export const AUTOMATION_PRECHECK_MAX_TIMEOUT_MS = 600_000;
 export const AUTOMATION_PRECHECK_OUTPUT_MAX_CHARS = 4000;
 /** Announced in `AutomationClaim.capabilities` by daemons that execute prechecks; the server never hands a precheck run to a daemon without it. */
 export const AUTOMATION_DAEMON_CAPABILITY_PRECHECK = 'precheck';
+/** Verifies the sticky session target, including Gemini and Antigravity accounts. */
+export const AUTOMATION_DAEMON_CAPABILITY_STICKY_TARGET = 'sticky-target-v1';
 /**
  * B-924: announced by daemons that run the main agent's automations — they
  * resolve `very-happy main-agent precheck` with their own CLI. The server hands

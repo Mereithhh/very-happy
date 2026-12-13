@@ -187,3 +187,18 @@ describe('displayPath', () => {
         expect(displayPath('./src/a.ts', null)).toBe('src/a.ts');
     });
 });
+
+it('uses identical patch evidence in history and the file list, excluding rejected edits', () => {
+    const changes = [{ path: 'old', kind: { type: 'update', movePath: 'new' }, diff: '@@ -1 +1 @@\n-a\n+b\n' }];
+    const patch = call('CodexPatch', { changes, status: 'completed' });
+    expect(toolFileEdits(patch)).toMatchObject([{ path: 'new', added: 1, removed: 1 }]);
+    expect(writtenPathsOf(patch)).toEqual(['old', 'new']);
+    for (const rejected of [call('CodexPatch', { changes, status: 'declined' }),
+        call('GeminiPatch', { changes }, { result: { success: false } })]) {
+        expect(toolFileEdits(rejected)).toEqual([]);
+        expect(writtenPathsOf(rejected)).toEqual([]);
+    }
+    const acp = call('edit', { items: [{ type: 'diff', path: 'file', newText: 'line' }] });
+    expect(toolFileEdits(acp)).toMatchObject([{ path: 'file', added: 1 }]);
+    expect(writtenPathsOf(acp)).toEqual(['file']);
+});

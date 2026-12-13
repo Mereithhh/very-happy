@@ -35,6 +35,8 @@ import { notifyDaemonSessionStarted } from '@/daemon/controlClient';
 import { encodeBase64 } from '@/api/encryption';
 import { registerKillSessionHandler } from '@/claude/registerKillSessionHandler';
 import { connectionState } from '@/utils/serverConnectionErrors';
+import { createSessionForStartup } from '@/utils/startupSessionCreate';
+import { claimSessionOrExit } from '@/utils/sessionLock';
 import { setupOfflineReconnection } from '@/utils/setupOfflineReconnection';
 import type { ApiSessionClient } from '@/api/apiSession';
 
@@ -143,7 +145,8 @@ export async function runGemini(opts: {
     sandbox: sandboxConfig,
     capabilities: [PROJECT_SESSION_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY],
   });
-  const response = await api.getOrCreateSession({ tag: sessionTag, metadata, state });
+  const response = await createSessionForStartup(() => api.getOrCreateSession({ tag: sessionTag, metadata, state }), { startedBy: opts.startedBy, waitForConnection: true });
+  if (response) await claimSessionOrExit(response.id, { takeover: false, flavor: 'gemini' });
 
   // Handle server unreachable case - create offline stub with hot reconnection
   let session: ApiSessionClient;
@@ -883,6 +886,7 @@ export async function runGemini(opts: {
         session.sendAgentMessage('gemini', {
           type: 'tool-result',
           callId: patchEndCallId,
+          isError: success !== true,
           output: {
             stdout,
             stderr,

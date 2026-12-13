@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-14-harness-integrity',
+    date: '2026-12-14',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.263',
+    titleKey: 'changelog.releases.dec14a.title',
+    summaryKey: 'changelog.releases.dec14a.summary',
+    itemKeys: ['changelog.releases.dec14a.targets', 'changelog.releases.dec14a.control', 'changelog.releases.dec14a.results', 'changelog.releases.dec14a.reconnect'],
+  },
+  {
     id: '2026-12-13-workspace-alignment',
     date: '2026-12-13',
     buildVersion: __APP_VERSION__,

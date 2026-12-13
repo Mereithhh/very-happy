@@ -631,19 +631,34 @@ export class AccountService {
         writeSessionBinding(this.home, sessionId, { account: accountId, ...(model ? { model } : {}) });
     }
 
+    private readonly rebinding = new Set<string>();
+
+    isRebinding(sessionId: string): boolean { return this.rebinding.has(sessionId); }
+
     async bind(params: unknown): Promise<AgentProfileBindResult> {
         const parsed = AgentProfileBindRequestSchema.safeParse(params);
         if (!parsed.success) throw new AccountError('invalid-params', parsed.error.issues[0]?.message ?? 'invalid params');
         const { sessionId, accountId, model, restart } = parsed.data;
+        if (this.isRebinding(sessionId)) throw new AccountError('invalid-params', 'An account switch is already in progress');
         const previous = readSessionBindingV2(this.home, sessionId);
         this.writeBinding(sessionId, accountId, model);
         this.changed();
         if (restart === false || !this.deps.restartSession) return { bound: true, restart: 'skipped' };
-        const outcome = await Promise.race([
-            this.deps.restartSession(sessionId),
-            new Promise<'pending'>((r) => setTimeout(() => r('pending'), BIND_RESTART_BUDGET_MS).unref?.()),
+        // The RPC budget limits the reply, not the switch. Keep processing the
+        // real result (including rollback) after a pending response.
+        this.rebinding.add(sessionId);
+        const completion = this.completeBind(sessionId, previous).finally(() => this.rebinding.delete(sessionId));
+        return Promise.race([
+            completion,
+            new Promise<AgentProfileBindResult>(resolve =>
+                setTimeout(() => resolve({ bound: true, restart: 'pending' }), BIND_RESTART_BUDGET_MS).unref?.()),
         ]);
-        if (outcome === 'pending') return { bound: true, restart: 'pending' };
+    }
+
+    private async completeBind(sessionId: string, previous: ReturnType<typeof readSessionBindingV2>): Promise<AgentProfileBindResult> {
+        const outcome = await this.deps.restartSession!(sessionId).catch((error): RestartOutcome => ({
+            ok: false, stillRunning: true, error: error instanceof Error ? error.message : 'Account switch failed',
+        }));
         if (outcome.ok) return { bound: true, restart: 'done' };
         // stillRunning first: a live wrapper on the old credential must never keep the new binding.
         if (outcome.stillRunning) {

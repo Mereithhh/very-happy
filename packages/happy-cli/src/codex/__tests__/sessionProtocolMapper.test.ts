@@ -458,3 +458,17 @@ describe('B-942: Codex tool arguments stay under the server request limit', () =
         expect((start.ev as any).args).toEqual({ unified_diff: 'diff --git a/x b/x\n-a\n+b\n' });
     });
 });
+
+describe('Codex file change outcomes', () => {
+    it.each(['completed', 'failed', 'declined', 'unknown'])('preserves %s on the tool result', (status) => {
+        const { envelopes } = mapCodexMcpMessageToSessionEnvelopes({
+            type: 'patch_apply_end', call_id: 'patch-1', status,
+        }, { currentTurnId: 'turn-1' });
+        const end = envelopes[0].ev;
+        expect(end.t).toBe('tool-call-end');
+        if (end.t === 'tool-call-end') {
+            expect(end.result?.text).toBeTruthy();
+            expect(!!end.result?.isError).toBe(status !== 'completed');
+        }
+    });
+});

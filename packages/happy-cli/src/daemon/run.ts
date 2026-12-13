@@ -2947,6 +2947,11 @@ export async function startDaemon(): Promise<void> {
     // B-496: account automations — its own 5s claim loop; a 404 from an old or
     // gated server keeps it idle (≤1 debug line / 10 min).
     automationRunner = createAutomationRunner({
+      sessionMetadata: id => findTrackedSessionById(id)?.happySessionMetadataFromLocalWebhook,
+      serverMetadata: async id => {
+        const saved = readPersistedSessions()[id];
+        return saved ? fetchServerSessionMetadata(id, decodeBase64(saved.encryptionKey), saved.encryptionVariant) : null;
+      },
       machineId, token: credentials.token, spawn: spawnSession,
       live: id => [...pidToTrackedSession.values()].some(s => s.happySessionId === id && isPidAlive(s.pid)),
       turnActive: id => turnActivity.activeSessions().includes(id),
@@ -2967,11 +2972,16 @@ export async function startDaemon(): Promise<void> {
       // B-850d: sticky sessions follow the run's account; unusable → refused.
       ...(accountServiceRef ? {
         accounts: {
+          isRebinding: (id: string) => accountServiceRef!.isRebinding(id),
           sessionAccount: (id: string) => accountServiceRef!.sessionAccount(id),
           resolve: (agent: 'claude' | 'codex' | 'dsh' | 'gemini' | 'agy', requested: string | null | undefined) => accountServiceRef!.resolveSpawnAccount(agent, requested),
           rebind: async (sessionId: string, accountId: string | null) => {
             const result = await accountServiceRef!.bind({ sessionId, accountId });
             if (result.restart === 'failed') throw new Error(result.error ?? 'restart failed');
+            if (result.restart === 'pending' ||
+                (result.restart === 'skipped' && findTrackedSessionById(sessionId))) {
+              throw new Error(result.error ?? 'Account switch has not been confirmed');
+            }
           },
         },
       } : {}),

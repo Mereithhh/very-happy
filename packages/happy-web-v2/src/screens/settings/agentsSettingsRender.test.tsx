@@ -29,7 +29,7 @@ const piSession = (id: string, updatedAt: number, models: string[]) => ({
     metadata: {
         path: '/tmp',
         host: 'mac',
-        flavor: 'acp',
+        flavor: 'acp', piSessionId: 'pi',
         models: models.map((code) => ({ code, value: code })),
         currentModelCode: models[0],
         operatingModes: ['off', 'medium'].map((code) => ({ code, value: `Thinking: ${code}` })),

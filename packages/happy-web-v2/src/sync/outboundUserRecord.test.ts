@@ -34,3 +34,8 @@ describe('B-977d Codex 「上下文」 rides the message', () => {
         expect('codexContext' in (plain.meta as Record<string, unknown>)).toBe(false);
     });
 });
+
+it('round trips an ACP mode separately from the closed legacy permission enum', () => {
+    const record = buildOutboundUserRecord({ text: 'check', sentFrom: 'web', modeMeta: { acpMode: 'build' } });
+    expect(readOutboundUserRecord(record)).toEqual({ text: 'check', modeMeta: { acpMode: 'build' } });
+});

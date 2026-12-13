@@ -175,7 +175,8 @@ import { ensureDraftsLoaded, markDraftsAttached, selectPendingDrafts, useEditabl
 import { shouldApplyPermissionModeLive } from './livePermissionMode';
 import { derivePermissionModeDisplay } from './permissionModeDisplay';
 import { resolveIntentSource } from '@/sync/yoloEnforcement';
-import { getAgentDefaultOverride } from '@/sync/agentDefaults';
+import { ACP_SESSION_MODE_CAPABILITY, isLegacyMessageMode } from '@slopus/happy-wire';
+import { hasIndependentAcpModes, canSetGeminiModel, getAgentDefaultOverride } from '@/sync/agentDefaults';
 import { codexConfigNotice, codexModelSource, readCodexConfigReadError } from '@/sync/codexModelSource';
 import { isAgentWorkLive } from '@/sync/agentLiveness';
 import { useHeartbeatFresh } from '@/sync/heartbeatLease';
@@ -274,7 +275,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     useEffect(() => { ensureDraftsLoaded(sessionId); }, [sessionId]);
     const usage = useSessionUsage(sessionId);
     const enterToSend = useSetting('agentInputEnterToSend');
-    const agentDefaultOverrides = useSetting('agentDefaultOverrides');
+    const syncedAgentDefaults = useSetting('agentDefaultOverrides');
     // B-908: the user switched Claude's 1M off — picks and new sessions keep it off.
     const longContextOptOut = useSetting('claudeLongContextOptOut') === true;
 
@@ -323,6 +324,9 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
 
     const flavor = (session?.metadata?.flavor ?? agentFlavor) as any;
     const metadata = session?.metadata ?? null;
+    const independentAcp = hasIndependentAcpModes(metadata);
+    const gatewayControlled = flavor === 'openclaw';
+    const agentDefaultOverrides = independentAcp || gatewayControlled ? {} : syncedAgentDefaults;
     // B-929: no session yet — what this agent's wrapper takes (checked again against the real session at delivery).
     const attachmentKinds = !session && pending ? pendingAttachmentKinds(agentFlavor) : metadata?.attachmentKinds ?? [];
     const supportsAttachments = !session && pending ? attachmentKinds.length > 0 : supportsSessionAttachments(session?.metadata);
@@ -428,12 +432,12 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     // B-844b: agents whose default is "follow latest" get ONE entry for it (key
     // `latest`), named by what it runs here; it is selected while nobody
     // picked a model for this session and the account default follows latest.
-    const offersFollowLatest = isLatestModelMode(getCodeAgentDefaults(flavor).modelMode);
+    const offersFollowLatest = !independentAcp && isLatestModelMode(getCodeAgentDefaults(flavor).modelMode);
     // B-848: picking 「跟随最新」 here is this session's own choice (`latest`
     // stored on the session), not "whatever the account default is".
     const sessionFollowsLatest = isLatestModelMode(explicitModelMode);
     const followingLatest = offersFollowLatest && (sessionFollowsLatest || (!explicitModelMode && isFollowingLatestModel(agentDefaultOverrides, flavor)));
-    const modelKey = explicitModelMode && !sessionFollowsLatest
+    const modelKey = independentAcp ? session?.modelMode ?? metadata?.currentModelCode ?? 'default' : explicitModelMode && !sessionFollowsLatest
         ? explicitModelMode
         : resolveDefaultModelMode(sessionFollowsLatest ? undefined : agentDefaultOverrides, flavor, modelMetadata, { table: latestTable, machine: launcherContext, longContextOptOut });
     const resolvedDefaultModel = metadata?.defaultModelCode
@@ -449,7 +453,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     const destination = [targetMachine, targetFolder].filter(Boolean).join(' · ');
     // B-850c: this session's account (rows in the run-setup panel, API account models).
     const sessionAccount = useSessionAccount(sessionId, configMachine);
-    const configHarness = harnessForFlavor(flavor);
+    const configHarness = independentAcp ? null : harnessForFlavor(flavor);
     const canConfigureModels = !!configMachineId && !!configHarness && !!configMachine;
     const customModels = useCustomPickerModels(configMachineId, configHarness);
     // B-893: names typed into the picker (Claude / Codex), remembered per agent in this browser.
@@ -471,7 +475,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     // config / default. Claude (B-849a2): its settings.json model is not
     // reported yet, so only what a session on this entry really runs (1M too);
     // mid-session it is not pickable — no model sent keeps the current one.
-    const claudeMachineConfig = normalizeAgentKey(flavor) === 'claude'
+    const claudeMachineConfig = !independentAcp && normalizeAgentKey(flavor) === 'claude'
         ? claudeMachineConfigEntry({ inSession: !!session, selectedKey: explicitModelMode, configuredModel: session ? metadata?.configuredModel : launcherContext?.configuredModel, running: metadata?.currentModelCode, liveSwitch: metadata?.capabilities?.includes(CLAUDE_CONFIG_MODEL_CAPABILITY) === true })
         : null;
     const machineConfigId = claudeMachineConfig
@@ -547,10 +551,10 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
             : { name: t('session.chat.modelPicker.unknownModel', { model: id }), description: t('session.chat.modelPicker.unknownModelHint') };
     });
     const isGemini = normalizeAgentKey(flavor) === 'gemini';
-    // Legacy pre-ACP Gemini sessions have no advertised ACP models and no API account, so keep them read-only;
-    // ACP Gemini sessions, new drafts, and API-account sessions expose the full picker.
-    const geminiLegacyReadOnly = isGemini && !!session && !metadata?.models?.length && !(sessionAccount.facts?.profile?.kind === 'gemini-api');
-    const permModes = getAvailablePermissionModes(flavor, metadata, t as any);
+    const geminiLegacyReadOnly = isGemini && !!session && (!canSetGeminiModel(metadata) || !metadata?.models?.length);
+    const permModes = getAvailablePermissionModes(flavor, metadata, t as any).filter(mode =>
+        isLegacyMessageMode(mode.key) || (metadata?.capabilities?.includes(ACP_SESSION_MODE_CAPABILITY)
+            && metadata.operatingModes?.some(option => option.code === mode.key)));
     const isCodex = normalizeAgentKey(flavor) === 'codex';
     // B-975: a Codex draft judges levels by the machine's own catalog; one that
     // cannot tell its model yet gives no verdict (the landing re-checks).
@@ -572,10 +576,10 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     const efforts = unjudgedEffort && !listedEfforts.some((option) => option.key === unjudgedEffort)
         ? [...listedEfforts, { key: unjudgedEffort, name: unjudgedEffort }]
         : listedEfforts;
-    const permKey = (pending ? pending.permissionMode : session?.permissionMode) ?? agentDefaults.permissionMode;
+    const permKey = (pending ? pending.permissionMode : session?.permissionMode) ?? (independentAcp ? metadata?.currentOperatingModeCode ?? '' : agentDefaults.permissionMode);
     const effortKey = (pending ? pending.effortLevel : runSession?.effortLevel) ?? agentDefaults.effortLevel;
     // claude-ish flavors (incl. no flavor) support the explicit「默认」effort
-    const isClaudeFlavor = normalizeAgentKey(flavor) === 'claude';
+    const isClaudeFlavor = !independentAcp && normalizeAgentKey(flavor) === 'claude';
     // pi (flavor 'acp') is its own agent key (B-370) but shares two Claude traits: the
     // CLI publishes the permission mode really in effect (metadata.permissionMode,
     // B-350) and the model really running (metadata.currentModelCode, B-362), so the
@@ -583,7 +587,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     // 「default」 effort option stay Claude-only; Steer is Claude's and (B-628) Codex's,
     // each behind its own capability (steerSupport.ts).
     // B-969: a dsh (and agy) wrapper publishes the mode it enforces as well (file-backed, like pi).
-    const publishesModeFacts = isClaudeFlavor || isPiAgent(flavor) || flavor === 'dsh' || flavor === 'agy';
+    const publishesModeFacts = isClaudeFlavor || isPiAgent(flavor) && !independentAcp || flavor === 'dsh' || flavor === 'agy';
     const supportsSteer = wrapperSupportsSteer(flavor, metadata?.capabilities)
         && session?.agentState?.controlledByUser === false;
     const supportsLivePermissionMode = shouldApplyPermissionModeLive({
@@ -1701,6 +1705,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     // B-848: the one place a composer pick becomes the account default — an
     // explicit, confirmed act naming the agent and the value.
     const setAsNewSessionDefault = async () => {
+        if (independentAcp || gatewayControlled) return;
         const modelName = models.find((option) => option.key === displayedModelKey)?.name ?? displayedModelKey ?? '';
         const effortName = effortOptions.find((option) => option.key === selectedEffortKey)?.name;
         const value = [modelName, effortName].filter(Boolean).join(' · ');
@@ -2014,7 +2019,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                             attachAnyFile={supportsAnyAttachments}
                             onExpand={expanded || text.length > 200 || text.includes('\n') ? toggleExpanded : undefined}
                             expanded={expanded} />
-                        <ModeMenu
+                        {gatewayControlled ? <span className="ci-gateway-note">{t('session.chat.gatewayPermissions')}</span> : permModes.length > 0 && <ModeMenu
                             label={t('session.chat.permissionLabel')}
                             icon={<Shield size={18} aria-hidden />}
                             options={permModes}
@@ -2022,7 +2027,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                             onChange={(key) => { void setPermissionMode(key); }}
                             busy={permissionModeBusy}
                             subtitle={permissionSubtitle}
-                        />
+                        />}
 
                     </div>
                     <div className="ci-model-controls">
@@ -2063,7 +2068,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                         rowExtra={upgradeMachineId ? (option) => codexGatedKeys.has(option.key) ? <UpgradeAgentLink machineId={upgradeMachineId} label={t('session.chat.modelPicker.updateCodex')} /> : null : undefined}
                         notice={configNotice?.kind === 'configReadFailed' ? machineConfigNotice : runFactsUnknown ? { text: t('session.chat.modelPicker.unknownNote'), extra: upgradeMachineId ? <UpgradeCliLink machineId={upgradeMachineId} label={t('session.chat.modelPicker.upgradeCli')} /> : undefined } : machineConfigNotice ?? (apiModelOptions ? undefined : configOverriddenNotice)}
                         readOnly={geminiLegacyReadOnly && !apiModelOptions ? { value: metadata?.currentModelCode ? t('session.chat.machineConfigModel', { model: metadata.currentModelCode }) : t('session.chat.modelPicker.geminiReadOnly'), hint: t('session.chat.modelPicker.geminiReadOnlyHint') } : undefined}
-                        triggerLabel={geminiLegacyReadOnly && !apiModelOptions ? (metadata?.currentModelCode ? t('session.chat.machineConfigModel', { model: metadata.currentModelCode }) : t('session.chat.machineDefaultModel')) : runningTriggerLabel ?? (apiModelOptions ? undefined : newSessionDefaultLabel)}
+                        triggerLabel={geminiLegacyReadOnly && !apiModelOptions ? (metadata?.currentModelCode ? t('session.chat.machineConfigModel', { model: metadata.currentModelCode }) : t('session.chat.machineDefaultModel')) : (isGemini && !apiModelOptions && metadata?.currentModelCode) || runningTriggerLabel || (apiModelOptions ? undefined : newSessionDefaultLabel)}
                         pickRow={apiModelOptions ? undefined : pickModelRow}
                         onLongContextToggle={apiModelOptions ? undefined : rememberLongContext}
                         effort={{ label: t('session.chat.effortLabel'), options: effortOptions, value: selectedEffortKey, onChange: setEffort }}
@@ -2072,7 +2077,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                         longContextLockedHint={t('session.chat.modelPicker.longContextLockedHint')}
                         longContextHint={longContextRefused ? t('session.chat.modelPicker.longContextRefusedHint') : t('session.chat.modelPicker.longContextHint')}
                         moreLabel={t('session.chat.modelPicker.more')}
-                        footer={{ note: t('session.chat.modelPicker.sessionOnly'), action: geminiLegacyReadOnly && !apiModelOptions && effortOptions.length === 0 ? undefined : { label: t('session.chat.modelPicker.setDefault'), onSelect: () => { void setAsNewSessionDefault(); } } }}
+                        footer={{ note: t('session.chat.modelPicker.sessionOnly'), action: independentAcp || gatewayControlled || (geminiLegacyReadOnly && !apiModelOptions && effortOptions.length === 0) ? undefined : { label: t('session.chat.modelPicker.setDefault'), onSelect: () => { void setAsNewSessionDefault(); } } }}
                         customize={canConfigureModels && !apiModelOptions ? { label: t('modelConfig.customize'), onSelect: () => setModelEditorOpen(true) } : undefined}
                         onOpen={() => {
                             if (canConfigureModels && machineSupportsModelConfig(configMachine) && configMachine?.active) void modelConfigStore.getState().load(configMachineId);

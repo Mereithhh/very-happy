@@ -23,6 +23,8 @@ import { MessageQueue2 } from '@/utils/MessageQueue2';
 import { Credentials, readSettings } from '@/persistence';
 import { getInitialMachineMetadata } from '@/daemon/machineMetadata';
 import { createSessionMetadata } from '@/utils/createSessionMetadata';
+import { createSessionForStartup } from '@/utils/startupSessionCreate';
+import { claimSessionOrExit } from '@/utils/sessionLock';
 import { setupOfflineReconnection } from '@/utils/setupOfflineReconnection';
 import { notifyDaemonSessionStarted } from '@/daemon/controlClient';
 import { encodeBase64 } from '@/api/encryption';
@@ -37,7 +39,11 @@ import { migrateLegacyOpenClawAuth } from './openclawAuth';
 
 const TURN_TIMEOUT_MS = 5 * 60 * 1000;
 
+class CancelledTurn extends Error {}
+const STOP_UNCONFIRMED = 'OpenClaw did not confirm the stop. Check this run in the gateway before sending again.';
+
 type PendingTurn = {
+  stopping?: Promise<void>;
   resolve: () => void;
   reject: (err: Error) => void;
   timeout: NodeJS.Timeout;
@@ -166,7 +172,8 @@ export async function runOpenClaw(opts: RunOpenClawOptions): Promise<void> {
     machineId: settings.machineId,
     startedBy: opts.startedBy,
   });
-  const response = await api.getOrCreateSession({ tag: sessionTag, metadata, state });
+  const response = await createSessionForStartup(() => api.getOrCreateSession({ tag: sessionTag, metadata, state }), { startedBy: opts.startedBy, waitForConnection: true });
+  if (response) await claimSessionOrExit(response.id, { takeover: false, flavor: 'openclaw' });
   if (response) {
     log(`Happy Session ID: ${response.id}`);
   }
@@ -247,6 +254,7 @@ export async function runOpenClaw(opts: RunOpenClawOptions): Promise<void> {
 
     // Still forward all messages as envelopes so frontend history matches gateway,
     // but don't let stale post-abort events flip the thinking/turn state.
+    if (msg.type === 'event' && msg.name === 'openclaw-cancelled') clearPendingTurn(new CancelledTurn());
     if (msg.type === 'status' && inTurn) {
       const nextThinking = msg.status === 'running';
       if (thinking !== nextThinking) {
@@ -289,22 +297,29 @@ export async function runOpenClaw(opts: RunOpenClawOptions): Promise<void> {
   }, 2000);
 
   async function handleAbort() {
-    log('Abort requested');
-    try {
-      const sessionKey = backend['sessionKey'];
-      if (sessionKey) {
+    const turn = pendingTurn;
+    if (!turn || turn.stopping) return turn?.stopping;
+    // Mark stopping before cancel() can synchronously emit idle. A late reply
+    // must never settle the following turn or trigger a resend.
+    turn.stopping = Promise.resolve().then(async () => {
+      if (turn !== pendingTurn) return;
+      try {
+        const sessionKey = backend['sessionKey'];
+        if (!sessionKey) throw new Error('Missing gateway session');
         await backend.cancel(sessionKey);
+        if (turn === pendingTurn) clearPendingTurn(new CancelledTurn());
+      } catch (error) {
+        if (turn !== pendingTurn) return;
+        logger.debug('[openclaw] Abort failed:', errorLogMetadata(error));
+        session.sendSessionEvent({ type: 'message', message: STOP_UNCONFIRMED });
+        // Keep the gateway run in flight. A fresh stop can retry, but no
+        // queued prompt may take its place before a genuine terminal event.
+        turn.stopping = undefined;
+        if (shouldExit) clearPendingTurn(new Error(STOP_UNCONFIRMED));
+        throw new Error(STOP_UNCONFIRMED);
       }
-    } catch (error) {
-      logger.debug('[openclaw] Abort failed:', errorLogMetadata(error));
-    }
-    // End the turn — gateway may not send final/error after abort
-    inTurn = false;
-    thinking = false;
-    session.keepAlive(false, 'remote');
-    clearPendingTurn();
-    abortController.abort();
-    abortController = new AbortController();
+    });
+    await turn.stopping;
   }
 
   session.rpcHandlerManager.registerHandler('abort', handleAbort);
@@ -314,15 +329,13 @@ export async function runOpenClaw(opts: RunOpenClawOptions): Promise<void> {
   registerKillSessionHandler(session.rpcHandlerManager, async () => {
     shouldExit = true;
     messageQueue.close();
-    clearPendingTurn(new Error('Session terminated'));
-    await handleAbort();
+    await handleAbort().catch(() => clearPendingTurn(new Error('Session terminated')));
   }, session);
   // B-864: the server handed the session to a newer wrapper process.
   session.on('superseded', () => {
     shouldExit = true;
     messageQueue.close();
-    clearPendingTurn(new Error('Session superseded'));
-    void handleAbort();
+    void handleAbort().catch(() => clearPendingTurn(new Error('Session superseded')));
   });
 
   try {
@@ -343,12 +356,14 @@ export async function runOpenClaw(opts: RunOpenClawOptions): Promise<void> {
       sendEnvelopes(sessionManager.startTurn());
       const turnEnded = waitForTurnEnd();
       try {
-        await backend.sendPrompt(started.sessionId, batch.message);
-        await turnEnded;
+        await Promise.all([backend.sendPrompt(started.sessionId, batch.message), turnEnded]);
         sendEnvelopes(sessionManager.endTurn('completed'));
       } catch (error) {
         log(`Turn ended: ${JSON.stringify(errorLogMetadata(error))}`);
-        sendEnvelopes(sessionManager.endTurn('failed'));
+        clearPendingTurn();
+        sendEnvelopes(error instanceof CancelledTurn
+          ? sessionManager.endTurn('cancelled')
+          : sessionManager.endTurn('failed', error instanceof Error ? error.message : 'OpenClaw failed'));
       }
       try {
         const usage = await backend.getUsageSnapshot();

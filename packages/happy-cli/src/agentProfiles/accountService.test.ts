@@ -156,6 +156,23 @@ describe('B-850a local bind (QA30 P1: "this daemon session" read as not running)
         expect(localRestartFailure('restart-precheck:not-tracked: x', true).notRunning).toBe(false);
     });
 
+    it('keeps checking an account switch after the RPC budget and rolls back a late failure', async () => {
+        let finish!: (result: ReturnType<typeof localRestartFailure>) => void;
+        const { svc } = service({ restartSession: () => new Promise(resolve => { finish = resolve; }) });
+        await svc.add({ agent: 'claude', kind: 'claude-api', label: 'Test', baseUrl: 'https://test', models: ['m'], key: { source: 'env', name: 'HUB_KEY' } });
+        vi.useFakeTimers();
+        try {
+            const response = svc.bind({ sessionId: 's', accountId: 'test' });
+            await vi.advanceTimersByTimeAsync(23_000);
+            await expect(response).resolves.toMatchObject({ restart: 'pending' });
+            expect(svc.isRebinding('s')).toBe(true);
+            finish(localRestartFailure(LIMIT, true));
+            await vi.advanceTimersByTimeAsync(0);
+            expect(svc.isRebinding('s')).toBe(false);
+            expect(svc.sessionAccount('s')).toBeNull();
+        } finally { vi.useRealTimers(); }
+    });
+
     it('bind rolls back when the daemon text mentions "daemon" and the old wrapper still runs, even if notRunning were set', async () => {
         const restart = vi.fn(async () => ({ ok: true as const }));
         const { home, svc } = service({ restartSession: restart });

@@ -381,10 +381,10 @@ export const zhHans: TranslationStructure = {
         fieldModel: '模型',
         fieldModelHint: '可选，留空用 agent 默认',
         fieldPermissionMode: '权限模式',
-        fieldPermissionDefault: 'daemon 默认',
+        fieldPermissionDefault: '启动默认值',
         fieldWorktree: '在新的 git worktree 里运行',
         fieldStickyKey: '粘性 key',
-        fieldStickyKeyHint: '可选模板，如 conv-{{payload.conversationId}}；同一 key 的运行续用同一会话',
+        fieldStickyKeyHint: '可填 conv-{{payload.conversationId}} 之类的模板。相同键复用会话，修改机器、项目、执行器、目录、工作树、模型或权限后会新开会话。',
         fieldPrompt: '任务说明',
         fieldPromptHint: '模板变量：{{payload}}、{{payload.field}}、{{run.id}}、{{automation.name}}、{{now}}',
         fieldSession: '会话 id',
@@ -406,6 +406,7 @@ export const zhHans: TranslationStructure = {
         errTz: '不是有效的 IANA 时区',
         errInterval: '1m 到 366d 之间，如 15m、1h30m',
         errOnce: '选择日期和时间',
+        errPermission: '此执行器不支持已保存的权限模式，请重新选择',
         errAgent: '选一个 agent',
         errDirectory: '目录必填',
         errPrompt: 'Prompt 必填',
@@ -1288,6 +1289,7 @@ export const zhHans: TranslationStructure = {
                 return remainder === 0 ? `耗时 ${minutes} 分钟` : `耗时 ${minutes} 分钟 ${remainder} 秒`;
             },
             modelLabel: '模型',
+            gatewayPermissions: '权限由网关管理',
             permissionLabel: '权限',
             permissionModeState: {
                 pending: '· 切换中',
@@ -4022,6 +4024,14 @@ export const zhHans: TranslationStructure = {
                 model: 'Codex 模型列表新增 gpt-6.3-astra，保留你原来的模型选择。',
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
+            },
+            dec14a: {
+                title: '自动化会核对执行目标，工具结果更准确',
+                summary: '自动化按执行器显示可用权限，聊天里能分清补丁被拒绝、停止未确认和测试输出不全。',
+                targets: '复用会话前检查执行器、目录与账号。修改启动目标后另开会话，旧会话保留。',
+                control: 'Antigravity 确认后才切换权限。新版 Gemini 会话可以单独换模型。OpenClaw 由网关管理权限，停止失败会提示核对。',
+                results: 'Codex 被拒绝或失败的补丁不计入改动。pi 工具保留错误，子任务的截断输出不算全部通过。',
+                reconnect: '终端首次连接失败会等待恢复。已有会话继续运行，新版执行能力在升级后新开的会话生效。',
             },
             dec13f: {
                 tagline: '把位置留给对话',

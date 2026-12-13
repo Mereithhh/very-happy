@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import {
-    AUTOMATION_CLAIM_MAX_RUNS, AUTOMATION_DEDUPE_WINDOW_MS, AUTOMATION_DEFAULT_LEASE_MS, AUTOMATION_DEFAULT_MAX_RUNTIME_MS,
+    AUTOMATION_DAEMON_CAPABILITY_STICKY_TARGET, AUTOMATION_CLAIM_MAX_RUNS, AUTOMATION_DEDUPE_WINDOW_MS, AUTOMATION_DEFAULT_LEASE_MS, AUTOMATION_DEFAULT_MAX_RUNTIME_MS,
     AUTOMATION_QUEUED_ATTENTION_MS, AUTOMATION_RUN_RETENTION, AUTOMATION_SCRIPT_DEFAULT_MAX_RUNTIME_MS, AUTOMATION_RUN_STATUSES,
     AUTOMATION_RUN_TERMINAL_STATUSES, AUTOMATION_DAEMON_CAPABILITY_PRECHECK, AUTOMATION_MAIN_AGENT_UNAVAILABLE, AUTOMATION_DAEMON_CAPABILITY_MAIN_AGENT, AUTOMATION_DAEMON_TOO_OLD, automationNeedsMainAgentDaemon, isAutomationRunTerminal, projectAgentProfilesFor,
     type Automation, type AutomationAction, type AutomationClaim, type AutomationClaimResponse, type AutomationCreate, type AutomationFire, type AutomationFireResponse,
@@ -63,7 +63,7 @@ export function toAutomationView(row: AutomationRow): Automation {
     };
 }
 /** Run rows are read with this automation projection so the view can carry the folded skip count. */
-const RUN_AUTOMATION = { select: { name: true, action: true } } as const;
+const RUN_AUTOMATION = { select: { name: true, action: true, machineId: true, projectId: true } } as const;
 type RunWithAutomation = RunRow & { automation: { name: string; action: unknown } };
 function runView(row: RunWithAutomation): AutomationRun {
     return toRunView(row, row.automation.name, decodeStoredAction(row.automation.action).skipCounts);
@@ -246,6 +246,19 @@ export async function getAutomationByName(accountId: string, name: string): Prom
     assertAutomationsEnabled(accountId);
     return inTx(async tx => toAutomationView(await loadAutomationByName(tx, accountId, name)));
 }
+// An account can be rebound in place by the daemon. A different launch target
+// requires a new session. Never stop or archive the one already in use.
+function launchTarget(action: AutomationAction): string {
+    return action.kind !== 'spawn' ? action.kind : JSON.stringify([
+        action.agent, action.directory, !!action.worktree, action.model, action.permissionMode, action.sticky?.key,
+    ]);
+}
+
+function targetDigest(row: Pick<AutomationRow, 'action' | 'machineId' | 'projectId'>): string {
+    const target = [row.machineId, row.projectId, launchTarget(decodeStoredAction(row.action).action)];
+    return createHash('sha256').update(JSON.stringify(target)).digest('hex').slice(0, 32);
+}
+
 /** Version CAS: a stale `version` is rejected with `stale_automation`; a changed trigger recomputes nextRunAt from now. */
 export async function updateAutomation(accountId: string, id: string, input: AutomationUpdate): Promise<Automation> {
     assertAutomationsEnabled(accountId);
@@ -262,6 +275,11 @@ export async function updateAutomation(accountId: string, id: string, input: Aut
             if (input.action?.kind === 'send' && input.action.sessionId) await requireSession(tx, accountId, input.action.sessionId);
             const trigger = input.trigger ? normalizeTrigger(input.trigger, now.getTime()) : row.trigger;
             const nextRunAt = input.trigger && row.status === 'active' ? initialRunAt(trigger, now.getTime()) : ms(row.nextRunAt);
+            if ((input.machineId !== undefined && input.machineId !== row.machineId)
+                || (input.projectId !== undefined && input.projectId !== row.projectId)
+                || (input.action && launchTarget(input.action) !== launchTarget(stored.action))) {
+                await tx.automationSticky.deleteMany({ where: { automationId: row.id } });
+            }
             if (input.machineId && input.machineId !== row.machineId) {
                 // Queued work follows the automation to its new machine; claimed/running runs stay with the machine executing them.
                 await tx.automationRun.updateMany({ where: { automationId: row.id, status: 'queued' }, data: { machineId: input.machineId, updatedAt: now } });
@@ -423,7 +441,11 @@ export async function reportRun(accountId: string, runId: string, input: Automat
         if (input.stickyKey) {
             const sessionId = input.sessionId === undefined ? row.sessionId : input.sessionId;
             requireAutomation(sessionId, 'sticky_requires_session', 400);
-            await upsertSticky(tx, row.automationId, input.stickyKey, sessionId, now);
+            // Older claims and reports racing an edit may finish normally but
+            // cannot reattach an obsolete session to the current configuration.
+            if (row.claimId?.endsWith(`.${targetDigest(row.automation)}`)) {
+                await upsertSticky(tx, row.automationId, input.stickyKey, sessionId, now);
+            }
             data.stickyKey = input.stickyKey;
         }
         if (input.needsAttention === true) Object.assign(data, raiseAttention(input.attentionReason ?? row.attentionReason ?? 'reported', now));
@@ -583,11 +605,17 @@ export async function claimRuns(accountId: string, input: AutomationClaim): Prom
         const claimed: RunRow[] = [];
         // B-924: `send` to `target: 'main-agent'` resolves to the account's main agent when it is handed out; it and
         // the main agent's own prechecks run only on a daemon that announces `main-agent-automations` (QA P1-4).
-        const queuedActions = queued.length === 0 ? [] : (await tx.automation.findMany({ where: { id: { in: [...new Set(queued.map(r => r.automationId))] } }, select: { id: true, action: true } }))
-            .map(a => ({ id: a.id, stored: decodeStoredAction(a.action) }));
+        const queuedActions = queued.length === 0 ? [] : (await tx.automation.findMany({ where: { id: { in: [...new Set(queued.map(r => r.automationId))] } }, select: { id: true, action: true, machineId: true, projectId: true } }))
+            .map(a => ({ id: a.id, digest: targetDigest(a), stored: decodeStoredAction(a.action) }));
+        const targets = new Map(queuedActions.map(a => [a.id, a.digest]));
         const mainAgentSends = new Set(queuedActions.filter(a => a.stored.action.kind === 'send' && a.stored.action.target === 'main-agent').map(a => a.id));
         const canMainAgent = input.capabilities?.includes(AUTOMATION_DAEMON_CAPABILITY_MAIN_AGENT) === true;
         const needsNewDaemon = canMainAgent ? new Set<string>() : new Set(queuedActions.filter(a => automationNeedsMainAgentDaemon(a.stored.action, a.stored.precheck)).map(a => a.id));
+        if (!input.capabilities?.includes(AUTOMATION_DAEMON_CAPABILITY_STICKY_TARGET)) {
+            for (const { id, stored: { action } } of queuedActions) {
+                if (action.kind === 'spawn' && action.sticky && (action.agent === 'gemini' || action.agent === 'agy')) needsNewDaemon.add(id);
+            }
+        }
         const mainAgent = mainAgentSends.size > 0 ? await readAccountMainAgent(tx, accountId) : null;
         const resolvedSession = new Map<string, string>();
         for (const run of queued) {
@@ -604,7 +632,7 @@ export async function claimRuns(accountId: string, input: AutomationClaim): Prom
                 }
                 resolvedSession.set(run.automationId, mainAgent.sessionId);
             }
-            const claimId = randomUUID();
+            const claimId = `${randomUUID()}.${targets.get(run.automationId)}`;
             // A machine that comes back resolves its own `machine_offline` attention.
             const attention = run.attentionReason === 'machine_offline' && run.needsAttention ? { ...clearAttention('machine-back', now), attentionReason: null } : {};
             const patch = { status: 'claimed', claimId, claimedAt: now, leaseUntil: new Date(now.getTime() + leaseMs), updatedAt: now, ...attention };

@@ -15,7 +15,7 @@
  * request、失败即 deny → 裸 allow 不带 mode。
  */
 
-import { getAgentDefaultOverride, getCodeAgentDefaults, type AgentDefaultOverrides } from './agentDefaults';
+import { hasIndependentAcpModes, getAgentDefaultOverride, getCodeAgentDefaults, type AgentDefaultOverrides } from './agentDefaults';
 
 export type YoloEnforcementDecision = { sessionId: string; requestId: string; tool: string; action: Exclude<YoloEnforcementAction, 'skip'> };
 
@@ -123,7 +123,7 @@ export function collectYoloDecisions(input: {
     busy: boolean;
     requests: Array<{ id: string; tool: string; kind?: string | null }>;
 }): YoloEnforcementDecision[] {
-    if (input.requests.length === 0) return [];
+    if (!input.requests.length || hasIndependentAcpModes(input.metadata) || input.metadata?.flavor === 'openclaw') return [];
     const flavor = input.metadata?.flavor;
     const overrideMode = getAgentDefaultOverride(input.overrides, flavor).permissionMode;
     const published = input.metadata?.permissionMode;

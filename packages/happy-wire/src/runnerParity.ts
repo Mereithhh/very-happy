@@ -56,3 +56,20 @@ export type PiThinkingLevel = (typeof PI_THINKING_LEVELS)[number];
 
 export const PI_PERMISSION_MODES = ['default', 'acceptEdits', 'plan', 'bypassPermissions'] as const;
 export type PiPermissionMode = (typeof PI_PERMISSION_MODES)[number];
+
+/** Native identity is independent of the historical 'acp' session flavor. */
+export const PI_SESSION_CAPABILITY = 'pi-session-v1';
+/** Gemini's ACP model selector is scoped to a session. Legacy runners write machine settings. */
+export const GEMINI_SESSION_MODEL_CAPABILITY = 'gemini-session-model-v1';
+
+export function isPiSession(metadata: { flavor?: string | null; piSessionId?: string | null; capabilities?: readonly string[] | null } | null | undefined): boolean {
+    return metadata?.flavor === 'pi' || (metadata?.flavor === 'acp' && (!!metadata.piSessionId ||
+        !!metadata.capabilities?.some(value => value === PI_RPC_CAPABILITY || value === PI_SESSION_CAPABILITY)));
+}
+
+/** New ACP clients accept adapter-specific mode codes outside the closed legacy enum. */
+export const ACP_SESSION_MODE_CAPABILITY = 'acp-session-mode-v1';
+export const LEGACY_MESSAGE_MODES = ['default', 'acceptEdits', 'bypassPermissions', 'plan', 'auto', 'dontAsk', 'read-only', 'safe-yolo', 'yolo'] as const;
+export function isLegacyMessageMode(mode: string): boolean {
+    return (LEGACY_MESSAGE_MODES as readonly string[]).includes(mode);
+}

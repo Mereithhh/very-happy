@@ -23,7 +23,7 @@ import { acpNoticeMessage, type AcpNotice } from './acpNotices';
 import { describeAcpTurnFailure } from './acpTurnFailure';
 import { DefaultTransport } from '@/agent/transport';
 import { AcpSessionManager } from './AcpSessionManager';
-import { AGENT_PROFILE_SESSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGY_STEER_CAPABILITY, DSH_CONTEXT_CAPABILITY, ISSUE_SESSION_CAPABILITY, PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, accountModelNameOk, type AgyPermissionMode, type SessionEnvelope } from '@slopus/happy-wire';
+import { ACP_SESSION_MODE_CAPABILITY, GEMINI_SESSION_MODEL_CAPABILITY, PI_SESSION_CAPABILITY, RUN_INTENT_CAPABILITY, RUN_INTENT_RPC, RunIntentRequestSchema, readModelIntent, AGENT_PROFILE_SESSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGY_STEER_CAPABILITY, DSH_CONTEXT_CAPABILITY, ISSUE_SESSION_CAPABILITY, PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, accountModelNameOk, type AgyPermissionMode, type SessionEnvelope } from '@slopus/happy-wire';
 import { PiRpcBackend } from '@/pi/PiRpcBackend';
 import { issueSessionMetadata } from '@/issues/sessionMetadata';
 import { createProjectInjector } from '@/projects/injector';
@@ -317,6 +317,8 @@ function formatEnvelopeForServerLog(agentName: string, envelope: SessionEnvelope
 }
 
 type AcpSwitchMode = {
+  acpMode?: string;
+  modelIntent?: string;
   permissionMode?: string;
   model?: string | null;
   effort?: string | null;
@@ -599,7 +601,10 @@ export async function runAcp(opts: {
   if (opts.agentName === 'dsh') metadata.capabilities = [...metadata.capabilities, DSH_CONTEXT_CAPABILITY];
   // Antigravity CLI: live 5-mode permission toggle, steer support, 1M usage meter, image/file attachments, auto title sync, native cards, fork backfill, and per-session custom API accounts.
   if (opts.agentName === 'agy') metadata.capabilities = [...metadata.capabilities, AGY_LIVE_PERMISSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGY_STEER_CAPABILITY, FORK_BACKFILL_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY];
-  if (opts.agentName === 'gemini') metadata.capabilities = [...metadata.capabilities, AGENT_PROFILE_SESSION_CAPABILITY];
+  const supportsAcpMode = !['pi', 'dsh', 'agy'].includes(opts.agentName);
+  if (supportsAcpMode) metadata.capabilities = [...metadata.capabilities, ACP_SESSION_MODE_CAPABILITY];
+  if (opts.agentName === 'pi') metadata.capabilities = [...metadata.capabilities, PI_SESSION_CAPABILITY];
+  if (opts.agentName === 'gemini') metadata.capabilities = [...metadata.capabilities, AGENT_PROFILE_SESSION_CAPABILITY, GEMINI_SESSION_MODEL_CAPABILITY, RUN_INTENT_CAPABILITY];
   metadata.attachmentKinds = [];
   // B-844: report the model the machine's Gemini config pins (null = none),
   // so the web's "follow latest" leaves it alone.
@@ -622,7 +627,7 @@ export async function runAcp(opts: {
     };
   } else {
     // B-689: daemon spawns never run on an offline stub (see startupSessionCreate).
-    response = await createSessionForStartup(() => api.getOrCreateSession({ tag: sessionTag, metadata, state }), { startedBy: opts.startedBy, log: (m) => logger.debug(m) });
+    response = await createSessionForStartup(() => api.getOrCreateSession({ tag: sessionTag, metadata, state }), { startedBy: opts.startedBy, waitForConnection: true, log: (m) => logger.debug(m) });
   }
   if (response) {
     logAcp('muted', `Happy Session ID: ${response.id}`);
@@ -701,12 +706,14 @@ export async function runAcp(opts: {
 
   // B-1030: agy exposes 4 native ACP modes (default/plan/accept-edits/auto) plus
   // VH's bypassPermissions (unrestricted auto-approve in GenericAcpPermissionHandler).
-  let agyPermissionMode: AgyPermissionMode = normalizeAgyPermissionMode(opts.permissionMode) ?? normalizeAgyPermissionMode(resumedPermissionMode) ?? 'default';
+  const requestedAgyMode: AgyPermissionMode = normalizeAgyPermissionMode(opts.permissionMode) ?? normalizeAgyPermissionMode(resumedPermissionMode) ?? 'default';
 
+  let agyPermissionMode: AgyPermissionMode = 'default';
+  let agyModeConfirmed = false;
   // B-952 / B-1030: dsh/agy permission asks are answered here in bypass mode (see GenericAcpPermissionHandler).
   permissionHandler = new GenericAcpPermissionHandler(session, opts.agentName, () =>
     (opts.agentName === 'dsh' && dshAutoApproves(fileBackedPermissionMode ?? initialPermissionMode))
-    || (opts.agentName === 'agy' && agyAutoApproves(agyPermissionMode)));
+    || (opts.agentName === 'agy' && agyModeConfirmed && agyAutoApproves(agyPermissionMode)));
   // Drop any permission requests left in agent state from a previous CLI
   // process that died while a tool prompt was open — see the matching
   // call in claudeRemoteLauncher for the full rationale.
@@ -745,6 +752,8 @@ export async function runAcp(opts: {
   const heldInput = new HeldInput((keys, reason) => session.sendQueueCancelReason(keys, reason));
   let currentPermissionMode: string | undefined;
   let currentModel: string | null | undefined;
+  let currentModelIntent: string | undefined;
+  let geminiInitialModel: string | null = null;
   let modeSelector: AcpConfigSelector | null = null;
   let modelSelector: AcpConfigSelector | null = null;
   let thoughtSelector: AcpConfigSelector | null = null;
@@ -1062,24 +1071,38 @@ export async function runAcp(opts: {
     }
   };
 
+  let switchingAgyMode = false;
   const applyAgyPermissionMode = async (mode: AgyPermissionMode): Promise<void> => {
-    agyPermissionMode = mode;
+    if (!acpSessionId || switchingAgyMode) throw new Error('Antigravity is not ready to change permissions');
     const targetAcpMode = agyAcpModeFor(mode);
-    if (acpSessionId) {
+    const rejected = () => new Error(`Antigravity did not confirm permission mode "${mode}"`);
+    switchingAgyMode = true;
+    try {
       if (modeSelector) {
-        const resolved = resolveRequestedCode(modeSelector.options, targetAcpMode);
-        if (resolved && resolved !== modeSelector.currentCode) {
-          const switched = await backend.setSessionConfigOption(modeSelector.configId, resolved);
-          if (switched) modeSelector.currentCode = resolved;
+        const selector = modeSelector;
+        const resolved = resolveRequestedCode(selector.options, targetAcpMode);
+        if (!resolved) throw rejected();
+        if (resolved !== selector.currentCode) {
+          if (!await backend.setSessionConfigOption(selector.configId, resolved)) throw rejected();
+          if (selector !== modeSelector && modeSelector.currentCode !== resolved) throw rejected();
+          selector.currentCode = resolved;
         }
       } else if (legacyModes) {
         const resolved = resolveRequestedLegacyModeCode(legacyModes, targetAcpMode);
-        if (resolved && resolved !== legacyModes.currentModeId) {
-          const switched = await backend.setSessionMode(resolved);
-          if (switched) legacyModes = { ...legacyModes, currentModeId: resolved };
+        if (!resolved) throw rejected();
+        if (resolved !== legacyModes.currentModeId) {
+          if (!await backend.setSessionMode(resolved)) throw rejected();
+          legacyModes = { ...legacyModes, currentModeId: resolved };
         }
+      } else {
+        throw rejected();
       }
+    } finally {
+      switchingAgyMode = false;
     }
+    agyPermissionMode = mode;
+    agyModeConfirmed = true;
+    currentPermissionMode = mode;
     session.updateMetadata((currentMetadata) => ({ ...currentMetadata, permissionMode: mode }));
     logger.debug(`[agy] Applied permission mode: ${mode} (acp=${targetAcpMode})`);
     if (agyAutoApproves(mode)) {
@@ -1087,6 +1110,10 @@ export async function runAcp(opts: {
       if (notice) session.sendSessionEvent({ type: 'message', message: notice });
     }
   };
+
+  const advertisesAcpMode = (code: string) => modeSelector
+    ? modeSelector.options.some(option => option.code === code)
+    : legacyModes?.availableModes.some(mode => mode.id === code);
 
   const switchPermissionModeIfRequested = async (requestedMode: string): Promise<void> => {
     if (!requestedMode) {
@@ -1124,11 +1151,13 @@ export async function runAcp(opts: {
       if (resolved === modeSelector.currentCode) {
         return;
       }
-      const switched = await backend.setSessionConfigOption(modeSelector.configId, resolved);
-      if (switched) {
-        modeSelector.currentCode = resolved;
-        return;
+      const selector = modeSelector;
+      if (!await backend.setSessionConfigOption(selector.configId, resolved)
+        || (modeSelector !== selector && modeSelector?.currentCode !== resolved)) {
+        throw new Error('The agent did not confirm the requested permission mode');
       }
+      selector.currentCode = resolved;
+      return;
     }
 
     if (!legacyModes) {
@@ -1145,12 +1174,8 @@ export async function runAcp(opts: {
     }
 
     const switched = await backend.setSessionMode(resolvedLegacyMode);
-    if (switched) {
-      legacyModes = {
-        ...legacyModes,
-        currentModeId: resolvedLegacyMode,
-      };
-    }
+    if (!switched) throw new Error('The agent did not confirm the requested permission mode');
+    legacyModes = { ...legacyModes, currentModeId: resolvedLegacyMode };
   };
 
   const switchEffortIfRequested = async (requested: string, modelChanged: boolean): Promise<void> => {
@@ -1209,9 +1234,11 @@ export async function runAcp(opts: {
       if (resolved === modelSelector.currentCode) {
         return false;
       }
-      const switched = await backend.setSessionConfigOption(modelSelector.configId, resolved);
+      const selector = modelSelector;
+      const switched = await backend.setSessionConfigOption(selector.configId, resolved);
       if (switched) {
-        modelSelector.currentCode = resolved;
+        if (modelSelector !== selector && modelSelector?.currentCode !== resolved) return false;
+        selector.currentCode = resolved;
         return true;
       }
     }
@@ -1492,6 +1519,8 @@ export async function runAcp(opts: {
       }
       titleGenerator.maybeGenerate(message.content.text);
 
+      const acpMode = supportsAcpMode && typeof message.meta?.acpMode === 'string' ? message.meta.acpMode : undefined;
+      if (acpMode) currentPermissionMode = undefined;
       if (typeof message.meta?.permissionMode === 'string') {
         currentPermissionMode = message.meta.permissionMode;
         logger.debug(`[${opts.agentName}] Requested ACP permission mode: ${currentPermissionMode}`);
@@ -1499,6 +1528,7 @@ export async function runAcp(opts: {
 
       if (message.meta && Object.prototype.hasOwnProperty.call(message.meta, 'model')) {
         currentModel = message.meta.model ?? null;
+        currentModelIntent = readModelIntent(message.meta.modelIntent) ?? undefined;
         logger.debug(`[${opts.agentName}] Requested ACP model: ${currentModel ?? 'null'}`);
       }
 
@@ -1516,8 +1546,8 @@ export async function runAcp(opts: {
       }
       if (route.kind === 'command') {
         messageQueue.pushIsolate(route.text, {
-          permissionMode: currentPermissionMode,
-          model: currentModel,
+          permissionMode: currentPermissionMode, acpMode,
+          model: currentModel, modelIntent: currentModelIntent,
           effort: currentEffort,
         }, attachments, message.localKey);
         return;
@@ -1543,8 +1573,8 @@ export async function runAcp(opts: {
         // B-1035: prioritise the steered prompt ahead of queued turns and cancel
         // the in-flight ACP prompt so agy immediately runs the steered message next.
         messageQueue.pushSteer(message.content.text, {
-          permissionMode: currentPermissionMode,
-          model: currentModel,
+          permissionMode: currentPermissionMode, acpMode,
+          model: currentModel, modelIntent: currentModelIntent,
           effort: currentEffort,
         }, attachments, message.localKey);
         if (promptInFlight && acpSessionId && !steerCancelInFlight) {
@@ -1562,8 +1592,8 @@ export async function runAcp(opts: {
       }
 
       const queued = {
-        permissionMode: currentPermissionMode,
-        model: currentModel,
+        permissionMode: currentPermissionMode, acpMode,
+        model: currentModel, modelIntent: currentModelIntent,
         effort: currentEffort,
       };
       if (fromPeer) messageQueue.pushNonUser(message.content.text, queued, attachments, message.localKey);
@@ -1598,6 +1628,32 @@ export async function runAcp(opts: {
     } finally {
       abortController = new AbortController();
     }
+  }
+
+  // Use only the per-session ACP selector. Never use the legacy Gemini
+  // settings writer or switch the model underneath a running prompt.
+  let geminiSwitch: Promise<boolean> | null = null;
+  const applyGeminiModel = async (model: string | null, intent?: string): Promise<boolean> => {
+    const requested = model ?? metadata.configuredModel ?? geminiInitialModel;
+    if (!requested || !acpSessionId || geminiAccount.profile) throw new Error('Gemini session model unavailable');
+    const changed = await switchModelIfRequested(requested);
+    if (!isCurrentRequestedModel(requested)) throw new Error('Gemini did not confirm the selected model');
+    currentModel = model;
+    currentModelIntent = intent ?? model ?? 'default';
+    const modelIntent = currentModelIntent;
+    session.updateMetadata(meta => ({ ...meta, currentModelCode: requested, modelIntent }));
+    return changed;
+  };
+  if (opts.agentName === 'gemini') {
+    session.rpcHandlerManager.registerHandler(RUN_INTENT_RPC, async (request: unknown) => {
+      const { model, modelIntent } = RunIntentRequestSchema.parse(request);
+      if (thinking || geminiSwitch || model === undefined || !readModelIntent(modelIntent)) throw new Error('Gemini model switch unavailable');
+      geminiSwitch = applyGeminiModel(model, modelIntent);
+      try {
+        await geminiSwitch;
+        return { ok: true, modelIntent, effortIntent: null };
+      } finally { geminiSwitch = null; }
+    });
   }
 
   session.rpcHandlerManager.registerHandler('abort', handleAbort);
@@ -1653,6 +1709,7 @@ export async function runAcp(opts: {
   // web-chosen model, the attachment kinds it accepts, the file-backed permission mode.
   const afterSessionStarted = async (requestedModel: string | null | undefined, startupOpts?: { preserveLoadedConfig?: boolean }) => {
     const preserveLoadedConfig = startupOpts?.preserveLoadedConfig === true;
+    if (opts.agentName === 'gemini') geminiInitialModel ??= modelSelector?.currentCode ?? legacyModels?.currentModelId ?? null;
     if (opts.agentName === 'agy') {
       const targetModel = resolveAgyStartupModel({
         requestedModel,
@@ -1686,7 +1743,15 @@ export async function runAcp(opts: {
       attachmentKinds: acpAttachmentKinds(opts.agentName, backend.supportsImageAttachments),
     }));
     if (opts.agentName === 'agy') {
-      await applyAgyPermissionMode(agyPermissionMode);
+      const requested = agyModeConfirmed ? agyPermissionMode : requestedAgyMode;
+      agyModeConfirmed = false;
+      try {
+        await applyAgyPermissionMode(requested);
+      } catch (error) {
+        session.sendSessionEvent({ type: 'message', message: String(error) });
+        // Never silently execute a prompt under a different policy.
+        currentPermissionMode = requested;
+      }
     } else if (permissionModeIsFileBacked()) {
       fileBackedModeActive = true;
       publishFileBackedPermissionMode(fileBackedPermissionMode ?? initialPermissionMode);
@@ -1837,11 +1902,22 @@ export async function runAcp(opts: {
         if (!acpSessionId) {
           throw new Error('ACP session is not started');
         }
-        if (typeof batch.mode.permissionMode === 'string' && batch.mode.permissionMode.length > 0) {
+        if (batch.mode.acpMode !== undefined) {
+          const code = batch.mode.acpMode;
+          if (!advertisesAcpMode(code)) throw new Error('This session no longer offers the selected ACP mode');
+          await switchPermissionModeIfRequested(code);
+          currentPermissionMode = code;
+        } else if (typeof batch.mode.permissionMode === 'string' && batch.mode.permissionMode.length > 0) {
           await switchPermissionModeIfRequested(batch.mode.permissionMode);
         }
-        const modelChanged = typeof batch.mode.model === 'string' && batch.mode.model.length > 0
-          ? await switchModelIfRequested(batch.mode.model) : false;
+        if (opts.agentName === 'agy' && !agyModeConfirmed) throw new Error('Antigravity permissions have not been confirmed');
+        if (geminiSwitch) await geminiSwitch;
+        const modelChanged = opts.agentName === 'gemini' && !geminiAccount.profile && batch.mode.model !== undefined
+          ? await applyGeminiModel(batch.mode.model, batch.mode.modelIntent)
+          : typeof batch.mode.model === 'string' && batch.mode.model.length > 0 && !(opts.agentName === 'gemini' && geminiAccount.profile)
+            ? await switchModelIfRequested(batch.mode.model) : false;
+        if (batch.mode.model && batch.mode.modelIntent && supportsAcpMode && opts.agentName !== 'gemini'
+            && !isCurrentRequestedModel(batch.mode.model)) throw new Error('The agent did not confirm the selected model');
         if (typeof batch.mode.effort === 'string') {
           await switchEffortIfRequested(batch.mode.effort, modelChanged);
         }

@@ -57,6 +57,7 @@ const mocks = vi.hoisted(() => {
   const backendState = {
     listeners: [] as Array<(message: any) => void>,
     prompts: [] as Array<{ sessionId: string; prompt: string; attachments?: any[] }>,
+    rejectMode: false,
     setConfigOptionCalls: [] as Array<{ configId: string; value: string }>,
     setModeCalls: [] as string[],
     setModelCalls: [] as string[],
@@ -254,6 +255,7 @@ vi.mock('./AcpBackend', () => ({
 
     async setSessionConfigOption(configId: string, value: string) {
       mocks.backendState.setConfigOptionCalls.push({ configId, value });
+      if (configId === 'permission-mode' && mocks.backendState.rejectMode) return false;
       if (configId === 'model') for (const message of mocks.backendState.modelSwitchMessages) {
         for (const listener of mocks.backendState.listeners) listener(message);
       }
@@ -486,6 +488,70 @@ describe('runAcp', () => {
       expect(mocks.backendState.setConfigOptionCalls).toEqual([]);
       expect(mocks.backendState.setModeCalls).toEqual([]);
       expect(mocks.modeFileState.removes).toEqual(['happy-session-1']);
+    });
+
+    it('delivers a custom ACP code outside the legacy enum without dropping the user message', async () => {
+      const { UserMessageSchema } = await import('@/api/types');
+      const message = UserMessageSchema.parse({ role: 'user', content: { type: 'text', text: 'check' }, meta: { acpMode: 'build' } });
+      expect(message.meta?.acpMode).toBe('build');
+      mocks.backendState.startSessionMessages = [{ type: 'event', name: 'modes_update', payload: {
+        currentModeId: 'plan', availableModes: ['plan', 'build'].map(id => ({ id, name: id })),
+      } }];
+      const task = runAcp({ credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32) } },
+        agentName: 'opencode', command: 'opencode', args: ['acp'] });
+      try {
+        await vi.waitFor(() => expect(mocks.getUserMessageHandler()).toBeTypeOf('function'));
+        mocks.getUserMessageHandler()!(message);
+        await vi.waitFor(() => expect(mocks.backendState.prompts).toHaveLength(1));
+        expect(mocks.backendState.setModeCalls).toEqual(['build']);
+      } finally {
+        await mocks.getKillHandler()?.();
+        await task;
+      }
+    });
+
+    it('changes only the Gemini ACP session and echoes the confirmed model', async () => {
+      mocks.backendState.startSessionMessages = [{ type: 'event', name: 'models_update', payload: {
+        currentModelId: 'first', availableModels: ['first', 'second'].map(modelId => ({ modelId, name: modelId })),
+      } }];
+      const task = runAcp({ credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32) } },
+        agentName: 'gemini', command: 'gemini', args: ['--acp'] });
+      try {
+        await vi.waitFor(() => expect(mocks.getUserMessageHandler()).toBeTypeOf('function'));
+        const set = mocks.sessionHandlers.get('session-run-intent')!;
+        await expect(set({ model: 'second', modelIntent: 'second' })).resolves.toMatchObject({ ok: true, modelIntent: 'second' });
+        expect(mocks.backendState.setModelCalls).toEqual(['second']);
+        await expect(set({ model: null, modelIntent: 'default' })).resolves.toMatchObject({ ok: true });
+        expect(mocks.backendState.setModelCalls).toEqual(['second', 'first']);
+      } finally {
+        await mocks.getKillHandler()?.();
+        await task;
+      }
+    });
+
+    it('keeps the previous Antigravity policy when the native selector refuses a switch', async () => {
+      mocks.backendState.startSessionMessages = [{ type: 'event', name: 'config_options_update', payload: {
+        configOptions: [{ type: 'select', id: 'permission-mode', category: 'mode', name: 'Mode', currentValue: 'auto',
+          options: ['auto', 'plan', 'default'].map(value => ({ name: value, value })) }],
+      } }];
+      const task = runAcp({ credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32) } },
+        agentName: 'agy', command: 'agy', args: ['acp'], permissionMode: 'auto' });
+      try {
+        await vi.waitFor(() => expect(mocks.getUserMessageHandler()).toBeTypeOf('function'));
+        mocks.getUserMessageHandler()!({ role: 'user', content: { type: 'text', text: 'x' }, meta: {} });
+        await vi.waitFor(() => expect(mocks.backendState.prompts).toHaveLength(1));
+        const set = mocks.sessionHandlers.get('set-permission-mode')!;
+        mocks.backendState.rejectMode = true;
+        await expect(set({ mode: 'plan' })).rejects.toThrow('did not confirm');
+        await expect(set({ mode: 'bypassPermissions' })).rejects.toThrow('did not confirm');
+        expect(publishedModes().at(-1)).toBe('auto');
+        mocks.backendState.rejectMode = false;
+        await expect(set({ mode: 'plan' })).resolves.toEqual({ mode: 'plan' });
+      } finally {
+        mocks.backendState.rejectMode = false;
+        await mocks.getKillHandler()?.();
+        await task;
+      }
     });
 
     it('honours the set-permission-mode RPC the web picker uses while working (yolo alias, invalid rejected)', async () => {

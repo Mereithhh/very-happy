@@ -6,6 +6,7 @@
  * field-level validation the form shows before submit. Pure, unit-tested.
  */
 import {
+  AGY_NATIVE_PARITY_CAPABILITY,
   AUTOMATION_MAX_INTERVAL_MS,
   AUTOMATION_MIN_INTERVAL_MS,
   AUTOMATION_NAME_PATTERN,
@@ -19,6 +20,7 @@ import {
   type AutomationTrigger,
   type AutomationUpdate,
 } from '@slopus/happy-wire';
+import { getHardcodedPermissionModes } from '@/components/modelModeOptions';
 import { describeCron } from './automationPresentation';
 import type { AgentProfileRef } from '@slopus/happy-wire';
 
@@ -31,7 +33,16 @@ export const SPAWN_AGENTS = ['claude', 'codex', 'pi', 'dsh', 'agy', 'gemini', 'o
 export const SPAWN_AGENT_LABELS: Record<(typeof SPAWN_AGENTS)[number], string> = {
     claude: 'Claude Code', codex: 'Codex', pi: 'pi', dsh: 'DeepSeek Harness', agy: 'Antigravity', gemini: 'Gemini', openclaw: 'OpenClaw',
 };
-export const SPAWN_PERMISSION_MODES = ['', 'default', 'acceptEdits', 'plan', 'yolo', 'bypassPermissions'] as const;
+// Only modes that the remote spawn allowlist can carry. A saved Claude
+// 'yolo' is a supported alias and must survive unrelated edits.
+const spawnModes = new Set(['default', 'acceptEdits', 'plan', 'yolo', 'bypassPermissions', 'read-only', 'safe-yolo']);
+export function automationPermissionModes(agent: string, translate: Parameters<typeof getHardcodedPermissionModes>[1] = key => key) {
+  return getHardcodedPermissionModes(agent, translate, agent === 'agy' ? [AGY_NATIVE_PARITY_CAPABILITY] : [])
+    .filter(mode => spawnModes.has(mode.key));
+}
+export function canonicalAutomationMode(agent: string, mode: string): string {
+  return mode === 'yolo' && ['claude', 'pi', 'dsh', 'agy'].includes(agent) ? 'bypassPermissions' : mode;
+}
 /** B-548: a precheck is one shell line or an argv (split like the script command) */
 export const PRECHECK_MODES = ['shell', 'argv'] as const;
 /** B-924: a send goes to one session, or to the account's main agent (resolved by the server at run time). */
@@ -324,6 +335,10 @@ export type DraftField = keyof AutomationDraft;
 export function editDraft<K extends DraftField>(d: AutomationDraft, key: K, value: AutomationDraft[K]): AutomationDraft {
   const next = { ...d, [key]: value };
   if ((key === 'agent' || key === 'machineId') && value !== d[key]) delete next.agentProfile;
+  if (key === 'agent' && value !== d.agent) {
+    next.permissionMode = '';
+    next.model = '';
+  }
   return next;
 }
 export type DraftErrors = Partial<Record<DraftField, string>>;
@@ -345,6 +360,8 @@ export function validateDraft(d: AutomationDraft): DraftErrors {
   }
   if (d.actionKind === 'spawn') {
     if (!d.agent.trim()) e.agent = 'agent';
+    if (d.permissionMode && d.agent !== 'openclaw' && !automationPermissionModes(d.agent)
+      .some(mode => mode.key === canonicalAutomationMode(d.agent, d.permissionMode))) e.permissionMode = 'permission';
     if (!d.directory.trim()) e.directory = 'directory';
     if (!d.prompt.trim()) e.prompt = 'prompt';
   } else if (d.actionKind === 'send') {
@@ -402,8 +419,8 @@ export function actionFromDraft(d: AutomationDraft): AutomationAction {
         agent: d.agent.trim(),
         directory: d.directory.trim(),
         prompt: d.prompt,
-        ...(d.model.trim() ? { model: d.model.trim() } : {}),
-        ...(d.permissionMode ? { permissionMode: d.permissionMode } : {}),
+        ...(d.agent !== 'openclaw' && d.model.trim() ? { model: d.model.trim() } : {}),
+        ...(d.agent !== 'openclaw' && d.permissionMode ? { permissionMode: d.permissionMode } : {}),
         ...(d.worktree ? { worktree: true } : {}),
         ...(d.stickyKey.trim() ? { sticky: { key: d.stickyKey.trim() } } : {}),
         ...(d.agentProfile !== undefined ? { agentProfile: d.agentProfile } : {}),

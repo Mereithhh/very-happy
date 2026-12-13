@@ -1,7 +1,7 @@
 import type { Metadata } from '@/sync/storageTypes';
 import type { SimpleTranslationKey } from '@/text';
 import { hackModes } from '@/sync/modeHacks';
-import { CLAUDE_FABLE_52_MODEL, CLAUDE_HAIKU_55_MODEL, CLAUDE_SONNET_55_MODEL, getCodeAgentDefaults, isPiAgent, supportsClaudeFable52, supportsClaudeHaiku55, supportsClaudeOpus55, supportsClaudeSonnet55 } from '@/sync/agentDefaults';
+import { hasIndependentAcpModes, CLAUDE_FABLE_52_MODEL, CLAUDE_HAIKU_55_MODEL, CLAUDE_SONNET_55_MODEL, getCodeAgentDefaults, isPiAgent, supportsClaudeFable52, supportsClaudeHaiku55, supportsClaudeOpus55, supportsClaudeSonnet55 } from '@/sync/agentDefaults';
 import { AGY_NATIVE_PARITY_CAPABILITY, CLAUDE_NATIVE_MODES_CAPABILITY, PI_RPC_CAPABILITY, getLatestModelTier, type LatestModelTable } from '@slopus/happy-wire';
 
 export type ModeOption = {
@@ -392,11 +392,8 @@ export function getGeminiModelModes(): ModelMode[] {
     return GEMINI_MODEL_FALLBACKS;
 }
 
-export function getOpenClawPermissionModes(translate: Translate): PermissionMode[] {
-    return [
-        { key: 'default', name: translate('agentInput.permissionMode.default'), description: null },
-        { key: 'bypassPermissions', name: translate('agentInput.permissionMode.bypassPermissions'), description: translate('agentInput.permissionMode.autoRunDescription') },
-    ];
+export function getOpenClawPermissionModes(_translate: Translate): PermissionMode[] {
+    return [];
 }
 
 /**
@@ -565,6 +562,7 @@ export function getAvailableModels(
     translate: Translate,
 ): ModelMode[] {
     const mapped = mapMetadataOptions(metadata?.models);
+    if (hasIndependentAcpModes({ ...metadata, flavor })) return mapped;
     const metadataModels = labelPinnedAliases(flavor, metadata, flavor === 'claude' ? withClaudeCatalogBases(mapped) : mapped);
     if (metadataModels.length > 0) {
         const extras = getCatalogExtras(flavor, metadata).filter((extra) => !metadataModels.some((model) => model.key === extra.key));
@@ -598,6 +596,7 @@ export function getAvailablePermissionModes(
     metadata: Metadata | null | undefined,
     translate: Translate,
 ): PermissionMode[] {
+    if (hasIndependentAcpModes({ ...metadata, flavor })) return hackModes(mapMetadataOptions(metadata?.operatingModes));
     if (flavor === 'claude' || flavor === 'codex' || flavor === 'openclaw') {
         return hackModes(getHardcodedPermissionModes(flavor, translate, metadata?.capabilities));
     }
@@ -715,7 +714,7 @@ export function getEffortLevelsForModel(
     // Hide it while a different model is only a local selection.
     if (modelKey !== 'default' && metadata?.currentModelCode && modelKey !== metadata.currentModelCode) return [];
     if (metadata?.thoughtLevels) return mapMetadataOptions(metadata.thoughtLevels);
-    if (isPiAgent(flavor)) return mapMetadataOptions(metadata?.operatingModes);
+    if (isPiAgent(flavor) && !hasIndependentAcpModes({ ...metadata, flavor })) return mapMetadataOptions(metadata?.operatingModes);
     if (flavor === 'claude' || flavor === 'agy') return getHardcodedEffortLevels(flavor);
     return [];
 }

@@ -25,12 +25,28 @@ export async function createSessionForStartup(
     create: () => Promise<Session | null>,
     opts: {
         startedBy?: 'daemon' | 'terminal';
+        /** Network-backed runners must not capture a placeholder session ID. */
+        waitForConnection?: boolean;
         delaysMs?: readonly number[];
         sleep?: (ms: number) => Promise<void>;
         log?: (message: string) => void;
     },
 ): Promise<Session | null> {
-    if (opts.startedBy !== 'daemon') return create();
+    if (opts.startedBy !== 'daemon') {
+        const sleep = opts.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
+        let session = await create();
+        if (!session && opts.waitForConnection) {
+            const notice = 'Waiting for the Very Happy server to reconnect. Press Ctrl+C to cancel.';
+            opts.log?.(notice);
+            if (process.stderr.isTTY) process.stderr.write(`${notice}\n`);
+            // Retry only transient null responses. Authentication errors still throw.
+            for (let delay = 1000; !session; delay = Math.min(delay * 2, 30000)) {
+                await sleep(delay);
+                session = await create();
+            }
+        }
+        return session;
+    }
     const delays = opts.delaysMs ?? DAEMON_SESSION_CREATE_RETRY_DELAYS_MS;
     const sleep = opts.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
     for (let attempt = 0; ; attempt++) {

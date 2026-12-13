@@ -61,6 +61,7 @@ import { codexModelFacts, resolveCodexTurnModel } from './turnModel';
 import { describeCodexFailure, describeCodexRetry, describeThrownTurnError, processLossMessage } from './codexFailureText';
 import { crashLoopNotice, isCrashLoopBlocked, readCodexResumeCrash, recordCodexCrash } from './codexCrashLoop';
 import {
+    codexPatchResult,
     mapCodexMcpMessageToSessionEnvelopes,
     mapCodexProcessorMessageToSessionEnvelopes,
     mapCodexThreadToSessionEnvelopes,
@@ -259,7 +260,7 @@ export async function runCodex(opts: {
         };
     } else {
         // B-689: daemon spawns never run on an offline stub (see startupSessionCreate).
-        response = await createSessionForStartup(() => api.getOrCreateSession({ tag: sessionTag, metadata, state }), { startedBy: opts.startedBy, log: (m) => logger.debug(m) });
+        response = await createSessionForStartup(() => api.getOrCreateSession({ tag: sessionTag, metadata, state }), { startedBy: opts.startedBy, waitForConnection: true, log: (m) => logger.debug(m) });
     }
 
     // B-272: single-writer lock — see runClaude / utils/sessionLock.ts.
@@ -1395,14 +1396,8 @@ export async function runCodex(opts: {
             messageBuffer.addMessage(`Modifying ${filesMsg}...`, 'tool');
         }
         if (msg.type === 'patch_apply_end') {
-            const { stdout, stderr, success } = msg as any;
-            if (success) {
-                const message = stdout || 'Files modified successfully';
-                messageBuffer.addMessage(message.substring(0, 200), 'result');
-            } else {
-                const errorMsg = stderr || 'Failed to modify files';
-                messageBuffer.addMessage(`Error: ${errorMsg.substring(0, 200)}`, 'result');
-            }
+            const { text, isError } = codexPatchResult(msg as any);
+            messageBuffer.addMessage(`${isError ? 'Error: ' : ''}${text.substring(0, 200)}`, 'result');
         }
         if (msg.type === 'turn_diff') {
             if ((msg as any).unified_diff) {

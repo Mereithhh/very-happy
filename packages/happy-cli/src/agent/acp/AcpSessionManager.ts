@@ -65,7 +65,7 @@ function toolCallEndResult(result: unknown): { text: string; isError?: boolean; 
   if (typeof result === 'string') return textResultPayload(result, false);
   if (Array.isArray(result)) return toolResultPayload({ content: result });
   if (!result || typeof result !== 'object') return undefined;
-  const record = result as { text?: unknown; exitCode?: unknown; truncated?: unknown; error?: unknown; content?: unknown };
+  const record = result as { isError?: unknown; text?: unknown; exitCode?: unknown; truncated?: unknown; error?: unknown; content?: unknown };
   if (typeof record.text !== 'string') {
     if (record.error !== undefined) return textResultPayload(typeof record.error === 'string' ? record.error : JSON.stringify(record.error) ?? '', true);
     if (Array.isArray(record.content)) return toolResultPayload({ content: record.content });
@@ -73,11 +73,9 @@ function toolCallEndResult(result: unknown): { text: string; isError?: boolean; 
   }
   const exitCode = typeof record.exitCode === 'number' ? record.exitCode : undefined;
   const text = exitCode !== undefined && exitCode !== 0 ? `${record.text}${record.text.endsWith('\n') || record.text === '' ? '' : '\n'}[exit code ${exitCode}]` : record.text;
-  return {
-    text,
-    ...(exitCode !== undefined && exitCode !== 0 ? { isError: true } : {}),
-    ...(record.truncated === true ? { truncated: true } : {}),
-  };
+  const payload = textResultPayload(text, record.isError === true || (exitCode !== undefined && exitCode !== 0));
+  if (record.truncated === true) return { ...(payload ?? { text }), truncated: true };
+  return payload;
 }
 
 /**
@@ -99,9 +97,9 @@ export function piSubagentLabel(args: Record<string, unknown>): { description: s
 
 function subagentStopStatus(result: unknown): 'completed' | 'failed' | 'stopped' {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return 'completed';
-  const record = result as { error?: unknown; status?: unknown; exitCode?: unknown };
+  const record = result as { isError?: unknown; error?: unknown; status?: unknown; exitCode?: unknown };
   if (record.status === 'cancelled' || record.status === 'canceled') return 'stopped';
-  if (record.error !== undefined || record.status === 'failed' || (typeof record.exitCode === 'number' && record.exitCode !== 0)) return 'failed';
+  if (record.isError === true || record.error !== undefined || record.status === 'failed' || (typeof record.exitCode === 'number' && record.exitCode !== 0)) return 'failed';
   return 'completed';
 }
 

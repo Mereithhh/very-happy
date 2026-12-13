@@ -400,7 +400,8 @@ export class PiRpcBackend implements AgentBackend {
                 const callId = typeof msg.toolCallId === 'string' ? msg.toolCallId : randomUUID();
                 const toolName = typeof msg.toolName === 'string' ? msg.toolName : 'tool';
                 const args = msg.args && typeof msg.args === 'object' ? (msg.args as Record<string, unknown>) : {};
-                this.emit({ type: 'tool-call', callId, toolName, args });
+                // Match pi-acp's tool marker without changing the native name.
+                this.emit({ type: 'tool-call', callId, toolName, args: { piTool: toolName, rawInput: args } });
                 break;
             }
 
@@ -418,11 +419,19 @@ export class PiRpcBackend implements AgentBackend {
             case 'tool_execution_end': {
                 const callId = typeof msg.toolCallId === 'string' ? msg.toolCallId : '';
                 const toolName = typeof msg.toolName === 'string' ? msg.toolName : 'tool';
+                const raw = msg.result as { isError?: boolean; truncated?: boolean; details?: { truncation?: { truncated?: boolean } } } | null;
+                const output = extractToolText(msg.result);
+                const cancelled = msg.cancelled === true || msg.status === 'cancelled' || msg.status === 'canceled';
+                const isError = msg.isError === true || raw?.isError === true || cancelled;
+                const truncated = msg.truncated === true || raw?.truncated === true || raw?.details?.truncation?.truncated === true;
                 this.emit({
                     type: 'tool-result',
                     callId,
                     toolName,
-                    result: extractToolText(msg.result),
+                    result: isError || truncated ? {
+                        text: typeof output === 'string' ? output : JSON.stringify(output) ?? (cancelled ? 'Cancelled' : ''),
+                        isError, truncated, ...(cancelled ? { status: 'cancelled' } : {}),
+                    } : output,
                 });
                 break;
             }

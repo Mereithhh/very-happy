@@ -70,7 +70,7 @@ beforeEach(() => {
     const root = join(homedir(), 'code/github/skills/tmp/vh-automation/tests');
     mkdirSync(root, { recursive: true });
     home = mkdtempSync(join(root, 'runner-'));
-    mocks.persisted.mockReturnValue({ s1: { metadata: { capabilities: ['claude-opus-5-5-v1'] } } });
+    mocks.persisted.mockReturnValue({ old: { metadata: { machineId: 'm1', flavor: 'claude', path: '/repo' } }, s1: { metadata: { capabilities: ['claude-opus-5-5-v1'] } } });
     spawn.mockReset().mockImplementation(async () => { live.add('s1'); return { type: 'success', sessionId: 's1' }; });
     send.mockReset().mockResolvedValue(undefined);
     readTurn.mockReset().mockResolvedValue(open());
@@ -97,7 +97,7 @@ describe('automation runner: spawn runs', () => {
     it('spawns with run env, sends the rendered prompt, reports running, then done after the anchored turn ends', async () => {
         const client = fakeClient([claimed()]);
         const runner = start(client); await settled(runner);
-        expect(client.claim).toHaveBeenCalledWith({ machineId: 'm1', limit: AUTOMATION_MAX_CONCURRENT, leaseMs: 60_000, capabilities: ['precheck', 'main-agent-automations'] });
+        expect(client.claim).toHaveBeenCalledWith({ machineId: 'm1', limit: AUTOMATION_MAX_CONCURRENT, leaseMs: 60_000, capabilities: ['precheck', 'main-agent-automations', 'sticky-target-v1'] });
         expect(spawn).toHaveBeenCalledWith({ directory: '/repo', agent: 'claude', permissionMode: 'bypassPermissions', spawnedBy: 'automation', environmentVariables: { VH_AUTOMATION_RUN_ID: 'r1', VH_AUTOMATION_NAME: 'nightly' } });
         expect(send).toHaveBeenCalledWith('s1', `${automationPromptHeader('nightly', 'r1')}\nSummarize tanka for nightly`, expect.objectContaining({ localId: 'automation-r1', permissionMode: 'bypassPermissions', model: 'claude-opus-5-5[1m]', effort: null }));
         expect(client.report).toHaveBeenCalledWith('r1', { claimId: 'claim-1', status: 'running', sessionId: 's1' });
@@ -249,14 +249,32 @@ describe('automation runner: spawn runs', () => {
         release(); await settled(runner);
         expect(client.report).toHaveBeenCalledWith('slow', expect.objectContaining({ status: 'running' }));
         await runner.tick();
-        expect(client.claim).toHaveBeenLastCalledWith({ machineId: 'm1', limit: AUTOMATION_MAX_CONCURRENT - 2, leaseMs: 60_000, capabilities: ['precheck', 'main-agent-automations'] });
+        expect(client.claim).toHaveBeenLastCalledWith({ machineId: 'm1', limit: AUTOMATION_MAX_CONCURRENT - 2, leaseMs: 60_000, capabilities: ['precheck', 'main-agent-automations', 'sticky-target-v1'] });
     });
 });
 
 describe('automation runner: sticky and send', () => {
     const sticky = automation({ action: { kind: 'spawn', agent: 'codex', directory: '/repo', prompt: 'Reply to {{payload.text}}', sticky: { key: 'conv-{{payload.conversationId}}' } } });
     const payload = JSON.stringify({ conversationId: 'c9', text: 'hi' });
+    it('refuses a mismatched sticky before rebinding or sending', async () => {
+        live.add('old');
+        const client = fakeClient([claimed(run({ payload }), sticky, [{ key: 'conv-c9', sessionId: 'old', updatedAt: 1 }])]);
+        await settled(start(client));
+        expect(send).not.toHaveBeenCalled();
+        expect(spawn).not.toHaveBeenCalled();
+        expect(client.report).toHaveBeenCalledWith('r1', expect.objectContaining({ attentionReason: 'sticky_target_mismatch' }));
+    });
+    it('checks the server identity of an older pi-acp session before reusing it', async () => {
+        live.add('old');
+        const meta = { machineId: 'm1', flavor: 'acp', path: '/repo' };
+        mocks.persisted.mockReturnValue({ old: { metadata: meta } });
+        const target = automation({ action: { kind: 'spawn', agent: 'pi', directory: '/repo', prompt: 'go', sticky: { key: 'k' } } });
+        const client = fakeClient([claimed(run(), target, [{ key: 'k', sessionId: 'old', updatedAt: 1 }])]);
+        await settled(start(client, { serverMetadata: async () => ({ ...meta, piSessionId: 'pi' } as any) }));
+        expect(send).toHaveBeenCalledTimes(1);
+    });
     it('continues a live sticky session and registers the key on the run', async () => {
+        mocks.persisted.mockReturnValue({ old: { metadata: { machineId: 'm1', flavor: 'codex', path: '/repo' } } });
         live.add('old');
         const client = fakeClient([claimed(run({ payload }), sticky, [{ key: 'conv-c9', sessionId: 'old', updatedAt: 1 }])]);
         const runner = start(client); await settled(runner);
@@ -325,6 +343,7 @@ describe('automation runner: sticky and send', () => {
     });
     it('B-587: a hibernated sticky session is woken and continued, not replaced', async () => {
         const target = automation({ action: { kind: 'spawn', agent: 'claude', directory: '/repo', prompt: 'go', sticky: { key: 'k' } } as never });
+        mocks.persisted.mockReturnValue({ stick: { metadata: { machineId: 'm1', flavor: 'claude', path: '/repo' } } });
         const client = fakeClient([claimed(run(), target, [{ key: 'k', sessionId: 'stick', updatedAt: 1 }])]);
         const wakeHibernated = vi.fn(async (id: string) => { live.add(id); return true; });
         const runner = start(client, { wakeHibernated, isHibernated: (id) => id === 'stick' }); await settled(runner); await flush();
@@ -626,6 +645,16 @@ describe('B-850d automation runner: accounts', () => {
             sessionAccount: vi.fn(() => current), resolve: vi.fn(resolve), rebind: vi.fn(async () => undefined),
         });
 
+        it.each(['gemini', 'agy'])('checks the %s account and forwards only explicit overrides', async (agent) => {
+            live.add('old');
+            const acc = accounts('a');
+            mocks.persisted.mockReturnValue({ old: { metadata: { machineId: 'm1', flavor: agent, path: '/repo' } } });
+            const target = withAccount({ id: 'b' }, { agent, sticky: { key: 'k' }, model: 'my-model', permissionMode: 'plan' });
+            await settled(start(fakeClient([claimed(run(), target, bound)]), { accounts: acc }));
+            expect(acc.rebind).toHaveBeenCalledWith('old', 'b');
+            expect(send).toHaveBeenCalledExactlyOnceWith('old', expect.any(String), { localId: 'automation-r1', model: 'my-model', modelIntent: 'my-model', permissionMode: 'plan' });
+        });
+
         it('same account → sent as before, no rebind', async () => {
             live.add('old');
             const acc = accounts('org-a');
@@ -657,12 +686,14 @@ describe('B-850d automation runner: accounts', () => {
         it('B-970b: a dsh sticky session is aligned to the run\'s DeepSeek account like Claude/Codex; pi never is', async () => {
             live.add('old');
             const acc = accounts('ds-a');
+            mocks.persisted.mockReturnValue({ old: { metadata: { machineId: 'm1', flavor: 'dsh', path: '/repo' } } });
             const dshSticky = automation({ action: { kind: 'spawn', agent: 'dsh', directory: '/repo', prompt: 'x', agentProfile: { id: 'ds-b' }, sticky: { key: 'k' } } as any });
             let runner = start(fakeClient([claimed(run(), dshSticky, bound)]), { accounts: acc }); await settled(runner);
             expect(acc.resolve).toHaveBeenCalledWith('dsh', 'ds-b');
             expect(acc.rebind).toHaveBeenCalledWith('old', 'ds-b');
             runner.stop();
             const piAcc = accounts('x');
+            mocks.persisted.mockReturnValue({ old: { metadata: { machineId: 'm1', flavor: 'pi', path: '/repo' } } });
             const piSticky = automation({ action: { kind: 'spawn', agent: 'pi', directory: '/repo', prompt: 'x', agentProfile: { id: 'ds-b' }, sticky: { key: 'k' } } as any });
             runner = start(fakeClient([claimed(run({ id: 'r2' }), piSticky, bound)]), { accounts: piAcc }); await settled(runner);
             expect(piAcc.resolve).not.toHaveBeenCalled();
@@ -687,7 +718,8 @@ describe('B-850d automation runner: accounts', () => {
     it('Codex sticky moved to an account that rejects the history → account_history_rejected, sticky cleared (next run starts fresh)', async () => {
         live.add('old');
         const acc = { sessionAccount: vi.fn(() => 'chatgpt-a'), resolve: vi.fn((_a: string, r: string | null | undefined) => r ?? null), rebind: vi.fn(async () => undefined) };
-        const client = fakeClient([claimed(run(), automation({ action: { kind: 'spawn', agent: 'codex', directory: '/repo', prompt: 'x', sticky: { key: 'k' }, agentProfile: { id: 'hub' } } as any }), [{ key: 'k', sessionId: 'old', updatedAt: 1 }])]);
+        mocks.persisted.mockReturnValue({ old: { metadata: { machineId: 'm1', flavor: 'codex', path: '/repo' } } });
+            const client = fakeClient([claimed(run(), automation({ action: { kind: 'spawn', agent: 'codex', directory: '/repo', prompt: 'x', sticky: { key: 'k' }, agentProfile: { id: 'hub' } } as any }), [{ key: 'k', sessionId: 'old', updatedAt: 1 }])]);
         const runner = start(client, { accounts: acc }); await settled(runner);
         expect(acc.rebind).toHaveBeenCalledWith('old', 'hub');
         readTurn.mockResolvedValue({ ...ended('', 'failed', 'history cannot continue on account "Hub"'), refusal: 'agent-profile-history-rejected' });

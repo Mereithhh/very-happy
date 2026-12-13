@@ -13,11 +13,19 @@ const ansi = /\x1b\[[0-9;]*m/g;
 export function parseTestRun(raw: ToolCall): TestRun | null {
     const tool = normalizePiToolCall(raw);
     if (raw.state === 'running' || !['Bash', 'CodexBash', 'GeminiBash', 'shell', 'execute'].includes(tool.name)) return null;
-    const command = stringifyToolCommand(tool.input?.command);
+    const source = tool.input?.command ?? tool.input?.rawInput?.command;
+    // Only unwrap a single, entirely quoted script. Keep direct's restrictive
+    // grammar below, so a pipeline, expansion or trailing command never counts.
+    const wrapper = typeof source === 'string'
+        ? source.trim().match(/^(?:\/bin\/)?(?:ba|z)?sh -l?c (['"])([^'"\r\n]+)\1$/) : null;
+    if (Array.isArray(source) && /^(?:\/bin\/)?(?:ba|z)?sh$/.test(source[0]) && source.length !== 3) return null;
+    const command = wrapper ? wrapper[2].trim() : stringifyToolCommand(source);
     if (!command) return null;
     if (!direct.test(command) || /^test(?: |$)/.test(command)) return null;
     const result = tool.result;
-    const output = typeof result === 'string' ? result : [result?.stdout, result?.stderr, result?.error]
+    const blocks = Array.isArray(result) ? result : Array.isArray(result?.content) ? result.content : [];
+    const output = typeof result === 'string' ? result : [result?.stdout, result?.stderr, result?.error,
+        ...blocks.map((block: any) => block?.type === 'content' ? block.content?.text : block?.text)]
         .filter((text): text is string => typeof text === 'string' && text !== '').join('\n');
     const truncated = !!(raw.resultTruncated || raw.result?.truncated);
     const run: TestRun = { command, output, truncated, outcome: 'unknown' };

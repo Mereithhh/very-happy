@@ -11,7 +11,7 @@ function session(partial: {
         permissionMode: partial.permissionMode ?? null,
         modelMode: partial.modelMode ?? null,
         effortLevel: partial.effortLevel ?? null,
-        metadata: partial.flavor ? ({ flavor: partial.flavor } as any) : null,
+        metadata: partial.flavor ? ({ flavor: partial.flavor, ...(partial.flavor === 'acp' ? { piSessionId: 'pi-legacy' } : {}) } as any) : null,
     } as any;
 }
 
@@ -127,7 +127,7 @@ it('clears stale ultra when switching to a model whose catalog does not support 
 
 it('does not send the previous pi model thinking level along with a new model', () => {
     expect(resolveMessageModeMeta({ modelMode: 'small', effortLevel: 'xhigh', metadata: {
-        flavor: 'acp', currentModelCode: 'deep', thoughtLevels: [{ code: 'xhigh', value: 'Extra high' }],
+        flavor: 'acp', piSessionId: 'legacy', currentModelCode: 'deep', thoughtLevels: [{ code: 'xhigh', value: 'Extra high' }],
     } } as any)).toMatchObject({ model: 'small', effort: null });
 });
 
@@ -158,4 +158,27 @@ describe('B-908: an account that switched 1M off', () => {
         expect(resolveMessageModeMeta(old).model).toBeNull();
         expect(resolveMessageModeMeta(old, off).model).toBeNull();
     });
+});
+
+it.each(['acp', 'opencode'])('isolates default credentials and modes on %s', (flavor) => {
+    const prefs = { modelMode: 'private', permissionMode: 'bypassPermissions' };
+    const settings = { agentDefaultOverrides: { pi: prefs, claude: prefs } };
+    const custom = { ...session({}), metadata: { flavor, capabilities: ['acp-session-mode-v1'], operatingModes: [{ code: 'custom', value: 'Custom' }] } };
+    expect(resolveMessageModeMeta(custom, settings)).toEqual({});
+    expect(resolveMessageModeMeta({ ...custom, permissionMode: 'custom' }, settings)).toEqual({ acpMode: 'custom' });
+});
+
+it('sends Gemini model picks only to session-scoped ACP selectors, never API accounts or legacy wrappers', () => {
+    const pick = session({ flavor: 'gemini', modelMode: 'gemini-4-carbon' });
+    expect(resolveMessageModeMeta(pick)).not.toHaveProperty('model');
+    pick.metadata.capabilities = ['gemini-session-model-v1'];
+    expect(resolveMessageModeMeta(pick)).toMatchObject({ model: 'gemini-4-carbon', modelIntent: 'gemini-4-carbon' });
+    pick.metadata.configuredModel = 'machine';
+    expect(resolveMessageModeMeta({ ...pick, modelMode: 'latest' })).toMatchObject({ model: null, modelIntent: 'latest' });
+    pick.metadata.agentProfile = { kind: 'gemini-api' };
+    expect(resolveMessageModeMeta(pick)).not.toHaveProperty('model');
+});
+
+it('never passes OpenClaw a local permission override', () => {
+    expect(resolveMessageModeMeta(session({ flavor: 'openclaw', permissionMode: 'bypassPermissions' }))).toEqual({});
 });

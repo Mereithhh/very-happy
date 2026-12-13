@@ -1,4 +1,4 @@
-import { simpleSchedule, nextSimpleRun, scheduleCron } from './automationForm';
+import { automationPermissionModes, editDraft, simpleSchedule, nextSimpleRun, scheduleCron } from './automationForm';
 import { describe, expect, it } from 'vitest';
 import type { Automation } from '@slopus/happy-wire';
 import {
@@ -269,4 +269,15 @@ describe('B-1057 schedule shortcuts', () => {
   it('skips nonexistent local time on the DST boundary', () => {
     expect(nextSimpleRun('30 2 * * *', 'America/New_York', Date.parse('2026-03-08T05:00Z'))).toBe(Date.parse('2026-03-09T06:30Z'));
   });
+});
+
+it('lists only valid automation policies, resets cross-agent selections and rejects invalid saved modes', () => {
+  const keys = (agent: string) => automationPermissionModes(agent).map(mode => mode.key);
+  expect(keys('codex')).toEqual(['default', 'read-only', 'safe-yolo', 'yolo']);
+  expect(keys('openclaw')).toEqual([]);
+  expect(keys('gemini')).not.toContain('acceptEdits');
+  expect(keys('agy')).toContain('plan');
+  const draft = emptyDraft({ actionKind: 'spawn', agent: 'codex', permissionMode: 'plan', model: 'test' });
+  expect(validateDraft(draft).permissionMode).toBe('permission');
+  expect(editDraft(draft, 'agent', 'claude')).toMatchObject({ permissionMode: '', model: '' });
 });

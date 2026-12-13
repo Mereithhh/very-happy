@@ -21,3 +21,10 @@ describe('B-851 forkCatalogSource', () => {
         expect(forkCatalogSource(null, meta({ models: catalog }))).toBeNull();
     });
 });
+
+it('never lends an unrelated ACP or OpenCode catalog to a supported agent', () => {
+    for (const flavor of ['acp', 'opencode']) {
+        const child = meta({ flavor: flavor === 'acp' ? 'pi' : 'claude' });
+        expect(forkCatalogSource(child, meta({ flavor, models: catalog }))).toBe(child);
+    }
+});

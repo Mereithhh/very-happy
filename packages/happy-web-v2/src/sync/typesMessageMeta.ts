@@ -4,6 +4,7 @@ import { z } from 'zod';
 export const MessageMetaSchema = z.object({
     reportedModel: z.string().optional(), // Actual model reported by a linked child assistant, never a requested alias.
     sentFrom: z.string().optional(), // Source identifier
+    acpMode: z.string().nullable().optional(),
     permissionMode: z.string().optional(), // Permission mode key for this message
     model: z.string().nullable().optional(), // Model name for this message (null = reset)
     fallbackModel: z.string().nullable().optional(), // Fallback model for this message (null = reset)

@@ -1360,7 +1360,7 @@ function AgentDefaults() {
           const autoEffort = autoEffortName(agent === 'codex' ? 'medium' : agent === 'agy' ? 'high' : null, t);
           return (
             <ItemGroup key={agent} settingId={`agents.${agent}`} title={agent}>
-              <AgentField
+              {agent === 'openclaw' ? <Item title={t('session.chat.gatewayPermissions')} /> : <AgentField
                 label={t('settingsAgents.permission')}
                 options={permOptions}
                 resolvedValue={newSessionPermission}
@@ -1368,7 +1368,7 @@ function AgentDefaults() {
                 codeDefault={codeDefaults.permissionMode}
                 defaultSuffix={reviewFirstApplies ? t('settingsAgents.reviewFirstSuffix') : undefined}
                 onPick={(v) => pick(agent, 'permissionMode', v)}
-              />
+              />}
               {modelOptions.length > 0 && (
                 <AgentField
                   label={t('settingsAgents.model')}

@@ -3,7 +3,7 @@ import { collectPiModelOptions, withPiDefaults } from './piModelOptions';
 
 const piSession = (updatedAt: number, codes: string[], flavor = 'acp', machineId = 'm1') => ({
     updatedAt,
-    metadata: { flavor, machineId, models: codes.map((code) => ({ code, value: code.toUpperCase() })) },
+    metadata: { flavor, machineId, piSessionId: 'pi', models: codes.map((code) => ({ code, value: code.toUpperCase() })) },
 });
 
 const NOW = Date.now();

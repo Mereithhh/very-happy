@@ -159,8 +159,15 @@ function structuredPatchRender(result: unknown): EditRender | null {
     return { oldText: oldLines.join('\n'), newText: newLines.join('\n') };
 }
 
-function codexPatchEdits(input: Record<string, unknown>): FileEdit[] {
-    const changes = record(input.changes) ?? record(input.fileChanges);
+function patchChanges(input: Record<string, unknown>) {
+    const raw = input.changes ?? input.fileChanges;
+    return Array.isArray(raw)
+        ? Object.fromEntries(raw.flatMap(change => typeof change?.path === 'string' ? [[change.path, change]] : []))
+        : record(raw);
+}
+
+export function codexPatchEdits(input: Record<string, unknown>): FileEdit[] {
+    const changes = patchChanges(input);
     if (!changes) return [];
     const edits: FileEdit[] = [];
     for (const [rawPath, rawChange] of Object.entries(changes)) {
@@ -169,7 +176,7 @@ function codexPatchEdits(input: Record<string, unknown>): FileEdit[] {
         const kind = record(change.kind);
         const type = asString(kind?.type) ?? asString(change.type);
         const update = record(change.update);
-        const movePath = asString(kind?.move_path) ?? asString(update?.move_path) ?? asString(change.move_path);
+        const movePath = asString(kind?.move_path) ?? asString(kind?.movePath) ?? asString(update?.move_path) ?? asString(change.move_path);
         const path = movePath && movePath.trim() ? movePath : rawPath;
         const addContent = asString(record(change.add)?.content) ?? (type === 'add' ? asString(change.content) : null);
         const delContent = asString(record(change.delete)?.content) ?? (type === 'delete' ? asString(change.content) : null);
@@ -194,12 +201,30 @@ function codexPatchEdits(input: Record<string, unknown>): FileEdit[] {
     return edits;
 }
 
+export function acpBlockEdits(input: Record<string, unknown>, result: unknown): FileEdit[] {
+    const blocks = [...(Array.isArray(input.items) ? input.items : []), ...(Array.isArray(result) ? result : [])];
+    const edits: FileEdit[] = [];
+    for (const block of blocks) {
+        if (block?.type !== 'diff' || typeof block.newText !== 'string') continue;
+        const oldText = asString(block.oldText) ?? '';
+        const counts = oldText === '' ? { added: countLines(block.newText), removed: 0 } : countReplacement(oldText, block.newText);
+        edits.push({ path: asString(block.path) ?? '', added: counts?.added ?? null, removed: counts?.removed ?? null, renders: [{ oldText, newText: block.newText }] });
+    }
+    return edits;
+}
+
+function completedWrite(tool: ToolCall): boolean {
+    if (tool.state !== 'completed' || tool.result?.success === false || tool.result?.isError === true) return false;
+    if (tool.name !== 'CodexPatch' && tool.name !== 'GeminiPatch') return true;
+    return tool.input?.status == null || tool.input.status === 'completed';
+}
+
 /**
  * Write-tool calls → the files they changed. Only COMPLETED calls count: a
  * failed, denied or still-running edit changed nothing (yet).
  */
 export function toolFileEdits(rawTool: ToolCall): FileEdit[] {
-    if (rawTool.state !== 'completed') return [];
+    if (!completedWrite(rawTool)) return [];
     const tool = normalizePiToolCall(rawTool);
     const input = record(tool.input) ?? {};
     switch (tool.name) {
@@ -250,10 +275,11 @@ export function toolFileEdits(rawTool: ToolCall): FileEdit[] {
             const path = asString(input.notebook_path) ?? asString(input.file_path);
             return path ? [{ path, added: null, removed: null, renders: [] }] : [];
         }
+        case 'GeminiPatch':
         case 'CodexPatch':
             return codexPatchEdits(input);
         default:
-            return [];
+            return acpBlockEdits(input, tool.result).filter(edit => edit.path.trim());
     }
 }
 
@@ -333,7 +359,7 @@ export function displayPath(path: string, cwd: string | null | undefined): strin
  * enough to run over a whole session on every message).
  */
 export function writtenPathsOf(rawTool: ToolCall): string[] {
-    if (rawTool.state !== 'completed') return [];
+    if (!completedWrite(rawTool)) return [];
     const tool = normalizePiToolCall(rawTool);
     const input = record(tool.input) ?? {};
     switch (tool.name) {
@@ -347,19 +373,20 @@ export function writtenPathsOf(rawTool: ToolCall): string[] {
             const path = asString(input.notebook_path) ?? asString(input.file_path);
             return path ? [path] : [];
         }
+        case 'GeminiPatch':
         case 'CodexPatch': {
-            const changes = record(input.changes) ?? record(input.fileChanges);
+            const changes = patchChanges(input);
             if (!changes) return [];
             const out: string[] = [];
             for (const [path, raw] of Object.entries(changes)) {
                 const change = record(raw);
-                const move = asString(record(change?.kind)?.move_path) ?? asString(record(change?.update)?.move_path) ?? asString(change?.move_path);
+                const move = asString(record(change?.kind)?.move_path) ?? asString(record(change?.kind)?.movePath) ?? asString(record(change?.update)?.move_path) ?? asString(change?.move_path);
                 if (path.trim()) out.push(path);
                 if (move && move.trim()) out.push(move);
             }
             return out;
         }
         default:
-            return [];
+            return acpBlockEdits(input, tool.result).map(edit => edit.path).filter(Boolean);
     }
 }

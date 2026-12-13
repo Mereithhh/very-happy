@@ -23,7 +23,7 @@ interface OpenClawChatEventPayload {
   runId: string;
   sessionKey: string;
   seq: number;
-  state: 'started' | 'thinking' | 'delta' | 'tool' | 'final' | 'error';
+  state: 'started' | 'thinking' | 'delta' | 'tool' | 'final' | 'error' | 'aborted';
   message?: OpenClawChatMessage;
   delta?: string;
   errorMessage?: string;
@@ -68,6 +68,7 @@ export class OpenClawBackend implements AgentBackend {
   private connectionReject: ((err: Error) => void) | null = null;
 
   /** Resolves when the current turn (prompt → idle) finishes */
+  private activeRunId: string | null = null;
   private turnReady: Promise<void> | null = null;
   private turnResolve: (() => void) | null = null;
   private turnReject: ((err: Error) => void) | null = null;
@@ -123,16 +124,23 @@ export class OpenClawBackend implements AgentBackend {
       this.turnReject = reject;
     });
 
+    // The runner consumes status events, not waitForResponseComplete().
+    void this.turnReady.catch(() => undefined);
+    const idempotencyKey = randomUUID();
+    this.activeRunId = idempotencyKey;
     this.emit({ type: 'status', status: 'running' });
 
-    const result = await this.socket.sendMessage(sessionId, prompt);
+    const result = await this.socket.sendMessage(sessionId, prompt, { idempotencyKey });
+    if (result.status === 'error') throw new Error(result.summary ?? 'OpenClaw rejected the message');
+    if (this.activeRunId === idempotencyKey) this.activeRunId = result.runId;
     this.log(`Sent prompt: ${JSON.stringify({ hasRunId: Boolean(result.runId) })}`);
   }
 
   async cancel(_sessionId: SessionId): Promise<void> {
-    if (this.sessionKey) {
-      await this.socket.abortRun(this.sessionKey);
-    }
+    const runId = this.activeRunId;
+    if (!this.sessionKey || !runId) throw new Error('No active OpenClaw run');
+    await this.socket.abortRun(this.sessionKey, runId);
+    if (this.activeRunId === runId) this.activeRunId = null;
   }
 
   onMessage(handler: AgentMessageHandler): void {
@@ -221,7 +229,16 @@ export class OpenClawBackend implements AgentBackend {
     if (event !== 'chat') return;
 
     const chatEvent = payload as OpenClawChatEventPayload;
+    if (chatEvent.runId && chatEvent.runId !== this.activeRunId) return;
     const state = chatEvent.state;
+    if (state === 'aborted' || state === 'final' || state === 'error') this.activeRunId = null;
+    if (state === 'aborted') {
+      this.emit({ type: 'event', name: 'openclaw-cancelled', payload: {} });
+      this.turnReject?.(new Error('OpenClaw cancelled'));
+      this.turnResolve = null;
+      this.turnReject = null;
+      return;
+    }
 
     if (state === 'started') {
       this.emit({ type: 'status', status: 'running' });
