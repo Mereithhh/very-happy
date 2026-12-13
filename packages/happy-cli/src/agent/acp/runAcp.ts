@@ -19,7 +19,7 @@ import { ApiClient } from '@/api/api';
 import type { ApiSessionClient } from '@/api/apiSession';
 import type { AgentMessage } from '@/agent/core';
 import { AcpBackend, type AcpPermissionHandler } from './AcpBackend';
-import { acpNoticeMessage, type AcpNotice } from './acpNotices';
+import { acpNoticeMessage, classifyPiRpcNotice, classifyPiUiNotify, type AcpNotice } from './acpNotices';
 import { describeAcpTurnFailure } from './acpTurnFailure';
 import { DefaultTransport } from '@/agent/transport';
 import { AcpSessionManager } from './AcpSessionManager';
@@ -796,12 +796,15 @@ export async function runAcp(opts: {
     fileBackedPermissionMode = mode;
     session.updateMetadata((currentMetadata) => ({ ...currentMetadata, permissionMode: mode }));
     logger.debug(`[${opts.agentName}] Published file-backed permission mode: ${mode}`);
-    // B-969: dsh asks are answered here, so asks already waiting go through too.
+    // B-969 / B-1060: dsh/agy/pi asks waiting on approval go through immediately when switching to bypassPermissions.
     if (opts.agentName === 'dsh' && dshAutoApproves(mode)) {
       const notice = dshAutoApprovedNotice(permissionHandler?.approveAllPending(DSH_AUTO_APPROVED_REASON) ?? []);
       if (notice) session.sendSessionEvent({ type: 'message', message: notice });
     } else if (opts.agentName === 'agy' && agyAutoApproves(mode)) {
       const notice = dshAutoApprovedNotice(permissionHandler?.approveAllPending(AGY_AUTO_APPROVED_REASON) ?? []);
+      if (notice) session.sendSessionEvent({ type: 'message', message: notice });
+    } else if (opts.agentName === 'pi' && mode === 'bypassPermissions') {
+      const notice = dshAutoApprovedNotice(permissionHandler?.approveAllPending('Auto-approved in bypassPermissions mode') ?? []);
       if (notice) session.sendSessionEvent({ type: 'message', message: notice });
     }
     return true;
@@ -1190,11 +1193,16 @@ export async function runAcp(opts: {
         throw new Error(`Unsupported thinking level: ${requested}`);
       }
       if (resolved === thoughtSelector.currentCode) return;
+      const selectorBefore = thoughtSelector;
       if (!await backend.setSessionConfigOption(thoughtSelector.configId, resolved)) {
         throw new Error(`Failed to switch thinking level to ${resolved}`);
       }
-      thoughtSelector.currentCode = resolved;
-      session.updateMetadata((metadata) => ({ ...metadata, currentThoughtLevelCode: resolved }));
+      // B-1060: if the backend already pushed a fresh config_options_update (for example Pi
+      // clamping an unsupported thinking level back to `off`), trust the backend's actual value.
+      if (thoughtSelector === selectorBefore) {
+        thoughtSelector.currentCode = resolved;
+        session.updateMetadata((metadata) => ({ ...metadata, currentThoughtLevelCode: resolved }));
+      }
       return;
     }
     // pi-acp's legacy modes are thinking levels. Permissions still go solely
@@ -1454,6 +1462,28 @@ export async function runAcp(opts: {
       return;
     }
 
+    if (msg.type === 'event' && (msg.name === 'pi_notice' || msg.name === 'pi_ui_notify')) {
+      // B-1060: surface native pi RPC retry, compaction, extension errors, and ui.notify.
+      const classified = msg.name === 'pi_notice'
+        ? classifyPiRpcNotice(msg.payload)
+        : classifyPiUiNotify(msg.payload);
+      if (classified) {
+        const message = acpNoticeMessage(opts.agentName, classified);
+        logAcp('muted', message);
+        session.sendSessionEvent({ type: 'message', message });
+      }
+      return;
+    }
+
+    if (msg.type === 'event' && msg.name === 'pi_ui_setTitle') {
+      const title = typeof (msg.payload as { title?: unknown } | null)?.title === 'string'
+        ? (msg.payload as { title: string }).title.trim()
+        : '';
+      const existingTitle = session.getMetadata()?.summary?.text?.trim();
+      if (title && !existingTitle) session.applyAgentTitle(title);
+      return;
+    }
+
     const frontendMessage = formatAcpMessageForFrontend(opts.agentName, msg, verbose);
     if (frontendMessage) {
       logAcp(frontendMessage.kind, frontendMessage.text);
@@ -1618,10 +1648,14 @@ export async function runAcp(opts: {
   async function handleAbort() {
     turnCancelled = thinking && promptInFlight;
     try {
+      // B-1060: release pending permission/UI dialogs BEFORE cancelling the backend.
+      // Pi's `abort` RPC waits for the active `tool_call` extension hook (`ctx.ui.confirm`)
+      // to unwind, so cancelling before resetting permissionHandler deadlocks until timeout.
+      permissionHandler.reset();
+      await new Promise<void>((resolve) => setImmediate(resolve));
       if (acpSessionId) {
         await backend.cancel(acpSessionId);
       }
-      permissionHandler.reset();
       abortController.abort();
     } catch (error) {
       logger.debug(`[${opts.agentName}] Abort failed:`, error);
@@ -1960,9 +1994,12 @@ export async function runAcp(opts: {
         if (!slashCommand) todoDiscoverySent = true;
         const stopReason = outcome && typeof outcome === 'object' ? outcome.stopReason : undefined;
         if (stopReason === 'error') {
-          // pi-acp 0.0.33 answers a turn pi's provider failed with `stopReason: "error"` and
-          // no text at all; that is a failed turn, not a finished one.
-          throw new Error('the turn ended with an error reported by the agent');
+          // B-629 / B-1060: surface the provider/agent error message when reported, falling back to a clear generic reason.
+          const rawError = outcome && typeof outcome === 'object' && 'error' in outcome ? outcome.error : undefined;
+          const detail = typeof rawError === 'string' && rawError.trim()
+            ? rawError.trim()
+            : 'the turn ended with an error reported by the agent';
+          throw new Error(detail);
         }
         const cancelled = turnCancelled || stopReason === 'cancelled';
         sendEnvelopes(sessionManager.endTurn(cancelled ? 'cancelled' : 'completed'));

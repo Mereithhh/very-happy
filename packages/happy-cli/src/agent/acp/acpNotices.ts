@@ -57,3 +57,53 @@ export function acpNoticeMessage(agentName: string, notice: AcpNotice): string {
             return `${agentName}${notice.level && notice.level !== 'info' ? ` ${notice.level}` : ''}: ${notice.text}`;
     }
 }
+
+/**
+ * B-1060: map native `pi --mode rpc` lifecycle notices (`pi_notice` payloads
+ * from PiRpcBackend) into the same AcpNotice format so retries, compaction, and
+ * extension errors surface in the session instead of being dropped.
+ */
+export function classifyPiRpcNotice(payload: unknown): AcpNotice | null {
+    if (!payload || typeof payload !== 'object') return null;
+    const p = payload as Record<string, unknown>;
+    const kind = typeof p.kind === 'string' ? p.kind : '';
+    switch (kind) {
+        case 'auto_retry_start': {
+            const attempt = typeof p.attempt === 'number' ? p.attempt : null;
+            const maxAttempts = typeof p.maxAttempts === 'number' ? p.maxAttempts : null;
+            const detail = typeof p.errorMessage === 'string' && p.errorMessage.trim() ? `: ${p.errorMessage.trim()}` : '';
+            const count = attempt !== null && maxAttempts !== null ? ` (attempt ${attempt}/${maxAttempts}${detail})` : (detail ? ` (${detail.slice(2)})` : '');
+            return { kind: 'retry', text: `Retrying${count}...` };
+        }
+        case 'auto_retry_end': {
+            if (p.success === true) return { kind: 'retry-end', text: 'Retry finished, resuming.' };
+            const finalError = typeof p.finalError === 'string' && p.finalError.trim() ? p.finalError.trim() : null;
+            return finalError ? { kind: 'notify', level: 'error', text: `Retry failed: ${finalError}` } : null;
+        }
+        case 'compaction_start':
+            return { kind: 'compaction', text: typeof p.reason === 'string' ? `Compacting context (${p.reason})...` : 'Compacting context...' };
+        case 'compaction_end': {
+            if (p.aborted === true) return { kind: 'notify', level: 'warning', text: 'Context compaction aborted.' };
+            if (typeof p.errorMessage === 'string' && p.errorMessage.trim()) {
+                return { kind: 'notify', level: 'error', text: p.errorMessage.trim() };
+            }
+            return { kind: 'compaction-end', text: 'Compaction finished.' };
+        }
+        case 'extension_error': {
+            const msg = typeof p.message === 'string' ? p.message.trim() : '';
+            return msg ? { kind: 'notify', level: 'error', text: msg } : null;
+        }
+        default:
+            return null;
+    }
+}
+
+/** B-1060: map native `pi --mode rpc` extension `notify` UI requests to AcpNotice. */
+export function classifyPiUiNotify(payload: unknown): AcpNotice | null {
+    if (!payload || typeof payload !== 'object') return null;
+    const p = payload as Record<string, unknown>;
+    const message = typeof p.message === 'string' ? p.message.trim() : '';
+    if (!message) return null;
+    const level = typeof p.notifyType === 'string' && p.notifyType.trim() ? p.notifyType.trim() : undefined;
+    return { kind: 'notify', text: message, ...(level ? { level } : {}) };
+}

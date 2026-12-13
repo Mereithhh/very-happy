@@ -3,8 +3,10 @@ import { PassThrough } from 'node:stream';
 import type { ChildProcess } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
 import { PiRpcBackend } from './PiRpcBackend';
-import { missingPiRpcPrerequisites, resolvePiBackendMode, splitPiModelSpec, supportsPiAgentSettled } from './piNativeArgs';
+import { missingPiRpcPrerequisites, parsePiSemver, resolvePiBackendMode, splitPiModelSpec, supportsPiAgentSettled } from './piNativeArgs';
 import type { AgentMessage } from '@/agent/core';
+import { isAgentExitError } from '@/agent/acp/acpAgentExit';
+import { routeAcpUserText } from '@/agent/acp/acpSlashCommand';
 import { resumePrecheck } from '@/daemon/resumePrecheck';
 import { buildResumeLaunch } from '@/resume/handleResumeCommand';
 import { parsePiRunnerArgs } from '@/agent/acp/piRunnerArgs';
@@ -201,6 +203,14 @@ describe('B-1017 PiRpcBackend', () => {
             const thoughtOpt = payload.configOptions.find((o: any) => o.id === 'thought_level');
             expect(thoughtOpt.options.map((o: any) => o.value)).toContain('max');
         }
+        // B-1060: available_commands is emitted as a bare array with built-in compact included.
+        const availCmdsMsg = messages.find((m) => m.type === 'event' && m.name === 'available_commands');
+        expect(availCmdsMsg).toBeDefined();
+        if (availCmdsMsg?.type === 'event') {
+            const names = (availCmdsMsg.payload as Array<{ name: string }>).map((c) => c.name);
+            expect(names).toEqual(['my-ext-cmd', 'skill:audit', 'compact']);
+            expect(routeAcpUserText('/compact', names)).toEqual({ kind: 'command', text: '/compact' });
+        }
 
         const outcome = await backend.sendPrompt('pi-native-1', 'Hi');
         expect(outcome.stopReason).toBe('end_turn');
@@ -378,15 +388,230 @@ describe('B-1017 PiRpcBackend', () => {
         }
     });
 
-    it('C-389: refuses a pre-agent_settled Pi RPC version', async () => {
+    it('B-1060: supports pre-agent_settled Pi (< 0.80.4) via legacy agent_end + get_state settle compatibility mode and rejects unparseable versions', async () => {
+        // Unparseable version still fails fast.
+        const badFake = createFakePiProcess();
+        const badBackend = new PiRpcBackend({
+            cwd: '/repo',
+            spawnProcess: () => badFake.proc,
+            resolveVersion: () => 'not-a-version',
+        });
+        await expect(badBackend.startSession()).rejects.toThrow('Could not determine pi version');
+        expect(badFake.sent).toEqual([]);
+
+        // Pi 0.79.10 / 0.80.3 runs in legacy settle mode: waits through willRetry=true and settles on idle get_state.
+        vi.useFakeTimers();
         const fake = createFakePiProcess();
+        let streaming = false;
+        fake.setHandler((cmd) => {
+            if (cmd.type === 'get_state') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { sessionId: 'pi-legacy', model: { provider: 'p', id: 'qwen', reasoning: true }, thinkingLevel: 'medium', isStreaming: streaming, isCompacting: false, pendingMessageCount: 0 } });
+            else if (cmd.type === 'get_available_models') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { models: [{ provider: 'p', id: 'qwen', reasoning: true }] } });
+            else if (cmd.type === 'get_available_thinking_levels') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: false, error: 'Unknown command: get_available_thinking_levels' });
+            else if (cmd.type === 'get_commands') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { commands: [] } });
+            else if (cmd.type === 'prompt') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true });
+        });
         const backend = new PiRpcBackend({
             cwd: '/repo',
             spawnProcess: () => fake.proc,
-            resolveVersion: () => '0.80.3',
+            resolveVersion: () => '0.79.10',
         });
-        await expect(backend.startSession()).rejects.toThrow('requires pi >= 0.80.4');
-        expect(fake.sent).toEqual([]);
+        const legacyMsgs: AgentMessage[] = [];
+        backend.onMessage((m) => legacyMsgs.push(m));
+        try {
+            await backend.startSession();
+            const cfg = legacyMsgs.find((m) => m.type === 'event' && m.name === 'config_options_update') as any;
+            expect(cfg.payload.configOptions.find((o: any) => o.category === 'thought_level')?.options.map((o: any) => o.value)).toContain('high');
+            const prompt = backend.sendPrompt('pi-legacy', 'hello old pi');
+            streaming = true;
+            fake.emitLine({ type: 'agent_start' });
+            // First attempt fails with willRetry=true — must NOT settle.
+            fake.emitLine({ type: 'message_end', message: { role: 'assistant', stopReason: 'error', errorMessage: '429 rate limit' } });
+            fake.emitLine({ type: 'agent_end', messages: [], willRetry: true });
+            await vi.advanceTimersByTimeAsync(100);
+            expect(backend.isProcessing()).toBe(true);
+
+            // Retry succeeds and emits final agent_end (no agent_settled on < 0.80.4).
+            fake.emitLine({ type: 'agent_start' });
+            fake.emitLine({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'ok' } });
+            fake.emitLine({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop' } });
+            streaming = false;
+            fake.emitLine({ type: 'agent_end', messages: [], willRetry: false });
+            await vi.advanceTimersByTimeAsync(60);
+            await expect(prompt).resolves.toEqual({ stopReason: 'end_turn' });
+        } finally {
+            await backend.dispose();
+            vi.useRealTimers();
+        }
+    });
+
+    it('B-1060: surfaces HTTP 400/500 provider errors from message_end / turn_end / auto_retry_end instead of end_turn', async () => {
+        const fake = createFakePiProcess();
+        fake.setHandler((cmd) => {
+            if (cmd.type === 'get_state') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { sessionId: 'pi-err', isStreaming: false } });
+            else if (cmd.type === 'get_available_models') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { models: [] } });
+            else if (cmd.type === 'get_available_thinking_levels') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { levels: [] } });
+            else if (cmd.type === 'get_commands') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { commands: [] } });
+            else if (cmd.type === 'prompt') {
+                fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { disposition: 'started' } });
+                fake.emitLine({ type: 'agent_start' });
+                fake.emitLine({ type: 'message_end', message: { role: 'assistant', stopReason: 'error', errorMessage: '400: invalid prompt' } });
+                fake.emitLine({ type: 'turn_end', message: { role: 'assistant', stopReason: 'error', errorMessage: '400: invalid prompt' } });
+                fake.emitLine({ type: 'agent_end', messages: [], willRetry: false });
+                fake.emitLine({ type: 'agent_settled', aborted: false });
+            }
+        });
+        const backend = new PiRpcBackend({ cwd: '/repo', spawnProcess: () => fake.proc });
+        try {
+            await backend.startSession();
+            await expect(backend.sendPrompt('pi-err', 'bad')).resolves.toEqual({
+                stopReason: 'error',
+                error: '400: invalid prompt',
+            });
+        } finally {
+            await backend.dispose();
+        }
+    });
+
+    it('B-1060: settles extension slash commands on both Pi >=1.10 (disposition=handled) and Pi <1.10 (idle get_state probe)', async () => {
+        // Pi >= 1.10.0 disposition: 'handled' settles immediately.
+        const fakeNew = createFakePiProcess();
+        fakeNew.setHandler((cmd) => {
+            if (cmd.type === 'get_state') fakeNew.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { sessionId: 'pi-new', isStreaming: false } });
+            else if (cmd.type === 'get_available_models') fakeNew.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { models: [] } });
+            else if (cmd.type === 'get_available_thinking_levels') fakeNew.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { levels: [] } });
+            else if (cmd.type === 'get_commands') fakeNew.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { commands: [] } });
+            else if (cmd.type === 'prompt') fakeNew.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { disposition: 'handled' } });
+        });
+        const bNew = new PiRpcBackend({ cwd: '/repo', spawnProcess: () => fakeNew.proc });
+        try {
+            await bNew.startSession();
+            await expect(bNew.sendPrompt('pi-new', '/ping')).resolves.toEqual({ stopReason: 'end_turn' });
+        } finally {
+            await bNew.dispose();
+        }
+
+        // Pi < 1.10.0 returns no data on prompt response; settles once idle probe confirms not streaming.
+        vi.useFakeTimers();
+        const fakeOld = createFakePiProcess();
+        fakeOld.setHandler((cmd) => {
+            if (cmd.type === 'get_state') fakeOld.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { sessionId: 'pi-old', isStreaming: false, isCompacting: false, pendingMessageCount: 0 } });
+            else if (cmd.type === 'get_available_models') fakeOld.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { models: [] } });
+            else if (cmd.type === 'get_available_thinking_levels') fakeOld.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { levels: [] } });
+            else if (cmd.type === 'get_commands') fakeOld.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { commands: [] } });
+            else if (cmd.type === 'prompt') fakeOld.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true });
+        });
+        const bOld = new PiRpcBackend({ cwd: '/repo', spawnProcess: () => fakeOld.proc });
+        try {
+            await bOld.startSession();
+            const prompt = bOld.sendPrompt('pi-old', '/ping');
+            await vi.advanceTimersByTimeAsync(60);
+            await expect(prompt).resolves.toEqual({ stopReason: 'end_turn' });
+        } finally {
+            await bOld.dispose();
+            vi.useRealTimers();
+        }
+    });
+
+    it('B-1060: emits status=stopped on idle crash and throws AgentExitError on subsequent prompts', async () => {
+        const fake = createFakePiProcess();
+        const messages: AgentMessage[] = [];
+        fake.setHandler((cmd) => {
+            if (cmd.type === 'get_state') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { sessionId: 'pi-crash' } });
+            else if (cmd.type === 'get_available_models') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { models: [] } });
+            else if (cmd.type === 'get_available_thinking_levels') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { levels: [] } });
+            else if (cmd.type === 'get_commands') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { commands: [] } });
+        });
+        const backend = new PiRpcBackend({ cwd: '/repo', spawnProcess: () => fake.proc });
+        backend.onMessage((m) => messages.push(m));
+        try {
+            await backend.startSession();
+            (fake.proc.stdin as PassThrough).end();
+            fake.proc.emit('exit', null, 'SIGKILL');
+            expect(messages.some((m) => m.type === 'status' && m.status === 'stopped' && m.detail?.includes('SIGKILL'))).toBe(true);
+            try {
+                await backend.sendPrompt('pi-crash', 'after crash');
+                expect.unreachable('should throw');
+            } catch (err) {
+                expect(isAgentExitError(err)).toBe(true);
+            }
+        } finally {
+            await backend.dispose();
+        }
+    });
+
+    it('B-1060: falls back to a fresh session (resumed=fresh) when session file is missing or --session startup exits', async () => {
+        // Case 1: missing absolute .jsonl file pre-checked before spawning.
+        const spawnedArgs: string[][] = [];
+        const fake1 = createFakePiProcess();
+        fake1.setHandler((cmd) => {
+            if (cmd.type === 'get_state') fake1.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { sessionId: 'fresh-1', sessionFile: '/tmp/fresh-1.jsonl' } });
+            else if (cmd.type === 'get_available_models') fake1.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { models: [] } });
+            else if (cmd.type === 'get_available_thinking_levels') fake1.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { levels: [] } });
+            else if (cmd.type === 'get_commands') fake1.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { commands: [] } });
+        });
+        const b1 = new PiRpcBackend({
+            cwd: '/repo',
+            fileExists: () => false,
+            spawnProcess: (_cmd, args) => { spawnedArgs.push(args); return fake1.proc; },
+        });
+        const r1 = await b1.startSession(undefined, { loadSessionId: '/missing/old.jsonl' });
+        expect(r1).toMatchObject({ sessionId: 'fresh-1', resumed: 'fresh' });
+        expect(r1.loadFailure).toContain('/missing/old.jsonl');
+        expect(spawnedArgs).toHaveLength(1);
+        expect(spawnedArgs[0]).not.toContain('--session');
+        await b1.dispose();
+
+        // Case 2: --session process exits code 1 during get_state; suppresses stopped status and retries fresh.
+        const statuses: AgentMessage[] = [];
+        let call = 0;
+        const fakeDead = createFakePiProcess();
+        const fakeLive = createFakePiProcess();
+        fakeDead.setHandler(() => { fakeDead.proc.emit('exit', 1, null); });
+        fakeLive.setHandler((cmd) => {
+            if (cmd.type === 'get_state') fakeLive.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { sessionId: 'fresh-2', sessionFile: '/tmp/fresh-2.jsonl' } });
+            else if (cmd.type === 'get_available_models') fakeLive.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { models: [] } });
+            else if (cmd.type === 'get_available_thinking_levels') fakeLive.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { levels: [] } });
+            else if (cmd.type === 'get_commands') fakeLive.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { commands: [] } });
+        });
+        const b2 = new PiRpcBackend({
+            cwd: '/repo',
+            spawnProcess: () => (++call === 1 ? fakeDead.proc : fakeLive.proc),
+        });
+        b2.onMessage((m) => { if (m.type === 'status') statuses.push(m); });
+        const r2 = await b2.startSession(undefined, { loadSessionId: 'stale-short-id' });
+        expect(r2).toMatchObject({ sessionId: 'fresh-2', resumed: 'fresh' });
+        expect(r2.loadFailure).toContain('exited');
+        expect(statuses.some((m) => m.type === 'status' && m.status === 'stopped')).toBe(false);
+        await b2.dispose();
+    });
+
+    it('B-1060: setThinkingLevel reads back Pi actual clamped thinkingLevel via get_state', async () => {
+        const fake = createFakePiProcess();
+        const messages: AgentMessage[] = [];
+        fake.setHandler((cmd) => {
+            if (cmd.type === 'get_state') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { sessionId: 'pi-clamp', thinkingLevel: 'off' } });
+            else if (cmd.type === 'get_available_models') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { models: [{ provider: 'p', id: 'plain' }] } });
+            else if (cmd.type === 'get_available_thinking_levels') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { levels: ['off'] } });
+            else if (cmd.type === 'get_commands') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true, data: { commands: [] } });
+            else if (cmd.type === 'set_thinking_level') fake.emitLine({ id: cmd.id, type: 'response', command: cmd.type, success: true });
+        });
+        const backend = new PiRpcBackend({ cwd: '/repo', spawnProcess: () => fake.proc });
+        backend.onMessage((m) => messages.push(m));
+        try {
+            await backend.startSession();
+            await backend.setThinkingLevel('high');
+            const cfgEvents = messages.filter((m) => m.type === 'event' && m.name === 'config_options_update');
+            const lastOpt = (cfgEvents.at(-1) as any).payload.configOptions.find((o: any) => o.category === 'thought_level');
+            expect(lastOpt.currentValue).toBe('off');
+        } finally {
+            await backend.dispose();
+        }
+    });
+
+    it('parsePiSemver parses bare, prefixed, and v-prefixed versions', () => {
+        expect(parsePiSemver('0.79.10')).toEqual([0, 79, 10]);
+        expect(parsePiSemver('pi v1.10.0')).toEqual([1, 10, 0]);
+        expect(parsePiSemver('invalid')).toBeNull();
     });
 });
 

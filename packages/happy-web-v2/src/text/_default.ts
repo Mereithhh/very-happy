@@ -3875,6 +3875,14 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec14b: {
+                title: 'More reliable pi sessions across old and new releases',
+                summary: 'Surface real model errors, settle extension slash commands immediately, unblock Stop during approvals, and recover cleanly when pi exits or resumes.',
+                errors: 'Provider HTTP errors and retries now appear in chat with their actual reason instead of ending as an empty turn, alongside compaction and extension notices.',
+                commands: 'pi slash commands and /compact stay advertised in chat, extension commands finish without hanging, and thinking levels reflect the value pi actually applies.',
+                recovery: 'Stopping a session during a tool confirmation no longer stalls, switching to bypass permissions approves waiting dialogs, and crashed or unresumable pi sessions restart cleanly.',
+                compat: 'Works across older pi releases (< 0.80.4) through pi 1.10+ using native RPC fallback when agent_settled or thinking-level probes are absent.',
+            },
             dec14a: {
                 title: 'Verified automation targets and clearer tool results',
                 summary: 'Choose permissions by agent and see when a patch was declined, a stop is unconfirmed or test output is incomplete.',
