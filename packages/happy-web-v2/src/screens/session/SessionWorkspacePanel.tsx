@@ -1,4 +1,6 @@
-import { ClipboardList, Copy, FileSearch, Globe, Layers, Plus, FolderOpen, Files, GitCompareArrows, MessageCircleQuestion, MonitorPlay, StickyNote } from 'lucide-react';
+import { SessionIssuePanel } from '../issues/SessionIssuePanel';
+import { useSessionIssue } from '../issues/SessionIssueChip';
+import { ClipboardList, ListTodo, Copy, FileSearch, Globe, Layers, Plus, FolderOpen, Files, GitCompareArrows, MessageCircleQuestion, MonitorPlay, StickyNote } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { MachinePanelFrame } from '../workspace/MachinePanelFrame';
 import { parseWebPanels } from '@/sync/webPanels';
@@ -56,16 +58,18 @@ export function SessionWorkspacePanel({ sessionId, panel, subagentTarget, btwAll
   const artifactsSupported = useAgentArtifactsSupported();
   useEffect(() => { void ensureAgentArtifactsSupport().catch(() => { /* Retry the optional probe on next mount. */ }); }, []);
   const artifactsTitle = artifactCopy(lang.startsWith('zh')).sessionTabTitle;
-  const filesActive = visible && panel !== 'btw' && panel !== 'subagent' && panel !== 'notes' && panel !== 'web' && panel !== 'machine-panel' && panel !== 'board' && panel !== 'artifacts' && !isHistoryPanel(panel);
+  const linked = useSessionIssue(sessionId);
+  const issueTitle = lang.startsWith('zh') ? '关联任务' : 'Linked issue';
+  const filesActive = visible && panel !== 'issue' && panel !== 'btw' && panel !== 'subagent' && panel !== 'notes' && panel !== 'web' && panel !== 'machine-panel' && panel !== 'board' && panel !== 'artifacts' && !isHistoryPanel(panel);
   if (filesActive) filesTab.current = panel;
-  const activeTool = isHistoryPanel(panel) ? panel : panel === 'machine-panel' ? (machinePanelId ? `panel:${machinePanelId}` : null) : panel === 'board' && hasBoard ? 'board' : panel === 'artifacts' && artifactsSupported ? 'artifacts' : panel === 'web' ? 'web' : panel === 'notes' ? 'notes' : panel === 'btw' && btwAllowed ? 'btw' : panel === 'subagent' && subagentTarget ? `agent:${subagentTarget}` : null;
-  const current: WorkspaceTab | null = activeTool ? { id:activeTool, title: activeTool.startsWith('panel:') ? (webPanels.find(p => `panel:${p.id}` === activeTool)?.title ?? activeTool.slice(6)) : panel === 'previews' ? t('toolHistory.previewsTitle') : panel === 'clipboard' ? t('toolHistory.clipboardTitle') : panel === 'board' ? boardTitle : panel === 'artifacts' ? artifactsTitle : panel === 'web' ? (lang.startsWith('zh')?'网页预览':'Web preview') : panel === 'notes' ? t('notes.title') : panel === 'btw' ? t('session.btw.title') : agentTitle || t('session.chat.subagentPanelTitle') } : null;
+  const activeTool = panel === 'issue' ? 'issue' : isHistoryPanel(panel) ? panel : panel === 'machine-panel' ? (machinePanelId ? `panel:${machinePanelId}` : null) : panel === 'board' && hasBoard ? 'board' : panel === 'artifacts' && artifactsSupported ? 'artifacts' : panel === 'web' ? 'web' : panel === 'notes' ? 'notes' : panel === 'btw' && btwAllowed ? 'btw' : panel === 'subagent' && subagentTarget ? `agent:${subagentTarget}` : null;
+  const current: WorkspaceTab | null = activeTool ? { id:activeTool, title: activeTool === 'issue' ? issueTitle : activeTool.startsWith('panel:') ? (webPanels.find(p => `panel:${p.id}` === activeTool)?.title ?? activeTool.slice(6)) : panel === 'previews' ? t('toolHistory.previewsTitle') : panel === 'clipboard' ? t('toolHistory.clipboardTitle') : panel === 'board' ? boardTitle : panel === 'artifacts' ? artifactsTitle : panel === 'web' ? (lang.startsWith('zh')?'网页预览':'Web preview') : panel === 'notes' ? t('notes.title') : panel === 'btw' ? t('session.btw.title') : agentTitle || t('session.chat.subagentPanelTitle') } : null;
   // Include a just-opened URL target immediately; persist after render.
-  const tabs = (current && !tools.tabs.some(tab => tab.id === current.id) ? [...tools.tabs,current] : tools.tabs).filter(tab => (tab.id !== 'btw' || btwAllowed) && (tab.id !== 'board' || hasBoard) && (tab.id !== 'artifacts' || artifactsSupported));
+  const tabs = (current && !tools.tabs.some(tab => tab.id === current.id) ? [...tools.tabs,current] : tools.tabs).filter(tab => (tab.id !== 'issue' || linked || panel === 'issue') && (tab.id !== 'btw' || btwAllowed) && (tab.id !== 'board' || hasBoard) && (tab.id !== 'artifacts' || artifactsSupported));
   useEffect(() => {
     if (current) updateTools(state => openWorkspaceTab(state,current));
   }, [identity, activeTool, current?.title]);
-  const selectTool = (id:string) => id.startsWith('panel:') ? openMachinePanel(id.slice(6)) : isHistoryPanel(id) ? onPanel(id) : id === 'board' ? onPanel('board') : id === 'artifacts' ? onPanel('artifacts') : id === 'web' ? onPanel('web') : id === 'notes' ? onPanel('notes') : id === 'btw' ? onPanel('btw') : onSubagent(id.slice(6));
+  const selectTool = (id:string) => id === 'issue' ? onPanel('issue') : id.startsWith('panel:') ? openMachinePanel(id.slice(6)) : isHistoryPanel(id) ? onPanel(id) : id === 'board' ? onPanel('board') : id === 'artifacts' ? onPanel('artifacts') : id === 'web' ? onPanel('web') : id === 'notes' ? onPanel('notes') : id === 'btw' ? onPanel('btw') : onSubagent(id.slice(6));
   const closeTool = (id:string) => {
     if(id==='notes') setNotesPanelOpen(false);
     updateTools(state => closeWorkspaceTab(state,id));
@@ -82,6 +86,7 @@ export function SessionWorkspacePanel({ sessionId, panel, subagentTarget, btwAll
       active={activeTool==='notes'?`notes:${notes.tabProps.active}`:activeTool ? `extra:${activeTool}` : fileProps.active}
       actions={<><ActionDropdownMenu items={[
         ...fileProps.tabs.filter(tab=>tab.id.startsWith('tool:')).map(tab=>({key:tab.id,label:tab.title,icon:tab.id==='tool:browse'?FolderOpen:tab.id==='tool:changed'?GitCompareArrows:Files,onSelect:()=>fileProps.onSelect(tab.id)})),
+        ...(linked?[{key:'issue',label:issueTitle,icon:ListTodo,onSelect:()=>onPanel('issue')}]:[]),
         ...(hasBoard?[{key:'board',label:boardTitle,icon:ClipboardList,onSelect:()=>onPanel('board')}]:[]),
         ...(artifactsSupported?[{key:'artifacts',label:artifactsTitle,icon:Layers,onSelect:()=>onPanel('artifacts')}]:[]),
         {key:'web',label:lang.startsWith('zh')?'网页预览':'Web preview',icon:Globe,onSelect:()=>onPanel('web')},
@@ -112,7 +117,8 @@ export function SessionWorkspacePanel({ sessionId, panel, subagentTarget, btwAll
       }}
     />}>
     {tabs.map(tab=><WorkspacePane key={`${identity}:${tab.id}`} className="session-workspace-pane" active={visible && activeTool===tab.id} order={tabs.map(tab=>tab.id).join('\n')}>
-      {tab.id.startsWith('panel:')?<MachinePanelFrame panel={webPanels.find(p=>`panel:${p.id}`===tab.id) ?? null}/>:isHistoryPanel(tab.id)?<SessionHistoryPanel sessionId={sessionId} kind={tab.id}/>:tab.id==='board'?<BoardPanel sessionId={sessionId} onClose={onClose}/>:tab.id==='artifacts'?<Suspense fallback={null}><SessionArtifactsPanel sessionId={sessionId} artifactId={readArtifactTarget(searchParams)} onOpen={(id)=>setSearchParams(withArtifactPanel(searchParams,id),{replace:true})} onClose={()=>closeTool('artifacts')}/></Suspense>:tab.id==='web'?<BrowserPreview identity={identity}/>:tab.id==='notes'?notes.content:tab.id==='btw'
+      {tab.id === 'issue' ? <SessionIssuePanel issue={linked?.issue} onChanges={() => onPanel('changed')} />
+        : tab.id.startsWith('panel:')?<MachinePanelFrame panel={webPanels.find(p=>`panel:${p.id}`===tab.id) ?? null}/>:isHistoryPanel(tab.id)?<SessionHistoryPanel sessionId={sessionId} kind={tab.id}/>:tab.id==='board'?<BoardPanel sessionId={sessionId} onClose={onClose}/>:tab.id==='artifacts'?<Suspense fallback={null}><SessionArtifactsPanel sessionId={sessionId} artifactId={readArtifactTarget(searchParams)} onOpen={(id)=>setSearchParams(withArtifactPanel(searchParams,id),{replace:true})} onClose={()=>closeTool('artifacts')}/></Suspense>:tab.id==='web'?<BrowserPreview identity={identity}/>:tab.id==='notes'?notes.content:tab.id==='btw'
         ? <BtwPanel sessionId={sessionId} embedded active={visible && activeTool===tab.id} onClose={()=>closeTool(tab.id)}/>
         : <SubagentPanel sessionId={sessionId} messageId={tab.id.slice(6)} embedded onClose={()=>closeTool(tab.id)}/>}
     </WorkspacePane>)}

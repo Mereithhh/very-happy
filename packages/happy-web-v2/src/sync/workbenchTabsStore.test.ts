@@ -2,6 +2,24 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { parseTrackableRoute, tabBelongsToWorkspace, useWorkbenchTabsStore } from './workbenchTabsStore';
 
 describe('B-1040 / B-1046 workbenchTabsStore', () => {
+    it('B-1057: resolves a pending tab and split pane in place without stealing focus or reviving closed tabs', () => {
+        const st = useWorkbenchTabsStore.getState();
+        const pending = st.touchRoute('/session/pending-p', '?org=demo&panel=changes')!;
+        st.togglePinTab(pending.id);
+        st.openSplitPeek({ sessionId: 'pending-p' });
+        const active = st.touchRoute('/session/keep')!;
+        st.resolvePending('pending-p', 'live');
+        expect(useWorkbenchTabsStore.getState()).toMatchObject({
+            tabs: [{ sessionId: 'live', pinned: true, path: '/session/live?org=demo&panel=changes' }, { id: active.id }],
+            activeTabId: active.id, splitPeek: { sessionId: 'live' },
+        });
+        const another = st.touchRoute('/session/pending-two')!;
+        st.closeTab(another.id);
+        st.resolvePending('pending-two', 'two');
+        expect(useWorkbenchTabsStore.getState().tabs).toHaveLength(2);
+        expect(st.reopenClosedTab({ kind: 'personal' })?.sessionId).toBe('two');
+    });
+
     beforeEach(() => {
         useWorkbenchTabsStore.setState({
             tabs: [],

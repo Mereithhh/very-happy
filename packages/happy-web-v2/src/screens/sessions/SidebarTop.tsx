@@ -4,7 +4,7 @@
  * component tests without the whole session list (spec
  * 2026-10-sidebar-header §B-896).
  */
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type ReactNode, type KeyboardEvent } from 'react';
 import { Activity, BookOpen, Building2, ChevronDown, CircleHelp, Contact, Ellipsis, FolderKanban, FolderPlus, LayoutGrid, ListChecks, ListTodo, MessageSquareHeart, Pin, Plus, Settings, Shapes, StickyNote, UsersRound, Zap } from 'lucide-react';
 import { ActionDropdownMenu, Checkbox, QuickThemeToggle, Spinner, type MenuItemDef } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
@@ -126,6 +126,7 @@ export function CapabilityNav(props: {
  * account has none (B-896), then the capability rows (B-926).
  */
 export function SidebarActionRows(props: {
+  mainAgent?: ReactNode;
   actions: readonly SidebarActionRow[];
   creatingChat: boolean;
   createItems: MenuItemDef[];
@@ -156,6 +157,7 @@ export function SidebarActionRows(props: {
           </button>
         </ActionDropdownMenu>
       </div>}
+      {props.mainAgent}
       {props.actions.includes('new-project') && (
         <button type="button" className="sb-nav-btn" data-action="new-project" title={t('sidebar.newProject')} onClick={props.onNewProject}>
           <FolderPlus size={17} /><span>{t('sidebar.newProject')}</span>

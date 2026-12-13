@@ -4,9 +4,9 @@ import { REVIEW_ALL_PARAM } from './reviewAll/reviewAllModel';
  *  drawer (B-317), the preview / clipboard history (B-602) and the 汇报板
  *  (B-766). One aside,
  *  several tenants — the tab lives in `?panel=`. */
-export type SessionPanelTab = 'changed' | 'all' | 'browse' | 'btw' | 'subagent' | 'notes' | 'web' | 'machine-panel' | 'previews' | 'clipboard' | 'board' | 'artifacts';
+export type SessionPanelTab = 'changed' | 'all' | 'browse' | 'btw' | 'subagent' | 'notes' | 'web' | 'machine-panel' | 'previews' | 'clipboard' | 'board' | 'artifacts' | 'issue';
 export type SessionHistoryTab = 'previews' | 'clipboard';
-export type SessionFilesTab = Exclude<SessionPanelTab, 'btw' | 'subagent' | 'notes' | 'web' | 'machine-panel' | 'board' | 'artifacts' | SessionHistoryTab>;
+export type SessionFilesTab = Exclude<SessionPanelTab, 'btw' | 'subagent' | 'notes' | 'web' | 'machine-panel' | 'board' | 'artifacts' | 'issue' | SessionHistoryTab>;
 
 /** B-602: the preview / clipboard records the composer dock used to expand inline. */
 export function isHistoryPanel(tab: string | null): tab is SessionHistoryTab {
@@ -30,6 +30,7 @@ const QUERY_TO_TAB: Record<string, SessionPanelTab> = {
   previews: 'previews',
   clipboard: 'clipboard',
   board: 'board',
+  issue: 'issue',
   artifacts: 'artifacts',
 };
 
@@ -45,6 +46,7 @@ const TAB_TO_QUERY: Record<SessionPanelTab, string> = {
   previews: 'previews',
   clipboard: 'clipboard',
   board: 'board',
+  issue: 'issue',
   artifacts: 'artifacts',
 };
 

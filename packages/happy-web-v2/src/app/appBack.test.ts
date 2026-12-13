@@ -84,6 +84,12 @@ describe('navHubFor', () => {
 // ---------------------------------------------------------------------------
 
 describe('resolveBackTarget', () => {
+  it('B-1057 goes back to the issue that opened a session, keeping org navigation scoped', () => {
+    const ctx = { pathname: '/session/s1', search: '', pinnedSidebar: false, origin: null, depth: 2,
+      trail: ['/issues', '/issues/VH-3', '/session/s1'] };
+    expect(resolveBackTarget(ctx)).toEqual({ kind: 'history' });
+    expect(resolveBackTarget({ ...ctx, search: '?org=example' }).kind).not.toBe('history');
+  });
   it('prefers real in-app history — this is what returns you to the previous chat', () => {
     expect(
       resolveBackTarget({ pathname: '/session/a', search: '', depth: 1, origin: 'home' }),

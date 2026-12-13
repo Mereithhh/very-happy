@@ -509,3 +509,41 @@ export function fireSnippets(name: string): { cli: string; cliPayload: string; m
     mcp: `automation_fire({ name: "${name}", payload: "{\\"key\\":\\"value\\"}", dedupeKey: "<event-id>" })`,
   };
 }
+
+/** Represent only exact daily or weekday schedules. Editing anything else
+ * must keep the original cron (lists, steps, etc.) intact. */
+export function simpleSchedule(expr: string) {
+  const match = /^([0-5]?\d)\s+([01]?\d|2[0-3])\s+\*\s+\*\s+(\*|1-5)$/.exec(expr.trim());
+  if (!match) return null;
+  return { weekdays: match[3] === '1-5', time: match[2].padStart(2, '0') + ':' + match[1].padStart(2, '0') };
+}
+
+export function scheduleCron(weekdays: boolean, time: string): string {
+  const [hour, minute] = time.split(':').map(Number);
+  return [minute, hour, '*', '*', weekdays ? '1-5' : '*'].join(' ');
+}
+
+/** Match wall time in the chosen zone, skipping DST gaps. Sample offsets
+ * on both sides of a transition so a repeated wall time can match twice. */
+export function nextSimpleRun(expr: string, tz: string, now: number): number | null {
+  const simple = simpleSchedule(expr);
+  if (!simple || !isValidTimeZone(tz)) return null;
+  const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: tz.trim(), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const wall = (epoch: number) => {
+    const v = Object.fromEntries(fmt.formatToParts(epoch).map((p) => [p.type, Number(p.value)]));
+    return Date.UTC(v.year, v.month - 1, v.day, v.hour, v.minute);
+  };
+  const day = 86400000;
+  const local = new Date(wall(now));
+  const [hour, minute] = simple.time.split(':').map(Number);
+  local.setUTCHours(hour, minute, 0, 0);
+  for (let i = 0; i < 8; i++) {
+    const desired = local.getTime() + i * day;
+    if (simple.weekdays && [0, 6].includes(new Date(desired).getUTCDay())) continue;
+    const candidates = [desired - day, desired, desired + day]
+      .map((sample) => desired - (wall(sample) - sample))
+      .filter((instant) => instant > now && wall(instant) === desired);
+    if (candidates.length) return Math.min(...candidates);
+  }
+  return null;
+}

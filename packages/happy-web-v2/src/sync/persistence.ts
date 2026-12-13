@@ -185,23 +185,53 @@ export function savePendingSessions(records: unknown[]) {
     else mmkv.set(PENDING_SESSIONS_KEY, JSON.stringify(records));
 }
 
-// B-801: the text of a 「新会话」 draft page the user left, for the next one (this device only).
+// Keep the previous unscoped draft recoverable only from generic personal "+".
 const NEW_CHAT_DRAFT_KEY = 'new-chat-draft-v1';
+const SCOPED_DRAFT_KEY = 'new-chat-drafts-v2';
+type LeftDraft = { scope: string; text: string; id: string; updatedAt: number };
 
-export function loadNewChatDraft(): string {
-    const raw = mmkv.getString(NEW_CHAT_DRAFT_KEY);
-    if (!raw) return '';
+function readLeftDrafts(): Record<string, LeftDraft> {
     try {
-        const parsed = JSON.parse(raw);
-        return parsed && typeof parsed.text === 'string' ? parsed.text : '';
-    } catch {
-        return '';
-    }
+        const value = JSON.parse(mmkv.getString(SCOPED_DRAFT_KEY) ?? '{}');
+        return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    } catch { return {}; }
 }
 
-export function saveNewChatDraft(text: string | null) {
-    if (!text?.trim()) mmkv.delete(NEW_CHAT_DRAFT_KEY);
-    else mmkv.set(NEW_CHAT_DRAFT_KEY, JSON.stringify({ text, updatedAt: Date.now() }));
+export function saveNewChatDraft(scope: string, id: string, text: string) {
+    const drafts = readLeftDrafts();
+    // Most recent first, including writes in the same millisecond. Never
+    // depend on timer resolution for which draft the next "+" resumes.
+    delete drafts[id];
+    const recent = Object.entries(drafts).slice(0, 99);
+    mmkv.set(SCOPED_DRAFT_KEY, JSON.stringify({ [id]: { scope, id, text, updatedAt: Date.now() }, ...Object.fromEntries(recent) }));
+}
+
+function findDraft(drafts: Record<string, LeftDraft>, scope: string, id?: string) {
+    return Object.values(drafts).find((item) => item?.scope === scope && typeof item.text === 'string'
+        && typeof item.id === 'string' && (!id || id === item.id));
+}
+
+export function lastNewChatDraftId(scope: string) {
+    return findDraft(readLeftDrafts(), scope)?.id;
+}
+
+export function takeNewChatDraft(scope: string, options: { id?: string; legacy?: boolean } = {}): Pick<LeftDraft, 'text' | 'id'> | undefined {
+    const drafts = readLeftDrafts();
+    const match = findDraft(drafts, scope, options.id);
+    if (match) {
+        delete drafts[match.id];
+        mmkv.set(SCOPED_DRAFT_KEY, JSON.stringify(drafts));
+        return match;
+    }
+    if (options.legacy && !options.id) {
+        try {
+            const old = JSON.parse(mmkv.getString(NEW_CHAT_DRAFT_KEY) ?? 'null');
+            if (typeof old?.text === 'string') {
+                mmkv.delete(NEW_CHAT_DRAFT_KEY);
+                return { text: old.text, id: '' };
+            }
+        } catch { /* ignore damaged legacy entry */ }
+    }
 }
 
 export function loadNewSessionDraft(): NewSessionDraft | null {

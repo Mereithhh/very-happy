@@ -6,7 +6,7 @@
 import { useSyncExternalStore } from 'react';
 import type { AttachmentPreview } from '@/sync/attachmentTypes';
 
-type Listener = (text: string) => void;
+type Listener = (text: string, mode?: 'append') => void;
 
 const composers = new Map<string, Set<Listener>>();
 const watchers = new Set<() => void>();
@@ -37,10 +37,10 @@ export function hasComposer(sessionId: string): boolean {
 }
 
 /** Deliver text to the session's composer. Returns false when none is mounted. */
-export function restoreToComposer(sessionId: string, text: string): boolean {
+export function restoreToComposer(sessionId: string, text: string, mode?: 'append'): boolean {
     const set = composers.get(sessionId);
     if (!set || set.size === 0) return false;
-    for (const listener of [...set]) listener(text);
+    for (const listener of [...set]) listener(text, mode);
     return true;
 }
 

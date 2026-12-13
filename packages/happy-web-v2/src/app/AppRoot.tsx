@@ -199,9 +199,9 @@ function DeferredPwaInstallPrompt() {
 
 function WorkspaceInstallPrompt() {
   // A delayed install invitation can cover the active composer or thread actions.
-  const inRoom = useSyncExternalStore(router.subscribe, () =>
-    /\/org\/[^/]+\/rooms(?:\/|$)/.test(router.state.location.pathname));
-  if (inRoom) return null;
+  const working = useSyncExternalStore(router.subscribe, () =>
+    /\/(?:org\/[^/]+\/rooms|session|terminal|main-agent|issues|automations)(?:\/|$)/.test(router.state.location.pathname));
+  if (working) return null;
   return <Suspense fallback={null}><PwaInstallPrompt /></Suspense>;
 }
 

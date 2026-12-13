@@ -209,6 +209,7 @@ interface WorkbenchTabsState {
     roomLiveState: Record<string, RoomDispatchLiveState>;
     setTabBarVisible: (visible: boolean) => void;
     touchRoute: (pathname: string, search?: string, titleOverride?: string) => WorkbenchTab | null;
+    resolvePending: (pendingId: string, realId: string) => void;
     openTab: (tab: Omit<WorkbenchTab, 'lastActiveAt'>) => void;
     closeTab: (id: string) => WorkbenchTab | null;
     reopenClosedTab: (workspace: ActiveWorkspace) => WorkbenchTab | null;
@@ -253,6 +254,34 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>((set, get) => ({
 
     setTabBarVisible: (visible) => {
         if (get().tabBarVisible !== visible) set({ tabBarVisible: visible });
+    },
+
+    resolvePending: (pendingId, realId) => {
+        const { tabs, activeTabId, closedTabs, splitPeek } = get();
+        const replacements = new Map<string, WorkbenchTab>();
+        for (const tab of [...closedTabs, ...tabs]) {
+            if (tab.kind !== 'session' || tab.sessionId !== pendingId) continue;
+            const parsed = parseTrackableRoute('/session/' + encodeURIComponent(realId), tab.path.split('?')[1]);
+            if (parsed) replacements.set(tab.id, { ...tab, ...parsed });
+        }
+        if (!replacements.size && splitPeek?.sessionId !== pendingId) return;
+        function migrate(list: WorkbenchTab[]) {
+            const unique = new Map<string, WorkbenchTab>();
+            for (const tab of list) {
+                const updated = replacements.get(tab.id) ?? tab;
+                const prev = unique.get(updated.id);
+                unique.set(updated.id, prev ? { ...updated, pinned: prev.pinned || updated.pinned, lastActiveAt: Math.max(prev.lastActiveAt, updated.lastActiveAt) } : updated);
+            }
+            return [...unique.values()];
+        }
+        const next = migrate(tabs);
+        persistTabs(next);
+        set({
+            tabs: next,
+            closedTabs: migrate(closedTabs).filter((t) => !next.some((open) => open.id === t.id)),
+            activeTabId: (activeTabId && replacements.get(activeTabId)?.id) || activeTabId,
+            splitPeek: splitPeek?.sessionId === pendingId ? { ...splitPeek, sessionId: realId } : splitPeek,
+        });
     },
 
     touchRoute: (pathname, search = '', titleOverride) => {

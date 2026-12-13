@@ -47,3 +47,26 @@
     min-height: 44px;
   }
 }
+
+.sb-actions .sb-main-agent-row {
+  flex-direction: column;
+  margin: 0;
+  gap: 2px;
+}
+.sb-actions .sb-ma-waiting-entry {
+  justify-content: flex-start;
+  min-height: 32px;
+  padding: 0 var(--sp-2);
+}
+.sb-actions .sb-ma-waiting-entry .sb-main-agent-waiting { margin-left: auto; }
+.sb-ma-waiting-entry { gap: var(--sp-2); font-size: var(--workspace-primary-size); }
+.sb-ma-home .sb-ma-ask { padding-left: 0; gap: 0; }
+.sb-ma-ask .sb-ma-status { position: relative; width: 44px; justify-content: center; }
+.sb-ma-ask .vh-dot { position: absolute; bottom: 8px; right: 6px; }
+.sb-ma-status-row { justify-content: space-between; flex-wrap: wrap; }
+.sb-ma-status-row .sb-chips { padding: 0; flex: 1; justify-content: space-around; }
+.sb-ma-status-row .sb-chip { background: transparent; color: var(--text); padding: 0 var(--sp-2); }
+.sb-ma-status-row .sb-chip-more > svg:last-child { display: none; }
+@media (pointer: coarse) {
+  .sb-actions .sb-ma-waiting-entry { min-height: 44px; }
+}

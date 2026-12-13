@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * B-991: the sidebar row shows 「N 件等你」 (desktop); on phones the home list
- * opens with an ask bar (↑ prefills the main agent, never sends) and a status
+ * opens with an ask bar (↑ submits to the current main agent) and a status
  * line. Touch targets are 44px (mainAgent.css, asserted in the CSS test below).
  */
 import { act } from 'react';
@@ -66,7 +66,7 @@ it('desktop row: 「N 件等你」 only when something waits', async () => {
     expect(el.querySelector('.sb-ma-ask')).toBeNull();
 });
 
-it('phone home: the ask bar prefills the main agent (send: false) and clears; the status line shows the count', async () => {
+it('phone home: the ask bar targets the ready main agent and clears; the status line shows the count', async () => {
     media.desktop = false;
     attention.setState({ bySession: { a: [need('1'), need('2')] } });
     const el = await mount();
@@ -76,7 +76,7 @@ it('phone home: the ask bar prefills the main agent (send: false) and clears; th
     await act(async () => { setter.call(input, '哪些会话卡住了'); input.dispatchEvent(new Event('input', { bubbles: true })); });
     const before = store.getState().openRequest;
     await act(async () => el.querySelector<HTMLFormElement>('.sb-ma-ask')!.requestSubmit());
-    expect(store.getState().pendingDraft).toMatchObject({ text: '哪些会话卡住了', send: false, refs: [] });
+    expect(store.getState().quickAsk).toEqual({ text: '哪些会话卡住了', status: 'opening', sessionId: 's1' });
     expect(store.getState()).toMatchObject({ openRequest: before + 1, openTarget: 'page' });
     expect(input.value).toBe('');
 });
@@ -104,4 +104,24 @@ it('touch targets of the new controls are at least 44px', () => {
     expect(empty).toMatch(/\.empty-detail__ask-send \{[^}]*width: 44px; height: 44px;/);
     const pending = readFileSync(resolve(__dirname, '../session/pendingSession.css'), 'utf8');
     expect(pending).toMatch(/@media \(pointer: coarse\) \{ \.ps-draft-arrange \{ min-height: 44px; \} \}/);
+});
+
+
+it('B-1057: one owner per quick ask, failed submit stays separate and only retries explicitly', async () => {
+    const { startQuickAsk, deliverQuickAsk, updateQuickAsk } = await import('@/assistant/mainAgentStore');
+    const send = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    expect(startQuickAsk('s1', '/compact')).toBe(false);
+    expect(startQuickAsk('s1', 'first')).toBe(true);
+    expect(startQuickAsk('s1', 'second')).toBe(false);
+    const ask = store.getState().quickAsk!;
+    await Promise.all([deliverQuickAsk(ask, send), deliverQuickAsk(ask, send)]);
+    expect(send).toHaveBeenCalledExactlyOnceWith('s1', 'first');
+    const held = store.getState().quickAsk!;
+    expect(held.status).toBe('held');
+    await deliverQuickAsk(held, send);
+    expect(send).toHaveBeenCalledTimes(1);
+    updateQuickAsk(held, 'opening');
+    await deliverQuickAsk(store.getState().quickAsk!, send);
+    expect(store.getState().quickAsk).toBeNull();
+    expect(send).toHaveBeenCalledTimes(2);
 });

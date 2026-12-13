@@ -101,6 +101,10 @@
     <td width="50%" valign="top">
       <img src="docs/screenshots/teams-overview.png" width="100%" alt="Very Happy Teams 在隔离 Git worktree 中协调多位并行队友">
       <p align="center"><sub><strong>VERY HAPPY TEAMS</strong> · 多 AGENT 并行分工与验收</sub></p>
+
+从会话列表标题切换分组、状态与归档，在「更多」里调整常驻入口。宽屏点击对话上方的 Issue 编号，就能在右侧对照任务和文件改动。手机首页可以直接向在线的主 Agent 提问，原会话的草稿会保留。
+
+[查看手机任务列表](docs/screenshots/workbench-issues.png) · [查看自动化设置](docs/screenshots/workbench-automation.png)
     </td>
     <td width="50%" valign="top">
       <img src="docs/screenshots/main-agent-briefing.png" width="100%" alt="全屏主 Agent 协调会话与右侧「需要我决策」汇报板">

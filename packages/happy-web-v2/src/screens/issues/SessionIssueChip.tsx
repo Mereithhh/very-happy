@@ -36,12 +36,12 @@ function useChipText(issue: IssueView) {
     return { label: copy.sessionChip(issue.key, status), hint: copy.sessionChipHint(issue.key, issue.title) };
 }
 
-export function SessionIssueChip({ issue }: { issue: IssueView }) {
+export function SessionIssueChip({ issue, onInspect }: { issue: IssueView; onInspect?: () => void }) {
     const navigate = useNavigate();
     const base = useIssuesBase();
     const { label, hint } = useChipText(issue);
     return (
-        <button type="button" className="is-session-chip" data-testid="session-issue-chip" title={hint} aria-label={hint} onClick={() => navigate(issuePath(base, issue.key))}>
+        <button type="button" className="is-session-chip" data-testid="session-issue-chip" title={hint} aria-label={hint} onClick={onInspect ?? (() => navigate(issuePath(base, issue.key)))}>
             <StatusGlyph status={issue.status} size={13} />
             <span className="is-session-chip-text">{label}</span>
         </button>

@@ -85,6 +85,7 @@ export interface PendingSessionRecord {
     onSpawnedTask?: { taskId: string };
     /** B-648: created from a project (page / group ＋) — join it before the first message is delivered. */
     onSpawnedProject?: { projectId: string };
+    draftOwner?: string;
     source: string;
     /** B-801: started as a draft — the user's first message is in the outbox
      *  and stays there through a failure (retry re-sends it). */
@@ -157,9 +158,10 @@ export interface PendingSessionDeps {
     /** B-801: the composer text a pending id holds (its draft key). */
     readDraft(pendingId: string): string;
     /** B-801: keep a left draft page's text on this device for the next 「新会话」. */
-    stashNewChatDraft(text: string): void;
+    stashNewChatDraft(text: string, record: PendingSessionRecord): void;
+    hasParkedFiles?(id: string): boolean;
     /** B-801: take that text back (and clear it) — a left draft page is reopened. */
-    takeNewChatDraft(): string;
+    takeNewChatDraft(record: PendingSessionRecord): string;
     /** B-801: put text into a pending id's draft key (its composer's initial text). */
     writeDraft(pendingId: string, text: string): void;
     /** A cancelled spawn still created this session — stop it (user intent). */
@@ -336,11 +338,16 @@ export function migratePendingDraft(
     io.clearKeys(pendingId);
 }
 
+export function draftScope(target: Pick<PendingSessionRecord, 'machineId' | 'path' | 'onSpawnedProject' | 'draftOwner'>): string {
+    return JSON.stringify([target.draftOwner, target.machineId, target.path, target.onSpawnedProject?.projectId]);
+}
+
 export interface PendingCreateInput {
     machineId: string;
     path: string;
     agent: PendingAgent;
     permissionMode: string | null;
+    draftOwner?: string;
     source: string;
     firstMessage?: string;
     /** B-929: files sent with the first message (the dialog's pick). */
@@ -691,6 +698,7 @@ export function createPendingSessionStore(deps: PendingSessionDeps) {
                 agent: input.agent,
                 permissionMode: input.permissionMode,
                 source: input.source,
+                ...(input.draftOwner ? { draftOwner: input.draftOwner } : {}),
                 createdAt: deps.now(),
                 state: input.draft ? 'draft' : 'spawning',
                 outbox: firstId ? [outboxItem(firstId, first ?? '', firstFiles)] : [],
@@ -808,7 +816,7 @@ export function createPendingSessionStore(deps: PendingSessionDeps) {
             const current = owned(pendingId);
             if (current?.state !== 'draft' || viewing === pendingId) return false;
             const text = deps.readDraft(pendingId);
-            if (text.trim()) deps.stashNewChatDraft(text);
+            if (text.trim() || deps.hasParkedFiles?.(pendingId)) deps.stashNewChatDraft(text, current);
             leftDrafts.set(pendingId, current);
             return store.discard(pendingId);
         },
@@ -819,23 +827,21 @@ export function createPendingSessionStore(deps: PendingSessionDeps) {
             const left = leftDrafts.get(pendingId);
             if (!left || records.has(pendingId)) return false;
             leftDrafts.delete(pendingId);
-            const text = deps.takeNewChatDraft();
+            const text = deps.takeNewChatDraft(left);
             if (text.trim()) deps.writeDraft(pendingId, text);
             records = new Map(records).set(pendingId, { ...left, ownerTab: deps.tabId });
             persist([pendingId]);
             notify();
             return true;
         },
-        /** B-801: a new 「新会话」 replaces this tab's open drafts; returns their text. */
-        takeDrafts(): string {
-            const texts: string[] = [];
-            for (const record of [...records.values()]) {
-                if (!mine(record) || record.state !== 'draft') continue;
-                const text = deps.readDraft(record.pendingId);
-                if (text.trim()) texts.push(text);
-                store.discard(record.pendingId);
+        /** Preserve the id, its workbench tab and its attachment ownership.
+         * Leaving and coming back through history uses the same reopen path. */
+        resumeDraft(scope: string, previousId?: string): string | undefined {
+            for (const record of records.values()) {
+                if (mine(record) && record.state === 'draft' && draftScope(record) === scope) return record.pendingId;
             }
-            return texts.join('\n');
+            if (previousId && store.canReopenDraft(previousId) && draftScope(leftDrafts.get(previousId)!) === scope
+                && store.reopenDraft(previousId)) return previousId;
         },
         /** Lost ack: take over a session the daemon did create. */
         adopt(pendingId: string, sessionId: string): void {

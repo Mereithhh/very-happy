@@ -102,6 +102,10 @@ It is neither a browser repaint of one vendor's CLI nor a bare remote shell. Ver
     <td width="50%" valign="top">
       <img src="docs/screenshots/teams-overview.png" width="100%" alt="Very Happy Teams coordinating parallel teammates across isolated Git worktrees">
       <p align="center"><sub><strong>VERY HAPPY TEAMS</strong> · PARALLEL WORKTREES &amp; REVIEW</sub></p>
+
+Use the conversation heading to change grouping or open archives. Customize pinned shortcuts under More. Click an issue number in a wide chat to view the task alongside file changes. On phones, send a question to the online main agent from Home without including the existing draft.
+
+[Mobile issue list](docs/screenshots/workbench-issues.png) · [Automation setup](docs/screenshots/workbench-automation.png)
     </td>
     <td width="50%" valign="top">
       <img src="docs/screenshots/main-agent-briefing.png" width="100%" alt="Main agent full-screen coordinator beside the Needs-you Briefing board">

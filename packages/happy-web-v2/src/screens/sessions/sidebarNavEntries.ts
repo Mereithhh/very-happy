@@ -41,10 +41,8 @@ export function sidebarNavEntries(input: {
   orgAttention?: number;
 }): SidebarNavEntry[] {
   const entries: SidebarNavEntry[] = [];
-  // B-1036: slim personal sidebar — top 3 daily destinations lead (Projects / Issues / Automations,
-  // or Projects / Automations / Todos without Issues). Running (Board), Agent Teams, People,
-  // Artifacts, Global Context, and Feedback fold cleanly into 「更多 ▾」; Organizations live in
-  // the top Workspace Switcher.
+  // Keep the canonical order for the menu and explicit pins. splitNavEntries
+  // selects the visible defaults separately so existing devices keep their choices.
   if (input.projectsVisible) entries.push({ key: 'projects', path: '/projects', attention: Math.max(0, input.projectAttention ?? 0), tone: 'warn' });
   if (input.issuesVisible) {
     entries.push({ key: 'issues', path: '/issues', attention: Math.max(0, input.issueAttention ?? 0), tone: 'warn' });
@@ -93,8 +91,8 @@ export function sidebarTopModel(input: { isDesktop: boolean; projectsReady: bool
     const chips: SidebarChip[] = [];
     // B-873: Issues is a first-level entry, so it takes the first chip on the phone too.
     if (input.issuesVisible) chips.push('issues');
-    if (input.projectsReady) chips.push('projects');
-    if (input.teamsVisible) chips.push('teams');
+    if (!input.issuesVisible && input.projectsReady) chips.push('projects');
+    if (!input.issuesVisible && input.teamsVisible) chips.push('teams');
     return { header: ['search', 'create-menu'], actions: [], chips: [...chips, 'more'] };
   }
   // B-1036: desktop keeps a single 「+ 新建会话 ▾」 split row; 新建项目 / 新建 Agent 团队 live in ▾.
@@ -137,8 +135,7 @@ export function orderCreateMenu<T extends { key: string }>(items: readonly T[]):
 }
 
 /**
- * B-1036: default pinned count in the slim personal sidebar is 3 (Projects · Issues · Automations,
- * or Projects · Automations · Todos without Issues), leaving maximum room for the Chats list.
+ * Legacy servers without Issues keep their three default rows. Issues leads on current servers.
  */
 export const DEFAULT_PINNED_COUNT = 3;
 
@@ -148,7 +145,9 @@ export const DEFAULT_PINNED_COUNT = 3;
  * order; unknown / currently invisible keys are ignored); null = default.
  */
 export function splitNavEntries<T extends { key: string; foldedByDefault?: boolean }>(entries: readonly T[], pinned: readonly string[] | null): { pinned: T[]; more: T[] } {
-  const keep = pinned ? new Set(pinned) : new Set(entries.filter((e) => !e.foldedByDefault).slice(0, DEFAULT_PINNED_COUNT).map((e) => e.key));
+  const defaults = entries.some((entry) => entry.key === 'issues') ? ['issues']
+    : entries.filter((e) => !e.foldedByDefault).slice(0, DEFAULT_PINNED_COUNT).map((e) => e.key);
+  const keep = new Set(pinned ?? defaults);
   return { pinned: entries.filter((e) => keep.has(e.key)), more: entries.filter((e) => !keep.has(e.key)) };
 }
 

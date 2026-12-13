@@ -6,18 +6,18 @@
  *    main row (AppShell `aside`). Measures the row to decide whether the
  *    column fits (mainAgentDock.ts rules) and renders it lazily.
  *  - MainAgentPage: the /main-agent route (MainAgentViews).
- *  - MainAgentEntry: the always-visible sidebar row above 新建会话; B-991:
+ *  - MainAgentEntry: the sidebar row below 新建会话; B-991:
  *    「N 件等你」 on it, and on phones the home list's ask bar + status line.
  */
 
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useResolvedPath } from 'react-router-dom';
-import { ArrowUp, Bot } from 'lucide-react';
+import { ArrowUp, Bot, Inbox } from 'lucide-react';
 import { StatusDot } from '@/ui';
 import { useIsDesktop, useMediaQuery } from '@/app/useMediaQuery';
 import { useTranslation } from '@/i18n/useTranslation';
 import { mainAgentCopy } from '@/assistant/mainAgentCopy';
-import { openMainAgent, useMainAgentStore } from '@/assistant/mainAgentStore';
+import { openMainAgent, startQuickAsk, updateQuickAsk, useMainAgentStore } from '@/assistant/mainAgentStore';
 import { useMainAgentPointerSync, useMainAgentState } from '@/assistant/useMainAgent';
 import { mainAgentDot, mainAgentStatusDot } from '@/assistant/mainAgent';
 import { isMainAgentChord } from '@/screens/command/mainAgentPalette';
@@ -55,6 +55,12 @@ export function MainAgentHost({ rootPath = '/' }: { rootPath?: string } = {}) {
     const { goBack } = useAppBack();
     const handled = useRef(openRequest);
     const dockRoute = useRef(location.pathname);
+    const lastRoute = useRef(route);
+    useLayoutEffect(() => {
+        const ask = useMainAgentStore.getState().quickAsk;
+        if (lastRoute.current === 'page' && route !== 'page' && ask?.status === 'opening') updateQuickAsk(ask, 'held');
+        lastRoute.current = route;
+    }, [route]);
     const isDesktop = useIsDesktop();
     const dataReady = storage((s) => s.isDataReady);
     const startup = useSetting('mainAgentStartup');
@@ -172,7 +178,7 @@ export function MainAgentDockSlot({ rootPath = '/' }: { rootPath?: string } = {}
     );
 }
 
-export function MainAgentEntry() {
+export function MainAgentEntry({ children }: { children?: ReactNode }) {
     const { lang } = useTranslation();
     const copy = mainAgentCopy(lang);
     const state = useMainAgentState();
@@ -183,7 +189,7 @@ export function MainAgentEntry() {
     const waiting = useMainAgentWaiting();
     const dot = mainAgentDot(state);
     const statusText = { idle: copy.statusIdle, thinking: copy.statusThinking, offline: copy.statusOffline, attention: copy.statusAttention, none: copy.statusNone }[dot];
-    if (!isDesktop) return <MainAgentHomeBar copy={copy} lang={lang} state={state} dot={dot} statusText={statusText} waiting={waiting} />;
+    if (!isDesktop) return <MainAgentHomeBar shortcuts={children} copy={copy} lang={lang} state={state} dot={dot} statusText={statusText} waiting={waiting} />;
     return (
         <div className="sb-main-agent-row" data-main-agent-entry>
             <button type="button" className="sb-main-agent" aria-current={onPage ? 'page' : undefined} title={copy.paletteOpen} onClick={() => openMainAgent()}>
@@ -193,25 +199,28 @@ export function MainAgentEntry() {
                     <span className="sb-main-agent-status">{statusText}</span>}
                 {state.kind === 'ready' && <StatusDot status={mainAgentStatusDot(dot)} pulse={dot === 'thinking'} title={statusText} />}
             </button>
-            {waiting > 0 && <WaitingEntry label={copy.waiting(waiting)} />}
+            {waiting > 0 && <WaitingEntry waiting={waiting} label={copy.waiting(waiting)} />}
         </div>
     );
 }
 
-function WaitingEntry({ label }: { label: string }) {
+function WaitingEntry({ label, waiting }: { label: string; waiting: number }) {
+    const { lang } = useTranslation();
     return (
-        <button type="button" className="sb-ma-waiting-entry" data-main-agent-waiting onClick={() => openMainAgent(undefined, 'waiting')}>
-            <span className="sb-main-agent-waiting">{label}</span>
+        <button type="button" className="sb-ma-waiting-entry" aria-label={label} data-main-agent-waiting onClick={() => openMainAgent(undefined, 'waiting')}>
+            <Inbox size={16} aria-hidden /><span>{lang.startsWith('zh') ? '等我处理' : 'Inbox'}</span>
+            <span className="sb-main-agent-waiting">{waiting}</span>
         </button>
     );
 }
 
 /**
  * B-991 (P2-1): the phone's home list opens with an ask bar — type, ↑ hands
- * the text to the main agent page (prefilled, not sent) — and one status line
+ * the text to the active main agent — and one status line
  * under it: the main agent's state and 「N 件等你」. Tapping the line opens it.
  */
-function MainAgentHomeBar({ copy, lang, state, dot, statusText, waiting }: {
+function MainAgentHomeBar({ shortcuts, copy, lang, state, dot, statusText, waiting }: {
+    shortcuts?: ReactNode;
     copy: ReturnType<typeof mainAgentCopy>;
     lang: string;
     state: ReturnType<typeof useMainAgentState>;
@@ -220,31 +229,43 @@ function MainAgentHomeBar({ copy, lang, state, dot, statusText, waiting }: {
     waiting: number;
 }) {
     const [text, setText] = useState('');
+    const ask = useMainAgentStore((s) => s.quickAsk);
+    const { pathname } = useLocation();
+    const pageVisible = mainAgentRoute(pathname, useResolvedPath('.').pathname) === 'page';
+    useEffect(() => {
+        if (pageVisible || ask?.status !== 'held' || text) return;
+        setText(ask.text);
+        updateQuickAsk(ask, null);
+    }, [ask, text, pageVisible]);
     const ime = useImeGuard();
     const submit = () => {
-        askOrOpenMainAgent(text, lang, [], 'page');
+        const value = text.trim();
+        if (value && !value.startsWith('/') && state.kind === 'ready' && !state.offline) {
+            if (!startQuickAsk(state.session.id, value)) return;
+        } else {
+            askOrOpenMainAgent(text, lang, [], 'page');
+        }
         setText('');
     };
     return (
         <div className="sb-ma-home" data-main-agent-entry>
             <form className="sb-ma-ask" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-                <Bot size={16} aria-hidden className="sb-ma-ask-icon" />
+                <button type="button" className="sb-ma-status" onClick={() => openMainAgent()} aria-label={copy.homeOpen + ' · ' + statusText}>
+                    <Bot size={17} aria-hidden className="sb-ma-ask-icon" />
+                    {state.kind === 'ready' && dot !== 'idle' && <StatusDot status={mainAgentStatusDot(dot)} pulse={dot === 'thinking'} title={statusText} />}
+                </button>
                 <input className="sb-ma-ask-input" type="text" enterKeyHint="send" value={text}
                     placeholder={copy.homeAsk} aria-label={copy.homeAsk}
                     onChange={(e) => setText(e.target.value)}
                     onCompositionStart={ime.onCompositionStart} onCompositionEnd={ime.onCompositionEnd}
                     onKeyDown={(e) => { if (e.key === 'Enter' && ime.isGuarded(e.nativeEvent)) e.preventDefault(); }} />
-                <button type="submit" className="sb-ma-ask-send" aria-label={text.trim() ? copy.send : copy.homeOpen} title={text.trim() ? copy.send : copy.homeOpen}>
+                <button type="submit" className="sb-ma-ask-send" disabled={!!ask && !!text.trim()} aria-label={text.trim() ? copy.send : copy.homeOpen} title={text.trim() ? copy.send : copy.homeOpen}>
                     <ArrowUp size={18} aria-hidden />
                 </button>
             </form>
             <div className="sb-ma-status-row">
-                <button type="button" className="sb-ma-status" onClick={() => openMainAgent()} aria-label={`${copy.homeOpen} · ${statusText}`}>
-                    {state.kind === 'ready' && <StatusDot status={mainAgentStatusDot(dot)} pulse={dot === 'thinking'} />}
-                    <span className="sb-ma-status-name">{copy.title}</span>
-                    {state.kind !== 'loading' && <span className="sb-ma-status-text">· {statusText}</span>}
-                </button>
-                {waiting > 0 && <WaitingEntry label={copy.waiting(waiting)} />}
+                {waiting > 0 && <WaitingEntry waiting={waiting} label={copy.waiting(waiting)} />}
+                {shortcuts}
             </div>
         </div>
     );

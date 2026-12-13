@@ -197,6 +197,9 @@ export function resolveBackTarget(ctx: BackContext): BackTarget {
   // again and bouncing back (the ping-pong backNavigation warns about).
   if (ctx.pinnedSidebar === false && isListDetail(ctx.pathname)) {
     const trail = ctx.trail ?? [];
+    const previous = trail[ctx.depth - 1];
+    if (previous && inApp(ctx.pathname).startsWith('/session/') && !new URLSearchParams(ctx.search).has('org')
+        && /^\/issues\/[^/]+$/.test(inApp(previous))) return { kind: 'history' };
     const index = lastEntryIndex(trail, parent);
     if (index >= 0 && index < ctx.depth) return { kind: 'pop', index, to: parent, delta: index - ctx.depth };
     return { kind: 'path', to: parent };
