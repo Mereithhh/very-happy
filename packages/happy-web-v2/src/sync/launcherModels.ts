@@ -1,5 +1,5 @@
 import type { Metadata } from './storageTypes';
-import { normalizeAgentKey, type LauncherMachineContext } from './agentDefaults';
+import { hasIndependentAcpModes, normalizeAgentKey, type LauncherMachineContext } from './agentDefaults';
 import { readLongContextUnsupported } from '@slopus/happy-wire';
 import { readAgentVersions } from '@/app/agentVersions';
 import { catalogRunnableKeys } from '@/components/modelModeOptions';
@@ -17,7 +17,7 @@ export type LauncherCatalogSource = {
      *  CLI/Codex and config; updatedAt moves on any status change (a daemon
      *  restart touches every old session). */
     createdAt?: number;
-    metadata?: Pick<Metadata, 'flavor' | 'machineId' | 'models' | 'defaultModelCode' | 'configuredModel' | 'longContextUnsupported'> | null;
+    metadata?: Pick<Metadata, 'flavor' | 'machineId' | 'models' | 'piSessionId' | 'capabilities' | 'defaultModelCode' | 'configuredModel' | 'longContextUnsupported'> | null;
 };
 
 /**
@@ -32,6 +32,7 @@ export function forkCatalogSource<M extends Pick<Metadata, 'flavor' | 'machineId
     parent: M | null | undefined,
 ): M | null {
     if (!metadata || metadata.models?.length || !parent?.models?.length) return metadata;
+    if (hasIndependentAcpModes(metadata) || hasIndependentAcpModes(parent)) return metadata;
     if (normalizeAgentKey(parent.flavor) !== normalizeAgentKey(metadata.flavor) || parent.machineId !== metadata.machineId) return metadata;
     return parent;
 }
@@ -75,7 +76,7 @@ export function collectRecentCatalogs(
     const started = (session: LauncherCatalogSource) => session.createdAt ?? session.updatedAt;
     for (const session of [...sessions].sort((a, b) => started(b) - started(a))) {
         const metadata = session.metadata;
-        if (!metadata?.models?.length || normalizeAgentKey(metadata.flavor) !== agent) continue;
+        if (!metadata?.models?.length || hasIndependentAcpModes(metadata) || normalizeAgentKey(metadata.flavor) !== agent) continue;
         const machine = metadata.machineId ?? '';
         if (machineId && machine !== machineId) continue;
         if (seenMachines.has(machine)) continue;

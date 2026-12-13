@@ -13,6 +13,13 @@ describe('B-689 daemon-spawned session create', () => {
         await expect(createSessionForStartup(create, { startedBy: 'terminal', sleep: noSleep })).resolves.toBeNull();
         expect(create).toHaveBeenCalledTimes(1);
     });
+    it('waits for a real session before initializing network runners exactly once', async () => {
+        const create = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValue(session);
+        const initialize = vi.fn();
+        await createSessionForStartup(create, { waitForConnection: true, sleep: noSleep }).then(initialize);
+        expect(initialize).toHaveBeenCalledExactlyOnceWith(session);
+        expect(create).toHaveBeenCalledTimes(3);
+    });
     it('a daemon spawn retries a transient failure (10-21: ECONNRESET under load)', async () => {
         const create = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValue(session);
         const sleeps: number[] = [];

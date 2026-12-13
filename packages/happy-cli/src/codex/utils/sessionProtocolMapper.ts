@@ -239,6 +239,16 @@ function turnStatus(turn: ThreadTurn): TurnEndStatus {
 }
 
 /** B-771: a Codex command failed when it exited non-zero or never ran. */
+// App-server emits status, legacy MCP emits success. Never turn an
+// unconfirmed patch (including a contradictory response) into a file edit.
+export function codexPatchResult(event: { status?: unknown; success?: unknown; stdout?: unknown; stderr?: unknown }) {
+    const ok = event.status === 'completed' ? event.success !== false : event.status == null && event.success === true;
+    const output = ok ? event.stdout : event.stderr;
+    const fallback = ok ? 'Files modified successfully' : event.status === 'declined' ? 'Patch declined'
+        : event.status === 'failed' || event.success === false ? 'Failed to modify files' : 'Patch application not confirmed';
+    return { text: typeof output === 'string' && output ? output : fallback, isError: !ok };
+}
+
 function commandFailed(exitCode: unknown, status: unknown): boolean {
     return (typeof exitCode === 'number' && exitCode !== 0) || status === 'failed' || status === 'declined';
 }
@@ -430,6 +440,7 @@ export function mapCodexThreadToSessionEnvelopes(thread: Pick<Thread, 'turns'>):
                 }
                 case 'fileChange': {
                     const title = 'Apply patch';
+                    const patch = codexPatchResult({ status: item.status });
                     emitHistoricalToolCall(
                         envelopes,
                         turn,
@@ -437,7 +448,8 @@ export function mapCodexThreadToSessionEnvelopes(thread: Pick<Thread, 'turns'>):
                         'CodexPatch',
                         title,
                         { changes: capArgStrings(item.changes), status: item.status },
-                        null,
+                        item.status === 'inProgress' || item.status === 'running' ? null : patch.text,
+                        patch.isError,
                     );
                     break;
                 }
@@ -796,7 +808,8 @@ export function mapCodexMcpMessageToSessionEnvelopes(message: Record<string, unk
         const call = pickCallId(message);
         const envelopes: SessionEnvelope[] = [];
         maybeEmitSubagentStart(subagent, opts, startedSubagents, activeSubagents, envelopes, pickSubagentLabel(message), labeledSubagents);
-        envelopes.push(createEnvelope('agent', { t: 'tool-call-end', call }, opts));
+        const patch = codexPatchResult({ status: message.status, success: message.success, stdout: message.stdout, stderr: message.stderr });
+        envelopes.push(createEnvelope('agent', { t: 'tool-call-end', call, result: textResultPayload(patch.text, patch.isError) }, opts));
         return {
             currentTurnId: state.currentTurnId,
             startedSubagents,

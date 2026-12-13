@@ -29,6 +29,7 @@ export function buildOutboundUserRecord(input: OutboundUserRecordInput): RawReco
         meta: {
             sentFrom: input.sentFrom,
             ...(input.appendSystemPrompt !== undefined ? { appendSystemPrompt: input.appendSystemPrompt } : {}),
+            ...(modeMeta.acpMode !== undefined ? { acpMode: modeMeta.acpMode } : {}),
             ...(modeMeta.permissionMode !== undefined ? { permissionMode: modeMeta.permissionMode } : {}),
             ...(modeMeta.model !== undefined ? { model: modeMeta.model } : {}),
             ...(modeMeta.effort !== undefined ? { effort: modeMeta.effort } : {}),
@@ -50,6 +51,7 @@ export function readOutboundUserRecord(record: unknown): { text: string; modeMet
     if (candidate.role !== 'user' || candidate.content?.type !== 'text' || typeof candidate.content.text !== 'string') return null;
     const meta = candidate.meta ?? {};
     const modeMeta: MessageModeMeta = {};
+    if (typeof meta.acpMode === 'string') modeMeta.acpMode = meta.acpMode;
     if (typeof meta.permissionMode === 'string') modeMeta.permissionMode = meta.permissionMode as MessageModeMeta['permissionMode'];
     if ('model' in meta && (typeof meta.model === 'string' || meta.model === null)) modeMeta.model = meta.model;
     if ('effort' in meta && (typeof meta.effort === 'string' || meta.effort === null)) modeMeta.effort = meta.effort;

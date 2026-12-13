@@ -1429,6 +1429,7 @@ export function reducer(state: ReducerState, rawMessages: NormalizedMessage[], a
                         if (sidechainMessage && sidechainMessage.tool && sidechainMessage.tool.state === 'running') {
                             sidechainMessage.tool.state = c.is_error ? 'error' : 'completed';
                             sidechainMessage.tool.result = c.content;
+                            if (c.truncated) sidechainMessage.tool.resultTruncated = true;
                             sidechainMessage.tool.completedAt = msg.createdAt;
                             
                             // Update permission data if provided by backend
@@ -1466,6 +1467,7 @@ export function reducer(state: ReducerState, rawMessages: NormalizedMessage[], a
                         if (permissionMessage && permissionMessage.tool && permissionMessage.tool.state === 'running') {
                             permissionMessage.tool.state = c.is_error ? 'error' : 'completed';
                             permissionMessage.tool.result = c.content;
+                            if (c.truncated) permissionMessage.tool.resultTruncated = true;
                             permissionMessage.tool.completedAt = msg.createdAt;
                             
                             // Update permission data if provided by backend

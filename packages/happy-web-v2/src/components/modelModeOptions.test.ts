@@ -113,6 +113,7 @@ describe('Claude model picker (Fable 5.2 / 5.1)', () => {
 describe('pi pickers (B-370)', () => {
     const t = (k: string) => k;
     const piMetadata = {
+        piSessionId: 'pi-legacy',
         // Real shape published by pi-acp 0.0.33 (probed on 23 sessions 2026-09-07):
         // models = pi's registry; operatingModes = THINKING levels, not permissions.
         models: [
@@ -254,7 +255,7 @@ describe('model-specific reasoning catalogs', () => {
     it('uses ACP thought levels independently of permissions, including legacy pi levels', () => {
         const thoughtLevels = [{ code: 'off', value: 'Off' }, { code: 'custom', value: 'Deep' }];
         expect(getEffortLevelsForModel('opencode', 'default', { thoughtLevels } as any).map(x => x.key)).toEqual(['off', 'custom']);
-        expect(getEffortLevelsForModel('acp', 'default', { operatingModes: thoughtLevels } as any).map(x => x.key)).toEqual(['off', 'custom']);
+        expect(getEffortLevelsForModel('acp', 'default', { piSessionId: 'pi', operatingModes: thoughtLevels } as any).map(x => x.key)).toEqual(['off', 'custom']);
     });
 });
 

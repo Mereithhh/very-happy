@@ -457,6 +457,22 @@ describe('automations store (pglite)', () => {
         expect(await store.getRun(accountId, orphan.id)).toMatchObject({ needsAttention: true, attentionReason: 'machine_offline' });
     });
 
+    it('detaches an edited target without letting a delayed report restore the old session', async () => {
+        const action = { ...spawn, sticky: { key: 'k' } };
+        const a = await make({ action });
+        await store.putSticky(accountId, a.id, 'k', sessionId);
+        const edit = await store.updateAutomation(accountId, a.id, { version: a.version, action: { ...action, prompt: 'edited' } });
+        await store.runAutomationNow(accountId, a.id, {});
+        const { run, stickies } = (await store.claimRuns(accountId, { machineId })).runs.find(r => r.automation.id === a.id)!;
+        expect(stickies).toHaveLength(1);
+        const renamed = await store.updateAutomation(accountId, a.id, { version: edit.version, description: 'new description' });
+        await store.reportRun(accountId, run.id, { claimId: run.claimId, sessionId, stickyKey: 'another' });
+        expect(await store.listStickies(accountId, a.id)).toHaveLength(2);
+        await store.updateAutomation(accountId, a.id, { version: renamed.version, action: { ...action, model: 'other' } });
+        await store.reportRun(accountId, run.id, { claimId: run.claimId, status: 'running', sessionId, stickyKey: 'k' });
+        expect(await store.listStickies(accountId, a.id)).toEqual([]);
+    });
+
     it('manages stickies per automation and returns them with claims', async () => {
         const a = await make({ action: { ...spawn, sticky: { key: '{{payload.conversationId}}' } } });
         await expect(store.putSticky(accountId, a.id, 'c1', 'ghost')).rejects.toMatchObject({ code: 'session_not_found' });

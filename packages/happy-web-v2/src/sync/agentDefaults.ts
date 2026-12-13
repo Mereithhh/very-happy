@@ -7,6 +7,8 @@ import * as z from 'zod';
 // The key list and the code defaults below live in happy-wire so
 // `very-happy spawn` starts sessions exactly like the launcher (B-492).
 import {
+    isPiSession,
+    GEMINI_SESSION_MODEL_CAPABILITY,
     AGENT_KEYS,
     AGENT_CODE_DEFAULTS,
     CLAUDE_OPUS_55_MODEL,
@@ -43,6 +45,21 @@ export { AgentDefaultOverrideSchema, AgentDefaultOverridesSchema };
 export type AgentDefaultOverride = z.infer<typeof AgentDefaultOverrideSchema>;
 export type AgentDefaultOverrides = z.infer<typeof AgentDefaultOverridesSchema>;
 export type AgentDefaultField = keyof Pick<AgentDefaultOverride, 'permissionMode' | 'modelMode' | 'effortLevel' | 'contextMode'>;
+
+type SessionIdentity = {
+    flavor?: string | null;
+    piSessionId?: string | null;
+    capabilities?: readonly string[] | null;
+    agentProfile?: unknown;
+};
+
+export function hasIndependentAcpModes(metadata: SessionIdentity | null | undefined): boolean {
+    return metadata?.flavor === 'opencode' || (metadata?.flavor === 'acp' && !isPiSession(metadata));
+}
+
+export function canSetGeminiModel(metadata: SessionIdentity | null | undefined): boolean {
+    return !metadata?.agentProfile && metadata?.capabilities?.includes(GEMINI_SESSION_MODEL_CAPABILITY) === true;
+}
 
 export function isPiAgent(flavor: string | null | undefined): boolean {
     return normalizeAgentKey(flavor) === 'pi';

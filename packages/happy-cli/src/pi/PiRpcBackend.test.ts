@@ -389,3 +389,15 @@ describe('B-1017 PiRpcBackend', () => {
         expect(fake.sent).toEqual([]);
     });
 });
+
+it('preserves native pi tool identity, errors and partial output', () => {
+    const backend = new PiRpcBackend({} as any);
+    const messages: any[] = [];
+    backend.onMessage(message => { messages.push(message); });
+    const base = { toolCallId: 'test', toolName: 'bash' };
+    (backend as any).handleLine({ ...base, type: 'tool_execution_start', args: { command: 'pnpm test' } });
+    (backend as any).handleLine({ ...base, type: 'tool_execution_end', isError: true,
+        result: { content: [{ type: 'text', text: 'failed' }], details: { truncation: { truncated: true } } } });
+    expect(messages[0].args).toMatchObject({ piTool: 'bash', rawInput: { command: 'pnpm test' } });
+    expect(messages[1].result).toEqual({ isError: true, text: 'failed', truncated: true });
+});

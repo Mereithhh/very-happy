@@ -85,6 +85,13 @@ export async function resolveTeamWorktreeBase(repository: string, log: (line: st
     return reason ? { commit, ref: `${remote}/${branch}`, source: 'cached', reason } : { commit, ref: `${remote}/${branch}`, source: 'fetched' };
 }
 
+export async function matchesAutomationWorktree(home: string, repository: string, directory: string): Promise<boolean> {
+    if (dirname(resolve(directory)) !== resolve(home, 'teams', 'worktrees') || !basename(directory).startsWith('auto-')) return false;
+    const args = ['rev-parse', '--path-format=absolute', '--git-common-dir'];
+    const [actual, expected] = await Promise.all([git(directory, args), git(repository, args)]);
+    return resolve(actual) === resolve(expected);
+}
+
 export async function prepareTeamWorktree(home: string, repository: string, id: string, origin: 'teams' | 'automation' = 'teams', log?: (line: string) => void, baseBranch?: string): Promise<{ directory: string; repository: string; branch: string }> {
     // Resolve on the execution machine, never relative to the daemon's private home.
     repository = expandHome(repository);

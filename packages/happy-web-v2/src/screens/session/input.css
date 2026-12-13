@@ -304,6 +304,12 @@
   justify-content: space-between;
   min-width: 0;
 }
+.ci-gateway-note {
+  font-size: var(--chat-fs-caption);
+  color: var(--text-dim);
+  line-height: 1.25;
+  max-width: 12ch;
+}
 .ci-composer-tools {
   grid-column: 1;
   grid-row: 1;

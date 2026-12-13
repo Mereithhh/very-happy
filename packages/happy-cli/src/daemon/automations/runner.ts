@@ -24,10 +24,11 @@
  * AUTOMATION_MAX_CONCURRENT minus what is already tracked.
  */
 import { homedir } from 'node:os';
-import { join, isAbsolute } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { join, isAbsolute, resolve } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import {
-    AUTOMATION_CLAIM_MAX_RUNS, AUTOMATION_DAEMON_CAPABILITY_MAIN_AGENT, AUTOMATION_DAEMON_CAPABILITY_PRECHECK, AUTOMATION_DEFAULT_LEASE_MS, AUTOMATION_SUMMARY_MAX_CHARS, isAutomationRunTerminal, resolveLaunchAgentProfile,
+    AUTOMATION_DAEMON_CAPABILITY_STICKY_TARGET, isPiSession, AUTOMATION_CLAIM_MAX_RUNS, AUTOMATION_DAEMON_CAPABILITY_MAIN_AGENT, AUTOMATION_DAEMON_CAPABILITY_PRECHECK, AUTOMATION_DEFAULT_LEASE_MS, AUTOMATION_SUMMARY_MAX_CHARS, isAutomationRunTerminal, resolveLaunchAgentProfile,
     type AutomationAction, type AutomationClaimedRun, type AutomationReport,
 } from '@slopus/happy-wire';
 import { configuration } from '@/configuration';
@@ -42,7 +43,7 @@ import { accountUnavailableError } from '@/agentProfiles/launchAccount';
 import type { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/registerCommonHandlers';
 import { AutomationsRequestError, createAutomationsClient, isAutomationsUnavailable, type AutomationsClient } from '@/automations/client';
 import { clipAutomationReport, clipText, renderAction, renderTemplate, type TemplateContext } from '@/automations/template';
-import { prepareTeamWorktree } from '@/daemon/teams/worktree';
+import { matchesAutomationWorktree, prepareTeamWorktree } from '@/daemon/teams/worktree';
 import { readReceipts, writeReceipt, type AutomationReceipt } from './receipts';
 import { runScript as defaultRunScript, terminateScriptTree, type ScriptRunOptions, type ScriptRunResult } from './script';
 import { appendPrecheckOutput, defaultPrecheckCwd, selfCommand, evaluatePrecheck, precheckTimeoutMs, runPrecheck as defaultRunPrecheck, type PrecheckResult, type PrecheckRunOptions } from './precheck';
@@ -62,6 +63,8 @@ export interface AutomationRunnerDeps {
     spawn: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
     /** The daemon tracks a live wrapper process for this session. */
     live: (sessionId: string) => boolean;
+    serverMetadata?: (id: string) => Promise<import('@/api/types').Metadata | null>;
+    sessionMetadata?: (id: string) => import('@/api/types').Metadata | undefined;
     /**
      * B-587 review P2-5: bring a HIBERNATED target back (same path as the web's
      * wake) and resolve true once it is live again; false = not hibernated /
@@ -85,6 +88,7 @@ export interface AutomationRunnerDeps {
      * restart, history kept). Absent = no account support: runs ignore it.
      */
     accounts?: {
+        isRebinding?: (id: string) => boolean;
         sessionAccount: (sessionId: string) => string | null;
         resolve: (agent: AccountAgent, requested: string | null | undefined) => string | null;
         rebind: (sessionId: string, accountId: string | null) => Promise<void>;
@@ -161,6 +165,7 @@ export async function alignStickyAccount(
     sessionId: string,
     requested: string | null | undefined,
 ): Promise<{ error: string; reason: string } | null> {
+    if (accounts.isRebinding?.(sessionId)) return { error: 'Session account switch still in progress', reason: 'session_busy' };
     const current = accounts.sessionAccount(sessionId);
     let target: string | null;
     try {
@@ -221,6 +226,32 @@ export function createAutomationRunner(deps: AutomationRunnerDeps) {
     const runPrecheck = deps.runPrecheck ?? defaultRunPrecheck;
     const readTurn = deps.readTurn ?? defaultReadTurn;
     const send = deps.send ?? defaultSend;
+    const metadataOf = (id: string) => deps.sessionMetadata?.(id) ?? readPersistedSessions()[id]?.metadata;
+    const stickyMeta = (action: AutomationAction, id: string) => {
+        if (action.kind !== 'spawn' || (!action.model && !action.permissionMode)) return {};
+        const metadata = metadataOf(id);
+        const { model, modelIntent, permissionMode } = resolveFirstMessageMeta({
+            agent: action.agent, permissionMode: resolveSpawnPermissionMode(action.agent, action.permissionMode ?? undefined),
+            explicitModel: action.model ?? undefined, capabilities: metadata?.capabilities, catalog: metadata?.models,
+        });
+        return { ...(action.model ? { model, modelIntent } : {}), ...(action.permissionMode ? { permissionMode } : {}) };
+    };
+    const matchesTarget = async (action: Extract<AutomationAction, { kind: 'spawn' }>, id: string) => {
+        let meta = metadataOf(id);
+        // A legacy pi-acp wrapper publishes piSessionId after the local
+        // startup webhook. Verify its identity from the same server session.
+        if (action.agent === 'pi' && meta?.flavor === 'acp' && !isPiSession(meta)) {
+            meta = await deps.serverMetadata?.(id).catch(() => null) ?? meta;
+        }
+        if (!meta?.path || meta.machineId !== deps.machineId) return false;
+        const agent = isPiSession(meta) ? 'pi' : meta.flavor;
+        if (agent !== action.agent) return false;
+        const directory = expandHome(action.directory);
+        if (!isAbsolute(directory)) return false;
+        if (action.worktree) return matchesAutomationWorktree(home, directory, meta.path).catch(() => false);
+        if (resolve(directory) === resolve(meta.path)) return true;
+        try { return realpathSync(directory) === realpathSync(meta.path); } catch { return false; }
+    };
     const prepareWorktree = deps.prepareWorktree ?? prepareTeamWorktree;
     const now = deps.now ?? (() => Date.now());
     const tracked = new Map<string, Tracked>();
@@ -361,8 +392,12 @@ export function createAutomationRunner(deps: AutomationRunnerDeps) {
                     await finish(item, { claimId: run.claimId, status: 'failed', sessionId, error: `Session ${sessionId} was hibernated and could not be woken in time`, needsAttention: true, attentionReason: 'session_wake_failed' });
                     return;
                 }
+                if (stickyKey && automation.action.kind === 'spawn' && !await matchesTarget(automation.action, sessionId)) {
+                    await finish(item, { claimId: run.claimId, status: 'failed', sessionId, error: 'Woken session does not match the automation target', needsAttention: true, attentionReason: 'sticky_target_mismatch' });
+                    return;
+                }
                 persist({ runId: run.id, automationId: automation.id, kind: 'send', phase: 'running', claimId: run.claimId, sessionId, ...(stickyKey ? { stickyKey } : {}) });
-                try { await send(sessionId, text, { localId: `automation-${run.id}` }); }
+                try { await send(sessionId, text, { localId: `automation-${run.id}`, ...(stickyKey ? stickyMeta(automation.action, sessionId) : {}) }); }
                 catch (error) {
                     await finish(item, { claimId: run.claimId, status: 'failed', sessionId, error: clipText(`Message delivery failed: ${error instanceof Error ? error.message : String(error)}`, AUTOMATION_SUMMARY_MAX_CHARS), needsAttention: true, attentionReason: 'send_failed' });
                     return;
@@ -420,18 +455,36 @@ export function createAutomationRunner(deps: AutomationRunnerDeps) {
         // B-850d: the run's account — its own choice > the project's for this agent here > (absent) the machine default.
         const requestedAccount = resolveLaunchAgentProfile({ explicit: action.agentProfile, project: claimed.projectAgentProfiles, agent, machineId: deps.machineId }).agentProfileId;
         // B-970b: dsh sessions take DeepSeek accounts too (agent-profile-bind is agent-agnostic).
-        const accountAgent = agent === 'claude' || agent === 'codex' || agent === 'dsh' ? agent : null;
+        const accountAgent = agent === 'claude' || agent === 'codex' || agent === 'dsh' || agent === 'gemini' || agent === 'agy' ? agent : null;
         if (stickyKey) {
             const bound = claimed.stickies.find((sticky) => sticky.key === stickyKey);
-            if (bound && (wakeable(bound.sessionId) || deps.live(bound.sessionId)) && deps.accounts && accountAgent) {
+            const reusable = bound && (wakeable(bound.sessionId) || deps.live(bound.sessionId));
+            if (bound && reusable && (automation.machineId !== deps.machineId || !await matchesTarget(action, bound.sessionId))) {
+                await failNow(claimed, 'send', 'Cannot verify the sticky session machine, agent or directory. Check the target or clear the binding.', 'sticky_target_mismatch', bound.sessionId);
+                return;
+            }
+            if (bound && reusable && accountAgent && !deps.accounts && requestedAccount !== undefined) {
+                await failNow(claimed, 'send', 'Cannot verify the requested account', AUTOMATION_ACCOUNT_UNAVAILABLE, bound.sessionId);
+                return;
+            }
+            if (bound && reusable && deps.accounts && accountAgent) {
                 // Q3: a sticky session runs this round on the run's account or not at all.
+                if (requestedAccount !== undefined && deps.accounts.sessionAccount(bound.sessionId) !== requestedAccount &&
+                    (deps.turnActive(bound.sessionId) || (deps.backgroundTasks?.(bound.sessionId) ?? 0) > 0)) {
+                    await failNow(claimed, 'send', 'Cannot change accounts during an active turn', 'session_busy', bound.sessionId);
+                    return;
+                }
                 const problem = await alignStickyAccount(deps.accounts, accountAgent, bound.sessionId, requestedAccount);
                 if (problem) { await failNow(claimed, 'send', problem.error, problem.reason, bound.sessionId); return; }
+            }
+            if (bound && reusable && !wakeable(bound.sessionId) && (!deps.live(bound.sessionId) || !await matchesTarget(action, bound.sessionId))) {
+                await failNow(claimed, 'send', 'Could not confirm the sticky session after account verification', 'sticky_target_mismatch', bound.sessionId);
+                return;
             }
             if (bound && wakeable(bound.sessionId)) { wakeThenSend(claimed, bound.sessionId, `${header}\n${action.prompt}`, stickyKey); return; }
             if (bound && deps.live(bound.sessionId)) {
                 persist({ runId: run.id, automationId: automation.id, kind: 'send', phase: 'running', claimId: run.claimId, sessionId: bound.sessionId, stickyKey });
-                try { await send(bound.sessionId, `${header}\n${action.prompt}`, { localId: `automation-${run.id}` }); }
+                try { await send(bound.sessionId, `${header}\n${action.prompt}`, { localId: `automation-${run.id}`, ...stickyMeta(action, bound.sessionId) }); }
                 catch (error) { await failNow(claimed, 'send', `Sticky session delivery failed: ${error instanceof Error ? error.message : String(error)}`, 'send_failed', bound.sessionId); return; }
                 const item = track(claimed, 'send', bound.sessionId);
                 item.stickyKey = stickyKey;
@@ -461,7 +514,7 @@ export function createAutomationRunner(deps: AutomationRunnerDeps) {
         // B-649: Automation.projectId → the session joins (via 'automation' = quiet variant) before its first message.
         if (automation.projectId && deps.joinProject) await deps.joinProject(spawned.sessionId, automation.projectId).catch(() => undefined);
         try {
-            const capabilities = readPersistedSessions()[spawned.sessionId]?.metadata?.capabilities ?? null;
+            const capabilities = metadataOf(spawned.sessionId)?.capabilities ?? null;
             const meta = resolveFirstMessageMeta({ agent, permissionMode, explicitModel: action.model ?? undefined, capabilities });
             await send(spawned.sessionId, `${header}\n${action.prompt}`, { localId: `automation-${run.id}`, ...meta });
         } catch (error) {
@@ -571,7 +624,7 @@ export function createAutomationRunner(deps: AutomationRunnerDeps) {
             const capacity = AUTOMATION_MAX_CONCURRENT - tracked.size;
             if (now() >= disabledUntil && capacity > 0) {
                 try {
-                    const claimed = await client.claim({ machineId: deps.machineId, limit: capacity, leaseMs: AUTOMATION_DEFAULT_LEASE_MS, capabilities: [AUTOMATION_DAEMON_CAPABILITY_PRECHECK, AUTOMATION_DAEMON_CAPABILITY_MAIN_AGENT] });
+                    const claimed = await client.claim({ machineId: deps.machineId, limit: capacity, leaseMs: AUTOMATION_DEFAULT_LEASE_MS, capabilities: [AUTOMATION_DAEMON_CAPABILITY_PRECHECK, AUTOMATION_DAEMON_CAPABILITY_MAIN_AGENT, AUTOMATION_DAEMON_CAPABILITY_STICKY_TARGET] });
                     // Concurrent: one slow spawn (key wait, worktree) must not delay the others.
                     await Promise.all(claimed.runs.map((entry) => closed ? Promise.resolve() : execute(entry).catch((error) => deps.log(`Automation run ${entry.run.id} failed to start: ${error instanceof Error ? error.message : String(error)}`))));
                 } catch (error) {

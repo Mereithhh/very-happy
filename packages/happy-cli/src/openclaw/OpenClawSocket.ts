@@ -205,7 +205,7 @@ export class OpenClawSocket {
   async sendMessage(
     sessionKey: string,
     message: string,
-    options?: { thinking?: string; attachments?: unknown[] },
+    options?: { thinking?: string; attachments?: unknown[]; idempotencyKey?: string },
   ): Promise<OpenClawChatSendResult> {
     return this.request<OpenClawChatSendResult>(
       'chat.send',
@@ -215,14 +215,17 @@ export class OpenClawSocket {
         thinking: options?.thinking ?? 'low',
         attachments: options?.attachments,
         timeoutMs: 30000,
-        idempotencyKey: randomUUID(),
+        idempotencyKey: options?.idempotencyKey ?? randomUUID(),
       },
       35000,
     );
   }
 
   async abortRun(sessionKey: string, runId?: string): Promise<void> {
-    await this.request('chat.abort', { sessionKey, runId }, 10000);
+    const result = await this.request<{ aborted?: boolean; runIds?: string[]; ok?: boolean }>('chat.abort', { sessionKey, runId }, 10000);
+    if (result?.ok === false || result?.aborted !== true || (runId && result.runIds && !result.runIds.includes(runId))) {
+      throw new Error('OpenClaw did not confirm cancellation of this run');
+    }
   }
 
   async healthCheck(): Promise<boolean> {

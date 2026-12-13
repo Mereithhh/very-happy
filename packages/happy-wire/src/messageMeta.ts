@@ -2,6 +2,7 @@ import * as z from 'zod';
 
 export const MessageMetaSchema = z.object({
   sentFrom: z.string().optional(),
+  acpMode: z.string().nullable().optional(),
   permissionMode: z.enum(['default', 'acceptEdits', 'bypassPermissions', 'plan', 'auto', 'dontAsk', 'read-only', 'safe-yolo', 'yolo']).optional(),
   model: z.string().nullable().optional(),
   fallbackModel: z.string().nullable().optional(),

@@ -1,3 +1,4 @@
+import { getAgentCodeDefaults } from '@slopus/happy-wire';
 import { projectPrimaryFolder } from '@/screens/projects/projectMenu';
 /**
  * B-498 /automations/new and /automations/:id/edit — the one form for both.
@@ -28,7 +29,8 @@ import {
   PRECHECK_MODES,
   SPAWN_AGENTS,
   SPAWN_AGENT_LABELS,
-  SPAWN_PERMISSION_MODES,
+  automationPermissionModes,
+  canonicalAutomationMode,
   TRIGGER_KINDS,
   buildCreate,
   buildUpdate,
@@ -60,6 +62,7 @@ const ERR_KEY: Record<string, TranslationKey> = {
   interval: 'automations.errInterval',
   once: 'automations.errOnce',
   agent: 'automations.errAgent',
+  permission: 'automations.errPermission',
   directory: 'automations.errDirectory',
   prompt: 'automations.errPrompt',
   session: 'automations.errSession',
@@ -144,8 +147,11 @@ export function AutomationFormScreen() {
 
   const set = <K extends DraftField>(key: K, value: AutomationDraft[K]) => {
     setDraft((d) => editDraft(d, key, value));
+    if (key === 'agent') setErrors(e => ({ ...e, permissionMode: undefined }));
     if (errors[key]) setErrors((e) => ({ ...e, [key]: undefined }));
   };
+  const permissions = automationPermissionModes(draft.agent, key => t(key) as string);
+  const defaultPermission = permissions.find(mode => mode.key === getAgentCodeDefaults(draft.agent).permissionMode);
   const suggestedName = draft.prompt.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
   const name = named ? draft.name : (suggestedName.length > 3 ? suggestedName : defaultName);
   const chooseProject = (projectId: string) => {
@@ -168,7 +174,7 @@ export function AutomationFormScreen() {
 
   useEffect(() => {
     if (!Object.values(errors).some(Boolean)) return;
-    if (errors.agent || errors.precheckMode || errors.precheckCommand || errors.precheckTimeout || errors.maxRuntime) setAdvanced(true);
+    if (errors.agent || errors.permissionMode || errors.precheckMode || errors.precheckCommand || errors.precheckTimeout || errors.maxRuntime) setAdvanced(true);
     const frame = requestAnimationFrame(() => {
       const first = document.querySelector('.au-form .au-field-error')?.closest('.au-field');
       first?.scrollIntoView({ block: 'center' });
@@ -426,20 +432,25 @@ export function AutomationFormScreen() {
                   labelId="au-field-account" followLabel={t(draft.projectId ? 'accounts.followProjectOrMachine' : 'accounts.followMachine') as string}
                   note={draft.stickyKey.trim() ? (t('accounts.stickyNote') as string) : undefined} className="au-field acc-choice-field" testId="automation-account" />
               )}
+              {draft.agent === 'openclaw' ? <span className="au-field-hint">{t('session.chat.gatewayPermissions')}</span> : <>
               <Field label={t('automations.fieldModel') as string} hint={t('automations.fieldModelHint') as string}>
                 <input className="au-input mono" value={draft.model} onChange={(e) => set('model', e.target.value)} autoComplete="off" spellCheck={false} />
               </Field>
-              <Field label={t('automations.fieldPermissionMode') as string} labelId="au-field-permission">
+              <Field label={t('automations.fieldPermissionMode') as string} error={err('permissionMode')} labelId="au-field-permission">
                 <SelectMenu
                   size="md"
                   className="au-picker"
                   labelledBy="au-field-permission"
                   label={t('automations.fieldPermissionMode') as string}
-                  value={draft.permissionMode}
+                  value={canonicalAutomationMode(draft.agent, draft.permissionMode)}
                   onChange={(v) => set('permissionMode', v)}
-                  options={SPAWN_PERMISSION_MODES.map((m): { value: string; label: string } => ({ value: m, label: m || (t('automations.fieldPermissionDefault') as string) }))}
+                  options={[
+                    { value: '', label: [t('automations.fieldPermissionDefault'), defaultPermission?.name].filter(Boolean).join(' · ') },
+                    ...permissions.map(mode => ({ value: mode.key, label: mode.name })),
+                  ]}
                 />
               </Field>
+              </>}
               <Field label={t('automations.fieldStickyKey') as string} hint={t('automations.fieldStickyKeyHint') as string}>
                 <input className="au-input mono" value={draft.stickyKey} onChange={(e) => set('stickyKey', e.target.value)} placeholder="conv-{{payload.conversationId}}" autoComplete="off" spellCheck={false} />
               </Field>

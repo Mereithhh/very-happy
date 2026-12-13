@@ -23,6 +23,9 @@ describe('test evidence', () => {
         expect(bash(ok + '\n' + ok)?.outcome).toBe('unknown');
         expect(bash(ok, undefined, { input: { command: ['/bin/bash', '-lc', 'pnpm vitest run'] } })?.outcome).toBe('passed');
         expect(bash('✓ handles timed out requests\n' + ok)?.outcome).toBe('passed');
+        expect(bash(ok, '/bin/zsh -lc "pnpm vitest run"')?.outcome).toBe('passed');
+        expect(bash(ok, '/bin/zsh -lc "pnpm vitest run && echo ok"')).toBeNull();
+        expect(bash(ok, '/bin/sh -c "pnpm test" && echo done')).toBeNull();
         expect(bash('')?.outcome).toBe('unknown');
     });
 });
