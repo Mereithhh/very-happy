@@ -6,7 +6,7 @@
  *    main row (AppShell `aside`). Measures the row to decide whether the
  *    column fits (mainAgentDock.ts rules) and renders it lazily.
  *  - MainAgentPage: the /main-agent route (MainAgentViews).
- *  - MainAgentEntry: the always-visible sidebar row above 新建会话; B-991:
+ *  - MainAgentEntry: the sidebar row below 新建会话; B-991:
  *    「N 件等你」 on it, and on phones the home list's ask bar + status line.
  */
 

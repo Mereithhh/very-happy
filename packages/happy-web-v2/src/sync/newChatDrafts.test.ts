@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
-import { it, expect } from 'vitest';
+import { it, expect, vi, afterEach } from 'vitest';
 import { takeNewChatDraft, saveNewChatDraft, lastNewChatDraftId } from './persistence';
 
+afterEach(() => { vi.restoreAllMocks(); });
+
 it('B-1057: scopes text, retains multiple sources and consumes each matching draft once', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1);
     saveNewChatDraft('a', 'pending-a', 'original');
     saveNewChatDraft('b', 'pending-b', 'unrelated');
     saveNewChatDraft('a', 'pending-c', 'explicit prefill');

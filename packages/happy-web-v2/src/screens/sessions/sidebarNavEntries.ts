@@ -41,10 +41,8 @@ export function sidebarNavEntries(input: {
   orgAttention?: number;
 }): SidebarNavEntry[] {
   const entries: SidebarNavEntry[] = [];
-  // B-1036: slim personal sidebar — top 3 daily destinations lead (Projects / Issues / Automations,
-  // or Projects / Automations / Todos without Issues). Running (Board), Agent Teams, People,
-  // Artifacts, Global Context, and Feedback fold cleanly into 「更多 ▾」; Organizations live in
-  // the top Workspace Switcher.
+  // Keep the canonical order for the menu and explicit pins. splitNavEntries
+  // selects the visible defaults separately so existing devices keep their choices.
   if (input.projectsVisible) entries.push({ key: 'projects', path: '/projects', attention: Math.max(0, input.projectAttention ?? 0), tone: 'warn' });
   if (input.issuesVisible) {
     entries.push({ key: 'issues', path: '/issues', attention: Math.max(0, input.issueAttention ?? 0), tone: 'warn' });

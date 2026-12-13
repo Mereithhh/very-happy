@@ -880,7 +880,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
         requestAnimationFrame(() => taRef.current?.focus());
     }), [sessionId]);
 
-    // B-929: a pending first message's files that could not go out (or a left draft page's).
+    // B-929: files returned from a pending first message. Left drafts keep their own stash key.
     useEffect(() => onComposerRestoreFiles(sessionId, (items) => restore(items)), [sessionId, restore]);
     // B-513: a failed message taken back from the transcript.
     useEffect(() => onComposerRestore(sessionId, (restored, mode) => {

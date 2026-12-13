@@ -199,9 +199,11 @@ function readLeftDrafts(): Record<string, LeftDraft> {
 
 export function saveNewChatDraft(scope: string, id: string, text: string) {
     const drafts = readLeftDrafts();
-    drafts[id] = { scope, id, text, updatedAt: Date.now() };
-    const recent = Object.entries(drafts).sort((a, b) => b[1]?.updatedAt - a[1]?.updatedAt).slice(0, 100);
-    mmkv.set(SCOPED_DRAFT_KEY, JSON.stringify(Object.fromEntries(recent)));
+    // Most recent first, including writes in the same millisecond. Never
+    // depend on timer resolution for which draft the next "+" resumes.
+    delete drafts[id];
+    const recent = Object.entries(drafts).slice(0, 99);
+    mmkv.set(SCOPED_DRAFT_KEY, JSON.stringify({ [id]: { scope, id, text, updatedAt: Date.now() }, ...Object.fromEntries(recent) }));
 }
 
 function findDraft(drafts: Record<string, LeftDraft>, scope: string, id?: string) {
