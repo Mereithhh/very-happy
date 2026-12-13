@@ -14,17 +14,41 @@ import assert from 'node:assert/strict';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const cli = join(root, 'packages/happy-cli/dist/index.mjs');
 const nacl = createRequire(join(root, 'packages/happy-cli/package.json'))('tweetnacl');
+const args = process.argv.slice(2);
+for (const arg of args) assert.ok(['codex', 'claude', 'agy', 'dsh'].includes(arg));
 const home = mkdtempSync(join(tmpdir(), 'vh-test-'));
 const happy = join(home, 'vh');
 const workspace = join(home, 'project');
 for (const dir of [happy, workspace, join(home, '.codex'), join(home, '.claude')]) mkdirSync(dir);
-const args = process.argv.slice(2);
-for (const arg of args) assert.ok(['codex', 'claude', 'agy', 'dsh'].includes(arg));
 const engines = args.length ? args : ['codex', 'claude', 'agy', 'dsh'];
 const unexpected = [];
 const responses = new Set();
+// Accept an answer only when the expected engine received this exact turn,
+// including the source exchange on a fork. A title request cannot satisfy it.
+let turn;
+function beginTurn(history = []) {
+    responses.clear();
+    marker = 'VH_RESULT_' + randomBytes(6).toString('hex');
+    turn = { prompt: 'Reply to VH_ASK_' + randomBytes(6).toString('hex'), history };
+    return turn.prompt;
+}
+// The model fixture requests a read, but never supplies the answer. Only
+// a real tool result in a subsequent request can contain the file's nonce.
+const probe = join(workspace, 'probe.txt');
+function requestRead(engine, raw) {
+    if (!turn?.nonce || engine !== activeEngine || !raw.includes(turn.prompt)) return false;
+    if (turn.requested) {
+        if (raw.includes(turn.nonce)) turn.read = true;
+        return false;
+    }
+    turn.requested = true;
+    return true;
+}
+function record(engine, raw) {
+    if (turn && [turn.prompt, ...turn.history].every((text) => raw.includes(text))) responses.add(engine);
+}
 const sessions = [];
-let marker = 'VH_RESULT_' + randomBytes(6).toString('hex');
+let marker = 'fixture';
 const serve = createServer(async (req, res) => {
     let raw = '';
     for await (const chunk of req) raw += chunk;
@@ -48,13 +72,28 @@ const serve = createServer(async (req, res) => {
     const model = data.model || 'gpt-5.4';
     const usage = { input_tokens: 10, output_tokens: 8, total_tokens: 18 };
     if (url.endsWith('/responses')) {
-        responses.add('codex');
+        record('codex', raw);
         start();
         const item = { type: 'message', id: 'msg_1', role: 'assistant', content: [] };
         const response = { id: 'resp_1', object: 'response', status: 'in_progress', model, output: [] };
         let sequence_number = 0;
         const event = (type, x) => send({ type, sequence_number: sequence_number++, ...x }, type);
         event('response.created', { response });
+        if (requestRead('codex', raw)) {
+            const tool = {
+                type: 'function_call', id: 'fc_1', call_id: 'call_1',
+                name: 'exec_command', arguments: '',
+            };
+            event('response.output_item.added', { output_index: 0, item: tool });
+            tool.arguments = JSON.stringify({
+                cmd: process.platform === 'win32' ? 'type probe.txt' : 'cat probe.txt',
+                login: false,
+            });
+            event('response.function_call_arguments.delta', { output_index: 0, item_id: tool.id, delta: tool.arguments });
+            event('response.output_item.done', { output_index: 0, item: tool });
+            event('response.completed', { response: { ...response, status: 'completed', output: [tool], usage } });
+            return res.end();
+        }
         event('response.output_item.added', { output_index: 0, item });
         event('response.output_text.delta', {
             output_index: 0,
@@ -68,7 +107,8 @@ const serve = createServer(async (req, res) => {
         return res.end();
     }
     if (url.endsWith('/messages')) {
-        responses.add(url.startsWith('/dsh/') ? 'dsh' : 'claude');
+        const engine = url.startsWith('/dsh/') ? 'dsh' : 'claude';
+        if (data.stream) record(engine, raw);
         const message = {
             id: 'msg_123',
             type: 'message',
@@ -84,6 +124,21 @@ const serve = createServer(async (req, res) => {
         start();
         const event = (type, x) => send({ type, ...x }, type);
         event('message_start', { message });
+        if (requestRead(engine, raw)) {
+            const name = engine === 'claude' ? 'Read' : 'read';
+            event('content_block_start', {
+                index: 0,
+                content_block: { type: 'tool_use', name, id: 'toolu_1', input: {} },
+            });
+            event('content_block_delta', {
+                index: 0,
+                delta: { type: 'input_json_delta', partial_json: JSON.stringify({ file_path: probe }) },
+            });
+            event('content_block_stop', { index: 0 });
+            event('message_delta', { delta: { stop_reason: 'tool_use', stop_sequence: null }, usage });
+            event('message_stop', {});
+            return res.end();
+        }
         event('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
         event('content_block_delta', { index: 0, delta: { type: 'text_delta', text: marker } });
         event('content_block_stop', { index: 0 });
@@ -92,13 +147,17 @@ const serve = createServer(async (req, res) => {
         return res.end();
     }
     if (/generateContent/i.test(url)) {
-        responses.add('agy');
+        // agy also asks a tool-less model for a title with the same prompt.
+        if (data.tools?.length) record('agy', raw);
         const result = {
             candidates: [
                 { content: { role: 'model', parts: [{ text: marker }] }, finishReason: 'STOP', index: 0 },
             ],
             usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
         };
+        if (data.tools?.length && requestRead('agy', raw)) {
+            result.candidates[0].content.parts = [{ functionCall: { name: 'read_file', args: { Path: probe } } }];
+        }
         if (!url.includes('stream')) return json(result);
         start();
         send(result);
@@ -249,9 +308,7 @@ try {
     console.log('daemon ready');
     for (const engine of engines) {
         try {
-            responses.clear();
             activeEngine = engine;
-            marker = 'VH_RESULT_' + randomBytes(6).toString('hex');
             let account = ['--machine-login'];
             if (engine === 'agy' || engine === 'dsh') {
                 await vh(
@@ -277,18 +334,17 @@ try {
             sessions.push(id);
             const again = await vh('main-agent', 'start', engine, ...account, '--json');
             assert.ok(again.includes(id), 'Opening the same agent must reuse its session');
-            await vh('send', '--session', id, '--prompt', 'Reply with the test answer.');
+            await vh('send', '--session', id, '--prompt', beginTurn());
             const result = await vh('sessions', 'read', id, '--answer', '--wait', '--timeout', '35', '--json');
             assert.ok(responses.has(engine) && result.includes(marker), 'no answer ' + safe(result));
             assert.ok(!unexpected.includes(engine), 'Unexpected cross-provider title call');
-            if (engine === 'dsh' || engine === 'agy') {
-                const ask = async (...params) => {
-                    responses.clear();
+            {
+                const ask = async (prompt, ...params) => {
                     const raw = await vh(
                         'spawn',
                         ...params,
                         '--prompt',
-                        'Return the fixture answer.',
+                        prompt,
                         '--json',
                     );
                     const session = raw.match(/"sessionId"\s*:\s*"([^"]+)"/)?.[1];
@@ -310,9 +366,23 @@ try {
                     );
                     return session;
                 };
-                const source = await ask('--agent', engine, '--dir', workspace, ...account);
-                const next = await ask(engine === 'agy' ? '--fork' : '--fork-context', source);
+                const sourcePrompt = beginTurn();
+                turn.nonce = 'VH_BYTES_' + randomBytes(12).toString('hex');
+                writeFileSync(probe, turn.nonce + '\n');
+                const source = await ask(
+                    sourcePrompt, '--agent', engine, '--dir', workspace,
+                    ...(account[0] === '--machine-login' ? ['--account', 'machine'] : account),
+                );
+                assert.ok(turn.requested, 'tool was not requested');
+                assert.ok(turn.read, 'no matching result from file tool');
+                console.log('PASS', engine, 'read random local file via native tool');
+                const next = await ask(
+                    beginTurn([sourcePrompt, marker]), engine === 'dsh' ? '--fork-context' : '--fork', source,
+                );
                 assert.notEqual(next, source);
+                assert.notEqual(id, source);
+                assert.notEqual(id, next);
+                assert.ok(!unexpected.includes(engine), 'Unexpected cross-provider title call');
                 console.log('PASS', engine, 'ordinary session and independent branch');
             }
             console.log('PASS', engine, '(real runner and relay, loopback provider)');

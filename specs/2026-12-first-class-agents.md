@@ -24,9 +24,9 @@ Codex、Claude、Antigravity 和 DeepSeek Harness 在普通聊天、主 Agent、
 
 ### 维护时的检查顺序
 
-1. 在仓库根目录运行 `node scripts/dev/check-runner-parity.mjs` 检查四种角色、权限、队列和客户端能力。增减执行器从 `packages/happy-wire/src/agentRoles.ts` 改起，保留已有执行器的协议名。新增角色默认拒绝老 worker 认领，轮询和认领都要验。
+1. 在仓库根目录运行 `node scripts/dev/check-runner-parity.mjs` 检查四种执行器的角色、权限、队列和客户端能力。每次合并请求和主分支更新都会检查这部分契约和两份本机探针的语法，以下二、三步需要本机安装原生程序。增减执行器从 `packages/happy-wire/src/agentRoles.ts` 改起，保留已有执行器的协议名。新增角色默认拒绝老 worker 认领，轮询和认领都要验。
 2. 在有目标程序的主机运行 `node scripts/dev/verify-native-agents.mjs`。可把空格分隔的执行器名作为参数。探针验证程序版本、协议、Codex 配置、技能、ACP 恢复和工具发现。它不会发送模型请求。
-3. 在有四种程序、Node 24.9+、工作区依赖和 Prisma 客户端的开发机先构建 happy-wire 和 happy-cli，再运行 `node scripts/dev/verify-agent-loopback.mjs`。它在临时 HOME 启本地 PGlite、服务端、守护进程和真实执行器。模型由本机 HTTP 服务返回随机标记，必须通过账号隔离、主对话启动和复用、加密收发、独立分支。单独排查可运行 `node scripts/dev/verify-agent-loopback.mjs dsh agy`。缺少程序或启动失败应返回非零，不算跳过。
+3. 在有四种程序、Node 24.9+、工作区依赖和 Prisma 客户端的开发机先构建 happy-wire 和 happy-cli，再运行 `node scripts/dev/verify-agent-loopback.mjs`。它在临时 HOME 启本地 PGlite、服务端、守护进程和真实执行器。本机 HTTP 服务为每轮生成不同的问答标记，依次检查主对话启动与复用、加密收发和普通会话。四种执行器必须调用各自的原生工具读到临时项目文件中的随机值，且新分支的模型请求必须同时携带源问题、源回答和新问题。生成标题的请求不能替代工具调用。模型质量另按下表实测。单独排查可运行 `node scripts/dev/verify-agent-loopback.mjs dsh agy`。缺少程序或启动失败应返回非零，不算跳过。
 4. 改动协作功能时跑各包全量回归，特别核对 `issueApi.pglite.integration.spec.ts`、`orgs.pglite.integration.spec.ts`、`poll.spec.ts`、`assistantSpawn.test.ts`、`permissionChoice.test.ts` 和 `forkFlow.test.ts`。检查使用的包版本与发布目标一致。模拟移动视口检查主 Agent 启用、切换时账号重置、尚未安装的提示和折叠的运行信息。
 
 ### 同机实测记录

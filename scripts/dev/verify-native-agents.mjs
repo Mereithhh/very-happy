@@ -178,5 +178,8 @@ for (const name of tools) {
     catch (e) {
         console.error(`FAIL ${name}: ${e.code ?? e.message?.split('\n')[0]?.slice(0, 140)}`);
         process.exitCode = 1;
-    } finally { rmSync(fx.home, { force: true, recursive: true }); }
+    } finally {
+        // A helper can finish a log write just after its CLI closed (ENOTEMPTY on macOS).
+        rmSync(fx.home, { force: true, recursive: true, maxRetries: 6, retryDelay: 100 });
+    }
 }
