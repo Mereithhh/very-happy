@@ -1296,6 +1296,7 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                 {/* B-1043: UNIFIED ORG TODOS & ACTION CENTER (Approvals + Issues + Handoffs closed loop) */}
                 {tab === 'todos' && (
                     <OrgTodosPanel
+                        key={JSON.stringify([org.id, myAccountId])}
                         orgId={org.id}
                         orgSlug={org.slug}
                         zh={c.zh}
@@ -1303,7 +1304,7 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                         myAccountId={myAccountId}
                         teams={teams}
                         agents={agents}
-                        onOpenTeam={(teamId) => selectTab('teams', { team: teamId })}
+                        onOpenTeam={(team, issue) => selectTab('teams', { team, issue })}
                         onRefreshOrg={() => loadOrgData({ silent: true })}
                     />
                 )}

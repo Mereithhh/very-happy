@@ -1,10 +1,10 @@
 import { useReadOnlyTranscript } from './readOnlyTranscript';
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Copy, GitFork, Info, MessageSquarePlus, Pencil, Quote, RotateCcw, TextQuote, Trash2 } from 'lucide-react';
+import { Copy, Ellipsis, GitFork, Info, MessageSquarePlus, Pencil, Quote, RotateCcw, TextQuote, Trash2 } from 'lucide-react';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
 import type { Session } from '@/sync/storageTypes';
 import { isMirrorSession } from '@/assistant/assistantSession';
-import { ActionContextMenu, Spinner, toast, type MenuItemDef } from '@/ui';
+import { ActionContextMenu, ActionDropdownMenu, Spinner, toast, type MenuItemDef } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
 import { CopyButton } from '@/ui/CopyButton';
 import { Button } from '@/ui/Button';
@@ -78,14 +78,12 @@ function EditableMessageActions({ text, sessionId, userMessage, createdAt, hasAt
     const enterToSend = useSetting('agentInputEnterToSend');
     const ime = useImeGuard();
     const hintId = useId();
-    const editButton = useRef<HTMLButtonElement>(null);
-    const deleteButton = useRef<HTMLButtonElement>(null);
+    const menuButton = useRef<HTMLButtonElement>(null);
     const textarea = useRef<HTMLTextAreaElement>(null);
     // B-577 touch: a selection inside this message, still for 500ms (SelectionQuote).
     const actionsRef = useRef<HTMLDivElement>(null);
     const selectionQuote = useTouchQuoteOffer(actionsRef);
     const [mode, setMode] = useState<'idle' | 'edit' | 'delete' | 'retry'>('idle');
-    const retryButton = useRef<HTMLButtonElement>(null);
     const [edited, setEdited] = useState(text);
     const [busy, setBusy] = useState(false);
     const busyRef = useRef(false);
@@ -128,11 +126,11 @@ function EditableMessageActions({ text, sessionId, userMessage, createdAt, hasAt
         el.style.height = `${el.scrollHeight}px`;
     }, [edited, mode]);
 
-    const close = (focus: 'edit' | 'delete' | 'retry') => {
+    const close = (_focus: 'edit' | 'delete' | 'retry') => {
         if (busyRef.current) return;
         setMode('idle');
         setError(null);
-        requestAnimationFrame(() => (focus === 'edit' ? editButton : focus === 'retry' ? retryButton : deleteButton).current?.focus());
+        requestAnimationFrame(() => menuButton.current?.focus());
     };
     const openEditor = () => {
         setEdited(text);
@@ -251,9 +249,20 @@ function EditableMessageActions({ text, sessionId, userMessage, createdAt, hasAt
         }] : []),
     ] : [];
 
+    const secondary = ctxMenuItems.filter((item) => item.key !== 'copy' && item.key !== 'quote');
+    const menu = (fork?: MenuItemDef, forking = false) => {
+        const items = fork ? [fork, ...secondary] : secondary;
+        if (!items.length) return null;
+        return <ActionDropdownMenu align="end" items={items.map((item, i) => i ? item : { ...item, separatorBefore: false })}>
+            <button type="button" className="msg-action" ref={menuButton} aria-label={copy.actions} title={copy.actions} aria-busy={forking}>
+                {forking ? <Spinner size={14} /> : <Ellipsis size={15} aria-hidden />}
+            </button>
+        </ActionDropdownMenu>;
+    };
+
     return <>
         {ctxMenuItems.length > 0 ? (
-            /* touch-parity-allow: every action is visibly rendered in .msg-actions-items below the bubble */
+            /* touch-parity-allow: copy, quote and the action menu are available directly below the bubble */
             <ActionContextMenu items={ctxMenuItems} sheetTitle={copy.actions}>
                 <div>{children}</div>
             </ActionContextMenu>
@@ -300,11 +309,8 @@ function EditableMessageActions({ text, sessionId, userMessage, createdAt, hasAt
                         }}
                     ><MessageSquarePlus size={14} aria-hidden /><span>{t('session.chat.annotations.annotate')}</span></button>}
                     {!send && answer && <ModelFeedbackButtons sessionId={sessionId} message={answer} />}
-                    {canFork && <ForkFromHereButton session={session} message={userMessage} hasAttachments={hasAttachments} onNote={setForkNote} />}
-                    {canEdit && <button ref={editButton} type="button" className="msg-action" aria-label={copy.edit} title={copy.edit} onClick={openEditor}><Pencil size={14} aria-hidden /></button>}
+                    {canFork ? <ForkActions session={session} message={userMessage} hasAttachments={hasAttachments} onNote={setForkNote} menu={menu} /> : menu()}
                     {follower && !send && <span className="msg-action msg-action--hint" role="note" aria-label={copy.followerHint} title={copy.followerHint}><Info size={14} aria-hidden /></span>}
-                    {canRetry && <button ref={retryButton} type="button" className="msg-action" aria-label={copy.retry} title={copy.retry} onClick={() => { setError(null); setMode('retry'); }}><RotateCcw size={14} aria-hidden /></button>}
-                    {canRewind && <button ref={deleteButton} type="button" className="msg-action" aria-label={copy.delete} title={copy.delete} onClick={() => { setError(null); setMode('delete'); }}><Trash2 size={14} aria-hidden /></button>}
                 </div>}
                 {send?.state === 'failed'
                     ? <SendFailedActions sessionId={sessionId} status={send} />
@@ -321,7 +327,8 @@ function EditableMessageActions({ text, sessionId, userMessage, createdAt, hasAt
 }
 
 /** B-851: 「从这里分叉」 — a blocked or failed fork explains itself under the row (`onNote`). */
-function ForkFromHereButton({ session, message, hasAttachments, onNote }: {
+function ForkActions({ session, message, hasAttachments, onNote, menu }: {
+    menu: (fork: MenuItemDef, busy: boolean) => ReactNode;
     session: Session; message: UserTextMessage; hasAttachments: boolean; onNote: (note: string | null) => void;
 }) {
     const { t } = useTranslation();
@@ -341,7 +348,5 @@ function ForkFromHereButton({ session, message, hasAttachments, onNote }: {
             })
             .finally(() => setForking(false));
     };
-    return <button type="button" className="msg-action" aria-label={t('session.forkFromHere')} title={t('session.forkFromHere')} aria-busy={forking} disabled={forking} onClick={start}>
-        {forking ? <Spinner size={14} /> : <GitFork size={14} aria-hidden />}
-    </button>;
+    return menu({ key: 'fork', label: t('session.forkFromHere'), icon: GitFork, disabled: forking, onSelect: start }, forking);
 }

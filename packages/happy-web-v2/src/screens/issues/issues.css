@@ -68,6 +68,7 @@
 
 /* tabs + filters */
 .is-tabs { align-self: flex-start; max-width: 100%; overflow-x: auto; }
+.is-filters .is-filter-toggle { display: none; }
 .is-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .is-search { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-pill); background: var(--fill-soft); color: var(--text-faint); min-width: 180px; flex: 0 1 240px; }
 .is-search input { border: 0; background: transparent; font: inherit; font-size: var(--fs-13); color: var(--text); min-width: 0; flex: 1; outline: none; }
@@ -223,7 +224,16 @@ a.is-tl-author { text-decoration: underline; text-decoration-color: var(--line-2
   .is-row-project, .is-row-due { display: none; }
   .is-row-meta .is-label { display: none; }
   .is-board { grid-auto-columns: minmax(78vw, 1fr); }
-  .is-search { flex: 1 1 100%; }
+  .is-screen[data-testid="issues-screen"] { padding: 8px 12px 32px; gap: 8px; }
+  .is-screen[data-testid="issues-screen"] .is-head { flex-wrap: nowrap; gap: var(--sp-1); }
+  .is-screen[data-testid="issues-screen"] .is-head-actions { flex-wrap: nowrap; gap: var(--sp-1); }
+  .is-screen[data-testid="issues-screen"] .is-head h1 svg, .is-head .is-kbd { display: none; }
+  .is-filters .is-filter-toggle { display: inline-flex; }
+  .is-filter-toggle[aria-expanded="true"] { background: var(--fill-selected); color: var(--text); }
+  .is-filters:not(.is-expanded) .is-chip:not(.is-on) { display: none; }
+  .is-search { flex: 1 1 calc(100% - 50px); min-width: 0; }
+  .is-tabs { width: 100%; }
+  .is-tabs > button { flex: 1 0 auto; padding-inline: var(--sp-2); }
 }
 @media (max-width: 480px) {
   .is-rows .is-row-assignee { display: none; }
@@ -266,3 +276,12 @@ a.is-tl-author { text-decoration: underline; text-decoration-color: var(--line-2
   .is-guide-example { min-height: 44px; }
   .is-kbd, .is-submit-hint { display: none; }
 }
+
+.is-linked {
+  display: flex; flex-direction: column; align-items: flex-start;
+  padding: var(--sp-4); gap: var(--sp-3); overflow: auto; overflow-wrap: anywhere;
+  color: var(--text); font-size: var(--fs-13); height: 100%; box-sizing: border-box;
+}
+.is-linked h2 { margin: 0; font-size: var(--fs-16); }
+.is-linked p { margin: 0; line-height: 1.65; white-space: pre-wrap; }
+.is-linked-head { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }

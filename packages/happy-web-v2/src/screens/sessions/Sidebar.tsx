@@ -8,7 +8,7 @@ import { memo, useMemo, useState, useEffect, useLayoutEffect, useRef, useCallbac
 import { shallow } from 'zustand/shallow';
 import { isAppChord } from '@/app/appChord';
 import { useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
-import { Search, Plus, CircleHelp, TerminalSquare, HardDrive, MoreHorizontal, MessageSquare, MessagesSquare, PanelLeftClose, LayoutGrid, SlidersHorizontal, ChevronRight, X, UsersRound, ArrowDownWideNarrow, ListOrdered, FolderOpen, Clock3, Crown, Bot, RotateCcw, Cable, Trash2, History, CircleAlert, CircleHelp as UnknownStatus, Unplug, Zap, LocateFixed, FolderX, Eye, Moon, FolderKanban, FolderPlus, Tags, TriangleAlert, ListChecks, Check, RefreshCw } from 'lucide-react';
+import { Archive, Search, Plus, CircleHelp, TerminalSquare, HardDrive, MoreHorizontal, MessageSquare, MessagesSquare, PanelLeftClose, LayoutGrid, SlidersHorizontal, ChevronRight, X, UsersRound, ArrowDownWideNarrow, ListOrdered, FolderOpen, Clock3, Crown, Bot, RotateCcw, Cable, Trash2, History, CircleAlert, CircleHelp as UnknownStatus, Unplug, Zap, LocateFixed, FolderX, Eye, Moon, FolderKanban, FolderPlus, Tags, TriangleAlert, ListChecks, Check, RefreshCw } from 'lucide-react';
 import { useSessions, useSetting, useLocalSetting, useLocalSettingMutable, useAllMachines, storage } from '@/sync/storage';
 import { sync } from '@/sync/sync';
 import { createTerminalAt, createTerminalHere } from '@/app/newTerminal';
@@ -244,7 +244,7 @@ function sessionRow(s: Session): Row {
   };
 }
 
-export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
+export function Sidebar({ hidden = false, rootPath = '/' }: { hidden?: boolean; rootPath?: string } = {}) {
   const navigate = useNavigate();
   const sessions = useSessions();
   // B-906b: re-filter when a waking row's grace runs out (timer only while one is waking).
@@ -293,7 +293,9 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
   if (!hidden) listLocation.current = routedLocation;
   // A phone conversation has no selected list row. Keep the list's last
   // route so hidden navigation doesn't open groups or scroll the scroller.
-  const location = listLocation.current;
+  const listed = listLocation.current;
+  const location = rootPath !== '/' && listed.pathname.startsWith(rootPath + '/')
+    ? { ...listed, pathname: listed.pathname.slice(rootPath.length) } : listed;
   useEffect(() => {
     syncWsFromPath(routedLocation.pathname);
   }, [routedLocation.pathname, syncWsFromPath]);
@@ -378,6 +380,8 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
   const [grouping, setGrouping] = useLocalSettingMutable('sidebarGrouping');
   const [tagNoticeDismissed, setTagNoticeDismissed] = useLocalSettingMutable('tagGroupingBackNoticeDismissed');
   const groupMode = resolveSidebarGrouping(grouping);
+  const lensLabel = t(view === 'archived' ? 'sidebar.filterArchived' : view === 'status' ? 'sidebar.viewStatus'
+    : groupMode === 'project' ? 'sidebar.lensProjects' : groupMode === 'tag' ? 'sidebar.lensTags' : 'sidebar.lensRecent');
   const grouped = orderable && groupMode !== 'none';
   const canReorderRows = orderable && !grouped;
   const selectGroupMode = useCallback((mode: SidebarGrouping) => {
@@ -1710,12 +1714,10 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
         />
       ) : (
       <>
-      {/* B-916a: the main agent, always first under the header (desktop + phone) */}
-      <MainAgentEntry />
-
       {/* B-676/B-896/B-926: 新建会话 ▾ (新建项目 / 新建团队 rows only for a new account), then the labelled capability rows + 更多 ▾ (spec 2026-10-sidebar-header).
           新建会话: the main part starts a chat in one click, ▾ lists every create type. */}
       <SidebarActionRows
+        mainAgent={isDesktop ? <MainAgentEntry /> : null}
         actions={top.actions}
         creatingChat={creatingChat}
         createItems={desktopCreateItems}
@@ -1730,12 +1732,14 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
         onNewTeam={newTeam}
         onNavigate={navigate}
       />
-      <SidebarChipRow
-        chips={top.chips}
-        capabilities={navEntries}
-        capabilityNames={navName}
-        onNavigate={navigate}
-      />
+      {!isDesktop && <MainAgentEntry>
+        <SidebarChipRow
+          chips={top.chips}
+          capabilities={navEntries}
+          capabilityNames={navName}
+          onNavigate={navigate}
+        />
+      </MainAgentEntry>}
       {/* B-974d: 「插件」 group — one row per plugin with a sidebar entry (hidden when none) */}
       <PluginSidebarGroup />
       </>
@@ -1744,28 +1748,8 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
       {!activeOrg && (
       <>
       <div className="sb-list-controls" ref={stickyRef}>
-      <div className="sb-filter vh-segmented" role="tablist">
-        {(['list', 'status', 'archived'] as View[]).map((v) => (
-          <button
-            key={v}
-            role="tab"
-            aria-selected={view === v}
-            className={`sb-filter-btn${view === v ? ' is-on' : ''}`}
-            onClick={() => selectView(v)}
-          >
-            {t(
-              v === 'list'
-                ? 'sidebar.viewList'
-                : v === 'status'
-                  ? 'sidebar.viewStatus'
-                  : 'sidebar.filterArchived',
-            )}
-          </button>
-        ))}
-
-      </div>
-
-      <div className="sb-list-tools">          {orderable && SIDEBAR_RECENT_SORT_ENABLED && (
+        <div className="sb-list-tools">
+          {orderable && SIDEBAR_RECENT_SORT_ENABLED && (
             <button
               className="sb-icon-btn"
               title={t(sortMode === 'recent' ? 'sidebar.sortByRecent' : 'sidebar.sortManual')}
@@ -1784,11 +1768,11 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
               align="end"
               sideOffset={6}
               items={[
-                // B-675: 项目 (default) / 标签 / 不分组. B-762 (spec B-760 §5.2): one structure
-                // view and two lists — 按项目（结构） / 按标签 / 最近 (不分组 renamed).
-                { key: 'project', disabled: !orderable, label: `${groupMode === 'project' ? '✓ ' : ''}${t('sidebar.groupProjects')}`, icon: FolderKanban, onSelect: () => selectGroupMode('project') },
-                { key: 'tag', disabled: !orderable, label: `${groupMode === 'tag' ? '✓ ' : ''}${t('sidebar.groupTags')}`, icon: Tags, onSelect: () => selectGroupMode('tag') },
-                { key: 'none', disabled: !orderable, label: `${groupMode === 'none' ? '✓ ' : ''}${t('sidebar.groupNone')}`, icon: Clock3, onSelect: () => selectGroupMode('none') },
+                { key: 'project', checked: orderable && groupMode === 'project', label: t('sidebar.groupProjects'), icon: FolderKanban, onSelect: () => { selectView('list'); selectGroupMode('project'); } },
+                { key: 'tag', checked: orderable && groupMode === 'tag', label: t('sidebar.groupTags'), icon: Tags, onSelect: () => { selectView('list'); selectGroupMode('tag'); } },
+                { key: 'none', checked: orderable && groupMode === 'none', label: t('sidebar.groupNone'), icon: Clock3, onSelect: () => { selectView('list'); selectGroupMode('none'); } },
+                { key: 'status', checked: view === 'status', label: t('sidebar.viewStatus'), icon: ListChecks, onSelect: () => selectView('status') },
+                { key: 'archived', checked: view === 'archived', label: t('sidebar.filterArchived'), icon: Archive, onSelect: () => selectView('archived') },
                 // B-947: the order is fixed per page load; this is the one way to re-sort without reloading.
                 { key: 'resort-recent', disabled: !orderable, label: t('sidebar.resortByRecent'), icon: ArrowDownWideNarrow, separatorBefore: true, onSelect: resortByRecent },
                 { key: 'ordering-help', disabled: !orderable, label: lang.startsWith('zh') ? '排序说明' : 'Reordering help', icon: CircleHelp, checked: showOrderHint, onSelect: () => setShowOrderHint((shown) => !shown) },
@@ -1796,14 +1780,14 @@ export function Sidebar({ hidden = false }: { hidden?: boolean } = {}) {
                 { key: 'overview', label: `${issuesEnabled ? issuesCopy.sidebarRunning : t('board.title')}${attentionCount ? ` · ${attentionCount}` : ''}`, icon: LayoutGrid, separatorBefore: true, onSelect: () => navigate('/board') },
               ]}
             >
-              <button className="sb-lens-btn" title={t('sidebar.groupMenu')} aria-label={`${t('sidebar.groupMenu')}: ${t(groupMode === 'project' ? 'sidebar.lensProjects' : groupMode === 'tag' ? 'sidebar.lensTags' : 'sidebar.lensRecent')}`}>
-                {groupMode === 'project' ? <FolderKanban size={15} /> : groupMode === 'tag' ? <Tags size={15} /> : <Clock3 size={15} />}
-                <span>{t(groupMode === 'project' ? 'sidebar.lensProjects' : groupMode === 'tag' ? 'sidebar.lensTags' : 'sidebar.lensRecent')}</span>
+              <button type="button" className="sb-lens-btn" title={t('sidebar.groupMenu')} aria-label={t('sidebar.groupMenu') + ' · ' + lensLabel}>
+                <span>{lensLabel}</span><SlidersHorizontal size={14} aria-hidden />
               </button>
             </ActionDropdownMenu>
           )}
 
-</div></div>
+        </div>
+      </div>
       {showOrderHint && orderable && <SidebarOrderHint grouped={grouped} onUngroup={() => selectGroupMode('none')} />}
 
       {tagNoticeVisible && (

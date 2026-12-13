@@ -43,7 +43,10 @@ export interface PendingDraft {
     refs?: MainAgentRef[];
 }
 
+export type QuickAsk = { sessionId: string; text: string; status: 'opening' | 'sending' | 'held' };
+
 interface MainAgentStoreState {
+    quickAsk: QuickAsk | null;
     pointerStatus: LoadStatus;
     pointer: MainAgentPointer | null;
     pointerVersion: number;
@@ -78,6 +81,7 @@ const initial = {
     configRaw: null,
     configVersion: -1,
     pendingDraft: null,
+    quickAsk: null,
 };
 
 const dockPrefs = readDockPrefs();
@@ -102,6 +106,28 @@ export const useMainAgentStore = create<MainAgentStoreState>((set, get) => ({
     // The column width is this device's preference.
     reset: () => set({ ...initial, dockOpen: false }),
 }));
+
+// A home submission never shares the hand-over draft or a card send.
+// Identity guards prevent double dispatch after a remount and stale replies after logout.
+export function startQuickAsk(sessionId: string, text: string): boolean {
+    if (useMainAgentStore.getState().quickAsk || !text.trim() || text.trimStart().startsWith('/')) return false;
+    useMainAgentStore.setState({ quickAsk: { sessionId, text: text.trim(), status: 'opening' } });
+    openMainAgent(undefined, 'page');
+    return true;
+}
+
+export function updateQuickAsk(ask: QuickAsk, status: QuickAsk['status'] | null) {
+    if (useMainAgentStore.getState().quickAsk !== ask) return;
+    useMainAgentStore.setState({ quickAsk: status ? { ...ask, status } : null });
+}
+
+export async function deliverQuickAsk(ask: QuickAsk, send: (id: string, text: string) => Promise<boolean>) {
+    if (ask.status !== 'opening' || useMainAgentStore.getState().quickAsk !== ask) return;
+    const pending: QuickAsk = { ...ask, status: 'sending' };
+    useMainAgentStore.setState({ quickAsk: pending });
+    const accepted = await send(ask.sessionId, ask.text).catch(() => false);
+    updateQuickAsk(pending, accepted ? null : 'held');
+}
 
 /** Open the main agent page or explicitly request the temporary dock or waiting list. */
 export function openMainAgent(draft?: PendingDraft, openTarget: MainAgentOpenTarget = 'page') {

@@ -106,6 +106,13 @@
 }
 
 /* B-801: draft page — target fields before the first send. */
+.ps-card.ps-draft { background: transparent; border: 0; padding: var(--sp-2) 0; }
+.ps-settings summary {
+  display: flex; align-items: center; gap: var(--sp-2);
+  min-height: 36px; font-size: var(--fs-13); color: var(--text); cursor: pointer; list-style: none;
+}
+.ps-settings .ps-draft-landing { margin-top: var(--sp-2); }
+@media (pointer: coarse) { .ps-settings summary { min-height: 44px; } }
 .ps-draft-grid {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);

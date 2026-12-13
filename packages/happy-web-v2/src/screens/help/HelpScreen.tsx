@@ -1,3 +1,5 @@
+import { useAllMachines } from '@/sync/storage';
+import { isMachineOnline } from '@/utils/machineUtils';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -35,7 +37,7 @@ const GROUPS = [
     { key: 'promptRail', icon: Navigation }, { key: 'fontSize', icon: Type },
   ] },
   { key: 'sessions', icon: GitBranch, capabilities: [
-    { key: 'worktree', icon: GitBranch }, { key: 'hibernate', icon: Moon }, { key: 'archive', icon: Archive, badge: '⌘ / Ctrl W' }, { key: 'notify', icon: Bell },
+    { key: 'worktree', icon: GitBranch }, { key: 'hibernate', icon: Moon }, { key: 'archive', icon: Archive, badge: '⌘ ⇧ W / Alt ⇧ W' }, { key: 'notify', icon: Bell },
   ] },
   { key: 'organize', icon: Layers3, capabilities: [{ key: 'projects', icon: FolderKanban }, { key: 'notes', icon: StickyNote, badge: '⌘ / Ctrl J' }, { key: 'todos', icon: ListChecks }, { key: 'automations', icon: Zap }] },
   { key: 'handoff', icon: Clipboard, capabilities: [
@@ -46,8 +48,11 @@ const GROUPS = [
 
 export function HelpScreen() {
   const navigate = useNavigate();
+  const machines = useAllMachines({ includeOffline: true });
+  const online = machines.some(isMachineOnline);
   const creatingChat = useNewChatPending();
   const { t, lang } = useTranslation();
+  const zh = lang.startsWith('zh');
   const [showNewChat, setShowNewChat] = useState(false);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
 
@@ -57,12 +62,13 @@ export function HelpScreen() {
         {/* B-728 (P2-17 / UI-P1-11): the back arrow carries its page name, like the other workspace pages */}
         <div className="help-screen__back"><BackButton /><span className="help-screen__back-title">{t('sidebar.help')}</span></div>
         <section className="help-screen__hero" aria-labelledby="help-screen-title">
-          <div className="eyebrow">{t('workspaceGuide.eyebrow')}</div>
-          <h1 id="help-screen-title">{t('workspaceGuide.title')}</h1>
-          <p>{t('workspaceGuide.compactIntro')}</p>
+          <div className="eyebrow">{online ? t('workspaceGuide.eyebrow') : machines.length ? (zh ? '机器离线' : 'Machine offline') : t('sidebar.help')}</div>
+          <h1 id="help-screen-title">{online ? t('workspaceGuide.title') : machines.length ? (zh ? '让机器重新上线' : 'Bring your machine online') : t('connectMachine.title')}</h1>
+          <p>{online ? t('workspaceGuide.compactIntro') : machines.length ? (zh ? '在原来的电脑上启动 Very Happy 服务，或连接另一台电脑。' : 'Restart Very Happy on the existing machine or connect another computer.') : (zh ? '先连接存放项目的电脑，再新建会话。' : 'Connect the computer with your project, then start a chat.')}</p>
           <div className="help-screen__actions" aria-label={t('workspaceGuide.stepsLabel')}>
-            <Button variant="primary" onClick={() => navigate('/machine/connect')} leftIcon={<PlusCircle size={16} />}>{t('connectMachine.title')}</Button>
-            <Button variant="secondary" loading={creatingChat} onPointerDown={prefetchSessionDetail} onClick={() => void createChatOrConfigure(navigate, () => setShowNewChat(true))} leftIcon={<MessageSquarePlus size={16} />}>{t('workspaceGuide.createChat')}</Button>
+            {!online && <Button variant="primary" onClick={() => navigate('/machine/connect')} leftIcon={<PlusCircle size={16} />}>{t('connectMachine.title')}</Button>}
+            <Button variant={online ? 'primary' : 'secondary'} loading={creatingChat} onPointerDown={prefetchSessionDetail} onClick={() => void createChatOrConfigure(navigate, () => setShowNewChat(true))} leftIcon={<MessageSquarePlus size={16} />}>{t('workspaceGuide.createChat')}</Button>
+            {online && <Button variant="secondary" onClick={() => navigate('/machine/connect')} leftIcon={<PlusCircle size={16} />}>{t('connectMachine.title')}</Button>}
             <Button variant="secondary" onClick={() => createTerminalOrPick(navigate)} leftIcon={<TerminalSquare size={16} />}>{t('workspaceGuide.createTerminal')}</Button>
             {/* B-836: the feedback form, one tap from 帮助 on every layout */}
             <Button variant="ghost" data-action="feedback" onClick={() => navigate('/settings/feedback')} leftIcon={<MessageSquareHeart size={16} />}>{t('feedback.title')}</Button>

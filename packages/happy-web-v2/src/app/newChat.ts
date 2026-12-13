@@ -7,7 +7,9 @@ import { newChatLocation } from '@/utils/newChatLocation';
 import { useTerminalSessions } from '@/sync/terminalSessions';
 import type { RecentMachinePath } from '@/utils/quickChat';
 import { pendingSessions } from '@/sync/pendingSessionsRuntime';
-import { loadNewChatDraft, saveNewChatDraft } from '@/sync/persistence';
+import { takeNewChatDraft, lastNewChatDraftId } from '@/sync/persistence';
+import { draftScope } from '@/sync/pendingSessions';
+import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { flushPendingDrafts } from './draftFlush';
 import { newSessionTimingStart } from './newSessionTiming';
 import { prefetchSessionDetail } from './prefetchSessionDetail';
@@ -110,22 +112,30 @@ export async function createChatOrConfigure(
         );
         // The open draft page's composer may hold text its debounce has not saved yet.
         flushPendingDrafts();
-        const carried = pendingSessions.takeDrafts() || loadNewChatDraft();
-        const record = pendingSessions.create({
+        const space = useWorkspaceStore.getState().activeWorkspace;
+        const destination = {
+            draftOwner: JSON.stringify([state.profile?.id, space.kind === 'org' ? space.slug : null]),
             machineId: decision.machineId,
             path: decision.directory,
-            agent,
-            permissionMode,
-            source: 'quick',
-            draft: true,
             ...(context?.projectId ? { onSpawnedProject: { projectId: context.projectId } } : {}),
+        };
+        const scope = draftScope(destination);
+        const prefill = context?.draft?.trim() ? context.draft : '';
+        // A tab-local draft keeps its original attachment key. A cold start
+        // can recover text from disk, never a different tab's in-memory files.
+        const resumed = !prefill && pendingSessions.resumeDraft(scope, lastNewChatDraftId(scope));
+        if (resumed) {
+            if (context?.location?.pathname !== '/session/' + resumed) navigate('/session/' + resumed);
+            return;
+        }
+        const carried = prefill ? undefined : takeNewChatDraft(scope, {
+            legacy: !target && !context?.projectId && space.kind === 'personal',
         });
-        // The pending page reads its initial composer text from the draft
-        // store (pendingDraft), and migrateDraft carries it to the real id.
-        // An explicit prefill wins; the carried text then stays stashed.
-        const initial = context?.draft?.trim() ? context.draft : carried;
-        if (initial.trim()) state.updateSessionDraft(record.pendingId, initial);
-        saveNewChatDraft(initial === carried ? null : carried);
+        const record = pendingSessions.create({
+            ...destination, agent, permissionMode, source: 'quick', draft: true,
+        });
+        const initial = prefill || carried?.text;
+        if (initial?.trim()) state.updateSessionDraft(record.pendingId, initial);
         navigate(`/session/${record.pendingId}`);
         await pendingSessions.waitShown(record.pendingId, SHOWN_LOCK_MAX_MS);
     } finally {

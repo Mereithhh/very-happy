@@ -5,10 +5,11 @@
  * (`/todos` lands on `?assignee=none`), My Issues tabs 指派给我 / 等我处理 /
  * 我创建的, and 新建 issue. Opening the page imports legacy Todos once (§8).
  */
-import { useEffect, useMemo, useState, type DragEvent, type LiHTMLAttributes } from 'react';
+import { useLayoutEffect, useRef, useEffect, useMemo, useState, type DragEvent, type LiHTMLAttributes } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, ChevronRight, CircleDot, ExternalLink, Flag, FolderKanban, LayoutList, ListTodo, MoreHorizontal, Plus, Search, Tag, User, X, Columns3 } from 'lucide-react';
+import { ChevronDown, ChevronRight, CircleDot, ExternalLink, Flag, FolderKanban, LayoutList, ListTodo, MoreHorizontal, Plus, Search, SlidersHorizontal, Tag, User, X, Columns3 } from 'lucide-react';
 import { ISSUE_ASSIGNABLE_AGENTS, ISSUE_PRIORITIES, ISSUE_STATUSES, type IssueRunView, type IssueView } from '@slopus/happy-wire';
+import { useMediaQuery } from '@/app/useMediaQuery';
 import { BackButton } from '@/app/BackButton';
 import { ActionContextMenu, ActionDropdownMenu, EmptyState, Segmented, Spinner, type MenuItemDef } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
@@ -34,11 +35,16 @@ type Tab = 'all' | MyIssuesTab;
 const VIEW_KEY = 'vh.issues.view';
 const readView = (): View => { try { return localStorage.getItem(VIEW_KEY) === 'board' ? 'board' : 'list'; } catch { return 'list'; } };
 
+// Location keys keep two filtered lists in different history entries independent.
+const scrollPositions = new Map<string, number>();
+
 export function IssuesScreen() {
     const copy = useIssuesCopy();
     const { lang } = useTranslation();
     const navigate = useNavigate();
     const location = useLocation();
+    const narrow = useMediaQuery('(max-width: 720px)');
+    const screen = useRef<HTMLElement>(null);
     const base = useIssuesBase();
     const availability = useIssuesAvailability();
     useIssuesSync(availability === 'enabled');
@@ -46,6 +52,16 @@ export function IssuesScreen() {
     const issuesMap = useIssuesStore((s) => s.issues);
     const runs = useIssuesStore((s) => s.runs);
     const listStatus = useIssuesStore((s) => s.listStatus);
+    const ready = availability === 'enabled' && listStatus !== 'loading' && listStatus !== 'error';
+    useLayoutEffect(() => {
+        const node = screen.current;
+        if (!node || !ready) return;
+        node.scrollTop = scrollPositions.get(location.key) ?? 0;
+        return () => {
+            scrollPositions.set(location.key, node.scrollTop);
+            if (scrollPositions.size > 30) scrollPositions.delete(scrollPositions.keys().next().value!);
+        };
+    }, [location.key, ready]);
     const projects = useProjects();
     const machineName = useMachineNames();
     const params = new URLSearchParams(location.search);
@@ -81,14 +97,19 @@ export function IssuesScreen() {
     ];
     const rowProps = { copy, base, lang, runsBy, machineName, projectName };
     return (
-        <main className="is-screen" data-testid="issues-screen">
+        <main ref={screen} className="is-screen" data-testid="issues-screen">
             <header className="is-head">
                 <div className="vh-back-row"><BackButton /><h1><ListTodo size={22} aria-hidden />{copy.title}</h1></div>
                 <div className="is-head-actions">
-                    <Segmented className="is-view-switch" label={copy.view} value={view} onChange={setView} options={[{ value: 'list', label: copy.list, icon: LayoutList }, { value: 'board', label: copy.board, icon: Columns3 }]} />
+                    {!narrow && <Segmented className="is-view-switch" label={copy.view} value={view} onChange={setView} options={[{ value: 'list', label: copy.list, icon: LayoutList }, { value: 'board', label: copy.board, icon: Columns3 }]} />}
                     <button type="button" className="is-primary" title={copy.shortcutNew} onClick={() => openNew()} data-testid="issues-new"><Plus size={14} aria-hidden />{copy.newIssue}<kbd className="is-kbd" aria-hidden>C</kbd></button>
                     {/* B-896: 外部待办 is rare — it lives in the head ⋯. */}
-                    <ActionDropdownMenu align="end" items={[{ key: 'external', label: copy.external, icon: ExternalLink, onSelect: () => navigate(`${base}/issues/external`) }]}>
+                    <ActionDropdownMenu align="end" items={[
+                        ...(narrow ? [
+                            { key: 'list', label: copy.list, icon: LayoutList, checked: view === 'list', onSelect: () => setView('list') },
+                            { key: 'board', label: copy.board, icon: Columns3, checked: view === 'board', onSelect: () => setView('board') },
+                        ] : []),
+                        { key: 'external', separatorBefore: narrow, label: copy.external, icon: ExternalLink, onSelect: () => navigate(`${base}/issues/external`) }]}>
                         <button type="button" className="is-icon-btn" aria-label={copy.moreActions} title={copy.moreActions} data-testid="issues-more"><MoreHorizontal size={16} /></button>
                     </ActionDropdownMenu>
                 </div>
@@ -122,6 +143,7 @@ function toggle(list: string[], value: string): string[] {
 function FilterBar({ filter, onChange, copy, issues, projects }: {
     filter: IssueFilter; onChange: (f: IssueFilter) => void; copy: IssuesCopy; issues: IssueView[]; projects: { id: string; name: string; archivedAt?: number | null }[];
 }) {
+    const [expanded, setExpanded] = useState(false);
     const labels = useMemo(() => usedLabels(issues), [issues]);
     const chip = (key: keyof Omit<IssueFilter, 'q'>, label: string, Icon: typeof Tag, options: { value: string; label: string }[]) => {
         const selected = filter[key];
@@ -136,11 +158,14 @@ function FilterBar({ filter, onChange, copy, issues, projects }: {
         );
     };
     return (
-        <div className="is-filters" role="group" aria-label={copy.filters}>
+        <div className={expanded ? 'is-filters is-expanded' : 'is-filters'} role="group"  aria-label={copy.filters}>
             <label className="is-search">
                 <Search size={14} aria-hidden />
                 <input value={filter.q} placeholder={copy.search} aria-label={copy.search} onChange={(e) => onChange({ ...filter, q: e.target.value })} />
             </label>
+            <button type="button" className="is-icon-btn is-filter-toggle" aria-label={copy.filters} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                <SlidersHorizontal size={17} aria-hidden />
+            </button>
             {chip('status', copy.status, CircleDot, [...ISSUE_STATUSES, OTHER_STATUS].map((s) => ({ value: s, label: copy.statuses[s] })))}
             {chip('projectId', copy.project, FolderKanban, [{ value: 'none', label: copy.noProject }, ...projects.filter((p) => !p.archivedAt).map((p) => ({ value: p.id, label: p.name }))])}
             {chip('assignee', copy.assignee, User, [{ value: 'none', label: copy.none }, { value: 'self', label: copy.self }, ...ISSUE_ASSIGNABLE_AGENTS.map((a) => ({ value: `agent:${a}`, label: a }))])}

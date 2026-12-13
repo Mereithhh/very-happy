@@ -43,7 +43,7 @@ vi.mock('./btwPanelState', () => ({ openBtwPanel: mocks.btw }));
 
 import { AgentInput, type PendingComposer } from './AgentInput';
 import { restoreFilesToComposer } from './composerRestore';
-import { clearAttachmentStash } from './useAttachments';
+import { clearAttachmentStash, parkAttachments, takeStashedAttachments } from './useAttachments';
 
 let host: HTMLDivElement;
 let root: Root;
@@ -285,11 +285,12 @@ describe('B-929: files on a pending page', () => {
         expect(pending.onSend).toHaveBeenCalledExactlyOnceWith('typed before reload', [back]);
     });
 
-    it('a draft page adopts files a left draft page parked', async () => {
+    it('B-1057: a restored draft only adopts files parked under its original pending id', async () => {
         const left = { id: 'l1', uri: 'blob:left/1', width: 4, height: 3, size: 9, name: 'left.png', mimeType: 'image/png' };
-        pending.takeLeftFiles = vi.fn(() => [left]);
+        parkAttachments('pending-unrelated', [{ ...left, id: 'other', uri: 'blob:other' }]);
+        parkAttachments('pending-1', [left]);
         renderAs('claude');
-        expect(pending.takeLeftFiles).toHaveBeenCalled();
+        expect(takeStashedAttachments('pending-unrelated')[0]?.id).toBe('other');
         expect(thumbs()).toHaveLength(1);
     });
 });

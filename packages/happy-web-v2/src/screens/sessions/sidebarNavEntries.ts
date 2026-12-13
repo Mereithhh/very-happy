@@ -93,8 +93,8 @@ export function sidebarTopModel(input: { isDesktop: boolean; projectsReady: bool
     const chips: SidebarChip[] = [];
     // B-873: Issues is a first-level entry, so it takes the first chip on the phone too.
     if (input.issuesVisible) chips.push('issues');
-    if (input.projectsReady) chips.push('projects');
-    if (input.teamsVisible) chips.push('teams');
+    if (!input.issuesVisible && input.projectsReady) chips.push('projects');
+    if (!input.issuesVisible && input.teamsVisible) chips.push('teams');
     return { header: ['search', 'create-menu'], actions: [], chips: [...chips, 'more'] };
   }
   // B-1036: desktop keeps a single 「+ 新建会话 ▾」 split row; 新建项目 / 新建 Agent 团队 live in ▾.
@@ -137,8 +137,7 @@ export function orderCreateMenu<T extends { key: string }>(items: readonly T[]):
 }
 
 /**
- * B-1036: default pinned count in the slim personal sidebar is 3 (Projects · Issues · Automations,
- * or Projects · Automations · Todos without Issues), leaving maximum room for the Chats list.
+ * Legacy servers without Issues keep their three default rows. Issues leads on current servers.
  */
 export const DEFAULT_PINNED_COUNT = 3;
 
@@ -148,7 +147,9 @@ export const DEFAULT_PINNED_COUNT = 3;
  * order; unknown / currently invisible keys are ignored); null = default.
  */
 export function splitNavEntries<T extends { key: string; foldedByDefault?: boolean }>(entries: readonly T[], pinned: readonly string[] | null): { pinned: T[]; more: T[] } {
-  const keep = pinned ? new Set(pinned) : new Set(entries.filter((e) => !e.foldedByDefault).slice(0, DEFAULT_PINNED_COUNT).map((e) => e.key));
+  const defaults = entries.some((entry) => entry.key === 'issues') ? ['issues']
+    : entries.filter((e) => !e.foldedByDefault).slice(0, DEFAULT_PINNED_COUNT).map((e) => e.key);
+  const keep = new Set(pinned ?? defaults);
   return { pinned: entries.filter((e) => keep.has(e.key)), more: entries.filter((e) => !keep.has(e.key)) };
 }
 

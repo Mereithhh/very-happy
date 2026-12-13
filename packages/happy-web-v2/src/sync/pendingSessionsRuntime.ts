@@ -12,7 +12,8 @@ import { storage } from './storage';
 import { sync } from './sync';
 import { machineSpawnNewSession, sessionArchive, sessionKill } from './ops';
 import { isTabAlive, thisTabId, withTabLock } from './tabLiveness';
-import { loadNewChatDraft, loadPendingSessions, loadQueuedMessages, loadSessionDrafts, saveNewChatDraft, savePendingSessions, saveQueuedMessages } from './persistence';
+import { useWorkbenchTabsStore } from './workbenchTabsStore';
+import { takeNewChatDraft, loadPendingSessions, loadQueuedMessages, loadSessionDrafts, saveNewChatDraft, savePendingSessions, saveQueuedMessages } from './persistence';
 import { useBoardTasks } from './boardTasks';
 import { normalizeAgentKey } from './agentDefaults';
 import { MACHINE_CONFIG_AGENTS } from '@slopus/happy-wire';
@@ -20,6 +21,7 @@ import { codexEffortDowngrade } from './messageMeta';
 import { effortLevelName } from '@/screens/session/runSetupCopy';
 import {
     createPendingSessionStore,
+    draftScope,
     findAdoptableSession,
     isPendingSessionId,
     migratePendingDraft,
@@ -27,7 +29,6 @@ import {
 } from './pendingSessions';
 import { hasComposer, mergeRestoredDraft, restoreFilesToComposer, restoreToComposer } from '@/screens/session/composerRestore';
 import { parkAttachments, stashedAttachmentKeys, takeStashedAttachments } from '@/screens/session/useAttachments';
-import type { AttachmentPreview } from './attachmentTypes';
 import type { AttachmentSendError } from './attachmentCapabilities';
 import { holdPendingAttachments, releasePendingAttachments, sendPendingItem, sweepPendingAttachments, takePendingAttachments } from './pendingAttachments';
 import { recordRecentMachinePath } from '@/app/recentMachinePath';
@@ -169,12 +170,9 @@ export const pendingSessions = createPendingSessionStore({
     },
     clearKeys: clearPendingSessionKeys,
     readDraft,
-    stashNewChatDraft: saveNewChatDraft,
-    takeNewChatDraft() {
-        const text = loadNewChatDraft();
-        saveNewChatDraft(null);
-        return text;
-    },
+    hasParkedFiles: (id) => stashedAttachmentKeys().includes(id),
+    stashNewChatDraft: (text, record) => saveNewChatDraft(draftScope(record), record.pendingId, text),
+    takeNewChatDraft: (record) => takeNewChatDraft(draftScope(record), { id: record.pendingId })?.text ?? '',
     writeDraft: (id, text) => storage.getState().updateSessionDraft(id, text),
     killSession(sessionId) {
         void (async () => {
@@ -183,6 +181,7 @@ export const pendingSessions = createPendingSessionStore({
         })().catch((error) => console.warn('[pending-session] could not stop a cancelled session', error));
     },
     onSpawned(record, realId) {
+        useWorkbenchTabsStore.getState().resolvePending(record.pendingId, realId);
         recordRecentMachinePath(record.machineId, record.path);
         // B-757: 快捷新建 opened no dialog — its page says once which project it landed in.
         if (record.source === 'quick') markQuickSession(realId);
@@ -225,21 +224,6 @@ export const pendingSessions = createPendingSessionStore({
 });
 
 export { isPendingSessionId };
-
-/**
- * B-929: files a pending composer parked whose record is gone — a left draft
- * page (its text went to the next 「新会话」, B-801), a discarded page. A new
- * draft page's composer takes them on mount, so they come back with the text
- * instead of vanishing with the record.
- */
-export function takeOrphanPendingFiles(ownId: string): AttachmentPreview[] {
-    const items: AttachmentPreview[] = [];
-    for (const key of stashedAttachmentKeys()) {
-        if (key === ownId || !isPendingSessionId(key) || pendingSessions.get(key)) continue;
-        items.push(...takeStashedAttachments(key));
-    }
-    return items;
-}
 
 // B-929: stored copies whose outbox item is gone (sent / dropped while no tab of ours ran).
 void sweepPendingAttachments(new Set(pendingSessions.list().flatMap((record) => record.outbox.map((item) => item.id))));

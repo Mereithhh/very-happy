@@ -208,7 +208,7 @@ export function AppLayout({ rootPath = '/' }: { rootPath?: string } = {}) {
       <NetworkBanner />
       <AppShell mode={mode} width={width} onResizeStart={onDragStart} parked={parked || retainedPhoneList}
         drawerOpen={drawerOpen} onDrawerClose={() => setDrawerOpen(false)}
-        sidebar={<RecoverableBoundary region="sidebar"><Sidebar hidden={retainedPhoneList} /></RecoverableBoundary>}
+        sidebar={<RecoverableBoundary region="sidebar"><Sidebar hidden={retainedPhoneList} rootPath={rootPath} /></RecoverableBoundary>}
         rail={<>
           <button className="app-rail-btn" onClick={() => (drawer ? setDrawerOpen(!drawerOpen) : setCollapsed(false))}
             aria-label={t('files.expandSidebar')} title={t('files.expandSidebar')} aria-expanded={drawer ? drawerOpen : undefined}>

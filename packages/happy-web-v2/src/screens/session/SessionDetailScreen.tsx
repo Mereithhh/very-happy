@@ -23,7 +23,7 @@ import { AgentInput, type PendingComposer } from './AgentInput';
 import { useAfterSplashPaint } from '@/app/afterSplashPaint';
 import { PendingSessionBody, PendingSessionHeader } from './PendingSessionParts';
 import { composerKey, isPendingSessionId, landingRedirect } from '@/sync/pendingSessions';
-import { clearPendingSessionKeys, pendingDraft, pendingSessions, takeOrphanPendingFiles, usePendingRecord } from '@/sync/pendingSessionsRuntime';
+import { clearPendingSessionKeys, pendingDraft, pendingSessions, usePendingRecord } from '@/sync/pendingSessionsRuntime';
 import { notesPanelTransition, type NotesPanelSnapshot } from './notesPanelTransition';
 import { setNotesPanelOpen } from '../notes/notesPanelState';
 import { SessionWorkspacePanel } from './SessionWorkspacePanel';
@@ -434,7 +434,6 @@ export function SessionDetailScreen({
     const mirror = !!session && isMirrorSession(session);
     const pendingComposer: PendingComposer | undefined = pendingMode && pending ? {
         onSend: (text, files) => !pendingAccountBlock && pendingSessions.append(pending.pendingId, text, files),
-        takeLeftFiles: pending.state === 'draft' ? () => takeOrphanPendingFiles(pending.pendingId) : undefined,
         permissionMode: pending.permissionMode,
         modelMode: pending.modelMode,
         effortLevel: pending.effortLevel,
@@ -456,6 +455,7 @@ export function SessionDetailScreen({
             <div className="sd-main">
                 {!hideHeader && (!session ? <PendingSessionHeader record={pending!} /> : <ChatHeader
                     sessionId={id}
+                    onInspectIssue={sharedWithMe ? undefined : () => setPanel('issue', panelOpen)}
                     filesOpen={panelOpen && filesOpen}
                     onToggleFiles={sharedWithMe ? undefined : () => visiblePanelTab === 'browse' ? setPanel(null, true) : setPanel('browse')}
                     btwOpen={panelOpen && btwOpen}

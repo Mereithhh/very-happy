@@ -1,5 +1,5 @@
 import { claimResult, defaultIssueTeam } from './orgWorkflow';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     AlertTriangle,
@@ -37,7 +37,7 @@ interface OrgTodosPanelProps {
     myAccountId: string | null;
     teams: readonly OrgTeamSummaryView[];
     agents: readonly OrgAgentView[];
-    onOpenTeam: (teamId: string) => void;
+    onOpenTeam: (teamId: string, issueId: string) => void;
     onRefreshOrg: () => Promise<void>;
 }
 
@@ -117,28 +117,39 @@ export function OrgTodosPanel({
         if (!eligibleTeams.some((t) => t.id === issueTeamId)) setIssueTeamId(defaultIssueTeam(eligibleTeams));
     }, [eligibleTeams, issueTeamId]);
 
+    const firstDiscovery = useRef(true);
+    const [decidedBots, setDecidedBots] = useState<string[]>([]);
+    const sequence = useRef(0);
+    const [stale, setStale] = useState({ issues: false, handoffs: false, bots: false });
+    const [refreshing, setRefreshing] = useState(false);
+    const incomplete = stale.issues || stale.handoffs;
     const loadAll = useCallback(async () => {
-        setLoading(true);
-        try {
-            const [issRes, hoRes, discRes] = await Promise.all([
-                apiOrgs.listTeamIssues(orgId).catch(() => ({ issues: [] as OrgTeamIssueView[] })),
-                apiOrgs.listHandoffs(orgId, { role: 'all' }).catch(() => ({ handoffs: [] as OrgAgentHandoffView[] })),
-                apiOrgs.discoverAgents({ orgId }).catch(() => ({ agents: [] as OrgDiscoverableAgentView[] })),
-            ]);
-            setIssues(issRes.issues);
-            setHandoffs(hoRes.handoffs);
-            setDiscoverable(discRes.agents);
-            if (!hoTarget && discRes.agents[0]?.handle) {
-                setHoTarget(discRes.agents[0].handle);
-            }
-        } finally {
-            setLoading(false);
+        const current = ++sequence.current;
+        setRefreshing(true);
+        const [iss, ho, disc] = await Promise.allSettled([
+            apiOrgs.listTeamIssues(orgId),
+            apiOrgs.listHandoffs(orgId, { role: 'all' }),
+            apiOrgs.discoverAgents({ orgId }),
+        ]);
+        if (current !== sequence.current) return;
+        if (iss.status === 'fulfilled') setIssues(iss.value.issues);
+        if (ho.status === 'fulfilled') setHandoffs(ho.value.handoffs);
+        if (disc.status === 'fulfilled') {
+            const choices = disc.value.agents;
+            setDiscoverable(choices);
+            const initial = firstDiscovery.current;
+            firstDiscovery.current = false;
+            setHoTarget((target) => choices.some((a) => a.handle === target) ? target : initial ? choices[0]?.handle ?? '' : '');
         }
-    }, [orgId, hoTarget]);
+        setStale({ issues: iss.status === 'rejected', handoffs: ho.status === 'rejected', bots: disc.status === 'rejected' });
+        setLoading(false);
+        setRefreshing(false);
+    }, [orgId]);
 
     useEffect(() => {
         void loadAll();
-    }, [orgId]);
+        return () => { sequence.current++; };
+    }, [loadAll]);
 
     useEffect(() => {
         return subscribeOrgHandoffEvents((evt) => {
@@ -149,12 +160,12 @@ export function OrgTodosPanel({
     const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
 
     const pendingHandoffs = useMemo(
-        () => handoffs.filter((h) => h.status === 'pending_approval'),
-        [handoffs],
+        () => handoffs.filter((h) => h.status === 'pending_approval' && myAccountId && h.toOwnerAccountId === myAccountId),
+        [handoffs, myAccountId],
     );
     const activeHandoffs = useMemo(
-        () => handoffs.filter((h) => h.status === 'queued' || h.status === 'running'),
-        [handoffs],
+        () => handoffs.filter((h) => h.status === 'queued' || h.status === 'running' || (h.status === 'pending_approval' && (!myAccountId || h.toOwnerAccountId !== myAccountId))),
+        [handoffs, myAccountId],
     );
     const doneHandoffs = useMemo(
         () => handoffs.filter((h) => h.status === 'completed' || h.status === 'rejected' || h.status === 'failed'),
@@ -174,19 +185,67 @@ export function OrgTodosPanel({
         [issues],
     );
     const pendingBots = useMemo(
-        () => (isAdmin ? agents.filter((a) => a.approvalStatus === 'pending') : []),
-        [agents, isAdmin],
+        () => (isAdmin ? agents.filter((a) => a.approvalStatus === 'pending' && !decidedBots.includes(a.id)) : []),
+        [agents, isAdmin, decidedBots],
     );
 
     const actionCount = pendingHandoffs.length + attentionIssues.length + pendingBots.length;
     const activeCount = activeIssues.length + activeHandoffs.length;
     const doneCount = doneIssues.length + doneHandoffs.length;
 
+    const decideHandoff = async (h: OrgAgentHandoffView, decision: 'approve_once' | 'trust_team' | 'reject') => {
+        if (deciding || stale.handoffs || !myAccountId || h.toOwnerAccountId !== myAccountId) return;
+        setDeciding(h.id);
+        try {
+            await apiOrgs.decideHandoffApproval(orgId, h.id, { decision });
+            setHandoffs((prev) => prev.filter((entry) => entry.id !== h.id));
+            toast.success(decision === 'reject' ? (zh ? '已拒绝交接' : 'Rejected') : (zh ? '已批准交接' : 'Approved'));
+            await loadAll();
+            await onRefreshOrg();
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : (zh ? '操作失败' : 'Could not update handoff'));
+        } finally {
+            setDeciding(null);
+        }
+    };
+
+    const decideBot = async (id: string, decision: 'approve' | 'reject') => {
+        if (deciding || !isAdmin) return;
+        setDeciding(id);
+        try {
+            await apiOrgs.decideAgentPendingConfig(orgId, id, decision);
+            setDecidedBots((ids) => [...ids, id]);
+            toast.success(zh ? '已处理 Bot 申请' : 'Bot request updated');
+            await onRefreshOrg();
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : (zh ? '操作失败' : 'Could not update bot'));
+        } finally {
+            setDeciding(null);
+        }
+    };
+
+    const reviewIssue = async (id: string, decision: 'approve' | 'request_changes') => {
+        if (deciding || stale.issues) return;
+        setDeciding(id);
+        try {
+            const { issue } = await apiOrgs.reviewTeamIssue(orgId, id, decision === 'approve' ? { decision, archiveRoom: true } : { decision });
+            setIssues((prev) => prev.map((item) => item.id === id ? issue : item));
+            toast.success(zh ? '已提交验收结果' : 'Review submitted');
+            await loadAll();
+            await onRefreshOrg();
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : (zh ? '操作失败' : 'Could not review issue'));
+        } finally {
+            setDeciding(null);
+        }
+    };
+
     const decideClaim = async (id: string, decision: 'approve' | 'reject') => {
         if (deciding) return;
         setDeciding(id);
         try {
             const { issue } = await apiOrgs.decideTeamIssueClaim(orgId, id, decision);
+            setIssues((prev) => prev.map((item) => item.id === id ? issue : item));
             toast.success(claimResult(zh, decision, issue.linkedRoomId));
             await loadAll();
             await onRefreshOrg();
@@ -218,6 +277,7 @@ export function OrgTodosPanel({
     };
 
     const handleCreateHandoff = async () => {
+        if (stale.bots || !discoverable.some((agent) => agent.handle === hoTarget)) return;
         if (!hoTarget || !hoIntent.trim() || sendingHo) return;
         setSendingHo(true);
         try {
@@ -277,6 +337,14 @@ export function OrgTodosPanel({
                     </Button>
                 </div>
             </div>
+
+            {(incomplete || stale.bots) && (
+                <div className="org-attention-banner" role="status">
+                    {zh ? '以下内容未能刷新，已有结果可能过期' : 'Could not refresh. Results may be out of date.'}
+                    {' · '}{[stale.issues && 'Issues', stale.handoffs && (zh ? '交接' : 'Handoffs'), stale.bots && 'Bots'].filter(Boolean).join(' / ')}
+                    <Button size="sm" disabled={refreshing} onClick={() => void loadAll()}>{zh ? '重试' : 'Retry'}</Button>
+                </div>
+            )}
 
             {/* Inline Quick Create Issue */}
             {showNewIssue && eligibleTeams.length > 0 && (
@@ -355,7 +423,7 @@ export function OrgTodosPanel({
                     />
                     <div className="org-actions" style={{ justifyContent: 'flex-end' }}>
                         <Button size="sm" variant="ghost" onClick={() => setShowNewHandoff(false)}>{zh ? '取消' : 'Cancel'}</Button>
-                        <Button size="sm" variant="primary" disabled={!hoTarget || !hoIntent.trim() || sendingHo} onClick={() => void handleCreateHandoff()}>
+                        <Button size="sm" variant="primary" disabled={stale.bots || !hoTarget || !hoIntent.trim() || sendingHo} onClick={() => void handleCreateHandoff()}>
                             <Send size={12} /> {zh ? '发送交接' : 'Send Handoff'}
                         </Button>
                     </div>
@@ -364,7 +432,7 @@ export function OrgTodosPanel({
 
             {/* VIEW 1: NEEDS ACTION (Unified Approvals + Decisions + Reviews) */}
             {view === 'action' && (
-                actionCount === 0 ? (
+                actionCount === 0 ? incomplete ? null : (
                     <EmptyState
                         icon={<CheckCircle2 size={24} />}
                         title={zh ? '当前没有待你审批或拍板的组织事项' : 'All caught up'}
@@ -395,30 +463,11 @@ export function OrgTodosPanel({
                                             </div>
                                             <div className="org-desc">{h.intent}</div>
                                             {h.verifiedFacts && <div className="org-faint">{h.verifiedFacts}</div>}
-                                            {(isAdmin || (myAccountId && h.toOwnerAccountId === myAccountId)) ? (
-                                                <div className="org-inline-btns">
-                                                    <Button size="sm" onClick={async () => {
-                                                        await apiOrgs.decideHandoffApproval(orgId, h.id, { decision: 'approve_once' });
-                                                        toast.success(zh ? '已批准并开始派发' : 'Approved and dispatched');
-                                                        await loadAll();
-                                                        await onRefreshOrg();
-                                                    }}>{zh ? '批准本次' : 'Approve once'}</Button>
-                                                    <Button size="sm" onClick={async () => {
-                                                        await apiOrgs.decideHandoffApproval(orgId, h.id, { decision: 'trust_team' });
-                                                        toast.success(zh ? '已批准并信任本团队' : 'Approved & trusted team');
-                                                        await loadAll();
-                                                        await onRefreshOrg();
-                                                    }}>{zh ? '批准并信任团队' : 'Approve & Trust Team'}</Button>
-                                                    <Button size="sm" variant="ghost" onClick={async () => {
-                                                        await apiOrgs.decideHandoffApproval(orgId, h.id, { decision: 'reject' });
-                                                        toast.success(zh ? '已拒绝交接' : 'Rejected');
-                                                        await loadAll();
-                                                        await onRefreshOrg();
-                                                    }}>{zh ? '拒绝' : 'Reject'}</Button>
-                                                </div>
-                                            ) : (
-                                                <div className="org-faint">{zh ? `等待 ${h.toOwnerName} 审批` : `Awaiting ${h.toOwnerName}'s approval`}</div>
-                                            )}
+                                            <div className="org-inline-btns">
+                                                <Button size="sm" disabled={stale.handoffs || !!deciding} onClick={() => void decideHandoff(h, 'approve_once')}>{zh ? '批准本次' : 'Approve once'}</Button>
+                                                <Button size="sm" disabled={stale.handoffs || !!deciding} onClick={() => void decideHandoff(h, 'trust_team')}>{zh ? '批准并信任团队' : 'Approve & Trust Team'}</Button>
+                                                <Button size="sm" variant="ghost" disabled={stale.handoffs || !!deciding} onClick={() => void decideHandoff(h, 'reject')}>{zh ? '拒绝' : 'Reject'}</Button>
+                                            </div>
                                         </div>
                                     ))}
                                 </div>
@@ -452,27 +501,18 @@ export function OrgTodosPanel({
                                                 <div className="org-inline-btns">
                                                     {i.pendingClaimAgentId && teamMap.get(i.teamId)?.myRole && (
                                                         <>
-                                                            <Button size="sm" disabled={Boolean(deciding)} onClick={() => void decideClaim(i.id, 'approve')}>
+                                                            <Button size="sm" disabled={stale.issues || Boolean(deciding)} onClick={() => void decideClaim(i.id, 'approve')}>
                                                                 <Sparkles size={12} /> {zh ? `批准 @${i.pendingClaimAgentHandle ?? 'bot'} 认领` : 'Approve claim'}
                                                             </Button>
-                                                            <Button size="sm" variant="ghost" disabled={Boolean(deciding)} onClick={() => void decideClaim(i.id, 'reject')}>{zh ? '拒绝认领' : 'Reject'}</Button>
+                                                            <Button size="sm" variant="ghost" disabled={stale.issues || Boolean(deciding)} onClick={() => void decideClaim(i.id, 'reject')}>{zh ? '拒绝认领' : 'Reject'}</Button>
                                                         </>
                                                     )}
-                                                    {i.status === 'in_review' && (
+                                                    {i.status === 'in_review' && teamMap.get(i.teamId)?.myRole && (
                                                         <>
-                                                            <Button size="sm" onClick={async () => {
-                                                                await apiOrgs.reviewTeamIssue(orgId, i.id, { decision: 'approve', archiveRoom: true });
-                                                                toast.success(zh ? `已验收通过 ${i.issueKey}` : `Approved ${i.issueKey}`);
-                                                                await loadAll();
-                                                                await onRefreshOrg();
-                                                            }}>
+                                                            <Button size="sm" disabled={stale.issues || !!deciding} onClick={() => void reviewIssue(i.id, 'approve')}>
                                                                 <CheckCircle2 size={12} /> {zh ? '验收通过并归档群' : 'Approve & Archive'}
                                                             </Button>
-                                                            <Button size="sm" onClick={async () => {
-                                                                await apiOrgs.reviewTeamIssue(orgId, i.id, { decision: 'request_changes' });
-                                                                await loadAll();
-                                                                await onRefreshOrg();
-                                                            }}>{zh ? '退回修改' : 'Request Changes'}</Button>
+                                                            <Button size="sm" disabled={stale.issues || !!deciding} onClick={() => void reviewIssue(i.id, 'request_changes')}>{zh ? '退回修改' : 'Request Changes'}</Button>
                                                         </>
                                                     )}
                                                     {i.linkedRoomId && (
@@ -480,8 +520,8 @@ export function OrgTodosPanel({
                                                             <MessageSquare size={12} /> {zh ? '进入作战群' : 'War Room'}
                                                         </Button>
                                                     )}
-                                                    <Button size="sm" variant="ghost" onClick={() => onOpenTeam(i.teamId)}>
-                                                        <ExternalLink size={12} /> {zh ? '所属团队' : 'Team'}
+                                                    <Button size="sm" variant="ghost" onClick={() => onOpenTeam(i.teamId, i.id)}>
+                                                        <ExternalLink size={12} /> {zh ? '查看 Issue' : 'View issue'}
                                                     </Button>
                                                 </div>
                                             </div>
@@ -509,15 +549,8 @@ export function OrgTodosPanel({
                                                 <span className="org-agent-spec-line">{a.displayName} · {a.permissionTier} · {a.ownerDisplayName}</span>
                                             </div>
                                             <div className="org-inline-btns">
-                                                <Button size="sm" onClick={async () => {
-                                                    await apiOrgs.decideAgentPendingConfig(orgId, a.id, 'approve');
-                                                    toast.success(zh ? `已批准 @${a.handle}` : `Approved @${a.handle}`);
-                                                    await onRefreshOrg();
-                                                }}>{zh ? '批准' : 'Approve'}</Button>
-                                                <Button size="sm" variant="ghost" onClick={async () => {
-                                                    await apiOrgs.decideAgentPendingConfig(orgId, a.id, 'reject');
-                                                    await onRefreshOrg();
-                                                }}>{zh ? '驳回' : 'Reject'}</Button>
+                                                <Button size="sm" disabled={!!deciding} onClick={() => void decideBot(a.id, 'approve')}>{zh ? '批准' : 'Approve'}</Button>
+                                                <Button size="sm" variant="ghost" disabled={!!deciding} onClick={() => void decideBot(a.id, 'reject')}>{zh ? '驳回' : 'Reject'}</Button>
                                             </div>
                                         </div>
                                     ))}
@@ -530,7 +563,7 @@ export function OrgTodosPanel({
 
             {/* VIEW 2: ALL ACTIVE ORG WORK (Issues + Active Handoffs) */}
             {view === 'active' && (
-                activeCount === 0 ? (
+                activeCount === 0 ? incomplete ? null : (
                     <EmptyState
                         icon={<Layers size={24} />}
                         title={zh ? '暂无进行中的组织事项' : 'No active org items'}
@@ -568,7 +601,7 @@ export function OrgTodosPanel({
                                                             <MessageSquare size={12} /> {zh ? '作战群' : 'War Room'}
                                                         </Button>
                                                     )}
-                                                    <Button size="sm" variant="ghost" onClick={() => onOpenTeam(i.teamId)}>
+                                                    <Button size="sm" variant="ghost" onClick={() => onOpenTeam(i.teamId, i.id)}>
                                                         {zh ? '详情' : 'Open'}
                                                     </Button>
                                                 </div>
@@ -582,7 +615,7 @@ export function OrgTodosPanel({
                         {activeHandoffs.length > 0 && (
                             <div className="org-b1041-card">
                                 <div className="org-card-head">
-                                    <strong>{zh ? `执行中的 Bot 交接 (${activeHandoffs.length})` : `Running Bot Handoffs (${activeHandoffs.length})`}</strong>
+                                    <strong>{zh ? `进行中的 Bot 交接 (${activeHandoffs.length})` : `Active Bot Handoffs (${activeHandoffs.length})`}</strong>
                                 </div>
                                 <div className="org-issue-list">
                                     {activeHandoffs.map((h) => (
@@ -595,6 +628,7 @@ export function OrgTodosPanel({
                                                     </span>
                                                 </div>
                                                 <div style={{ fontSize: 13 }}>{h.intent}</div>
+                                                {h.status === 'pending_approval' && <span className="org-faint">{zh ? '等待对方审批' : 'Awaiting recipient approval'}</span>}
                                             </div>
                                             <div className="org-inline-btns">
                                                 {h.resultSessionId && (
@@ -622,7 +656,7 @@ export function OrgTodosPanel({
 
             {/* VIEW 3: DONE ARCHIVE */}
             {view === 'done' && (
-                doneCount === 0 ? (
+                doneCount === 0 ? incomplete ? null : (
                     <EmptyState
                         icon={<CheckCircle2 size={24} />}
                         title={zh ? '暂无已完结记录' : 'No completed items yet'}
@@ -641,7 +675,7 @@ export function OrgTodosPanel({
                                         <span style={{ fontSize: 13 }}>{i.title}</span>
                                     </div>
                                 </div>
-                                <Button size="sm" variant="ghost" onClick={() => onOpenTeam(i.teamId)}>{zh ? '查看' : 'View'}</Button>
+                                <Button size="sm" variant="ghost" onClick={() => onOpenTeam(i.teamId, i.id)}>{zh ? '查看' : 'View'}</Button>
                             </div>
                         ))}
                         {doneHandoffs.map((h) => (

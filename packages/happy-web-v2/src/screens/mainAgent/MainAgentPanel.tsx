@@ -30,7 +30,9 @@ import { MainAgentLog } from './MainAgentLog';
 import { hasMainAgentGates, mainAgentDot, mainAgentStatusDot, MAIN_AGENT_OTHER_MACHINE_ERROR, type MainAgentState } from '@/assistant/mainAgent';
 import { mainAgentCopy, type MainAgentCopy } from '@/assistant/mainAgentCopy';
 import { useMainAgentActions } from '@/assistant/useMainAgent';
-import { useMainAgentStore } from '@/assistant/mainAgentStore';
+import { deliverQuickAsk, updateQuickAsk, useMainAgentStore } from '@/assistant/mainAgentStore';
+import { restoreToComposer, useHasComposer } from '../session/composerRestore';
+import { requestDraftSend, useCanRequestDraftSend } from '../session/draftSendRequest';
 import { mergeComposerDraft } from '@/assistant/askMainAgent';
 import type { Machine } from '@/sync/storageTypes';
 import { mainAgentToolCopy } from './toolCards/mainAgentToolCopy';
@@ -139,22 +141,48 @@ function MainAgentFullSession({
     copy: MainAgentCopy;
 }) {
     const pendingDraft = useMainAgentStore((st) => st.pendingDraft);
+    const { lang } = useTranslation();
+    const ask = useMainAgentStore((st) => st.quickAsk);
+    const mounted = useHasComposer(sessionId);
+    const sendReady = useCanRequestDraftSend(sessionId);
     useEffect(() => {
-        if (!pendingDraft) return;
-        const d = useMainAgentStore.getState().takePendingDraft();
+        if (!ask || ask.status !== 'opening') return;
+        if (offlineMachine || sessionId !== ask.sessionId) {
+            updateQuickAsk(ask, 'held');
+        } else if (sendReady && mounted) {
+            void deliverQuickAsk(ask, (id, text) => requestDraftSend(id, text, 'quick'));
+        }
+    }, [ask, offlineMachine, sessionId, sendReady, mounted]);
+    useEffect(() => {
+        if (!pendingDraft || !mounted || (pendingDraft.send && !sendReady)) return;
+        // Claim only after the lazy composer registers. An old effect must
+        // neither steal a newer request nor replay it under StrictMode.
+        const store = useMainAgentStore.getState();
+        if (store.pendingDraft !== pendingDraft) return;
+        const d = store.takePendingDraft();
         if (!d) return;
-        if (d.send) {
-            const v = d.text.trim();
-            if (v) void sync.sendMessage(sessionId, v);
-        } else {
+        const restore = () => {
+            if (restoreToComposer(sessionId, d.text, 'append')) return;
             const current = storage.getState().sessions[sessionId]?.draft ?? '';
             storage.getState().updateSessionDraft(sessionId, mergeComposerDraft(current, d.text));
+        };
+        if (!d.send || offlineMachine || d.text.trimStart().startsWith('/')) {
+            restore();
+            return;
         }
-    }, [sessionId, pendingDraft]);
+        void requestDraftSend(sessionId, d.text, 'quick').then((accepted) => {
+            if (!accepted) restore();
+        });
+    }, [sessionId, pendingDraft, mounted, sendReady, offlineMachine]);
 
     return (
         <>
-            {offlineMachine && <div className="ma-banner" role="status">{copy.offlineBanner(offlineMachine)}</div>}
+            {ask?.status === 'held' && <div className="ma-banner ma-unsent" role="status">
+                <span>{lang.startsWith('zh') ? '尚未发送' : 'Unsent'} · {ask.text}</span>
+                <Button size="sm" disabled={!!offlineMachine || sessionId !== ask.sessionId || !sendReady} onClick={() => updateQuickAsk(ask, 'opening')}>{copy.retry}</Button>
+                <Button size="sm" variant="ghost" onClick={() => updateQuickAsk(ask, null)}>{copy.close}</Button>
+            </div>}
+            {offlineMachine && <div className="ma-banner"  role="status">{copy.offlineBanner(offlineMachine)}</div>}
             {!gates && <div className="ma-banner" role="status" data-gates="missing">{copy.gatesMissing}</div>}
             <div className="ma-full-session-host" style={{ flex: '1 1 0', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                 <Suspense fallback={<div className="ma-center"><Spinner size={20} /></div>}>

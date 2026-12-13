@@ -710,6 +710,15 @@
   border-top: 1px solid var(--line);
   min-width: 0;
 }
+.au-form > .au-fieldset:first-child { border: 0; padding-top: 0; }
+.au-extra { display: grid; gap: var(--sp-3); }
+.au-extra-toggle {
+  display: flex; align-items: center; gap: var(--sp-2); color: var(--text);
+  font-size: var(--fs-13); min-height: 44px; text-align: left;
+}
+.au-extra-toggle svg { flex: none; transform: rotate(-90deg); }
+.au-extra-toggle[aria-expanded="true"] svg { transform: none; }
+.au-extra-toggle span { color: var(--text-dim); font-size: var(--fs-12); }
 .au-legend {
   grid-column: 1 / -1;
   padding: 0;
@@ -801,7 +810,7 @@
   cursor: pointer;
 }
 @media (hover: hover) and (pointer: fine) {
-  .au-choice-btn:hover {
+  .au-choice-btn:not(.is-on):hover {
     background: var(--bg-2);
     color: var(--text);
   }

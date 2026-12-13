@@ -62,7 +62,7 @@ describe('B-873 / B-1036 Issues entries', () => {
     expect(entries.map((e) => [e.key, e.path]).slice(0, 4)).toEqual([['projects', '/projects'], ['issues', '/issues'], ['automations', '/automations'], ['board', '/board']]);
     expect(entries.map((e) => e.key)).not.toContain('todos');
     expect(entries[1]).toMatchObject({ attention: 2, tone: 'warn' });
-    expect(sidebarTopModel({ isDesktop: false, projectsReady: true, teamsVisible: true, issuesVisible: true }).chips).toEqual(['issues', 'projects', 'teams', 'more']);
+    expect(sidebarTopModel({ isDesktop: false, projectsReady: true, teamsVisible: true, issuesVisible: true }).chips).toEqual(['issues', 'more']);
   });
 });
 
@@ -115,9 +115,9 @@ describe('pinned rows vs 更多 (B-926, B-1036)', () => {
   const on = sidebarNavEntries({ ...all, projectsVisible: true, issuesVisible: true });
   const off = sidebarNavEntries({ ...all, projectsVisible: true });
   const keys = (xs: readonly { key: string }[]) => xs.map((e) => e.key);
-  it('default: the first three daily rows stay, the rest (and 反馈) fold into 更多, both in priority order', () => {
-    expect(keys(splitNavEntries(on, null).pinned)).toEqual(['projects', 'issues', 'automations']);
-    expect(keys(splitNavEntries(on, null).more)).toEqual(['board', 'teams', 'people', 'feedback']);
+  it('default: Issues stays visible when available, the rest (and 反馈) fold into 更多, both in priority order', () => {
+    expect(keys(splitNavEntries(on, null).pinned)).toEqual(['issues']);
+    expect(keys(splitNavEntries(on, null).more)).toEqual(['projects', 'automations', 'board', 'teams', 'people', 'feedback']);
     expect(keys(splitNavEntries(off, null).pinned)).toEqual(['projects', 'automations', 'todos']);
     expect(keys(splitNavEntries(off, null).more)).toEqual(['teams', 'people', 'feedback']);
   });
@@ -128,8 +128,8 @@ describe('pinned rows vs 更多 (B-926, B-1036)', () => {
     expect(keys(splitNavEntries(off, []).pinned)).toEqual([]);
   });
   it('toggling materialises the default first, then adds / removes one key; hidden pins survive', () => {
-    expect(togglePinnedEntry(on, null, 'automations')).toEqual(['projects', 'issues']);
-    expect(togglePinnedEntry(on, null, 'feedback')).toEqual(['projects', 'issues', 'automations', 'feedback']);
+    expect(togglePinnedEntry(on, null, 'automations')).toEqual(['issues', 'automations']);
+    expect(togglePinnedEntry(on, null, 'feedback')).toEqual(['issues', 'feedback']);
     // Issues off right now: its pin is kept for when it comes back
     expect(togglePinnedEntry(off, ['issues', 'projects'], 'people')).toEqual(['issues', 'projects', 'people']);
   });

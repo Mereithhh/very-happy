@@ -13,7 +13,7 @@
 import { useSyncExternalStore } from 'react';
 
 /** Resolves true once the composer accepted the message (sent or queued). */
-type Sender = (text: string) => Promise<boolean>;
+type Sender = (text: string, source?: 'quick') => Promise<boolean>;
 
 const senders = new Map<string, Sender>();
 const watchers = new Set<() => void>();
@@ -37,10 +37,10 @@ export function canRequestDraftSend(sessionId: string): boolean {
 }
 
 /** Card side. False when no composer is mounted or the composer refused. */
-export async function requestDraftSend(sessionId: string, text: string): Promise<boolean> {
+export async function requestDraftSend(sessionId: string, text: string, source?: 'quick'): Promise<boolean> {
     const sender = senders.get(sessionId);
     if (!sender) return false;
-    try { return await sender(text); } catch { return false; }
+    try { return await (source ? sender(text, source) : sender(text)); } catch { return false; }
 }
 
 function subscribe(callback: () => void) {

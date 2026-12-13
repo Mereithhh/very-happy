@@ -1,3 +1,4 @@
+import { simpleSchedule, nextSimpleRun, scheduleCron } from './automationForm';
 import { describe, expect, it } from 'vitest';
 import type { Automation } from '@slopus/happy-wire';
 import {
@@ -254,5 +255,18 @@ describe('B-649 project field', () => {
     expect(moved.ok && moved.body.projectId).toBe('p2');
     const detached = buildUpdate({ ...d, projectId: '' }, a);
     expect(detached.ok && detached.body.projectId).toBeNull();
+  });
+});
+
+describe('B-1057 schedule shortcuts', () => {
+  it('keeps custom cron distinct, and converts weekday wall time without using the device zone', () => {
+    expect(simpleSchedule('*/20 1-5 * * MON')).toBeNull();
+    expect(scheduleCron(true, '09:35')).toBe('35 9 * * 1-5');
+    expect(simpleSchedule('35 9 * * 1-5')).toEqual({ weekdays: true, time: '09:35' });
+    expect(nextSimpleRun('35 9 * * 1-5', ' Asia/Singapore ', Date.parse('2026-12-11T01:35Z'))).toBe(Date.parse('2026-12-14T01:35Z'));
+    expect(nextSimpleRun('35 9 * * *', 'BAD/TZ', 0)).toBeNull();
+  });
+  it('skips nonexistent local time on the DST boundary', () => {
+    expect(nextSimpleRun('30 2 * * *', 'America/New_York', Date.parse('2026-03-08T05:00Z'))).toBe(Date.parse('2026-03-09T06:30Z'));
   });
 });

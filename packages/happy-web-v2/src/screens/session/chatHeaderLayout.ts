@@ -44,7 +44,7 @@ export function chatHeaderCompact(headerWidth: number | null, viewportTablet: bo
  * this header width the identity and the relay badge (diagnostics, not
  * navigation) fold into ⋯ as 「会话信息」, leaving 上一级 › 当前 the room.
  */
-export const CHAT_HEADER_IDENTITY_MIN = 480;
+export const CHAT_HEADER_IDENTITY_MIN = 880;
 
 export function chatHeaderFoldsIdentity(headerWidth: number | null, viewportTablet: boolean): boolean {
     return headerWidth === null ? !viewportTablet : headerWidth < CHAT_HEADER_IDENTITY_MIN;

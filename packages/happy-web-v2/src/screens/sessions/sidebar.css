@@ -279,6 +279,9 @@
   background: var(--text-dim);
 }
 @media (hover: none) { .sb-row:not(.is-selected):active { background: var(--fill-hover); } }
+.sb-row .sb-row-main, .sb-row .sb-row-menu {
+  background: transparent;
+}
 .sb-row-main {
   display: flex;
   align-items: center;
@@ -366,6 +369,7 @@
   .sb-row-menu {
     opacity: 0;
   }
+  .sb-row:focus-within .sb-row-menu,
   .sb-row:hover .sb-row-menu,
   .sb-row-menu[data-state='open'] {
     opacity: 1;
@@ -733,7 +737,7 @@
 }
 .sb-tree-project-main > svg { flex: none; color: var(--text); }
 .sb-tree-project-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sb-tree-project-main:focus-visible { outline: none; background: var(--fill-hover); border-radius: var(--r-sm); }
+.sb-tree-project-main:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--r-sm); }
 /* Row actions (project ＋ / ⋯, team ⋯). B-798 (U1): visible by default — long-press is only a
    shortcut, never the only way in. Only a fine hover pointer hides them until hover, over the
    badge's place, so the badge column stays aligned with the team rows. */
@@ -813,19 +817,19 @@
 
 /* The lens switch says which view is on: 按项目 / 按标签 / 最近 (§5.2). */
 .sb-lens-btn {
-  display: inline-flex; align-items: center; gap: 4px; flex: none; height: 28px; padding: 0 8px;
-  border-radius: var(--r-sm); background: var(--fill-soft); color: var(--text-dim);
-  font-size: var(--fs-12); white-space: nowrap;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
+  flex: 1; min-width: 0; height: 30px; padding: 0 var(--sp-2);
+  border-radius: var(--r-sm); color: var(--text-dim);
+  font-size: var(--fs-12); font-weight: 500;
 }
 .sb-lens-btn[data-state="open"] { background: var(--fill-selected); color: var(--text); }
-@media (hover: hover) and (pointer: fine) { .sb-lens-btn:hover { background: var(--fill-soft-hover); color: var(--text); } }
+@media (hover: hover) and (pointer: fine) { .sb-lens-btn:not([data-state="open"]):hover { background: var(--fill-soft-hover); color: var(--text); } }
 .sb-lens-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 @media (pointer: coarse) { .sb-lens-btn { height: 44px; padding: 0 12px; } }
 
 .sb-closed-row .sb-row-sub { display:block; }
 .sb-list-controls { display:flex; align-items:center; padding:0 var(--sp-2); gap:var(--sp-1); }
-.sb-list-controls .sb-filter { flex:1; min-width:0; margin:var(--sp-2) 0; }
-.sb-list-tools { display:flex; align-items:center; gap:2px; }
+.sb-list-tools { display:flex; align-items:center; flex:1; gap:2px; margin:var(--sp-1) 0; }
 .sb-list-tools .sb-icon-btn { width:26px; height:28px; }
 .sb-products { display:flex; flex-direction:column; gap:2px; padding:var(--sp-2); }
 .sb-products > button, .sb-products .sb-nav-btn { display:flex; align-items:center; gap:var(--sp-2); width:100%; min-height:32px; padding:5px var(--sp-2); font-size:var(--workspace-primary-size); text-align:left; border-radius:var(--r-sm); }
@@ -883,7 +887,7 @@
 .sb-cap-row[aria-current="page"], .sb-cap-row[data-state="open"] { background:var(--fill-selected); color:var(--text); }
 .sb-cap-more.is-current { color:var(--text); }
 .sb-cap-row:focus-visible { outline:none; box-shadow:var(--focus-ring); color:var(--text); }
-@media (hover: hover) and (pointer: fine) { .sb-cap-row:hover { background:var(--fill-hover); color:var(--text); } }
+@media (hover: hover) and (pointer: fine) { .sb-cap-row:not([aria-current="page"]):not([data-state="open"]):hover { background:var(--fill-hover); color:var(--text); } }
 /* B-926: 「调整入口」 — the same rows as checkboxes, done / reset in a header line. */
 .sb-cap-edit { display:flex; flex-direction:column; gap:1px; margin-top:2px; padding:var(--sp-1) 0; border-radius:var(--r-sm); background:var(--fill-soft); }
 .sb-cap-edit-head { display:flex; align-items:center; gap:var(--sp-1); padding:0 var(--sp-1) 0 var(--sp-2); min-height:28px; color:var(--text-faint); font-size:var(--fs-12); }

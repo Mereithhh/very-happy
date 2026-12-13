@@ -379,6 +379,26 @@ describe('B-914: a draft card\'s 「发送」 goes through the mounted composer'
         expect(mocks.draft).not.toHaveBeenCalledWith('session', null);
     });
 
+    it('B-1057: sends the quick question alone, leaving composer text and edited cards untouched', async () => {
+        useEditableDrafts.setState({ drafts: { 'vh.draft.v1.session.4.abc': {
+            v: 1, sessionId: 'session', key: '4.abc', title: 'Reply to Alex',
+            original: 'Hi Alex', text: 'Hi Alex, edited', base: 'Hi Alex', updatedAt: 1,
+        } }, loaded: { session: true }, saves: {} });
+        try {
+            render();
+            await act(async () => {
+                const pendingResult = requestDraftSend('session', 'question', 'quick');
+                request.resolve();
+                await pendingResult;
+            });
+            const sent = mocks.send.mock.calls[0][1] as string;
+            expect(sent).toBe('question');
+            expect(input().value).toBe('  Send this draft  ');
+        } finally {
+            useEditableDrafts.setState({ drafts: {}, loaded: {}, saves: {} });
+        }
+    });
+
     it('carries the user\'s edited draft in the existing <edited_drafts> block', async () => {
         useEditableDrafts.setState({ drafts: { 'vh.draft.v1.session.4.abc': {
             v: 1, sessionId: 'session', key: '4.abc', title: 'Reply to Alex',

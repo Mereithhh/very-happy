@@ -3,6 +3,7 @@ import { didOpenSessionWorkspace, isHistoryPanel, isSessionWorkspaceVisible, rea
 
 describe('session panel URL state (B-208)', () => {
   it('accepts the public panel names', () => {
+    expect(readSessionPanel(withSessionPanel(new URLSearchParams(), 'issue').get('panel'))).toBe('issue');
     expect(readSessionPanel('changes')).toBe('changed');
     expect(readSessionPanel('files')).toBe('all');
     expect(readSessionPanel('browse')).toBe('browse');

@@ -102,7 +102,7 @@ export function useFeatureTipAnchor(
 }
 
 // ---- host ----
-const BLOCKING_OVERLAYS = '.vh-menu, [role="dialog"][aria-modal="true"], [role="alertdialog"], .sb-peek';
+const BLOCKING_OVERLAYS = '.vh-menu, [role="dialog"][aria-modal="true"], [role="alertdialog"], .sb-peek, .pwa-install, .sd[data-pending="draft"], .sd--files-open, .sd textarea:focus';
 // The composer, the floating onboarding cards and (B-723) the session's
 // offline / archived banner (`.mrb`, whose 「恢复」 sits right under the header
 // anchors) — a tip never sits on or under them; with no room left it waits.

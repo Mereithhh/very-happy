@@ -101,12 +101,12 @@ it('B-926 / B-1036: every pinned entry is a labelled row — top 3 stay pinned, 
   expect(more.querySelector('.sb-cap-name')?.textContent).toBe('sidebar.moreEntries');
 });
 
-it('3 rows + 更多 with Issues on (运行中 · Agent团队 · 联系人 · 反馈 folded, their count on 更多)', async () => {
+it('Issues + 更多 with Issues on (运行中 · Agent团队 · 联系人 · 反馈 folded, their count on 更多)', async () => {
   const on = sidebarNavEntries({ projectsVisible: true, issuesVisible: true, teamsVisible: true, automationsVisible: true, automationAttention: 3, incomingPeople: 1 });
   const el = await render(desktopRows({ capabilities: on }));
-  expect(rowKeys(el)).toEqual(['projects', 'issues', 'automations', 'more']);
+  expect(rowKeys(el)).toEqual(['issues', 'more']);
   const more = el.querySelector<HTMLButtonElement>('.sb-cap-more')!;
-  expect(more.getAttribute('aria-label')).toBe('sidebar.moreEntries · 1');
+  expect(more.getAttribute('aria-label')).toBe('sidebar.moreEntries · 4');
   // a hint says what an entry is in its tooltip (QA P3-2); the label stays the short name
   await act(async () => root!.render(<CapabilityNav entries={on} names={names} activePath="/" onNavigate={() => {}} pinned={['projects', 'issues', 'board']} onPinnedChange={() => {}} hints={{ board: 'Every agent that is running' }} />));
   const board = el.querySelector<HTMLButtonElement>('[data-cap="board"]')!;

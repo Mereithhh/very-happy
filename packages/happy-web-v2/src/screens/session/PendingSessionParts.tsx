@@ -6,6 +6,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { projectSettingsPath } from '@/screens/projects/projectSettings';
 import { useNavigate } from 'react-router-dom';
+import { flushPendingDrafts } from '@/app/draftFlush';
+import { Summary } from '@/ui/Summary';
 import { Bot, ListEnd, Paperclip, Trash2 } from 'lucide-react';
 import { BackButton } from '@/app/BackButton';
 import { storage, useAllMachines, useSetting } from '@/sync/storage';
@@ -222,6 +224,8 @@ function DraftTarget({ record }: { record: PendingSessionRecord }) {
         <section className="ps-card ps-draft" data-testid="draft-target" aria-labelledby={`${id}-draft-title`}>
             <div className="ps-card-title" id={`${id}-draft-title`}>{t('pendingSession.draftTitle')}</div>
             <p className="ps-card-text">{t('pendingSession.draftHint')}</p>
+            <details className="ps-settings" open={!machine || !isMachineOnline(machine) || !record.path}>
+                <Summary>{zh ? '调整会话设置' : 'Session settings'}</Summary>
             <div className="ps-draft-grid">
                 <label className="ps-draft-label" id={`${id}-agent`}>{t('pendingSession.draftAgent')}</label>
                 <Combobox label={t('pendingSession.draftAgent')} labelledBy={`${id}-agent`} value={record.agent} onChange={setAgent} options={agentOptions} searchable={false} />
@@ -248,11 +252,13 @@ function DraftTarget({ record }: { record: PendingSessionRecord }) {
                     {...(record.onSpawnedProject?.projectId ? { onSetProjectAccount: () => navigate(projectSettingsPath(record.onSpawnedProject!.projectId, 'accounts')) } : {})} />
             </div>
             <p className="ps-card-text ps-draft-landing" data-testid="draft-landing">{t('pendingSession.draftLanding', { machine: machineName })}</p>
+            </details>
+            {machine && !isMachineOnline(machine) && <p className="ps-draft-warn" role="status">{t('pendingSession.machineOffline')}</p>}
             {machine && machineVersion && oldCli(machine) && <p className="ps-card-text ps-draft-warn" role="status" data-testid="draft-old-cli">{t('pendingSession.draftOldCli', { machine: machineName, version: machineVersion })}</p>}
-            {projectHint && <p className="ps-card-text ps-draft-project" data-testid="draft-project-hint">{projectHint}</p>}
+            {projectHint && (joining || suggested) && <p className="ps-card-text ps-draft-project" data-testid="draft-project-hint">{projectHint}</p>}
             {/* B-991: not sure where to start it — hand the draft to the main agent (prefilled, not sent) */}
             <button type="button" className="ps-draft-arrange" data-testid="draft-arrange"
-                onClick={() => askOrOpenMainAgent(draftArrangeText(mainAgentCopy(lang), pendingDraft(id), { agent: record.agent, machine: machineName, path: record.path }), lang)}>
+                onClick={() => { flushPendingDrafts(); askOrOpenMainAgent(draftArrangeText(mainAgentCopy(lang), pendingDraft(id), { agent: record.agent, machine: machineName, path: record.path }), lang); }}>
                 <Bot size={14} aria-hidden />{mainAgentCopy(lang).draftArrange}
             </button>
         </section>

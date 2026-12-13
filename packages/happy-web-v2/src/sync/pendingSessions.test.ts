@@ -1,3 +1,4 @@
+import { draftScope } from './pendingSessions';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     composerKey,
@@ -654,7 +655,7 @@ describe('B-801 draft new sessions', () => {
         expect(h.store.leaveDraft(record.pendingId)).toBe(true);
         expect(h.store.get(record.pendingId)).toBeUndefined();
         expect(h.persisted()).toEqual([]);
-        expect(h.deps.stashNewChatDraft).toHaveBeenCalledWith('half typed');
+        expect(h.deps.stashNewChatDraft).toHaveBeenCalledWith('half typed', expect.objectContaining({pendingId: record.pendingId}));
         expect(h.deps.clearKeys).toHaveBeenCalledWith(record.pendingId);
         expect(h.spawns).toHaveLength(0);
         expect(h.deps.killSession).not.toHaveBeenCalled();
@@ -686,7 +687,7 @@ describe('B-801 draft new sessions', () => {
         expect(h.store.get(started.pendingId)?.state).toBe('spawning');
     });
 
-    it('a new 「新会话」 takes over this tab\'s open drafts and their text', () => {
+    it('B-1057: only takes the pending draft of the same project, workspace, machine and path', () => {
         const h = harness();
         const a = h.store.create({ ...input, draft: true });
         const b = h.store.create({ ...input, draft: true });
@@ -694,8 +695,11 @@ describe('B-801 draft new sessions', () => {
         h.store.append(started.pendingId, 'go');
         h.drafts[a.pendingId] = 'one';
         h.drafts[b.pendingId] = '';
-        expect(h.store.takeDrafts()).toBe('one');
-        expect(h.store.list().map((r) => r.pendingId)).toEqual([started.pendingId]);
+        for (const changed of [{path: '/elsewhere'}, {machineId: 'm2'}, {draftOwner: 'elsewhere'}, {onSpawnedProject: {projectId: 'p2'}}]) {
+            expect(h.store.resumeDraft(draftScope({ ...a, ...changed }))).toBeUndefined();
+        }
+        expect(h.store.resumeDraft(draftScope(a))).toBe(a.pendingId);
+        expect(h.store.list().map((r) => r.pendingId)).toEqual([a.pendingId, b.pendingId, started.pendingId]);
     });
 
     it('a draft whose tab closed is taken over without being started; an expired one is dropped on load', async () => {

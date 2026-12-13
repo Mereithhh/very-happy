@@ -15,6 +15,15 @@ vi.mock('@/sync/storage', () => ({
 }));
 vi.mock('@/i18n/useTranslation', () => ({ useTranslation: () => ({ lang: 'en', t: (key: string) => key }) }));
 vi.mock('./conversationRewind', async (original) => ({ ...await original<typeof import('./conversationRewind')>(), rewindConversation: mocks.rewind }));
+// Exercise every menu action including unavailable/follower branches.
+// The device test opens the real portalled menu by keyboard and touch.
+vi.mock('@/ui', async (original) => ({
+    ...await original<typeof import('@/ui')>(),
+    ActionDropdownMenu: ({ items }: { items: import('@/ui').MenuItemDef[] }) => <>
+        {items.map(({ key, label, icon: Icon, disabled, onSelect }) =>
+            <button key={key} aria-label={label} title={label} disabled={disabled} onClick={() => onSelect()}>{Icon && <Icon />}</button>)}
+    </>,
+}));
 import { MemoryRouter } from 'react-router-dom';
 import { MessageActions } from './MessageActions';
 import { RewindFailure } from './conversationRewind';

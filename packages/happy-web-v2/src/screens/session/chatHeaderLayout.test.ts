@@ -47,9 +47,10 @@ describe('chatHeaderFoldsIdentity', () => {
         expect(chatHeaderFoldsIdentity(466, false)).toBe(true);
         expect(chatHeaderFoldsIdentity(CHAT_HEADER_IDENTITY_MIN - 1, true)).toBe(true);
     });
-    it('keeps them on the bar from 480px of header up (unfolded foldables, tablets)', () => {
+    it('gives the session title priority in a tablet pane and keeps metadata on wider headers', () => {
         expect(chatHeaderFoldsIdentity(CHAT_HEADER_IDENTITY_MIN, false)).toBe(false);
-        expect(chatHeaderFoldsIdentity(626, false)).toBe(false);
+        expect(chatHeaderFoldsIdentity(626, false)).toBe(true);
+        expect(chatHeaderFoldsIdentity(780, true)).toBe(true);
     });
     it('falls back to the viewport before the header is measured', () => {
         expect(chatHeaderFoldsIdentity(null, false)).toBe(true);

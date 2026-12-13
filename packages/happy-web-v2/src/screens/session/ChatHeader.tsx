@@ -68,6 +68,7 @@ export function ChatHeader({
     sessionId,
     filesOpen,
     onToggleFiles,
+    onInspectIssue,
     btwOpen,
     onToggleBtw,
     boardAction,
@@ -75,6 +76,7 @@ export function ChatHeader({
     sessionId: string;
     filesOpen?: boolean;
     onToggleFiles?: () => void;
+    onInspectIssue?: () => void;
     /** B-283 `/btw` side-question panel; absent = this session can't host it */
     btwOpen?: boolean;
     onToggleBtw?: () => void;
@@ -348,7 +350,7 @@ export function ChatHeader({
                 place the input measured 4px wide at 360px — unusable. */}
             {!editing && (
                 <div className="ch-status">
-                    {sessionIssue && !foldIdentity && <SessionIssueChip issue={sessionIssue} />}
+                    {sessionIssue && !foldIdentity && <SessionIssueChip issue={sessionIssue} onInspect={onInspectIssue} />}
                     {canShare && <OperatorPresenceChip sessionId={sessionId} compact={compact} />}
                     <PrStatusChip sessionId={sessionId} compact={compact} />
                     {/* B-974d: plugin widgets (≤ 3, this machine's live installs only) */}

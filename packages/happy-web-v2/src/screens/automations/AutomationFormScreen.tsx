@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { BackButton } from '@/app/BackButton';
 import { EmptyState, Spinner, toast } from '@/ui';
-import { Zap } from 'lucide-react';
+import { ChevronDown, Zap } from 'lucide-react';
 import { Checkbox } from '@/ui/Checkbox';
 import { Combobox } from '@/ui/Combobox';
 import { Segmented } from '@/ui/Segmented';
@@ -32,6 +32,9 @@ import {
   buildCreate,
   buildUpdate,
   cronPreview,
+  simpleSchedule,
+  nextSimpleRun,
+  scheduleCron,
   draftFromAutomation,
   editDraft,
   emptyDraft,
@@ -106,6 +109,8 @@ export function AutomationFormScreen() {
   useAutomationsPoll(refresh, AUTOMATIONS_DETAIL_POLL_MS, editing && !current);
 
   const [draft, setDraft] = useState<AutomationDraft>(() => emptyDraft());
+  const [custom, setCustom] = useState(editing);
+  const [advanced, setAdvanced] = useState(editing);
   const [seeded, setSeeded] = useState(!editing);
   const [errors, setErrors] = useState<DraftErrors>({});
   const [busy, setBusy] = useState(false);
@@ -114,7 +119,9 @@ export function AutomationFormScreen() {
   // seed from the loaded automation once; later polls must not clobber typing
   useEffect(() => {
     if (editing && current && !seeded) {
-      setDraft(draftFromAutomation(current));
+      const loaded = draftFromAutomation(current);
+      setDraft(loaded);
+      setCustom(!simpleSchedule(loaded.cronExpr));
       setSeeded(true);
     }
   }, [editing, current, seeded]);
@@ -132,7 +139,23 @@ export function AutomationFormScreen() {
   };
   const err = (key: DraftField) => (errors[key] ? (t(ERR_KEY[errors[key]!] ?? 'automations.errSchema') as string) : undefined);
   const pathsForMachine = useMemo(() => withoutTeamWorktrees(recentPaths ?? []).filter((p) => p.machineId === draft.machineId).map((p) => p.path), [recentPaths, draft.machineId]);
+  const schedule = simpleSchedule(draft.cronExpr);
+  const nextRun = useMemo(() => draft.triggerKind === 'cron' ? nextSimpleRun(draft.cronExpr, draft.cronTz, Date.now()) : null,
+    [draft.triggerKind, draft.cronExpr, draft.cronTz]);
+  const nextHint = nextRun ? (zhCopy ? '下次运行 ' : 'Next run ') +
+    new Intl.DateTimeFormat(zhCopy ? 'zh-CN' : 'en-GB', { timeZone: draft.cronTz.trim(), month: 'short', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(nextRun) : null;
   const preview = draft.triggerKind === 'cron' ? cronPreview(draft.cronExpr, draft.cronTz, l) : draft.triggerKind === 'interval' && parseDuration(draft.intervalEvery) ? describeInterval(parseDuration(draft.intervalEvery)!, l) : null;
+
+  useEffect(() => {
+    if (!Object.values(errors).some(Boolean)) return;
+    if (errors.precheckMode || errors.precheckCommand || errors.precheckTimeout || errors.maxRuntime) setAdvanced(true);
+    const frame = requestAnimationFrame(() => {
+      const first = document.querySelector('.au-form .au-field-error')?.closest('.au-field');
+      first?.scrollIntoView({ block: 'center' });
+      first?.querySelector<HTMLElement>('input,textarea,button')?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [errors]);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -193,43 +216,48 @@ export function AutomationFormScreen() {
     body = (
       <form className="au-form" onSubmit={(e) => void onSubmit(e)} noValidate>
         <fieldset className="au-fieldset">
-          <legend className="au-legend">{t('automations.formBasics')}</legend>
-          <Field label={t('automations.fieldName') as string} hint={t('automations.fieldNameHint') as string} error={err('name')}>
-            <input className="au-input mono" value={draft.name} onChange={(e) => set('name', e.target.value)} placeholder="daily-work-inventory" autoComplete="off" spellCheck={false} />
-          </Field>
-          <Field label={t('automations.fieldMachine') as string} hint={t('automations.fieldMachineHint') as string} error={err('machineId')} labelId="au-field-machine">
-            {machines.length === 0 && !editing ? (
-              <Link className="au-machine-link" to="/machine/connect">{t('connectMachine.title')}</Link>
-            ) : <Combobox
-              size="md"
-              className="au-picker"
-              labelledBy="au-field-machine"
-              label={t('automations.fieldMachine') as string}
-              placeholder={t('automations.chooseMachine') as string}
-              value={draft.machineId}
-              onChange={(v) => set('machineId', v)}
-              options={machines.map((m) => ({ value: m.id, label: machineLabel(m), meta: isMachineOnline(m) ? undefined : (t('automations.offlineMachine') as string) }))}
-            />}
-          </Field>
-          {projectsSnap.status === 'ready' && (draft.actionKind === 'spawn' || draft.projectId) && (
-            <Field label={zhCopy ? '项目' : 'Project'} hint={zhCopy ? '这个自动化新开的会话进入该项目（安静模式：只拿说明，不主动发消息、不写记录）' : 'Sessions this automation starts join the project (quiet: they get its instructions but do not message others or write notes)'} labelId="au-field-project">
-              <Combobox
-                size="md"
-                className="au-picker"
-                labelledBy="au-field-project"
-                label={zhCopy ? '项目' : 'Project'}
-                value={draft.projectId}
-                onChange={(v) => set('projectId', v)}
-                options={[
-                  { value: '', label: zhCopy ? '无项目' : 'No project' },
-                  ...projectsSnap.projects.filter((p) => !p.archivedAt || p.id === draft.projectId).map((p) => ({ value: p.id, label: p.name })),
-                ]}
-              />
-            </Field>
+          <legend className="au-legend">{t('automations.formAction')}</legend>
+          <div className="au-choice" role="radiogroup" aria-label={t('automations.formAction') as string}>
+            {ACTION_KINDS.map((kind) => (
+              <button key={kind} type="button" role="radio" aria-checked={draft.actionKind === kind} className={`au-choice-btn${draft.actionKind === kind ? ' is-on' : ''}`} onClick={() => set('actionKind', kind)}>
+                {t(kind === 'spawn' ? 'automations.actionSpawn' : kind === 'send' ? 'automations.actionSend' : 'automations.actionScript')}
+              </button>
+            ))}
+          </div>
+          {draft.actionKind !== 'script' && (
+              <Field label={t('automations.fieldPrompt') as string} error={err('prompt')} wide>
+                <textarea className="au-input au-textarea" value={draft.prompt} onChange={(e) => set('prompt', e.target.value)} rows={4} placeholder={zhCopy ? '例如，汇总昨天的代码变更，列出还需要跟进的问题' : 'Summarize yesterday’s changes and list open questions'} maxLength={32000} />
+              </Field>
           )}
-          <Field label={t('automations.fieldDescription') as string} wide>
-            <input className="au-input" value={draft.description} onChange={(e) => set('description', e.target.value)} maxLength={4000} />
-          </Field>
+          {draft.actionKind === 'send' && (
+            <>
+              {/* B-924: one session, or the account's main agent (the server resolves it when the run is claimed). */}
+              <Field label={t('automations.fieldSendTarget') as string} hint={draft.sendTarget === 'main-agent' ? (t('automations.sendTargetMainAgentHint') as string) : undefined} labelId="au-field-send-target">
+                <div className="au-choice" role="radiogroup" aria-labelledby="au-field-send-target">
+                  {SEND_TARGETS.map((target) => (
+                    <button key={target} type="button" role="radio" aria-checked={draft.sendTarget === target} className={`au-choice-btn${draft.sendTarget === target ? ' is-on' : ''}`} onClick={() => set('sendTarget', target)}>
+                      {t(target === 'main-agent' ? 'automations.sendTargetMainAgent' : 'automations.sendTargetSession')}
+                    </button>
+                  ))}
+                </div>
+              </Field>
+              {draft.sendTarget === 'session' && (
+                <Field label={t('automations.fieldSession') as string} error={err('sendSessionId')}>
+                  <input className="au-input mono" value={draft.sendSessionId} onChange={(e) => set('sendSessionId', e.target.value)} autoComplete="off" spellCheck={false} />
+                </Field>
+              )}
+            </>
+          )}
+          {draft.actionKind === 'script' && (
+            <>
+              <Field label={t('automations.fieldCommand') as string} hint={t('automations.fieldCommandHint') as string} error={err('scriptCommand')} wide>
+                <input className="au-input mono" value={draft.scriptCommand} onChange={(e) => set('scriptCommand', e.target.value)} placeholder='python3 sync.py --since "15 min"' autoComplete="off" spellCheck={false} />
+              </Field>
+              <Field label={t('automations.fieldCwd') as string}>
+                <input className="au-input mono" value={draft.scriptCwd} onChange={(e) => set('scriptCwd', e.target.value)} autoComplete="off" spellCheck={false} />
+              </Field>
+            </>
+          )}
         </fieldset>
 
         <fieldset className="au-fieldset">
@@ -250,9 +278,25 @@ export function AutomationFormScreen() {
           </div>
           {draft.triggerKind === 'cron' && (
             <>
-              <Field label={t('automations.fieldCron') as string} hint={preview ?? (t('automations.fieldCronHint') as string)} error={err('cronExpr')}>
-                <input className="au-input mono" value={draft.cronExpr} onChange={(e) => set('cronExpr', e.target.value)} placeholder="0 9 * * 1-5" autoComplete="off" spellCheck={false} />
-              </Field>
+              <div className="au-choice">
+                {(['weekdays', 'daily', 'custom'] as const).map((key) => {
+                  const selected = custom || !schedule ? key === 'custom' : key === (schedule.weekdays ? 'weekdays' : 'daily');
+                  const labels = zhCopy ? { weekdays: '工作日', daily: '每天', custom: '自定义' } : { weekdays: 'Weekdays', daily: 'Daily', custom: 'Custom' };
+                  return <button key={key} type="button" className={selected ? 'au-choice-btn is-on' : 'au-choice-btn'} aria-pressed={selected} onClick={() => {
+                    setCustom(key === 'custom');
+                    if (key !== 'custom') set('cronExpr', scheduleCron(key === 'weekdays', schedule?.time ?? '09:00'));
+                  }}>{labels[key]}</button>;
+                })}
+              </div>
+              {custom || !schedule ? (
+                <Field label={t('automations.fieldCron') as string} hint={nextHint ?? preview ?? (t('automations.fieldCronHint') as string)} error={err('cronExpr')}>
+                  <input className="au-input mono" value={draft.cronExpr} onChange={(e) => set('cronExpr', e.target.value)} placeholder="0 9 * * 1-5" autoComplete="off" spellCheck={false} />
+                </Field>
+              ) : (
+                <Field label={zhCopy ? '运行时间' : 'Run at'} hint={nextHint ?? undefined} error={err('cronExpr')}>
+                  <input type="time" className="au-input" value={schedule.time} onChange={(e) => { if (e.target.value) set('cronExpr', scheduleCron(schedule.weekdays, e.target.value)); }} />
+                </Field>
+              )}
               <Field label={t('automations.fieldTz') as string} error={err('cronTz')}>
                 <SuggestInput className="au-input mono" aria-label={t('automations.fieldTz') as string} value={draft.cronTz} onValueChange={(v) => set('cronTz', v)} suggestions={timeZones} placeholder="Asia/Singapore" spellCheck={false} />
               </Field>
@@ -272,17 +316,40 @@ export function AutomationFormScreen() {
         </fieldset>
 
         <fieldset className="au-fieldset">
-          <legend className="au-legend">{t('automations.formAction')}</legend>
-          <div className="au-choice" role="radiogroup" aria-label={t('automations.formAction') as string}>
-            {ACTION_KINDS.map((kind) => (
-              <button key={kind} type="button" role="radio" aria-checked={draft.actionKind === kind} className={`au-choice-btn${draft.actionKind === kind ? ' is-on' : ''}`} onClick={() => set('actionKind', kind)}>
-                {t(kind === 'spawn' ? 'automations.actionSpawn' : kind === 'send' ? 'automations.actionSend' : 'automations.actionScript')}
-              </button>
-            ))}
-          </div>
-          <p className="au-field-hint au-field--wide">
-            {t(draft.actionKind === 'spawn' ? 'automations.actionSpawnHint' : draft.actionKind === 'send' ? 'automations.actionSendHint' : 'automations.actionScriptHint')}
-          </p>
+          <legend className="au-legend">{t('automations.formBasics')}</legend>
+          <Field label={t('automations.fieldName') as string} hint={t('automations.fieldNameHint') as string} error={err('name')}>
+            <input className="au-input mono" value={draft.name} onChange={(e) => set('name', e.target.value)} placeholder="daily-work-inventory" autoComplete="off" spellCheck={false} />
+          </Field>
+          <Field label={t('automations.fieldMachine') as string} hint={t('automations.fieldMachineHint') as string} error={err('machineId')} labelId="au-field-machine">
+            {machines.length === 0 && !editing ? (
+              <Link className="au-machine-link" to="/machine/connect">{t('connectMachine.title')}</Link>
+            ) : <Combobox
+              size="md"
+              className="au-picker"
+              labelledBy="au-field-machine"
+              label={t('automations.fieldMachine') as string}
+              placeholder={t('automations.chooseMachine') as string}
+              value={draft.machineId}
+              onChange={(v) => set('machineId', v)}
+              options={machines.map((m) => ({ value: m.id, label: machineLabel(m), meta: isMachineOnline(m) ? undefined : (t('automations.offlineMachine') as string) }))}
+            />}
+          </Field>
+          {projectsSnap.status === 'ready' && (draft.actionKind === 'spawn' || draft.projectId) && (
+            <Field label={zhCopy ? '项目' : 'Project'} hint={zhCopy ? '新会话只读取项目说明，不主动发消息或写记录。' : 'Sessions this automation starts join the project (quiet: they get its instructions but do not message others or write notes)'} labelId="au-field-project">
+              <Combobox
+                size="md"
+                className="au-picker"
+                labelledBy="au-field-project"
+                label={zhCopy ? '项目' : 'Project'}
+                value={draft.projectId}
+                onChange={(v) => set('projectId', v)}
+                options={[
+                  { value: '', label: zhCopy ? '无项目' : 'No project' },
+                  ...projectsSnap.projects.filter((p) => !p.archivedAt || p.id === draft.projectId).map((p) => ({ value: p.id, label: p.name })),
+                ]}
+              />
+            </Field>
+          )}
           {draft.actionKind === 'spawn' && (
             <>
               <Field label={t('automations.fieldAgent') as string} error={err('agent')} labelId="au-field-agent">
@@ -305,6 +372,22 @@ export function AutomationFormScreen() {
               <Field label={t('automations.fieldDirectory') as string} hint={t('automations.fieldDirectoryHint') as string} error={err('directory')}>
                 <SuggestInput className="au-input mono" aria-label={t('automations.fieldDirectory') as string} value={draft.directory} onValueChange={(v) => set('directory', v)} suggestions={pathsForMachine} placeholder="~/project" spellCheck={false} />
               </Field>
+            </>
+          )}
+        </fieldset>
+
+        <div className="au-extra">
+          <button className="au-extra-toggle" type="button" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
+            <ChevronDown size={16} aria-hidden />
+            {zhCopy ? '高级设置' : 'Advanced'}
+            <span>{zhCopy ? '模型、权限、预检查与运行限制' : 'Model, permissions, checks and limits'}</span>
+          </button>
+          {advanced && <>
+          <fieldset className="au-fieldset">
+          <Field label={t('automations.fieldDescription') as string} wide>
+            <input className="au-input" value={draft.description} onChange={(e) => set('description', e.target.value)} maxLength={4000} />
+          </Field>
+            {draft.actionKind === 'spawn' && <>
               <Field label={t('automations.fieldModel') as string} hint={t('automations.fieldModelHint') as string}>
                 <input className="au-input mono" value={draft.model} onChange={(e) => set('model', e.target.value)} autoComplete="off" spellCheck={false} />
               </Field>
@@ -325,45 +408,9 @@ export function AutomationFormScreen() {
               <Checkbox className="au-check" checked={draft.worktree} onCheckedChange={(v) => set('worktree', v)}>
                 {t('automations.fieldWorktree')}
               </Checkbox>
-              <Field label={t('automations.fieldPrompt') as string} hint={t('automations.fieldPromptHint') as string} error={err('prompt')} wide>
-                <textarea className="au-input au-textarea" value={draft.prompt} onChange={(e) => set('prompt', e.target.value)} rows={6} maxLength={32000} />
-              </Field>
-            </>
-          )}
-          {draft.actionKind === 'send' && (
-            <>
-              {/* B-924: one session, or the account's main agent (the server resolves it when the run is claimed). */}
-              <Field label={t('automations.fieldSendTarget') as string} hint={draft.sendTarget === 'main-agent' ? (t('automations.sendTargetMainAgentHint') as string) : undefined} labelId="au-field-send-target">
-                <div className="au-choice" role="radiogroup" aria-labelledby="au-field-send-target">
-                  {SEND_TARGETS.map((target) => (
-                    <button key={target} type="button" role="radio" aria-checked={draft.sendTarget === target} className={`au-choice-btn${draft.sendTarget === target ? ' is-on' : ''}`} onClick={() => set('sendTarget', target)}>
-                      {t(target === 'main-agent' ? 'automations.sendTargetMainAgent' : 'automations.sendTargetSession')}
-                    </button>
-                  ))}
-                </div>
-              </Field>
-              {draft.sendTarget === 'session' && (
-                <Field label={t('automations.fieldSession') as string} error={err('sendSessionId')}>
-                  <input className="au-input mono" value={draft.sendSessionId} onChange={(e) => set('sendSessionId', e.target.value)} autoComplete="off" spellCheck={false} />
-                </Field>
-              )}
-              <Field label={t('automations.fieldPrompt') as string} hint={t('automations.fieldPromptHint') as string} error={err('prompt')} wide>
-                <textarea className="au-input au-textarea" value={draft.prompt} onChange={(e) => set('prompt', e.target.value)} rows={6} maxLength={32000} />
-              </Field>
-            </>
-          )}
-          {draft.actionKind === 'script' && (
-            <>
-              <Field label={t('automations.fieldCommand') as string} hint={t('automations.fieldCommandHint') as string} error={err('scriptCommand')} wide>
-                <input className="au-input mono" value={draft.scriptCommand} onChange={(e) => set('scriptCommand', e.target.value)} placeholder='python3 sync.py --since "15 min"' autoComplete="off" spellCheck={false} />
-              </Field>
-              <Field label={t('automations.fieldCwd') as string}>
-                <input className="au-input mono" value={draft.scriptCwd} onChange={(e) => set('scriptCwd', e.target.value)} autoComplete="off" spellCheck={false} />
-              </Field>
-            </>
-          )}
-        </fieldset>
-
+            </>}
+            {draft.actionKind !== 'script' && <p className="au-field-hint au-field--wide">{t('automations.fieldPromptHint')}</p>}
+          </fieldset>
         <fieldset className="au-fieldset">
           <legend className="au-legend">{t('automations.formPrecheck')}</legend>
           <Checkbox className="au-check au-field--wide" checked={draft.precheckEnabled} onCheckedChange={(v) => set('precheckEnabled', v)}>
@@ -427,6 +474,9 @@ export function AutomationFormScreen() {
             <input className="au-input mono" value={draft.maxRuntime} onChange={(e) => set('maxRuntime', e.target.value)} placeholder="6h" autoComplete="off" />
           </Field>
         </fieldset>
+
+          </>}
+        </div>
 
         <div className="au-form-actions">
           <button type="button" className="au-btn" onClick={() => navigate(editing && id ? `/automations/${encodeURIComponent(id)}` : '/automations')}>

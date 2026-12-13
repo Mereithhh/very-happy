@@ -8,6 +8,7 @@ import { harnessForFlavor, machineSupportsModelConfig, withCustomModels } from '
 import { modelConfigStore, useCustomPickerModels } from '@/sync/modelConfigStore';
 import { onMessageQuote } from './messageQuote';
 import { mergeRestoredDraft, onComposerRestore, onComposerRestoreFiles } from './composerRestore';
+import { mergeComposerDraft } from '@/assistant/askMainAgent';
 import { onDraftSendRequest } from './draftSendRequest';
 import { DispatchedQueueRow, PendingQueueRow } from './SendStatusView';
 import { appendMessageQuote, insertMessageQuoteAt } from './messageActionsModel';
@@ -217,8 +218,6 @@ export interface PendingComposer {
      * outbox owns them (their Blob URLs) from here on.
      */
     onSend: (text: string, files: AttachmentPreview[]) => boolean;
-    /** B-929: files a left / discarded pending page parked — this (draft) page's composer takes them. */
-    takeLeftFiles?: () => AttachmentPreview[];
     /** Why a send is not accepted right now (failed start, owned by another tab). */
     blockedHint?: string;
     permissionMode: string | null;
@@ -883,16 +882,9 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
 
     // B-929: a pending first message's files that could not go out (or a left draft page's).
     useEffect(() => onComposerRestoreFiles(sessionId, (items) => restore(items)), [sessionId, restore]);
-    const takeLeftFilesRef = useRef(pending?.takeLeftFiles);
-    takeLeftFilesRef.current = pending?.takeLeftFiles;
-    useEffect(() => {
-        const left = takeLeftFilesRef.current?.() ?? [];
-        if (left.length > 0) restore(left);
-    }, [restore]);
-
     // B-513: a failed message taken back from the transcript.
-    useEffect(() => onComposerRestore(sessionId, (restored) => {
-        const next = mergeRestoredDraft(restored, draftRef.current);
+    useEffect(() => onComposerRestore(sessionId, (restored, mode) => {
+        const next = mode === 'append' ? mergeComposerDraft(draftRef.current, restored) : mergeRestoredDraft(restored, draftRef.current);
         draftRef.current = next;
         setText(next);
         requestAnimationFrame(() => taRef.current?.focus());
@@ -1027,7 +1019,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
         }
     };
 
-    const doSend = async (delivery: 'queue' | 'steer' = 'queue', request?: { text: string; onResult: (accepted: boolean) => void }) => {
+    const doSend = async (delivery: 'queue' | 'steer' = 'queue', request?: { text: string; source?: 'quick'; onResult: (accepted: boolean) => void }) => {
         const draft = request ? request.text : draftRef.current;
         const value = draft.trim();
         const sendFiles = !request && attachments.length > 0;
@@ -1126,7 +1118,9 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
         const createdAt = Date.now();
         // B-642: snapshot the pending edited drafts at submit time; they are
         // marked as seen by the model only once this submission is accepted.
-        const attachedDrafts = compactCommand !== null ? [] : selectPendingDrafts(useEditableDrafts.getState().drafts, sessionId);
+        const attachedDrafts = compactCommand !== null ? [] : selectPendingDrafts(
+            request?.source === 'quick' ? {} : useEditableDrafts.getState().drafts, sessionId,
+        );
         const withNotes = composeAnnotatedMessage(attachedNotes, value, (lang ?? '').startsWith('zh') ? 'zh' : 'en', getStaleAnnotationIds(sessionId));
         const sendValue = compactCommand ?? appendEditedDrafts(withNotes, buildEditedDraftsBlock(attachedDrafts.map(({ rec }) => ({ title: rec.title, base: rec.base, text: rec.text }))));
         let takenAttachments: QueuedMessage['attachments'];
@@ -1255,9 +1249,9 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     // B-914: a draft card's 「发送」 goes through this composer (draftSendRequest.ts).
     const doSendRef = useRef(doSend);
     doSendRef.current = doSend;
-    useEffect(() => onDraftSendRequest(sessionId, async (text) => {
+    useEffect(() => onDraftSendRequest(sessionId, async (text, source) => {
         let accepted = false;
-        await doSendRef.current('queue', { text, onResult: (ok) => { accepted = ok; } });
+        await doSendRef.current('queue', { text, source, onResult: (ok) => { accepted = ok; } });
         return accepted;
     }), [sessionId]);
 
