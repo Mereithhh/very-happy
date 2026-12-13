@@ -171,6 +171,7 @@ export interface SpawnSessionOptions {
      * session attaches to an app-server thread created by fork / duplicate.
      */
     resumeCodexThreadId?: string;
+    resumeAgySessionId?: string;
     /** Happy session id this fork was branched from (lineage). */
     parentSessionId?: string;
     /** Happy message id used as the rewind point (only set for "duplicate"). */
@@ -191,6 +192,8 @@ export interface SpawnSessionOptions {
      * compatibility is a design requirement).
      */
     variant?: string;
+    mainAgent?: boolean;
+    mainAgentMoveVersion?: number;
     /**
      * Skip the daemon-side variant-singleton dedupe: stop any existing process
      * for this variant and spawn a brand-new one ("new conversation"). Old
@@ -366,7 +369,7 @@ export async function sessionSetKeepAwake(sessionId: string, keepAwake: boolean)
 
 export async function machineSpawnNewSession(options: SpawnSessionOptions): Promise<SpawnSessionResult> {
 
-    const { machineId, directory, approvedNewDirectoryCreation = false, token, agent, resumeClaudeSessionId, resumeCodexThreadId, parentSessionId, forkedFromMessageId, importedFromClaudeSessionId, variant, forceNew, permissionMode } = options;
+    const { machineId, directory, approvedNewDirectoryCreation = false, token, agent, resumeClaudeSessionId, resumeCodexThreadId, resumeAgySessionId, parentSessionId, forkedFromMessageId, importedFromClaudeSessionId, variant, forceNew, permissionMode } = options;
 
     const model = resolveSpawnModel(options, storage.getState().settings.agentDefaultOverrides);
 
@@ -379,10 +382,13 @@ export async function machineSpawnNewSession(options: SpawnSessionOptions): Prom
             agent?: 'codex' | 'claude' | 'gemini' | 'openclaw' | 'pi' | 'dsh' | 'agy',
             resumeClaudeSessionId?: string,
             resumeCodexThreadId?: string,
+            resumeAgySessionId?: string,
             parentSessionId?: string,
             forkedFromMessageId?: string,
             importedFromClaudeSessionId?: string,
             variant?: string,
+            mainAgent?: boolean,
+            mainAgentMoveVersion?: number,
             forceNew?: boolean,
             permissionMode?: string,
             model?: string,
@@ -391,7 +397,7 @@ export async function machineSpawnNewSession(options: SpawnSessionOptions): Prom
         }>(
             machineId,
             'spawn-happy-session',
-            { type: 'spawn-in-directory', directory, approvedNewDirectoryCreation, token, agent, resumeClaudeSessionId, resumeCodexThreadId, parentSessionId, forkedFromMessageId, importedFromClaudeSessionId, variant, forceNew, permissionMode, model, origin: currentSpawnOrigin(options.source), ...(options.agentProfileId !== undefined ? { agentProfileId: options.agentProfileId } : {}) }
+            { type: 'spawn-in-directory', directory, approvedNewDirectoryCreation, token, agent, resumeClaudeSessionId, resumeCodexThreadId, resumeAgySessionId, parentSessionId, forkedFromMessageId, importedFromClaudeSessionId, variant, ...(options.mainAgent ? { mainAgent: true, mainAgentMoveVersion: options.mainAgentMoveVersion } : {}), forceNew, permissionMode, model, origin: currentSpawnOrigin(options.source), ...(options.agentProfileId !== undefined ? { agentProfileId: options.agentProfileId } : {}) }
         );
         return result;
     } catch (error) {

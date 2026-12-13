@@ -2,9 +2,8 @@
 /**
  * B-1018: Runner Native Parity Drift Check
  *
- * Audits that Very Happy's three managed runners (Claude Code SDK, Codex app-server,
- * and native `pi --mode rpc`) stay wired to the required native protocol capabilities,
- * wire capability flags, and Web capability gates.
+ * Audits the shared role registry and native protocol adapters, including pi.
+ * For executable-level verification also run verify-native-agents.mjs.
  *
  * Usage: node scripts/dev/check-runner-parity.mjs
  */
@@ -23,6 +22,26 @@ function read(rel) {
 }
 
 const checks = [
+    {
+        name: 'Shared agent and worker capabilities',
+        file: 'packages/happy-wire/src/agentRoles.ts',
+        needles: ["'claude', 'codex', 'agy', 'dsh'", 'ROLE_WORKER_VERSION', 'canDispatchIssue', 'ORG_AGENT_ENGINES'],
+    },
+    {
+        name: 'Cross-machine main agent identity',
+        file: 'packages/happy-cli/src/daemon/run.ts',
+        needles: ['eligibleMainAgentRequest', 'requestedMainMove', 'mainAgentKv.set', 'main_agent_busy', 'mainAgentEnvironment'],
+    },
+    {
+        name: 'ACP engine continuity and readiness',
+        file: 'packages/happy-cli/src/agent/acp/runAcp.ts',
+        needles: ['reportMainReady', 'registerOrdinarySession', 'started.agentSessionId !==', 'prepareManagedEngine', 'forkAgySessionId'],
+    },
+    {
+        name: 'Role-aware Web launcher',
+        file: 'packages/happy-web-v2/src/assistant/useMainAgent.ts',
+        needles: ['mainLaunchProblem', 'supportsAgentRoles', 'mainAgentMoveVersion', 'mainAgentLaunch'],
+    },
     {
         name: 'happy-wire parity capabilities',
         file: 'packages/happy-wire/src/runnerParity.ts',

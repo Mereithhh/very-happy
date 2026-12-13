@@ -38,6 +38,7 @@ export interface EnhancedMode {
 interface LoopOptions {
     path: string
     model?: string
+    localModel?: () => string | undefined
     permissionMode?: PermissionMode
     startingMode?: 'local' | 'remote'
     onModeChange: (mode: 'local' | 'remote') => void
@@ -101,7 +102,7 @@ export async function loop(opts: LoopOptions): Promise<number> {
         switch (mode) {
             case 'local': {
                 const { claudeLocalLauncher } = await import("./claudeLocalLauncher");
-                const result: LauncherResult = await claudeLocalLauncher(session);
+                const result: LauncherResult = await claudeLocalLauncher(session, opts.localModel ? opts.localModel() : opts.model);
                 switch (result.type ) {
                     case 'switch':
                         mode = 'remote';

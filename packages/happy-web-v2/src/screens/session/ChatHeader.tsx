@@ -380,7 +380,7 @@ export function ChatHeader({
                 </ActionDropdownMenu>
             )}
             {canControlRuntime && <ClaudeRuntimeDialog key={sessionId} sessionId={sessionId} open={runtimeOpen} onOpenChange={setRuntimeOpen}/>}
-            <SessionInfoDialog open={infoOpen} onOpenChange={setInfoOpen} agent={agent} host={host} cwd={cwd} relay={relayStatus} feedbackOff={feedbackOff} />
+            <SessionInfoDialog session={sharedWithMe ? undefined : session ?? undefined} open={infoOpen} onOpenChange={setInfoOpen} agent={agent} host={host} cwd={cwd} relay={relayStatus} feedbackOff={feedbackOff} />
             {operator && session?.share && (
                 <OperatorTerminalDialog sessionId={sessionId} owner={session.share.owner.displayName}
                     expiresAt={session.share.expiresAt ? formatShareTime(session.share.expiresAt) : '—'}

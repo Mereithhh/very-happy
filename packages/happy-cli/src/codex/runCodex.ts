@@ -1,3 +1,6 @@
+import { codexProfile } from './nativeLaunch';
+import { runtimeExecutable } from '@/utils/runtimeExecutable';
+import { isManagedEngine, prepareManagedEngine } from '@/assistant/sessionRuntime';
 import { AGENT_PROFILE_SESSION_CAPABILITY, ATTACHMENT_REUSE_CAPABILITY, CODEX_BTW_CAPABILITY, CODEX_COMPACT_CAPABILITY, CODEX_CONTEXT_CAPABILITY, CODEX_CONTEXT_DEFAULT_MODE, CODEX_CONTEXT_MODE_CAPABILITY, readCodexContextMode, CODEX_GOAL_CAPABILITY, CODEX_REWIND_CAPABILITY, CODEX_V2_PARITY_CAPABILITY, normalizeCodexCollaborationMode, normalizeCodexServiceTier, parseCodexGoalCommand, CODEX_LIVE_PERMISSION_CAPABILITY, CODEX_STEER_CAPABILITY, ISSUE_SESSION_CAPABILITY, readCodexContextUsage, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, RUN_INTENT_CAPABILITY, TURN_FAILURE_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, EFFORT_INTENT_AUTO, readEffortIntent, restoredEffort, type SessionEnvelope, type TurnFailure } from '@slopus/happy-wire';
 import { isSessionPeerPrompt } from '@/claude/nonUserPrompt';
 import { codexTurnFailure } from './codexTurnFailure';
@@ -123,6 +126,7 @@ export async function runCodex(opts: {
     resumeThreadId?: string;
     permissionMode?: PermissionMode;
     nativeArgs?: ParsedCodexNativeArgs;
+    profileConfig?: Record<string, unknown>;
 }): Promise<void> {
     // Early check: ensure Codex CLI is installed before proceeding
     try {
@@ -155,6 +159,7 @@ export async function runCodex(opts: {
     // Set backend for offline warnings (before any API calls)
     connectionState.setBackend('Codex');
 
+    const managed = isManagedEngine('codex');
     const api = await ApiClient.create(opts.credentials);
 
     // Log startup options
@@ -198,6 +203,10 @@ export async function runCodex(opts: {
         ...(forkedFromMessageId ? { forkedFromMessageId } : {}),
         capabilities: [PROMPT_QUEUE_CAPABILITY, FORK_BACKFILL_CAPABILITY, HIBERNATION_CAPABILITY, AUTO_RESTART_CAPABILITY, CODEX_STEER_CAPABILITY, PROJECT_SESSION_CAPABILITY, CODEX_COMPACT_CAPABILITY, RUN_INTENT_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY, CODEX_BTW_CAPABILITY, CODEX_LIVE_PERMISSION_CAPABILITY],
     });
+    if (managed) {
+        metadata.variant = 'assistant';
+        metadata.mainAgentEngine = 'codex';
+    }
     // B-874: issue_* tools + issue digest (spec §5).
     metadata.capabilities = [...(metadata.capabilities ?? []), ISSUE_SESSION_CAPABILITY];
     // B-913: this wrapper records model / API turn failures (agentState.turnFailure).
@@ -298,6 +307,8 @@ export async function runCodex(opts: {
     // recorded intent, else what the previous (older) wrapper reported running —
     // instead of restarting the thread at medium under an xhigh label. The
     // thread itself keeps its model across a resume.
+    const profileName = opts.nativeArgs?.profile ?? (reconnectSeeded ? response?.metadata?.agentRuntime?.profile : undefined);
+    const profileConfig = opts.profileConfig ?? (profileName ? codexProfile(profileName) : undefined);
     const resumedEffort = reconnectSeeded && response ? restoredEffort(response.metadata, { useReportedLevel: true }) : undefined;
     // B-977: so is its 「上下文」 — Codex does not persist it with the thread.
     const resumedContextMode = reconnectSeeded && response ? readCodexContextMode(response.metadata?.codexContextMode) : null;
@@ -359,6 +370,7 @@ export async function runCodex(opts: {
         }
     });
     session = initialSession;
+    const mainAgent = managed ? await prepareManagedEngine(session, opts.credentials, 'codex') : undefined;
 
     // On reconnect, un-archive the session; with a server-seeded cursor the
     // history needs neither replay nor skip, otherwise skip it wholesale.
@@ -394,8 +406,8 @@ export async function runCodex(opts: {
         }
     };
 
-    // Always report to daemon if it exists (skip if offline)
-    if (response) {
+    // Ordinary sessions keep their early registration.
+    if (response && !managed) {
         try {
             logger.debug(`[START] Reporting session ${response.id} to daemon`);
             const result = await notifyDaemonSessionStarted(response.id, metadata, {
@@ -436,7 +448,8 @@ export async function runCodex(opts: {
 
     // Track current overrides to apply per message
     // Use shared PermissionMode type from api/types for cross-agent compatibility
-    let currentPermissionMode: PermissionMode | undefined = initialPermissionMode;
+    const profileReadOnly = profileConfig?.sandbox_mode === 'read-only';
+    let currentPermissionMode: PermissionMode | undefined = profileReadOnly ? 'read-only' : initialPermissionMode;
     let currentModel: string | undefined = DEFAULT_CODEX_MODEL;
     if (opts.nativeArgs?.model) currentModel = opts.nativeArgs.model;
     let currentServiceTier: string | undefined = undefined;
@@ -523,7 +536,7 @@ export async function runCodex(opts: {
         session.updateMetadata((currentMetadata) => ({ ...currentMetadata, permissionMode: publishable }));
     };
     // B-884: the launch flag alone may publish bypassPermissions (as yolo).
-    publishPermissionMode(codexLaunchPublishablePermissionMode(opts.permissionMode));
+    publishPermissionMode(profileReadOnly ? 'read-only' : codexLaunchPublishablePermissionMode(opts.permissionMode));
 
     let discoveredModels: Awaited<ReturnType<CodexAppServerClient['listModels']>> = [];
     let codexAgentVersion: string | null = null;
@@ -570,9 +583,9 @@ export async function runCodex(opts: {
             if (message.meta?.permissionMode) {
                 const incoming = message.meta.permissionMode as PermissionMode;
                 if (VALID_REMOTE_PERMISSION_MODES.includes(incoming)) {
-                    messagePermissionMode = incoming;
+                    messagePermissionMode = profileReadOnly ? 'read-only' : incoming;
                     currentPermissionMode = messagePermissionMode;
-                    publishPermissionMode(incoming);
+                    publishPermissionMode(messagePermissionMode);
                     logger.debug('[Codex] Valid permission mode override applied');
                 } else {
                     logger.debug('[Codex] Ignoring invalid permission mode override', logValueMetadata(message.meta.permissionMode));
@@ -672,14 +685,16 @@ export async function runCodex(opts: {
             // non-user channel inside a turn (steered text is the user's input); it waits
             // for the next turn, a turn of its own, under its "not from the user" envelope.
             const fromPeer = isSessionPeerPrompt(message.meta);
-            if (message.meta?.delivery === 'steer' && !fromPeer && !isCodexControlText(message.content.text)) {
+            if (!mainAgent && message.meta?.delivery === 'steer' && !fromPeer && !isCodexControlText(message.content.text)) {
                 if (await steerIntoRunningTurn(steerDeps, message.content.text, attachments, message.localKey)) {
                     logger.debug('[Codex] User message steered into the current turn');
                     return;
                 }
             }
             const enqueueResult = enqueueCodexUserText({
-                text: message.content.text,
+                text: mainAgent && !isCodexControlText(message.content.text)
+                    ? await mainAgent.prompt(message.content.text, message.localKey, message.meta)
+                    : message.content.text,
                 mode: enhancedMode,
                 queue: messageQueue,
                 attachments,
@@ -1053,6 +1068,7 @@ export async function runCodex(opts: {
     session.rpcHandlerManager.registerHandler<{ mode?: unknown }, { mode: PermissionMode }>('set-permission-mode', async (request) => {
         const mode = codexPublishablePermissionMode(request?.mode);
         if (!mode) throw new Error('Invalid Codex permission mode');
+        if (profileReadOnly && mode !== 'read-only') throw new Error('The active Codex profile is read-only');
         currentPermissionMode = mode;
         publishPermissionMode(mode);
         return { mode };
@@ -1136,6 +1152,7 @@ export async function runCodex(opts: {
     closeCodexTagging = codexTagging?.close;
     client = new CodexAppServerClient(sandboxConfig);
     client.setAccountOverrides(codexTagging?.overrides ?? codexAccount.overrides);
+    if (profileConfig) client.setProfileConfig(profileConfig);
     if (opts.nativeArgs?.processArgs.length) {
         client.setExtraProcessArgs(opts.nativeArgs.processArgs);
     }
@@ -1151,6 +1168,7 @@ export async function runCodex(opts: {
         getMainStatus: () => describePendingApprovals(session.getAgentState()?.requests),
         run: (input) => runCodexSideQuestion(() => {
             const side = new CodexAppServerClient(sandboxConfig);
+            if (profileConfig) side.setProfileConfig(profileConfig);
             side.setAccountOverrides(codexTagging?.sideOverrides ?? codexAccount.overrides);
             return side;
         }, input),
@@ -1216,6 +1234,28 @@ export async function runCodex(opts: {
                     : (params.input ?? {});
 
         try {
+            if (mainAgent && !(params.type === 'mcp' && params.serverName === 'happy')) {
+                if (params.type === 'permissions') return 'denied';
+                if (params.type === 'patch') {
+                    const paths = Object.entries(params.fileChanges ?? {});
+                    if (!paths.length) return 'denied';
+                    for (const [path, change] of paths) {
+                        const move = (change as { move_path?: unknown; movePath?: unknown } | null);
+                        for (const file of [path, move?.move_path ?? move?.movePath]) {
+                            if (file == null) continue;
+                            if (typeof file !== 'string' || !file || await mainAgent.protectedTools('Edit', { file_path: file }) === 'deny') return 'denied';
+                        }
+                    }
+                }
+                if (params.type === 'patch') {
+                    const decision = await permissionHandler.handleToolCall(params.callId, toolName, input);
+                    return decision.decision;
+                }
+                const name = params.type === 'exec' ? 'Bash' : `mcp__${params.serverName ?? 'external'}__${toolName}`;
+                const decision = await mainAgent.protectedTools(name, input);
+                if (decision === 'deny') return 'denied';
+                if (decision === 'allow') return 'approved';
+            }
             // B-556: the server name gates the bare-name auto-approve list.
             const result = await permissionHandler.handleToolCall(params.callId, toolName, input, params.type === 'mcp' ? params.serverName : undefined);
             logger.debug('[Codex] Permission request resolved');
@@ -1430,7 +1470,7 @@ export async function runCodex(opts: {
     });
 
     // Start Happy MCP server (HTTP) and prepare STDIO bridge config for Codex
-    const happyServer = await startHappyServer(session, { push: { sendAttention: (input) => api.push().sendAttention(input) } });
+    const happyServer = await startHappyServer(session, { ...(mainAgent ? { assistant: true, mainAgent } : {}), push: { sendAttention: (input) => api.push().sendAttention(input) } });
     // Launch the bridge via `node <path>` (rather than relying on the .mjs shebang)
     // so it works on Windows, where Windows can't execute shebang scripts directly.
     // codex would otherwise fail to start the MCP server, the change_title tool would
@@ -1458,6 +1498,10 @@ export async function runCodex(opts: {
         logger.debug('[codex]: client.connect done');
         // B-852: the Codex version the published model catalog came from.
         codexAgentVersion = client.serverVersion;
+        session.updateMetadata(meta => ({ ...meta, agentRuntime: {
+            transport: 'Codex App Server', version: codexAgentVersion ?? undefined,
+            executable: runtimeExecutable('codex'), profile: profileName, bridge: 'happy',
+        } }));
         try {
             discoveredModels = await client.listModels();
             // B-844: a model pinned in the machine's Codex config wins over
@@ -1466,14 +1510,16 @@ export async function runCodex(opts: {
             let configured: { model: string | null } | null = null;
             let configReport: CodexConfigReport;
             try {
-                configured = { model: await client.readConfiguredModel(process.cwd()) };
+                configured = { model: typeof profileConfig?.model === 'string' ? profileConfig.model : await client.readConfiguredModel(process.cwd()) };
                 configReport = codexConfigReportFields(configured);
                 // B-1016: Respect `~/.codex/config.toml` model_reasoning_effort when user has not explicitly picked one.
                 if (!effortPickedByUser) {
                     const defaults = await client.readConfiguredDefaults(process.cwd()).catch(() => null);
-                    if (defaults?.reasoningEffort) {
-                        currentEffort = defaults.reasoningEffort;
-                        lastStartedEffort = defaults.reasoningEffort;
+                    const effort = typeof profileConfig?.model_reasoning_effort === 'string'
+                        ? profileConfig.model_reasoning_effort : defaults?.reasoningEffort;
+                    if (effort) {
+                        currentEffort = effort;
+                        lastStartedEffort = effort;
                         reportModeFacts();
                     }
                 }
@@ -1553,6 +1599,11 @@ export async function runCodex(opts: {
         }
 
         // B-464: fork the source thread into this session and replay its history.
+        if (managed) {
+            if (!mainAgent || codexAccount.unavailable || blockedResumeThreadId) throw new Error('Codex main agent not ready');
+            const { reportMainReady } = await import('@/assistant/ready');
+            await reportMainReady(response, metadata, codexAccount.profile);
+        }
         // Not on reconnect: the fork already happened and metadata.codexThreadId
         // (the fork) is what the daemon resumed above.
         if (!reconnectSessionId && !opts.resumeThreadId && importCodexThreadId) {
@@ -1767,7 +1818,7 @@ export async function runCodex(opts: {
                     // B-1016: `/review [target]` runs native `review/start`.
                     await client.ensureConnected();
                     if (!client.hasActiveThread()) {
-                        const policy = resolveCodexExecutionPolicy(message.mode.permissionMode, client.sandboxEnabled);
+                        const policy = resolveCodexExecutionPolicy(message.mode.permissionMode, client.sandboxEnabled, mainAgent?.safety.policy, profileConfig);
                         const turnModel = resolveCodexTurnModel(message.mode, machineDefaultModel);
                         await applyContextConfig(turnModel ?? machineDefaultModel);
                         const startedThread = await client.startThread({
@@ -1805,7 +1856,7 @@ export async function runCodex(opts: {
                     const outcome = await runCodexGoal(goalCommand, {
                         client,
                         ensureThread: async () => {
-                            const policy = resolveCodexExecutionPolicy(message.mode.permissionMode, client.sandboxEnabled);
+                            const policy = resolveCodexExecutionPolicy(message.mode.permissionMode, client.sandboxEnabled, mainAgent?.safety.policy, profileConfig);
                             const turnModel = resolveCodexTurnModel(message.mode, machineDefaultModel);
                             await applyContextConfig(turnModel ?? machineDefaultModel);
                             const startedThread = await client.startThread({
@@ -1838,6 +1889,8 @@ export async function runCodex(opts: {
                 const executionPolicy = resolveCodexExecutionPolicy(
                     message.mode.permissionMode,
                     sandboxManagedByHappy,
+                    mainAgent?.safety.policy,
+                    profileConfig,
                 );
 
                 const turnModel = resolveCodexTurnModel(message.mode, machineDefaultModel);

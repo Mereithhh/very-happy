@@ -3,7 +3,17 @@ import type { ApprovalPolicy, SandboxMode } from './codexAppServerTypes';
 export function resolveCodexExecutionPolicy(
     permissionMode: import('@/api/types').PermissionMode,
     sandboxManagedByHappy: boolean,
+    mainAgent?: { fileEdits: boolean },
+    profile?: Record<string, unknown>,
 ): { approvalPolicy: ApprovalPolicy; sandbox: SandboxMode } {
+    // Selected native profiles set a ceiling even on a managed outer sandbox.
+    if (profile?.sandbox_mode === 'read-only') return { approvalPolicy: 'never', sandbox: 'read-only' };
+    if (profile?.sandbox_mode === 'workspace-write' && !mainAgent) {
+        return { approvalPolicy: 'untrusted', sandbox: permissionMode === 'read-only' ? 'read-only' : 'workspace-write' };
+    }
+    // Native approvals stay in front of commands. The session's yolo setting
+    // must never override account-level restrictions on the assistant home.
+    if (mainAgent) return { approvalPolicy: 'untrusted', sandbox: mainAgent.fileEdits && permissionMode !== 'read-only' ? 'workspace-write' : 'read-only' };
     if (sandboxManagedByHappy) {
         return {
             approvalPolicy: 'never',

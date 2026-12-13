@@ -1,3 +1,4 @@
+import { ROLE_WORKER_VERSION } from '@slopus/happy-wire';
 import axios from 'axios';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -36,7 +37,7 @@ export interface TeamWorkerDeps {
     live: (sessionId: string) => boolean;
     log: (message: string) => void;
     /** B-850d: the daemon's spawn-time account check (throws `agent-profile-unavailable:<reason>`). Absent = no account support. */
-    resolveAccount?: (agent: 'claude' | 'codex' | 'agy', requested: string | null | undefined) => string | null;
+    resolveAccount?: (agent: 'claude' | 'codex' | 'agy' | 'dsh', requested: string | null | undefined) => string | null;
     home?: string;
     serverUrl?: string;
     /** B-962: continue an existing session in place (restart a live one, resume a stopped one) with the env its relaunch derives. Absent = restores start fresh. */
@@ -56,7 +57,7 @@ export function teamOperationAccount(op: Pick<TeamOperation, 'agentProfile'>): s
  * prefix (the server turns it into a 「需要我决策」 item) plus the way out.
  */
 export function teamAccountRefusal(resolve: TeamWorkerDeps['resolveAccount'], op: Pick<TeamOperation, 'agentProfile' | 'assistant'>): string | null {
-    const agent = op.assistant === 'claude' || op.assistant === 'codex' || op.assistant === 'agy' ? op.assistant : null;
+    const agent = op.assistant === 'claude' || op.assistant === 'codex' || op.assistant === 'agy' || op.assistant === 'dsh' ? op.assistant : null;
     const requested = teamOperationAccount(op);
     if (!resolve) return null;
     if (!agent) return typeof requested === 'string' ? `agent-profile-unavailable:agent-mismatch: accounts are not supported for ${op.assistant} yet` : null;
@@ -132,7 +133,7 @@ export function createTeamWorker(deps: TeamWorkerDeps) {
                 }
                 return;
             }
-            const claimed = await action(op.teamId, `claim-${op.id}`, { type: 'claim-operation', operationId: op.id, machineId: deps.machineId, ...(op.teamLaunchVersion === 1 ? { teamLaunchVersion: 1 as const } : {}) });
+            const claimed = await action(op.teamId, `claim-${op.id}`, { type: 'claim-operation', operationId: op.id, ...(op.assistant === 'dsh' ? { workerVersion: ROLE_WORKER_VERSION } : {}), machineId: deps.machineId, ...(op.teamLaunchVersion === 1 ? { teamLaunchVersion: 1 as const } : {}) });
             if (!claimed.operation?.claimId) throw new Error('Operation claim did not return a receipt');
             op = claimed.operation;
             credential = claimed.credential;
@@ -154,7 +155,7 @@ export function createTeamWorker(deps: TeamWorkerDeps) {
                 if (receipt.phase === 'prepared') {
                     // Retrying a prepared receipt is safe: spawning has not begun. Re-read the same
                     // claim response to recover the credential if this daemon restarted.
-                    if (!credential) credential = (await action(op.teamId, `claim-${op.id}`, { type: 'claim-operation', operationId: op.id, machineId: deps.machineId, ...(op.teamLaunchVersion === 1 ? { teamLaunchVersion: 1 as const } : {}) })).credential;
+                    if (!credential) credential = (await action(op.teamId, `claim-${op.id}`, { type: 'claim-operation', operationId: op.id, ...(op.assistant === 'dsh' ? { workerVersion: ROLE_WORKER_VERSION } : {}), machineId: deps.machineId, ...(op.teamLaunchVersion === 1 ? { teamLaunchVersion: 1 as const } : {}) })).credential;
                     if (!credential) throw new Error('No scoped credential for worker');
                     const current: TeamState = (await http.get(`/v1/teams/${encodeURIComponent(op.teamId)}`)).data.team;
                     const task = current.tasks.find(t => t.id === op.taskId);
@@ -176,7 +177,7 @@ export function createTeamWorker(deps: TeamWorkerDeps) {
                     }
                 }
                 if (receipt.phase === 'prepared') {
-                    if (!credential) credential = (await action(op.teamId, `claim-${op.id}`, { type: 'claim-operation', operationId: op.id, machineId: deps.machineId, ...(op.teamLaunchVersion === 1 ? { teamLaunchVersion: 1 as const } : {}) })).credential;
+                    if (!credential) credential = (await action(op.teamId, `claim-${op.id}`, { type: 'claim-operation', operationId: op.id, ...(op.assistant === 'dsh' ? { workerVersion: ROLE_WORKER_VERSION } : {}), machineId: deps.machineId, ...(op.teamLaunchVersion === 1 ? { teamLaunchVersion: 1 as const } : {}) })).credential;
                     if (!credential) throw new Error('No scoped credential for worker');
                     if (!op.directory) throw new Error('No repository selected for worker');
                     let resource: { directory: string; repository: string; branch?: string; noWorktree?: true };
@@ -431,7 +432,7 @@ export function createTeamWorker(deps: TeamWorkerDeps) {
                 const status = axios.isAxiosError(error) ? error.response?.status : undefined;
                 if (status !== 404) deps.log('Teams schedule advancement unavailable; regular reconciliation continues');
             }
-            const { data } = await http.get<{ operations: TeamOperation[]; teams: TeamState[] }>('/v1/teams/operations', { params: { machineId: deps.machineId, schedulesVersion: 1, teamLaunchVersion: 1, teamArchiveVersion: 1, teamRestoreVersion: 1 } });
+            const { data } = await http.get<{ operations: TeamOperation[]; teams: TeamState[] }>('/v1/teams/operations', { params: { machineId: deps.machineId, schedulesVersion: 1, teamLaunchVersion: 1, teamArchiveVersion: 1, teamRestoreVersion: 1, workerVersion: ROLE_WORKER_VERSION } });
             knownSessionIds = new Set((data.teams ?? []).flatMap(team => team.bots.flatMap(bot => bot.sessionId ? [bot.sessionId] : [])));
             // Limit simultaneous launch IO; a running model does not occupy this polling slot.
             for (const op of data.operations) {
@@ -464,7 +465,7 @@ export function createTeamWorker(deps: TeamWorkerDeps) {
         if (!team || !op || op.type !== 'spawn' || op.machineId !== deps.machineId) throw new Error('No live team launch for this session');
         const bot = team.bots.find(candidate => candidate.id === op.botId);
         if (!bot || bot.sessionId !== sessionId || bot.generation !== op.generation) throw new Error('Team binding changed; not restoring its scope');
-        const claimed = await action(op.teamId, `claim-${op.id}`, { type: 'claim-operation', operationId: op.id, machineId: deps.machineId, ...(op.teamLaunchVersion === 1 ? { teamLaunchVersion: 1 as const } : {}) });
+        const claimed = await action(op.teamId, `claim-${op.id}`, { type: 'claim-operation', operationId: op.id, ...(op.assistant === 'dsh' ? { workerVersion: ROLE_WORKER_VERSION } : {}), machineId: deps.machineId, ...(op.teamLaunchVersion === 1 ? { teamLaunchVersion: 1 as const } : {}) });
         if (!claimed.credential?.token || claimed.credential.botId !== op.botId) throw new Error('Team did not reissue the member credential');
         ensurePrivateDirectorySync(join(home, 'teams', 'scopes'));
         writePrivateFileSync(scopeFile, JSON.stringify({ serverUrl: server, scopeToken: claimed.credential.token, teamId: op.teamId, botId: op.botId, taskId: op.taskId, attemptId: op.attemptId }));

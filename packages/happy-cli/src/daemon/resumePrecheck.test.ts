@@ -79,6 +79,6 @@ describe('B-680 a never-run session resumes as a fresh conversation', () => {
     });
     it('the daemon resume path routes precheck failures through it', () => {
         const run = readFileSync(join(__dirname, 'run.ts'), 'utf8').replace(/\/\/.*$/gm, '');
-        expect(run).toContain('if (resumeStartsFreshConversation(precheck.reason)) {');
+        expect(run).toContain("if (metadata.variant !== 'assistant' && resumeStartsFreshConversation(precheck.reason)) {");
     });
 });

@@ -1,3 +1,4 @@
+import { ROLE_WORKER_VERSION } from '@slopus/happy-wire';
 import type { MachineMetadata } from '@/sync/storageTypes';
 
 export const SESSION_AGENTS = ['claude', 'codex', 'gemini', 'agy', 'openclaw', 'pi', 'dsh'] as const;
@@ -121,4 +122,8 @@ export function agentUnavailableReason(
     metadata: MachineMetadata | null | undefined,
 ): 'not-installed' | 'node-too-old' {
     return agentSetupInstruction(agent, metadata).kind === 'node-upgrade' ? 'node-too-old' : 'not-installed';
+}
+
+export function supportsAgentRoles(metadata: MachineMetadata | null | undefined): boolean {
+    return (metadata?.cliAvailability?.roleWorkerVersion ?? 1) >= ROLE_WORKER_VERSION;
 }

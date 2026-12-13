@@ -887,6 +887,8 @@ export const en = {
             queueEdit: 'Edit queued message',
             queueSave: 'Save edit',
             queueDelete: 'Delete queued message',
+            queueInterrupt: 'Interrupt',
+            queueInterruptHint: 'Interrupt stops this turn and sends the queued message next.',
             queueIntervene: 'Steer',
             queueDeliveryFailed: 'Message not queued. Your draft is kept; retry when ready.',
             queueMore: 'Queued message options',
@@ -3874,6 +3876,14 @@ export const en = {
                 model: 'The Codex picker now includes gpt-6.3-astra. Your current choice stays the same.',
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
+            },
+            dec14c: {
+                title: 'Choose your main agent',
+                summary: 'Update the CLI on your machine to use Codex, Claude Code, Antigravity or DeepSeek Harness for your main agent and shared work.',
+                main: 'Pick an engine and account in Settings → Main agent. Switching starts a new conversation and archives the previous one.',
+                work: 'Use all four engines for delegation, handoffs, teams, organization bots, issues and automations. Check machine compatibility and permissions before starting.',
+                branches: 'Fork Antigravity sessions or start a DeepSeek Harness conversation with up to six completed exchanges. Priority messages interrupt the current turn. Actions already taken still apply.',
+                runtime: 'See the running program and model in session details. Codex supports profiles and separate worktrees. Claude Code keeps the model you select at local launch.',
             },
             dec14b: {
                 title: 'More reliable pi sessions across old and new releases',

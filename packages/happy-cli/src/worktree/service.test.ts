@@ -46,6 +46,30 @@ describe.skipIf(process.platform === 'win32')('B-585/B-586 worktree service', ()
         expect(info.config).toMatchObject({ source: 'default', copy: ['.env*'], hasSetup: false });
     });
 
+    it('runs Codex in a new worktree at the original relative path and leaves dirty files alone', async () => {
+        const { newCodexWorktree } = await import('@/codex/nativeLaunch');
+        mkdirSync(join(repo, 'src'));
+        writeFileSync(join(repo, 'src/a'), 'base');
+        git(repo, ['add', 'src']);
+        git(repo, ['commit', '-m', 'fixture']);
+        writeFileSync(join(repo, 'src/a'), 'dirty');
+        const path = await newCodexWorktree(service(), join(repo, 'src'));
+        expect(path).toMatch(/\.worktrees\/.*\/src$/);
+        expect(readFileSync(join(path, 'a'), 'utf8')).toBe('base');
+        writeFileSync(join(path, 'a'), 'child');
+        expect(readFileSync(join(repo, 'src/a'), 'utf8')).toBe('dirty');
+    });
+
+    it('resolves profile v2 before legacy config and rejects missing or unsafe names', async () => {
+        const { codexProfile } = await import('@/codex/nativeLaunch');
+        writeFileSync(join(home, 'config.toml'), '[profiles.demo]\nmodel="legacy"');
+        expect(codexProfile('demo', home)).toEqual({ model: 'legacy' });
+        writeFileSync(join(home, 'demo.config.toml'), 'model="modern"\nmodel_reasoning_effort="low"');
+        expect(codexProfile('demo', home)).toEqual({ model: 'modern', model_reasoning_effort: 'low' });
+        expect(() => codexProfile('../demo', home)).toThrow(/Invalid/);
+        expect(() => codexProfile('missing', home)).toThrow(/not found/);
+    });
+
     it('creates a web worktree beside the repo, copies .env, needs approval, then runs exactly the approved bytes', async () => {
         writeConfig({ copy: ['.env'], setup: 'echo ran > setup-ran.txt\necho "secret=${HAPPY_SECRET:-none}"' });
         const svc = service();

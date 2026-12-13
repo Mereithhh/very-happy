@@ -1,3 +1,4 @@
+import { ROLE_WORKER_VERSION } from '@slopus/happy-wire';
 import { execFileSync, execSync } from 'child_process';
 import { dshPrerequisiteProblem } from '@/agent/acp/dshRunner';
 import { resolvePiBackendMode } from '@/pi/piNativeArgs';
@@ -35,6 +36,7 @@ export interface CLIAvailability {
   dshPath?: string;
   /** B-956: 1 when this daemon also looked outside its PATH (login shell, nvm/fnm/volta/mise/asdf), so the Web can say where. */
   binSearch?: 1;
+  roleWorkerVersion?: number;
   detectedAt: number;
 }
 
@@ -67,6 +69,7 @@ export function withResolvedAgentBins(base: CLIAvailability, resolved: ResolvedA
     gemini: base.gemini || resolved.gemini !== null,
     agy: base.agy === true || (resolved.agy !== undefined && resolved.agy !== null),
     binSearch: 1,
+    roleWorkerVersion: ROLE_WORKER_VERSION,
   };
   delete next.dshNode;
   delete next.dshPath;

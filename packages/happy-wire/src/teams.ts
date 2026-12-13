@@ -1,3 +1,4 @@
+import { TEAM_AGENT_ENGINES } from './agentRoles';
 import { z } from 'zod';
 import { AgentProfileChoiceSchema, type AgentProfileRef } from './agentProfiles';
 
@@ -10,7 +11,7 @@ export type TeamWorkerPermissionMode = z.infer<typeof TeamWorkerPermissionModeSc
 
 const id = z.string().min(1).max(128);
 const text = z.string().min(1).max(32000);
-export const TeamAssistantSchema = z.enum(['claude', 'codex', 'pi-acp', 'agy']);
+export const TeamAssistantSchema = z.enum(TEAM_AGENT_ENGINES);
 export type TeamAssistant = z.infer<typeof TeamAssistantSchema>;
 export const TeamModelSchema = z.string().trim().min(1).max(256);
 /** B-850d: `agentProfile` everywhere below = the account (id + label, no secret; null = machine login; absent = not chosen). */
@@ -53,7 +54,7 @@ export const TeamActionSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('return'), taskId: id, attemptId: id, goalVersion: z.number().int().positive(), reason: text }),
     z.object({ type: z.literal('cancel'), taskId: id, attemptId: id, goalVersion: z.number().int().positive(), reason: text }),
     z.object({ type: z.literal('handoff'), taskId: id, attemptId: id, goalVersion: z.number().int().positive(), assigneeBotId: id }),
-    z.object({ type: z.literal('claim-operation'), operationId: id, machineId: id, teamLaunchVersion: z.literal(1).optional() }),
+    z.object({ type: z.literal('claim-operation'), operationId: id, machineId: id, workerVersion: z.number().int().positive().optional(), teamLaunchVersion: z.literal(1).optional() }),
     z.object({ type: z.literal('complete-operation'), operationId: id, machineId: id, claimId: id, sessionId: id.optional(), workingDirectory: z.string().min(1).max(4096).optional(), /** B-962c: a restore launch that started fresh instead of continuing its session, and why. */ restoreFallback: z.string().min(1).max(300).optional() }),
     z.object({ type: z.literal('fail-operation'), operationId: id, machineId: id, claimId: id, error: text, unknown: z.boolean().optional(), /** B-775: a failed cleanup whose wrapper was already stopped (only resources retained). */ sessionStopped: z.boolean().optional() }),
     z.object({ type: z.literal('session-event'), sessionId: id, event: z.enum(['idle', 'blocked', 'exited']) }),

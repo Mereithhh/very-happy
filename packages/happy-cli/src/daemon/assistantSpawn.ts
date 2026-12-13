@@ -1,3 +1,4 @@
+import { isMainAgentEngine } from '@slopus/happy-wire';
 /**
  * Pure helpers for the daemon's assistant (meta-agent) spawn path — B-051.
  *
@@ -31,10 +32,11 @@ import type { SpawnSessionOptions } from '@/modules/common/registerCommonHandler
  *    the next time it asks for its Claude singleton.
  *  - `none`: not an assistant request.
  */
-export type AssistantSpawnMode = 'claude-singleton' | 'env-only' | 'none';
+export type AssistantSpawnMode = 'managed' | 'claude-singleton' | 'env-only' | 'none';
 
-export function assistantSpawnMode(options: Pick<SpawnSessionOptions, 'variant' | 'agent'>): AssistantSpawnMode {
+export function assistantSpawnMode(options: Pick<SpawnSessionOptions, 'variant' | 'agent' | 'mainAgent'>): AssistantSpawnMode {
     if (options.variant !== 'assistant') return 'none';
+    if (options.mainAgent && isMainAgentEngine(options.agent)) return 'managed';
     return options.agent === undefined || options.agent === 'claude' ? 'claude-singleton' : 'env-only';
 }
 
@@ -159,4 +161,24 @@ export function createSpawnGate<T>(): SpawnGate<T> {
             return current !== null;
         },
     };
+}
+
+/** Never grant account-level tools to legacy ACP assistants, forks or delegated workers. */
+export function eligibleMainAgentRequest(options: SpawnSessionOptions): boolean {
+    return options.variant === 'assistant' && isMainAgentEngine(options.agent)
+        && !options.parentSessionId && !options.spawnedBy && !options.sessionId
+        && !options.resumeClaudeSessionId && !options.resumeCodexThreadId && !options.resumeAgySessionId
+        && !options.importCodexThreadId && !options.importedFromClaudeSessionId
+        && !Object.keys(options.environmentVariables ?? {}).length;
+}
+
+export function mainAgentEnvironment(metadata: Pick<Metadata, 'variant' | 'flavor' | 'path' | 'mainAgentEngine'>, home: string): Record<string, string> {
+    if (metadata.variant !== 'assistant' || metadata.path !== home || !isMainAgentEngine(metadata.flavor ?? 'claude')) return {};
+    if (metadata.flavor && metadata.flavor !== 'claude' && metadata.mainAgentEngine !== metadata.flavor) return {};
+    return { HAPPY_SESSION_VARIANT: 'assistant', HAPPY_MAIN_AGENT_ENGINE: metadata.flavor ?? 'claude' };
+}
+
+export function requestedMainMove(options: SpawnSessionOptions): boolean {
+    return options.mainAgent === true && options.forceNew === true && Number.isSafeInteger(options.mainAgentMoveVersion)
+        && (options.mainAgentMoveVersion ?? -1) >= 0;
 }

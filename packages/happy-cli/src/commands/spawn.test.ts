@@ -139,6 +139,11 @@ describe('parseSpawnArgs — B-492 --model / --fork', () => {
         expect(() => parseSpawnArgs(['--dir', '/w', '--model'])).toThrow(/--model requires a value/)
     })
 
+    it('uses a distinct opt-in to carry text into a new DeepSeek conversation', () => {
+        expect(parseSpawnArgs(['--fork-context', 'cmabc123', '--prompt', 'continue'])).toMatchObject({ fork: 'cmabc123', forkContext: true })
+        expect(parseSpawnArgs(['--fork', 'cmabc123']).forkContext).toBeFalsy()
+    })
+
     it('parses --fork and validates the id', () => {
         expect(parseSpawnArgs(['--fork', 'cmabc123', '--prompt', 'go']).fork).toBe('cmabc123')
         expect(() => parseSpawnArgs(['--fork'])).toThrow(/--fork requires/)

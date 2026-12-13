@@ -1,3 +1,4 @@
+import { WORK_AGENT_ENGINES } from '@slopus/happy-wire';
 /**
  * Assistant (meta-agent) MCP tool surface — B-051.
  *
@@ -165,7 +166,7 @@ export const SESSIONS_LIST_MAX_LIMIT = 50
 /** `session_read` ceiling (spec §3.2: ≤ 20 messages; the body is capped at 8K). */
 export const SESSION_READ_MAX_LIMIT = 20
 /** Backends `session_spawn` offers (spec §3.2). */
-export const SESSION_SPAWN_AGENTS = ['claude', 'codex', 'pi'] as const
+export const SESSION_SPAWN_AGENTS = WORK_AGENT_ENGINES
 
 /**
  * sessions_list / session_read / session_send / session_spawn / session_kill / session_archive.

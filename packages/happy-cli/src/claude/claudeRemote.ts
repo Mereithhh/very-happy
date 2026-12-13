@@ -1054,6 +1054,12 @@ export async function claudeRemote(opts: {
                 if (opts.onSDKMetadata) {
                     opts.onSDKMetadata({
                         models,
+                        agentRuntime: {
+                            transport: 'Claude Code SDK',
+                            executable: resolvedClaudeExecutable ?? 'bundled',
+                            version: (systemInit as { claude_code_version?: string }).claude_code_version,
+                            bridge: systemInit.mcp_servers?.some(server => server.name === 'happy') ? 'happy' : undefined,
+                        },
                         tools: systemInit.tools,
                         slashCommands: systemInit.slash_commands,
                         mcpServers: systemInit.mcp_servers?.map(s => ({ name: s.name, status: s.status })),

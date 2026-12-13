@@ -40,7 +40,7 @@ import { AGENT_ARTIFACT_TOOL_NAMES } from '@slopus/happy-wire'
 
 export type McpToolSurface = 'clipboard' | 'assistant'
 
-export type McpSurfaceEnv = { HAPPY_SESSION_VARIANT?: string; HAPPY_MANAGED?: string; VH_TERMINAL_ID?: string; HAPPY_MCP_URL?: string }
+export type McpSurfaceEnv = { HAPPY_MAIN_AGENT_ENGINE?: string; HAPPY_SESSION_VARIANT?: string; HAPPY_MANAGED?: string; VH_TERMINAL_ID?: string; HAPPY_MCP_URL?: string }
 
 export const TERMINAL_TITLE_TOOL_NAME = 'change_title'
 
@@ -51,7 +51,7 @@ export const TERMINAL_TITLE_TOOL_NAME = 'change_title'
 export { resolveMcpTerminalId } from '@/terminal/terminalToolContext'
 
 export function resolveMcpToolSurface(env: McpSurfaceEnv): McpToolSurface {
-    if (env.HAPPY_SESSION_VARIANT !== 'assistant') return 'clipboard'
+    if (env.HAPPY_MAIN_AGENT_ENGINE || env.HAPPY_SESSION_VARIANT !== 'assistant') return 'clipboard'
     if (env.HAPPY_MANAGED === '1') return 'clipboard'
     return 'assistant'
 }

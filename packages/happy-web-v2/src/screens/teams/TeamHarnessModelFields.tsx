@@ -41,8 +41,8 @@ export function TeamHarnessModelFields({ machineId, assistant, model, onAssistan
         if (agent === 'pi') {
             return withPiDefaults(collectRecentCatalogs(sessions, 'pi', machineId, machine ? [machine] : []));
         }
-        if (agent === 'agy') {
-            return getLauncherModelModes('agy', collectRecentCatalogs(sessions, 'agy', machineId), (key) => key);
+        if (agent === 'agy' || agent === 'dsh') {
+            return getLauncherModelModes(agent, collectRecentCatalogs(sessions, agent, machineId), (key) => key);
         }
         return getHardcodedModelModes(agent, (key) => key);
     }, [assistant, sessions, machineId, machine]);

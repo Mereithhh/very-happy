@@ -1,3 +1,5 @@
+import { resolveAgentAvailability, supportsAgentRoles } from '@/utils/agentAvailability';
+import { TeamAssistantSchema, type TeamAssistant } from '@slopus/happy-wire';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from '@/i18n/useTranslation';
@@ -34,11 +36,11 @@ import { AccountChoiceField } from '@/components/accounts/AccountChoiceField';
 import { teamAgent, type AccountChoice } from '@/sync/accountChoice';
 
 /** B-850e `agentProfile`: the lead's and the team default account (absent = project default, else machine default). */
-export type TeamLaunchInput = { goal: string; directory: string; assistant: 'claude' | 'codex' | 'pi-acp' | 'agy'; model?: string; agentProfile?: AgentProfileRef | null };
+export type TeamLaunchInput = { goal: string; directory: string; assistant: TeamAssistant; model?: string; agentProfile?: AgentProfileRef | null };
 export function supportsTeamLaunch(machine: { metadata?: unknown; active?: boolean; activeAt?: number }) {
   return (machine.metadata as { teamLaunchVersion?: number } | null)?.teamLaunchVersion === 1;
 }
-const intentSchema = z.object({ requestId: z.string().min(1), name: z.string().min(1), machineId: z.string().min(1), launch: z.object({ goal: z.string().min(1), directory: z.string().min(1), assistant: z.enum(['claude','codex','pi-acp','agy']), model: z.string().optional(), agentProfile: AgentProfileChoiceSchema.optional() }), project: z.object({ projectId: z.string().optional(), create: z.boolean().optional() }).optional() });
+const intentSchema = z.object({ requestId: z.string().min(1), name: z.string().min(1), machineId: z.string().min(1), launch: z.object({ goal: z.string().min(1), directory: z.string().min(1), assistant: TeamAssistantSchema, model: z.string().optional(), agentProfile: AgentProfileChoiceSchema.optional() }), project: z.object({ projectId: z.string().optional(), create: z.boolean().optional() }).optional() });
 type LaunchIntent = z.infer<typeof intentSchema>;
 /**
  * `chooseProject` (B-726) shows「所属项目」— only when creating a new team; it
@@ -96,7 +98,7 @@ export function TeamStartForm({ machineId: fixedMachine, intentScope = 'create',
         // UI-P0-01: fold the configuration only when the computer AND the folder are both known (B-438: unknown → open).
         if (decision.kind === 'spawn' && decision.machineId && decision.directory) { setMachine(decision.machineId); setDirectory(decision.directory); setConfigOpen(false); }
         else setConfigOpen(true);
-        setAssistant(defaultAgent === 'codex' ? 'codex' : defaultAgent === 'pi' || defaultAgent === 'pi-acp' ? 'pi-acp' : defaultAgent === 'agy' ? 'agy' : 'claude');
+        setAssistant(defaultAgent === 'codex' ? 'codex' : defaultAgent === 'pi' || defaultAgent === 'pi-acp' ? 'pi-acp' : defaultAgent === 'agy' || defaultAgent === 'dsh' ? defaultAgent : 'claude');
       }
       setRestored(true);
     } catch { setError(c.error); }
@@ -105,13 +107,14 @@ export function TeamStartForm({ machineId: fixedMachine, intentScope = 'create',
     if (!machineId && machines.length) setMachine(fixedMachine ?? machines.find(m => isMachineOnline(m) && supportsTeamLaunch(m))?.id ?? machines[0].id);
   }, [machineId, machines, fixedMachine]);
   const machine = machines.find(m => m.id === machineId);
-  const ready = !!machine && isMachineOnline(machine) && supportsTeamLaunch(machine);
+  const runnable = assistant !== 'dsh' || (supportsAgentRoles(machine?.metadata) && resolveAgentAvailability(machine?.metadata, 'dsh').available);
+  const ready = !!machine && isMachineOnline(machine) && supportsTeamLaunch(machine) && runnable;
   const folderCopy = { ...folderPickerCopy(zh), existsTeam: zh ? '这个目录已经存在：取消勾选「新建工作目录」即可直接使用它。' : 'That folder already exists — untick “New working folder” to use it as is.', mkdirFailed: zh ? '新建目录失败' : 'Could not create the folder' };
   const newFolderBlocked = !!newFolderBlocker(machine, !!machine && isMachineOnline(machine));
   const folderProblemOf = (asNew: boolean) => folderProblem({ machineId, mode: asNew ? 'new' : 'existing', path: directory, gitInit }, machine, !!machine && isMachineOnline(machine));
   const newProblem = newFolder ? folderProblemOf(true) : null;
   const blocker = newProblem ? 'directory' : startBlocker({ ready, goal, directory });
-  const blockerText = blocker === 'goal' ? c.needGoal : blocker === 'directory' ? c.needDirectory : null;
+  const blockerText = !runnable ? (zh ? '请选一台已升级 CLI 并装有 DeepSeek 的机器。' : 'Select a machine with an updated CLI and DeepSeek installed.') : blocker === 'goal' ? c.needGoal : blocker === 'directory' ? c.needDirectory : null;
   const showMissing = () => {
     if (blocker === 'directory') { setConfigOpen(true); requestAnimationFrame(() => directoryRef.current?.focus()); }
     else if (blocker === 'goal') goalRef.current?.focus();

@@ -171,3 +171,27 @@ describe('B-860 whole-session fork while a turn runs', () => {
         expect(calls.map((c) => c.method)).toEqual(['claude-fork-completed-turns']);
     });
 });
+
+describe('ACP branch ownership', () => {
+    it.each(['agy', 'dsh'] as const)('uses the selected %s account, same workspace and a new id', async engine => {
+        stubMachine({
+            'prepare-acp-branch': { engine, agentProfileId: 'dev-account', newAgySessionId: 'fork-id',
+                recent: [{ role: 'user', text: 'hello' }, { role: 'assistant', text: 'done' }] },
+            'spawn-happy-session': { type: 'success', sessionId: 'branch' },
+        });
+        const source = { ...parent, metadata: { ...parent.metadata!, flavor: engine, agySessionId: 'original' } } as Session;
+        expect(await flow.branchAcp(source, true)).toMatchObject({ id: 'branch', prefilled: engine === 'dsh' });
+        expect(calls.map(c => c.method)).toEqual(['prepare-acp-branch', 'spawn-happy-session']);
+        expect(calls[1].params).toMatchObject({
+            agent: engine, parentSessionId: source.id, agentProfileId: 'dev-account', directory: '/repo',
+            permissionMode: 'default',
+        });
+        expect(calls[1].params.resumeAgySessionId).toBe(engine === 'agy' ? 'fork-id' : undefined);
+    });
+    it('refuses the source id instead of resuming the original conversation', async () => {
+        stubMachine({ 'prepare-acp-branch': { engine: 'agy', newAgySessionId: 'original' } });
+        const source = { ...parent, metadata: { ...parent.metadata!, flavor: 'agy', agySessionId: 'original' } } as Session;
+        await expect(flow.branchAcp(source, false)).rejects.toThrow();
+        expect(calls).toHaveLength(1);
+    });
+});

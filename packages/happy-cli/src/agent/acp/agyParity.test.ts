@@ -234,6 +234,6 @@ describe('B-1030 Antigravity CLI (agy) native parity', () => {
         expect(runAcpSrc).toContain('const targetModel = resolveAgyStartupModel({');
         expect(runAcpSrc).toContain('const targetEffort = resolveAgyStartupEffort({');
         expect(runAcpSrc).toContain('preserveLoadedConfig: Boolean(resumeId && started.resumed === \'loaded\')');
-        expect(runAcpSrc).toContain('messageQueue.pushSteer(message.content.text');
+        expect(runAcpSrc).toContain('messageQueue.pushSteer(mainAgent ? await mainAgent.prompt(');
     });
 });

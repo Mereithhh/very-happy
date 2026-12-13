@@ -26,9 +26,18 @@ const CURRENT_CLI = '0.2.234';
 
 function machine(id: string, host: string, platform: string, version: string, createdAt: number, now: number): Machine {
     // B-991: support is the daemon's `mainAgentGates` flag, not the version string — new CLIs report it
-    const gates = version === CURRENT_CLI ? { startedAt: now - 60_000, mainAgentGates: { rpcAvailable: true, detectedAt: now - 30_000 } } : null;
+    const gates = version === CURRENT_CLI ? {
+        pid: 101,
+        agentProfiles: {
+            daemonPid: 101, updatedAt: now, accounts: [], defaults: {}, features: ['launch-accounts'],
+            kinds: ['claude-subscription', 'claude-api', 'codex-provider', 'agy-api', 'dsh-api'],
+            machineLoginKey: { dsh: true, agy: true },
+        },
+        startedAt: now - 60_000, mainAgentGates: { rpcAvailable: true, detectedAt: now - 30_000 } } : null;
     return { id, seq: 2, createdAt, updatedAt: now, active: true, activeAt: now,
-        metadata: { host, platform, happyCliVersion: version, happyHomeDir: '~/.happy', homeDir: '~', teamLaunchVersion: 1 },
+        metadata: { host, platform, happyCliVersion: version, happyHomeDir: '~/.happy', homeDir: '~', teamLaunchVersion: 1,
+            ...(gates ? { cliAvailability: { claude: true, codex: true, gemini: false, openclaw: false,
+                agy: true, dsh: id === 'dev-machine', roleWorkerVersion: 2, detectedAt: now } } : {}) },
         metadataVersion: 1, daemonState: gates, daemonStateVersion: 1 } as unknown as Machine;
 }
 

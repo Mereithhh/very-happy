@@ -34,7 +34,7 @@ import { readSessionMetadata, readSessionState } from '@/sessions/sessionOps'
 import type { HandoffReceipt, LifecycleError, RestartReceipt, SessionLifecycle, WrapupReceipt } from './mainAgentTools'
 import { SESSION_SPAWN_AGENTS } from './assistantTools'
 
-export type HandoffSource = { path: string; flavor: string | null; title: string | null; machineId: string | null }
+export type HandoffSource = { agentProfileId?: string | null; path: string; flavor: string | null; title: string | null; machineId: string | null }
 
 /** requestId → the session spawned for a `to: 'new'` handoff; survives the wrapper (a retry after a restart). */
 export interface HandoffNewStore {
@@ -50,7 +50,7 @@ export interface MainAgentLifecycleDeps {
     /** Directory / flavor / title / machine of a session this machine holds the key for; null otherwise. */
     readSource: (sessionId: string) => Promise<HandoffSource | null>
     selfMachineId: () => Promise<string | null>
-    spawn: (directory: string, opts: { agent?: string; title?: string }) => Promise<{ sessionId?: string; error?: string }>
+    spawn: (directory: string, opts: { agent?: string; agentProfileId?: string | null; title?: string }) => Promise<{ sessionId?: string; error?: string }>
     handoffNew: HandoffNewStore
     /** A remembered new session is reused only while it still exists and is not archived. */
     sessionUsable: (sessionId: string) => Promise<boolean>
@@ -114,8 +114,9 @@ export function createMainAgentLifecycle(deps: MainAgentLifecycleDeps): SessionL
             return fail(`Session ${from} is not on this machine; start a session on its machine (session_spawn) and pass its id as to`)
         }
         const agent = (SESSION_SPAWN_AGENTS as readonly string[]).includes(source.flavor ?? '') ? source.flavor! : undefined
+        if (!agent) return fail(`Cannot start a new session for unsupported agent "${source.flavor ?? 'unknown'}". Choose a destination session explicitly.`)
         const title = sanitizeImportTitle(`Handoff: ${source.title ?? from}`) ?? undefined
-        const result = await deps.spawn(source.path, { ...(agent ? { agent } : {}), ...(title ? { title } : {}) })
+        const result = await deps.spawn(source.path, { agent, ...(source.agentProfileId !== undefined ? { agentProfileId: source.agentProfileId } : {}), ...(title ? { title } : {}) })
         if (!result.sessionId) return fail(`Could not start the new session: ${oneLine(result.error ?? 'no session id')}`)
         try { deps.handoffNew.set(key, result.sessionId) } catch { /* a lost record only costs dedupe on a later retry */ }
         return { id: result.sessionId, title: title ?? null, reused: false }
@@ -201,7 +202,7 @@ export function createLiveMainAgentLifecycle(selfId: () => string): SessionLifec
             if (!persisted) return null
             const metadata = await readSessionMetadata(sessionId, persisted) ?? persisted.metadata ?? null
             if (!metadata?.path) return null
-            return { path: metadata.path, flavor: metadata.flavor ?? null, title: metadata.summary?.text ?? null, machineId: metadata.machineId ?? null }
+            return { ...(metadata.agentProfile !== undefined ? { agentProfileId: metadata.agentProfile?.id ?? null } : {}), path: metadata.path, flavor: metadata.flavor ?? null, title: metadata.summary?.text ?? null, machineId: metadata.machineId ?? null }
         },
         selfMachineId: async () => { try { return (await readSettings())?.machineId ?? null } catch { return null } },
         spawn: async (directory, opts) => {

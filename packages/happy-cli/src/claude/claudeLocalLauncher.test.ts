@@ -153,6 +153,15 @@ describe('claudeLocalLauncher', () => {
             };
         }
 
+        it('passes the picked model exactly once without changing subsequent remote arguments', async () => {
+            const args = ['--verbose'];
+            mockClaudeLocal.mockResolvedValueOnce(undefined);
+            const session = { ...sessionFixture(), claudeArgs: args };
+            await claudeLocalLauncher(session as any, 'demo');
+            expect(mockClaudeLocal).toHaveBeenCalledWith(expect.objectContaining({ claudeArgs: ['--verbose', '--model', 'demo'] }));
+            expect(args).toEqual(['--verbose']);
+        });
+
         it('a non-zero exit closes the open turn as failed WITH the code; the turn-end is the one line the web shows', async () => {
             const { ExitCodeError } = await import('./claudeLocal');
             mockClaudeLocal.mockRejectedValueOnce(new ExitCodeError(2));

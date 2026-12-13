@@ -193,7 +193,7 @@ export function registerMainAgentOpsTools(mcp: AssistantToolRegistrar, deps: Mai
     register('sessions_search', `Search the account's sessions (every machine): by project, state (active | inactive | api_error = last turn stopped on a model API error | needs_owner = waiting on a permission / question | archived), agent flavor, or text in title / directory / id. Newest first, default ${SESSIONS_SEARCH_LIMITS.default}, max ${SESSIONS_SEARCH_LIMITS.max}. Sessions of machines whose keys this one lacks show without title.`, {
         projectId: id.optional().describe('From project_list'),
         state: z.enum(SESSION_SEARCH_STATES).optional(),
-        flavor: z.string().min(1).max(32).optional().describe('claude | codex | pi | …'),
+        flavor: z.string().min(1).max(32).optional().describe('claude | codex | agy | dsh | pi | …'),
         q: z.string().min(1).max(200).optional().describe('Text in title, directory or id'),
         limit: z.number().int().min(1).max(SESSIONS_SEARCH_LIMITS.max).optional(),
     }, true, async (args) => {

@@ -1,3 +1,4 @@
+import { ORG_AGENT_ENGINES } from './agentRoles';
 import { z } from 'zod';
 import type {
     MountedContextRef,
@@ -77,7 +78,7 @@ export type OrgVerifiedVia = z.infer<typeof OrgVerifiedViaSchema>;
 export const OrgDomainClaimModeSchema = z.enum(['verified_email', 'otp', 'oidc']);
 export type OrgDomainClaimMode = z.infer<typeof OrgDomainClaimModeSchema>;
 
-export const OrgAgentHarnessSchema = z.enum(['claude', 'codex', 'gemini', 'pi', 'agy']);
+export const OrgAgentHarnessSchema = z.enum(ORG_AGENT_ENGINES);
 export type OrgAgentHarness = z.infer<typeof OrgAgentHarnessSchema>;
 
 export const OrgAgentOfflinePolicySchema = z.enum(['fallback', 'queue']);

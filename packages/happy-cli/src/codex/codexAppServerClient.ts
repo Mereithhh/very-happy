@@ -207,6 +207,11 @@ export class CodexAppServerClient {
     /** B-852: agent version from the last `initialize` (null = unknown). */
     serverVersion: string | null = null;
     private sandboxConfig?: SandboxConfig;
+    private profileConfig?: Record<string, unknown>;
+    setProfileConfig(config: Record<string, unknown>): void {
+        this.profileConfig = config;
+    }
+
     private extraProcessArgs: string[] = [];
     private userInputHandler: UserInputHandler | null = null;
     private sandboxCleanup: (() => Promise<void>) | null = null;
@@ -1229,7 +1234,11 @@ export class CodexAppServerClient {
     }
 
     private buildThreadConfig(mcpServers?: Record<string, unknown>): Record<string, unknown> | null {
-        const config = { ...(mcpServers ? { mcp_servers: mcpServers } : {}), ...this.accountOverrides.config, ...this.contextConfig };
+        const config = {
+            ...this.profileConfig,
+            ...(mcpServers ? { mcp_servers: { ...(this.profileConfig?.mcp_servers as object | undefined), ...mcpServers } } : {}),
+            ...this.accountOverrides.config, ...this.contextConfig,
+        };
         return Object.keys(config).length > 0 ? config : null;
     }
 
@@ -1458,7 +1467,7 @@ export class CodexAppServerClient {
             approvalPolicy: 'never' as ApprovalPolicy,
             sandbox: 'read-only' as SandboxMode,
             // B-977: a fork of an extended thread holds more than the standard window.
-            config: { ...this.accountOverrides.config, ...this.contextConfig, 'features.hooks': false },
+            config: { ...this.buildThreadConfig(), 'features.hooks': false },
             baseInstructions: null,
             developerInstructions: opts.developerInstructions,
             ephemeral: true,

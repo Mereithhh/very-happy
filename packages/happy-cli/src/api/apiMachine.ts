@@ -765,7 +765,7 @@ export class ApiMachineClient {
                 throw new Error('Directory is required');
             }
 
-            const result = await spawnSession({ directory: directory || '', sessionId, machineId, approvedNewDirectoryCreation, agent, environmentVariables, token, resumeClaudeSessionId, resumeCodexThreadId, resumeAgySessionId, parentSessionId, forkedFromMessageId, importedFromClaudeSessionId: typeof importedFromClaudeSessionId === 'string' ? importedFromClaudeSessionId : undefined, variant: variant === 'assistant' ? 'assistant' : undefined, forceNew: forceNew === true, model: typeof model === 'string' ? model : undefined, permissionMode: typeof permissionMode === 'string' ? permissionMode : undefined, ...(agentProfileId === null || typeof agentProfileId === 'string' ? { agentProfileId } : {}) });
+            const result = await spawnSession({ directory: directory || '', sessionId, machineId, approvedNewDirectoryCreation, agent, environmentVariables, token, resumeClaudeSessionId, resumeCodexThreadId, resumeAgySessionId, parentSessionId, forkedFromMessageId, importedFromClaudeSessionId: typeof importedFromClaudeSessionId === 'string' ? importedFromClaudeSessionId : undefined, variant: variant === 'assistant' ? 'assistant' : undefined, ...(params?.mainAgent === true ? { mainAgent: true, mainAgentMoveVersion: Number.isSafeInteger(params.mainAgentMoveVersion) ? params.mainAgentMoveVersion : undefined } : {}), forceNew: forceNew === true, model: typeof model === 'string' ? model : undefined, permissionMode: typeof permissionMode === 'string' ? permissionMode : undefined, ...(agentProfileId === null || typeof agentProfileId === 'string' ? { agentProfileId } : {}) });
 
             switch (result.type) {
                 case 'success':
@@ -1065,6 +1065,14 @@ export class ApiMachineClient {
         // Claude UUID. The caller then spawns a fresh Happy session with
         // `resumeClaudeSessionId` set so `claude --resume <newUuid>`
         // continues the conversation.
+        this.rpcHandlerManager.registerHandler('prepare-acp-branch', async (params: any) => {
+            const sessionId = requireNonEmptyString(params?.sessionId, 'sessionId');
+            const directory = requireNonEmptyString(params?.directory, 'directory');
+            if (params?.engine !== 'agy' && params?.engine !== 'dsh') throw new Error('Unsupported branch agent');
+            const { prepareAcpBranch } = await import('@/agent/acp/branch');
+            return prepareAcpBranch(sessionId, params.engine, directory);
+        });
+
         this.rpcHandlerManager.registerHandler('claude-fork-session', async (params: any) => {
             const { directory, claudeSessionId } = params || {};
             if (typeof directory !== 'string' || directory.length === 0) {
@@ -1946,7 +1954,7 @@ export class ApiMachineClient {
         const prev = this.lastKnownCLIAvailability;
         const newResumeSupport = detectResumeSupport();
         const prevResume = this.lastKnownResumeSupport;
-        const cliAvailabilityChanged = !prev || prev.claude !== newAvailability.claude || prev.codex !== newAvailability.codex || prev.gemini !== newAvailability.gemini || prev.openclaw !== newAvailability.openclaw || prev.pi !== newAvailability.pi || prev.dsh !== newAvailability.dsh || prev.agy !== newAvailability.agy || prev.dshNode !== newAvailability.dshNode || prev.dshPath !== newAvailability.dshPath;
+        const cliAvailabilityChanged = !prev || prev.claude !== newAvailability.claude || prev.codex !== newAvailability.codex || prev.gemini !== newAvailability.gemini || prev.openclaw !== newAvailability.openclaw || prev.pi !== newAvailability.pi || prev.dsh !== newAvailability.dsh || prev.agy !== newAvailability.agy || prev.dshNode !== newAvailability.dshNode || prev.dshPath !== newAvailability.dshPath || prev.roleWorkerVersion !== newAvailability.roleWorkerVersion;
         const resumeSupportChanged = !prevResume
             || prevResume.rpcAvailable !== newResumeSupport.rpcAvailable
             || prevResume.happyAgentAuthenticated !== newResumeSupport.happyAgentAuthenticated;

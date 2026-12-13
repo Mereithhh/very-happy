@@ -173,9 +173,9 @@ export function orgRoutes(app: Fastify) {
     app.get('/v1/orgs/dispatches/claim', {
         ...POLL_ROUTE_OPTIONS,
         ...auth,
-        schema: { querystring: z.object({ machineId: z.string().min(1).max(128) }) },
+        schema: { querystring: z.object({ workerVersion: z.coerce.number().int().positive().optional(), machineId: z.string().min(1).max(128) }) },
     }, async (request, reply) => handle(reply, async () => ({
-        dispatches: await claimOrgRoomDispatches(request.userId, request.query.machineId),
+        dispatches: await claimOrgRoomDispatches(request.userId, request.query.machineId, request.query.workerVersion),
     })));
 
     app.post('/v1/orgs/dispatches/:id/bind', {
@@ -522,9 +522,9 @@ export function orgRoutes(app: Fastify) {
     app.get('/v1/orgs/handoffs/claim', {
         ...auth,
         ...POLL_ROUTE_OPTIONS,
-        schema: { querystring: z.object({ machineId: z.string().min(1).max(128) }) },
+        schema: { querystring: z.object({ workerVersion: z.coerce.number().int().positive().optional(), machineId: z.string().min(1).max(128) }) },
     }, async (request, reply) => handle(reply, async () => ({
-        handoffs: await claimOrgAgentHandoffs(request.userId, request.query.machineId),
+        handoffs: await claimOrgAgentHandoffs(request.userId, request.query.machineId, request.query.workerVersion),
     })));
 
     app.post('/v1/orgs/handoffs/:handoffId/complete', {

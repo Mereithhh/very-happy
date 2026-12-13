@@ -182,7 +182,8 @@ export function parseClaudeRemoteArgs(
         }
         if (arg === '--claude-executable' || arg.startsWith('--claude-executable=')) {
             const { value, advance } = readOptionValue(claudeArgs, i, '--claude-executable');
-            if (value) result.claudeExecutable = value;
+            if (!value?.trim()) throw new Error('--claude-executable requires system, bundled, or an executable path');
+            result.claudeExecutable = value;
             i += advance;
             continue;
         }
@@ -195,8 +196,8 @@ export function parseClaudeRemoteArgs(
  * Pure/injectable: resolve `pathToClaudeCodeExecutable` from flag/env.
  *
  * - undefined / 'bundled': return undefined (use SDK bundled Claude binary — safe default).
- * - 'system': resolve `claude` on PATH (falls back to undefined if missing).
- * - explicit path: return if it exists on disk, else undefined.
+ * - 'system': resolve `claude` on PATH (fail explicitly if missing).
+ * - explicit path: require an existing executable.
  */
 export function resolveClaudeExecutable(
     spec: string | undefined,
@@ -208,11 +209,11 @@ export function resolveClaudeExecutable(
     const trimmed = spec?.trim();
     if (!trimmed || trimmed === 'bundled') return undefined;
     const fileExists = deps.fileExists ?? existsSync;
-    if (trimmed === 'system') {
-        const resolved = (deps.whichClaude ?? defaultWhichClaude)();
-        return resolved && fileExists(resolved) ? resolved : undefined;
+    const resolved = trimmed === 'system' ? (deps.whichClaude ?? defaultWhichClaude)() : trimmed;
+    if (!resolved || !fileExists(resolved)) {
+        throw new Error('Selected Claude Code executable is unavailable. Check --claude-executable or HAPPY_CLAUDE_EXECUTABLE.');
     }
-    return fileExists(trimmed) ? trimmed : undefined;
+    return resolved;
 }
 
 function defaultWhichClaude(): string | undefined {

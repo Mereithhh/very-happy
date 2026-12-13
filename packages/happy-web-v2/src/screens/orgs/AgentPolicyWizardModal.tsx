@@ -1,3 +1,4 @@
+import { ROLE_WORKER_VERSION } from '@slopus/happy-wire';
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Lock, Shield, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import type {
@@ -23,6 +24,7 @@ const HARNESS_OPTIONS: ReadonlyArray<{ id: OrgAgentHarness; label: string; descZ
     { id: 'claude', label: 'Claude Code', descZh: '深度推理与代码工程', descEn: 'Deep coding & reasoning' },
     { id: 'codex', label: 'Codex', descZh: 'OpenAI 自动化工程', descEn: 'OpenAI engineering harness' },
     { id: 'gemini', label: 'Gemini CLI', descZh: 'Google 长上下文与检索', descEn: 'Google Gemini CLI' },
+    { id: 'dsh', label: 'DeepSeek', descZh: 'DeepSeek 编程助手', descEn: 'DeepSeek Harness' },
     { id: 'agy', label: 'Antigravity', descZh: 'AGY 多工具代理', descEn: 'Antigravity CLI' },
     { id: 'pi', label: 'pi', descZh: '轻量脚本代理', descEn: 'Lightweight agent' },
 ];
@@ -104,7 +106,7 @@ interface AgentPolicyWizardModalProps {
     zh: boolean;
     editingAgent: OrgAgentView | null;
     teams: readonly OrgTeamSummaryView[];
-    myMachines: ReadonlyArray<{ id: string; active?: boolean; metadata?: { displayName?: string; host?: string } | null }>;
+    myMachines: ReadonlyArray<{ id: string; active?: boolean; metadata?: { displayName?: string; host?: string; cliAvailability?: { dsh?: boolean; roleWorkerVersion?: number } } | null }>;
     onClose: () => void;
     onSaved: () => Promise<void>;
 }
@@ -188,12 +190,23 @@ export function AgentPolicyWizardModal({
     };
 
     const handleSubmit = async () => {
+        if (harness === 'dsh' && permissionTier === 'readonly') {
+            toast.error(zh ? 'DeepSeek 暂不支持只读模式，请改用支持只读的执行器。' : 'DeepSeek cannot enforce read-only access. Choose an agent that supports it.');
+            return;
+        }
         if (!editingAgent && !handle.trim()) {
             toast.error(zh ? '请填写 Agent @handle' : 'Please enter an agent @handle');
             return;
         }
         if (!displayName.trim()) {
             toast.error(zh ? '请填写显示名称' : 'Please enter a display name');
+            return;
+        }
+        if (harness === 'dsh' && !machineIds.every(id => {
+            const cli = myMachines.find(machine => machine.id === id)?.metadata?.cliAvailability;
+            return cli?.dsh && (cli.roleWorkerVersion ?? 1) >= ROLE_WORKER_VERSION;
+        })) {
+            toast.error(zh ? '请移除未升级 CLI 或尚未安装 DeepSeek 的机器。' : 'Every selected machine needs an updated CLI and DeepSeek installed.');
             return;
         }
         if (machineIds.length === 0) {

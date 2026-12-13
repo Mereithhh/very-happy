@@ -218,7 +218,7 @@ export async function suggestTitleForPrompt(prompt: string): Promise<string | nu
 export class TitleGenerator {
     private triggered = false;
 
-    constructor(private readonly session: ApiSessionClient) { }
+    constructor(private readonly session: ApiSessionClient, private readonly localOnly = false) { }
 
     /**
      * Fire-and-forget. Returns immediately. Safe to call on every user
@@ -248,7 +248,10 @@ export class TitleGenerator {
             return;
         }
 
-        const title = await suggestTitleForPrompt(firstUserMessage);
+        // Do not send a prompt to another provider just for a session label.
+        const title = this.localOnly
+            ? sanitizeTitle(firstUserMessage.split(/\r?\n/, 1)[0].replace(/\s+/g, ' '))
+            : await suggestTitleForPrompt(firstUserMessage);
         if (!title) return;
 
         // Final guard against a race with MCP/manual title.
@@ -257,7 +260,7 @@ export class TitleGenerator {
             return;
         }
 
-        logger.debug(`[titleGenerator] setting auto-title: ${title}`);
+        logger.debug('[titleGenerator] setting auto-title');
         this.session.sendClaudeSessionMessage({
             type: 'summary',
             summary: title,

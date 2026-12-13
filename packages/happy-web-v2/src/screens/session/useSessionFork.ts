@@ -1,3 +1,5 @@
+import { Modal } from '@/modal';
+import { supportsAgentRoles } from '@/utils/agentAvailability';
 import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { GitFork } from 'lucide-react';
@@ -7,7 +9,7 @@ import { useTranslation } from '@/i18n/useTranslation';
 import { useMachine, useSession } from '@/sync/storage';
 import { toast } from '@/ui/Toast';
 import type { MenuItemDef } from '@/ui';
-import { ForkFailure, forkWholeSession, sessionRunningNow } from './forkFlow';
+import { branchAcp, ForkFailure, forkWholeSession, sessionRunningNow } from './forkFlow';
 import { forkReasonText, isForkableFlavor, sessionForkBlock } from './forkModel';
 
 /**
@@ -19,20 +21,37 @@ import { forkReasonText, isForkableFlavor, sessionForkBlock } from './forkModel'
  * new composer gets instead of the running turn's prompt.
  */
 export function useStartSessionFork(sessionId: string): ((opts?: { running?: boolean; draft?: string }) => void) | null {
-    const { t } = useTranslation();
+    const { t, lang } = useTranslation();
     const navigate = useNavigate();
     const session = useSession(sessionId);
     const machine = useMachine(session?.metadata?.machineId ?? '');
     const busy = useRef(false);
-    if (!session || isSharedWithMe(session) || isMirrorSession(session) || !isForkableFlavor(session.metadata?.flavor)) return null;
+    if (!session || isSharedWithMe(session) || isMirrorSession(session)) return null;
+    const flavor = session.metadata?.flavor;
+    const acp = flavor === 'agy' || flavor === 'dsh';
+    if (!acp && !isForkableFlavor(flavor)) return null;
+    if (acp && (session.metadata?.variant === 'assistant' || session.metadata?.teamOperationId || session.metadata?.issue?.id)) return null;
+    const zh = lang.startsWith('zh');
     const state = sessionForkBlock(session, { machineOnline: machine?.active === true });
     return ({ running, draft } = {}) => {
-        if (typeof state === 'string') { toast.show(forkReasonText(t, state), 'error', { sticky: true }); return; }
+        if (acp && !machine?.active) { toast.show(forkReasonText(t, 'offline'), 'error'); return; }
+        if (acp && !supportsAgentRoles(machine?.metadata)) {
+            toast.show(zh ? '请先升级这台机器的 Very Happy CLI。' : 'Update Very Happy CLI on this machine first.', 'error');
+            return;
+        }
+        if (!acp && typeof state === 'string') { toast.show(forkReasonText(t, state), 'error', { sticky: true }); return; }
         if (busy.current) return;
         busy.current = true;
-        toast.show(t('session.forkStarting'), 'info');
-        forkWholeSession(session, state.source, running ?? sessionRunningNow(session), draft)
+        void (async () => {
+            if (flavor === 'dsh' && !await Modal.confirm(zh
+                ? '新会话沿用原目录和账号，共用文件。仅复制最近最多 6 轮已完成对话的文字到草稿，不含附件和工具记录。检查后手动发送。'
+                : 'Use the same account and working directory, sharing files? Up to six completed exchanges go into an editable draft without attachments or tool output. Review it before sending.')) return;
+            toast.show(t('session.forkStarting'), 'info');
+            if (acp) return branchAcp(session, zh, draft);
+            if (typeof state !== 'string') return forkWholeSession(session, state.source, running ?? sessionRunningNow(session), draft);
+        })()
             .then((fork) => {
+                if (!fork) return;
                 navigate(`/session/${encodeURIComponent(fork.id)}`);
                 if (fork.partial) {
                     toast.show(t(fork.prefilled ? 'session.forkRunningNoticePrefilled' : 'session.forkRunningNotice'), 'info', { sticky: true });
@@ -52,12 +71,13 @@ export function useStartSessionFork(sessionId: string): ((opts?: { running?: boo
  * session.
  */
 export function useSessionForkItem(sessionId: string, running: boolean): MenuItemDef | null {
-    const { t } = useTranslation();
+    const { t, lang } = useTranslation();
     const start = useStartSessionFork(sessionId);
+    const contextOnly = useSession(sessionId)?.metadata?.flavor === 'dsh';
     if (!start) return null;
     return {
         key: 'fork',
-        label: t('session.forkAction'),
+        label: contextOnly ? (lang.startsWith('zh') ? '带上文新建对话' : 'New chat with context') : t('session.forkAction'),
         icon: GitFork,
         onSelect: () => start({ running }),
     };

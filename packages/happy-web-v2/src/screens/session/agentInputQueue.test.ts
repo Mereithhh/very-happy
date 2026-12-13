@@ -14,7 +14,8 @@ describe('AgentInput queue controls', () => {
         // B-628: Steer is gated per agent by its wrapper's capability (steerSupport.ts),
         // Claude's claude-steer-v1 and Codex's codex-steer-v1 alike.
         expect(source).toContain('const supportsSteer = wrapperSupportsSteer(flavor, metadata?.capabilities)');
-        expect(source).toContain("aria-label={t('session.chat.queueIntervene')}");
+        expect(source).toContain("aria-label={interveneLabel}")
+        expect(source).toContain("interruptsTurn ? t('session.chat.queueInterrupt') : t('session.chat.queueIntervene')");
         expect(source).toContain("await sendQueuedItem(item, 'steer')");
         expect(source).toContain("aria-label={sending ? t('session.chat.sending') : offlineLabel ?? (gate === 'restore-first' ? t('restore.restoreAndSend') : isWorking ? t('session.chat.queueSend') : t('session.chat.send'))}");
         expect(source).toContain("onClick={() => void doSend('queue')}");

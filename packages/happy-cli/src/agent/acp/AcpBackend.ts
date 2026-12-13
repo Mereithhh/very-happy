@@ -1,3 +1,4 @@
+import { runtimeExecutable } from '@/utils/runtimeExecutable';
 import { acpImageBlocks } from './promptAttachments';
 import type { PendingAttachment } from '@/utils/MessageQueue2';
 /**
@@ -364,6 +365,7 @@ async function withRetry<T>(
  * ACP backend using the official @agentclientprotocol/sdk
  */
 export class AcpBackend implements AgentBackend {
+  runtime?: { transport: string; executable?: string; version?: string };
   private listeners: AgentMessageHandler[] = [];
   private process: ChildProcess | null = null;
   private connection: ClientSideConnection | null = null;
@@ -780,71 +782,23 @@ export class AcpBackend implements AgentBackend {
                 return { outcome: answer };
               }
               
-              // Map permission decision to ACP response
-              // ACP uses optionId from the request options
-              let optionId = 'cancel'; // Default to cancel/deny
-              
-              if (result.decision === 'approved' || result.decision === 'approved_for_session') {
-                // Find the appropriate optionId from the request options
-                // Support both Gemini legacy optionIds (`proceed_once`/`proceed_always`) and standard ACP kinds (`allow_once`/`allow_always`).
-                const proceedOnceOption = options.find((opt: any) =>
-                  opt.optionId === 'proceed_once' || opt.kind === 'allow_once' || opt.name?.toLowerCase().includes('once')
-                );
-                const proceedAlwaysOption = options.find((opt: any) =>
-                  opt.optionId === 'proceed_always' || opt.kind === 'allow_always' || opt.name?.toLowerCase().includes('always')
-                );
-                
-                if (result.decision === 'approved_for_session' && proceedAlwaysOption) {
-                  optionId = proceedAlwaysOption.optionId || 'proceed_always';
-                } else if (proceedOnceOption) {
-                  optionId = proceedOnceOption.optionId || 'proceed_once';
-                } else if (options.length > 0) {
-                  // Fallback to first option if no specific match
-                  optionId = options[0].optionId || 'proceed_once';
-                }
-                
-                // Emit tool-result with permissionId so UI can close the timer
-                // This is needed because tool_call_update comes with a different ID
-                this.emit({
-                  type: 'tool-result',
-                  toolName,
-                  result: { status: 'approved', decision: result.decision },
-                  callId: permissionId,
-                });
-              } else {
-                // Denied or aborted - find cancel/reject option
-                const cancelOption = options.find((opt: any) =>
-                  opt.optionId === 'cancel' || opt.kind === 'reject_once' || opt.kind === 'reject_always' || opt.name?.toLowerCase().includes('cancel') || opt.name?.toLowerCase().includes('reject')
-                );
-                if (cancelOption) {
-                  optionId = cancelOption.optionId || 'cancel';
-                }
-                
-                // Emit tool-result for denied/aborted
-                this.emit({
-                  type: 'tool-result',
-                  toolName,
-                  result: { status: 'denied', decision: result.decision },
-                  callId: permissionId,
-                });
-              }
-              
-              return { outcome: { outcome: 'selected', optionId } };
+              const outcome = acpPermissionOutcome(options, result.decision);
+              const allowed = outcome.outcome === 'selected'
+                && (result.decision === 'approved' || result.decision === 'approved_for_session');
+              this.emit({
+                type: 'tool-result', toolName,
+                result: { status: allowed ? 'approved' : 'denied', decision: allowed ? result.decision : 'denied' },
+                callId: permissionId,
+              });
+              return { outcome };
             } catch (error) {
               // Log to file only, not console
               logger.debug('[AcpBackend] Error in permission handler:', errorLogMetadata(error));
-              // Fallback to deny on error
-              return { outcome: { outcome: 'selected', optionId: 'cancel' } };
+              return { outcome: { outcome: 'cancelled' as const } };
             }
           }
           
-          // Auto-approve with 'proceed_once' if no permission handler
-          // optionId must match one from the request options (e.g., 'proceed_once', 'proceed_always', 'cancel')
-          const proceedOnceOption = options.find((opt) => 
-            opt.optionId === 'proceed_once' || (typeof opt.name === 'string' && opt.name.toLowerCase().includes('once'))
-          );
-          const defaultOptionId = proceedOnceOption?.optionId || (options.length > 0 && options[0].optionId ? options[0].optionId : 'proceed_once');
-          return { outcome: { outcome: 'selected', optionId: defaultOptionId } };
+          return { outcome: acpPermissionOutcome(options, 'approved') };
         },
       };
 
@@ -914,6 +868,10 @@ export class AcpBackend implements AgentBackend {
           shouldRetry: (error) => !isNonRetryableStartupError(error),
         }
       );
+      this.runtime = {
+        transport: 'ACP', executable: runtimeExecutable(this.options.command, { ...process.env, ...this.options.env }),
+        version: initializeResponse.agentInfo?.version,
+      };
       logger.debug(`[AcpBackend] Initialize completed`);
       if (this.options.verbose) {
         logAcpBackendMuted(
@@ -956,8 +914,7 @@ export class AcpBackend implements AgentBackend {
       };
 
       // B-633: reopen the earlier agent session (pi-acp `session/load`) when
-      // asked and advertised. Any failure falls through to a new session and
-      // is reported, never thrown: a fresh conversation beats no agent.
+      // asked and advertised. Only legacy adapters allow a fresh fallback.
       let resumed: StartSessionResult['resumed'];
       let loadFailure: string | undefined;
       if (options.loadSessionId) {
@@ -998,6 +955,9 @@ export class AcpBackend implements AgentBackend {
         }
       }
 
+      if (resumed === 'fresh' && (this.options.agentName === 'agy' || this.options.agentName === 'dsh')) {
+        throw new Error(`${this.options.agentName} could not restore the requested conversation. Retry or start a new one explicitly.`);
+      }
       if (resumed === 'loaded') {
         this.emitIdleStatus();
         if (initialPrompt) {
@@ -1078,10 +1038,10 @@ export class AcpBackend implements AgentBackend {
         this.emit({ 
           type: 'status', 
           status: 'error', 
-          detail: error instanceof Error ? error.message : String(error) 
+          detail: startupMessage(error)
         });
       }
-      throw error;
+      throw error instanceof Error ? error : new Error(startupMessage(error));
     }
   }
 
@@ -1547,6 +1507,7 @@ export class AcpBackend implements AgentBackend {
     } catch (error) {
       // Log to file only, not console
       logger.debug('[AcpBackend] Error cancelling:', errorLogMetadata(error));
+      throw error;
     }
   }
 
@@ -1634,4 +1595,26 @@ export class AcpBackend implements AgentBackend {
     this.dshToolCallFacts.clear();
     this.pendingPermissions.clear();
   }
+}
+
+// ACP rejections can be plain JSON-RPC objects. Never expose their raw data.
+export function startupMessage(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === -32000) return 'Authentication required (-32000). Check the login or API account on this machine.';
+  if (error instanceof Error && error.message && error.message !== '[object Object]') return error.message;
+  return `ACP session failed to start${typeof code === 'number' ? ` (${code})` : ''}. Check the selected account and CLI version.`;
+}
+
+// Option order and translated labels carry no authority. A one-shot grant
+// must not select an "always" option, even when it is the only one.
+export function acpPermissionOutcome(
+  options: { optionId?: string; kind?: string }[],
+  decision: string,
+): { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' } {
+  const find = (kind: string, legacy: string) => options.find(o => o.optionId &&
+    (o.kind === kind || (!o.kind && o.optionId === legacy)))?.optionId;
+  const id = decision === 'approved_for_session'
+    ? find('allow_always', 'proceed_always') ?? find('allow_once', 'proceed_once')
+    : decision === 'approved' ? find('allow_once', 'proceed_once') : find('reject_once', 'cancel');
+  return id ? { outcome: 'selected', optionId: id } : { outcome: 'cancelled' };
 }

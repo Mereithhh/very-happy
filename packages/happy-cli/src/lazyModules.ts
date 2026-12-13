@@ -12,6 +12,11 @@
  * from this list — add new dynamic imports here in the same change.
  */
 export const LAZY_MODULES: ReadonlyArray<readonly [name: string, load: () => Promise<unknown>]> = [
+    ['assistant/ready', () => import('@/assistant/ready')],
+    ['agent/acp/branch', () => import('@/agent/acp/branch')],
+    ['worktree/service', () => import('@/worktree/service')],
+    ['claude/remoteArgs', () => import('@/claude/remoteArgs')],
+    ['@anthropic-ai/claude-agent-sdk', () => import('@anthropic-ai/claude-agent-sdk')],
     // Entry
     ['main', () => import('@/main')],
     ['daemon/strandedDaemonGuard', () => import('@/daemon/strandedDaemonGuard')],

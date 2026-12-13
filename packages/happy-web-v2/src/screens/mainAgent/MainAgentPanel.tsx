@@ -1,3 +1,6 @@
+import { MainEngineFields } from './MainEngineFields';
+import { launchOnMachine, mainLaunchProblem, type MainAgentLaunch } from '@/assistant/mainAgentLaunch';
+import { useSetting as useLaunchSetting } from '@/sync/storage';
 /**
  * MainAgentPanel — the text view of THE main agent (B-916a), shared by the
  * desktop column (B-923) and the phone's /main-agent page. B-993: the composer has
@@ -248,7 +251,11 @@ function MainAgentEnable({ candidates, recommended, copy, actions }: { candidate
     const [picked, setPicked] = useState<string | null>(recommended?.id ?? null);
     // B-990: a hand-over waits here until the main agent runs, then fills the composer
     const heldDraft = useMainAgentStore((st) => !!st.pendingDraft && !st.pendingDraft.send);
+    const saved = useLaunchSetting('mainAgentLaunch');
+    const [choice, setChoice] = useState<(MainAgentLaunch & { machineId: string }) | null>(null);
     const chosen = picked && candidates.some((m) => m.id === picked) ? picked : recommended?.id ?? null;
+    const target = candidates.find(m => m.id === chosen);
+    const launch = launchOnMachine(chosen ?? '', choice ?? saved);
     return (
         <div className="ma-gate">
             <h2 className="ma-gate-title">{copy.enableTitle}</h2>
@@ -272,7 +279,8 @@ function MainAgentEnable({ candidates, recommended, copy, actions }: { candidate
                         ))}
                     </div>
                     {actions.spawnError && <SpawnError error={actions.spawnError} copy={copy} />}
-                    <Button variant="primary" loading={actions.spawning} disabled={!chosen} onClick={() => chosen && void actions.enable(chosen)}>
+                    {target && <MainEngineFields machine={target} value={launch} change={next => setChoice({ ...next, machineId: target.id })} />}
+                    <Button variant="primary" loading={actions.spawning} disabled={!target || !!mainLaunchProblem(target, launch, false)} onClick={() => chosen && void actions.enable(chosen, { launch })}>
                         {copy.enable}
                     </Button>
                 </>

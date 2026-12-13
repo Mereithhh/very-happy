@@ -86,8 +86,8 @@ describe('issues client compatibility (spec §9 compat matrix)', () => {
         await c.fail('d1', { machineId: 'm1', claimId: 'k', error: 'e', unknown: true });
         await c.sessionEvent('r1', { machineId: 'm1', sessionId: 's', event: 'idle' });
         expect(fetch.mock.calls.map(([url, init]) => [init.method, url, init.body ? JSON.parse(String(init.body)) : null])).toEqual([
-            ['GET', 'http://x/v1/issues/dispatch?machineId=m+1&workerVersion=1', null],
-            ['POST', 'http://x/v1/issues/dispatch/d1/claim', { machineId: 'm1' }],
+            ['GET', 'http://x/v1/issues/dispatch?machineId=m+1&workerVersion=2', null],
+            ['POST', 'http://x/v1/issues/dispatch/d1/claim', { machineId: 'm1', workerVersion: 2 }],
             ['POST', 'http://x/v1/issues/dispatch/d1/complete', { machineId: 'm1', claimId: 'k', sessionId: 's' }],
             ['POST', 'http://x/v1/issues/dispatch/d1/fail', { machineId: 'm1', claimId: 'k', error: 'e', unknown: true }],
             ['POST', 'http://x/v1/issues/runs/r1/session-event', { machineId: 'm1', sessionId: 's', event: 'idle' }],

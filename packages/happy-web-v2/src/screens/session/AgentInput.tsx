@@ -588,6 +588,8 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     // each behind its own capability (steerSupport.ts).
     // B-969: a dsh (and agy) wrapper publishes the mode it enforces as well (file-backed, like pi).
     const publishesModeFacts = isClaudeFlavor || isPiAgent(flavor) && !independentAcp || flavor === 'dsh' || flavor === 'agy';
+    const interruptsTurn = flavor === 'dsh' || flavor === 'agy';
+    const interveneLabel = interruptsTurn ? t('session.chat.queueInterrupt') : t('session.chat.queueIntervene');
     const supportsSteer = wrapperSupportsSteer(flavor, metadata?.capabilities)
         && session?.agentState?.controlledByUser === false;
     const supportsLivePermissionMode = shouldApplyPermissionModeLive({
@@ -1893,9 +1895,9 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                                             onClick={() => { if (row.source === 'server') void interveneServerQueued(row.id); else void interveneQueued(row.id); }}
                                             disabled={interveningId !== null || serverBusyId !== null}
                                             aria-busy={interveningId === row.id || busy}
-                                            aria-label={t('session.chat.queueIntervene')}
-                                            title={t('session.chat.queueIntervene')}
-                                        >{interveningId === row.id || busy ? <Spinner size={14} /> : <CornerDownRight size={16} />}<span>{t('session.chat.queueIntervene')}</span></button>
+                                            aria-label={interveneLabel}
+                                            title={interveneLabel}
+                                        >{interveningId === row.id || busy ? <Spinner size={14} /> : <CornerDownRight size={16} />}<span>{interveneLabel}</span></button>
                                     )}
                                 </div>
                             </div>
@@ -2153,7 +2155,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                     {offlineSend === 'blocked' ? t('session.chat.sendOfflineAttachments')
                         : offlineSend === 'queue' ? t('session.chat.sendOfflineHint')
                         : isWorking
-                        ? supportsSteer ? t('session.chat.queueSteerHint') : t('session.chat.queueHint')
+                        ? supportsSteer ? (interruptsTurn ? t('session.chat.queueInterruptHint') : t('session.chat.queueSteerHint')) : t('session.chat.queueHint')
                         : isSoftKeyboardDevice() ? t('session.chat.touchEnterHint')
                         : enterToSend ? t('session.chat.enterToSend') : t('session.chat.shiftEnterToSend')}
                 </span>

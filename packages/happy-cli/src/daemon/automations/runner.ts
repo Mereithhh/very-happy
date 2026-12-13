@@ -230,7 +230,7 @@ export function createAutomationRunner(deps: AutomationRunnerDeps) {
     const stickyMeta = (action: AutomationAction, id: string) => {
         if (action.kind !== 'spawn' || (!action.model && !action.permissionMode)) return {};
         const metadata = metadataOf(id);
-        const { model, modelIntent, permissionMode } = resolveFirstMessageMeta({
+        const { model, modelIntent, permissionMode } = resolveFirstMessageMeta({ useAgentDefaults: true,
             agent: action.agent, permissionMode: resolveSpawnPermissionMode(action.agent, action.permissionMode ?? undefined),
             explicitModel: action.model ?? undefined, capabilities: metadata?.capabilities, catalog: metadata?.models,
         });
@@ -515,7 +515,7 @@ export function createAutomationRunner(deps: AutomationRunnerDeps) {
         if (automation.projectId && deps.joinProject) await deps.joinProject(spawned.sessionId, automation.projectId).catch(() => undefined);
         try {
             const capabilities = metadataOf(spawned.sessionId)?.capabilities ?? null;
-            const meta = resolveFirstMessageMeta({ agent, permissionMode, explicitModel: action.model ?? undefined, capabilities });
+            const meta = resolveFirstMessageMeta({ useAgentDefaults: true, agent, permissionMode, explicitModel: action.model ?? undefined, capabilities });
             await send(spawned.sessionId, `${header}\n${action.prompt}`, { localId: `automation-${run.id}`, ...meta });
         } catch (error) {
             await finish(item, { claimId: run.claimId, status: 'failed', sessionId: spawned.sessionId, error: `First message failed: ${error instanceof Error ? error.message : String(error)}`, needsAttention: true, attentionReason: 'first_message_failed' });

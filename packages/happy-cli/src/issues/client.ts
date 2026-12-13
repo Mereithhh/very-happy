@@ -133,7 +133,7 @@ export function createIssuesClient(deps: IssuesClientDeps = {}) {
         poll: (machineId: string) =>
             request<IssueDispatchPollResponse>(`/v1/issues/dispatch${query({ machineId, workerVersion: ISSUE_WORKER_VERSION })}`, 'GET'),
         claim: (dispatchId: string, machineId: string) =>
-            request<{ dispatch: IssueDispatchView }>(`/v1/issues/dispatch/${enc(dispatchId)}/claim`, 'POST', { machineId }),
+            request<{ dispatch: IssueDispatchView }>(`/v1/issues/dispatch/${enc(dispatchId)}/claim`, 'POST', { machineId, workerVersion: ISSUE_WORKER_VERSION }),
         complete: (dispatchId: string, input: { machineId: string; claimId: string; sessionId: string }) =>
             request<{ ok: true }>(`/v1/issues/dispatch/${enc(dispatchId)}/complete`, 'POST', input),
         fail: (dispatchId: string, input: { machineId: string; claimId: string; error: string; unknown?: boolean }) =>

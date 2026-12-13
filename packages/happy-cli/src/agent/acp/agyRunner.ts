@@ -42,7 +42,7 @@ export function resolveAgyStartupModel(input: {
     if (account) {
         return account;
     }
-    if (input.preserveLoadedConfig) {
+    if (requested === 'default' || input.preserveLoadedConfig) {
         return null;
     }
     const available = input.availableModelCodes ?? [];
@@ -63,7 +63,7 @@ export function resolveAgyStartupEffort(input: {
     if (requested) {
         return available.length === 0 || available.includes(requested) ? requested : null;
     }
-    if (input.preserveLoadedConfig) {
+    if (input.currentEffort === null || input.preserveLoadedConfig) {
         return null;
     }
     if (available.includes(AGY_DEFAULT_EFFORT)) {
@@ -79,7 +79,7 @@ export function shouldSteerAgyTurn(input: {
     fromPeer: boolean;
     thinking: boolean;
 }): boolean {
-    return input.agentName === 'agy' && input.delivery === 'steer' && !input.fromPeer && input.thinking;
+    return (input.agentName === 'agy' || input.agentName === 'dsh') && input.delivery === 'steer' && !input.fromPeer && input.thinking;
 }
 
 /** Kept as the reason of an ask approved by switching an `agy` session to Auto-run. */

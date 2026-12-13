@@ -213,13 +213,13 @@ describe('assistantSpawnMode', () => {
 
     it('run.ts keys the gate, the singleton block and the tracked tag on the mode — not on variant alone', () => {
         const run = readFileSync(new URL('./run.ts', import.meta.url), 'utf8')
-        // the serializing gate only wraps Claude singleton spawns
-        expect(run).toContain("if (assistantSpawnMode(options) !== 'claude-singleton') {\n        result = await spawnSessionImpl(options, timer);")
+        // the serializing gate wraps only legacy Claude and explicit main agent spawns
+        expect(run).toContain("if (!options.mainAgent && assistantSpawnMode(options) !== 'claude-singleton') {\n        result = await spawnSessionImpl(options, timer);")
         // the forced-cwd / live-singleton / re-attach block is entered by mode
         expect(run).toContain('const assistantMode = assistantSpawnMode(options);')
-        expect(run).toContain("if (assistantMode === 'claude-singleton') {\n        options = { ...options, directory: assistantHome() };")
+        expect(run).toContain("if (managedAssistant) {\n        options = { ...options, directory: assistantHome() };")
         // TrackedSession.variant is set from the mode at both spawn sites (tmux + plain)
-        expect(run).toContain("const trackedVariant = assistantMode === 'claude-singleton' ? options.variant : undefined;")
+        expect(run).toContain("const trackedVariant = managedAssistant ? options.variant : undefined;")
         expect(run.match(/variant: trackedVariant,/g)).toHaveLength(2)
         expect(run).not.toMatch(/variant: options\.variant,/)
         // the env is the one thing both modes share, still keyed on the variant
@@ -237,5 +237,20 @@ describe('assistantSpawnMode', () => {
         expect(run).toContain("const agent = options.agent ?? 'claude';\n          if (!isSpawnAgent(agent)) {")
         // no "anything else means claude" expression anywhere in the daemon
         expect(run).not.toMatch(/: 'claude'[;)]/)
+    })
+})
+
+describe('account-level main agent launch', () => {
+    it.each(['claude', 'codex', 'agy', 'dsh'] as const)('requires an explicit %s role and rejects nested roles', async agent => {
+        const { eligibleMainAgentRequest, mainAgentEnvironment } = await import('./assistantSpawn')
+        const request = { directory: '/main', agent, variant: 'assistant' as const, mainAgent: true }
+        expect(assistantSpawnMode(request)).toBe('managed')
+        expect(eligibleMainAgentRequest(request)).toBe(true)
+        for (const overrides of [{ spawnedBy: 'teams' }, { parentSessionId: 'other' }, { environmentVariables: { VH_ORG_ROOM_ID: 'r' } }]) {
+            expect(eligibleMainAgentRequest({ ...request, ...overrides })).toBe(false)
+        }
+        expect(mainAgentEnvironment({ variant: 'assistant', path: '/main', flavor: agent, mainAgentEngine: agent }, '/main').HAPPY_MAIN_AGENT_ENGINE).toBe(agent)
+        if (agent !== 'claude') expect(mainAgentEnvironment({ variant: 'assistant', path: '/main', flavor: agent }, '/main')).toEqual({})
+        expect(mainAgentEnvironment({ variant: 'assistant', path: '/other', flavor: agent }, '/main')).toEqual({})
     })
 })

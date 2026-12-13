@@ -189,3 +189,12 @@
   .ch-status .relay-badge-label { display: none; }
   .ch-status .relay-badge { width: 44px; justify-content: center; padding: 0; }
 }
+
+.ch-info-dialog { max-height: min(80dvh, 44rem); overflow-y: auto; }
+.ch-runtime { border-top: 1px solid var(--line); font-size: var(--fs-13); }
+.ch-runtime summary { cursor: pointer; padding-block: var(--sp-3); font-weight: 500; }
+.ch-runtime .ch-info-list > div { display: contents; }
+.ch-runtime .ch-info-list { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); }
+@media (pointer: coarse) {
+    .ch-runtime summary { min-height: 44px; }
+}

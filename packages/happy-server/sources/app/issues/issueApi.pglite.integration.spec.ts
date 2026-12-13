@@ -538,4 +538,17 @@ describe('B-872 Issues REST through startApi (pglite)', () => {
         expect(await s.db.issue.count({ where: { accountId: acct.id } })).toBe(2);
         expect(await s.db.userKVStore.count({ where: { accountId: acct.id } })).toBe(2);
     });
+    it.each(['agy', 'dsh'])('restricts %s Issue polling AND claiming to capable workers', async (engine) => {
+        const created = await s.call('POST', '/v1/issues', { title: 'Worker compatibility', assignee: agent({ agent: engine }) });
+        const issue = created.body.issue;
+        expect(created.body.runs[0]).toMatchObject({ status: 'queued', agent: engine });
+        const poll = async (version: number) => (await s.call('GET', `/v1/issues/dispatch?machineId=${machineId}&workerVersion=${version}`))
+            .body.dispatches.find((d: { issueId: string }) => d.issueId === issue.id);
+        expect(await poll(1)).toBeUndefined();
+        const spawn = await poll(2);
+        expect(spawn.spawn.agent).toBe(engine);
+        const path = `/v1/issues/dispatch/${spawn.id}/claim`;
+        expect(await s.call('POST', path, { machineId })).toMatchObject({ status: 409, body: { error: 'issue_agent_unsupported' } });
+        expect((await s.call('POST', path, { machineId, workerVersion: 2 })).body.dispatch.spawn.agent).toBe(engine);
+    });
 });

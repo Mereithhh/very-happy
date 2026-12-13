@@ -15,6 +15,7 @@
 export interface NormalizedSessionEnvelope {
     role?: string;
     subagent?: string;
+    turn?: string;
     ev: Record<string, any>;
 }
 
@@ -37,6 +38,7 @@ export function readSessionEnvelope(body: unknown): NormalizedSessionEnvelope | 
     if (directEv && typeof directEv.t === 'string') {
         return {
             role: typeof content.role === 'string' ? content.role : undefined,
+            ...(typeof content.turn === 'string' ? { turn: content.turn } : {}),
             subagent: typeof content.subagent === 'string' ? content.subagent : undefined,
             ev: directEv,
         };
@@ -49,6 +51,7 @@ export function readSessionEnvelope(body: unknown): NormalizedSessionEnvelope | 
         if (inner && innerEv && typeof innerEv.t === 'string') {
             return {
                 role: typeof inner.role === 'string' ? inner.role : undefined,
+                ...(typeof inner.turn === 'string' ? { turn: inner.turn } : {}),
                 subagent: typeof inner.subagent === 'string' ? inner.subagent : undefined,
                 ev: innerEv,
             };

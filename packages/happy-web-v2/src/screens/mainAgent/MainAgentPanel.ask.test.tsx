@@ -14,6 +14,7 @@ import type { MainAgentState } from '@/assistant/mainAgent';
 const sendMessage = vi.fn();
 const sessionBuffer = vi.hoisted(() => ({ draft: '' }));
 vi.mock('@/sync/storage', () => ({
+    useSetting: () => null,
     storage: { getState: () => ({ updateSessionDraft: (id: string, text: string | null) => {
         if (id === 's1') sessionBuffer.draft = text ?? '';
     } }) },

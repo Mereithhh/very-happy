@@ -127,7 +127,7 @@ export function resolveMessageModeMeta(
     // B-849b: an explicit 「自动」 pick is stored as `default` = no effort sent.
     // B-975: a recorded Codex level the (changed) model refuses is settled here and said,
     // rather than omitted and settled silently by the wrapper.
-    const agyDefaultEffort = isAgy && !session.metadata?.currentThoughtLevelCode && !session.metadata?.effortIntent
+    const agyDefaultEffort = isAgy && modelMode !== 'default' && !session.metadata?.currentThoughtLevelCode && !session.metadata?.effortIntent
         ? getCodeAgentDefaults('agy').effortLevel
         : undefined;
     const effort = session.effortLevel === EFFORT_PICK_AUTO ? null : (session.effortLevel ?? agentOverrides.effortLevel ?? refusedIntent(session.metadata) ?? agyDefaultEffort);

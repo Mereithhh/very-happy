@@ -62,14 +62,16 @@ export function parseCodexNativeArgs(args: readonly string[]): ParsedCodexNative
         if (arg === '-p' || arg === '--profile' || arg.startsWith('--profile=')) {
             const flag = arg.startsWith('--profile') ? '--profile' : '-p';
             const { value, advance } = takeValue(i, flag);
-            if (value) profile = value;
+            if (!value?.trim()) throw new Error('--profile requires a name');
+            profile = value;
             i += advance;
             continue;
         }
         if (arg === '-m' || arg === '--model' || arg.startsWith('--model=')) {
             const flag = arg.startsWith('--model') ? '--model' : '-m';
             const { value, advance } = takeValue(i, flag);
-            if (value) model = value;
+            if (!value?.trim()) throw new Error('--model requires a name');
+            model = value;
             i += advance;
             continue;
         }
