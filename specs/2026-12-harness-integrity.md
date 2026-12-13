@@ -1,6 +1,6 @@
 # B-1059 执行器、会话与执行结果一致性
 
-Final · 2026-12-14 · Web V2、server、wire、CLI
+Shipped · 2026-12-14 · [Web 和服务端 42d358cef](https://github.com/Mereithhh/very-happy/commit/42d358cefb852140238cf7ff1c297ced62a89ced) · [CLI v0.2.263](https://github.com/Mereithhh/very-happy/tree/v0.2.263/packages/happy-cli)
 
 - 自动化仅向目标机器和执行器下匹配的目录与会话投递。变更启动配置后解除旧复用关系，保留会话进程与历史。旧任务回报不能恢复失效绑定。账号切换须核验并等待重绑，失效或无法确认则停止本轮，禁止补发。
 - Web 按执行器过滤权限和模型，区分用户意图与执行器确认。未知 ACP 与 OpenCode 不读写 Claude 或 pi 的默认授权。只有支持会话级模型的 Gemini 可切换，独立账号保留账号路径。Antigravity 拒绝切换不得批准待办。OpenClaw 权限由网关控制，区分正常、取消、停止未确认和执行失败。
