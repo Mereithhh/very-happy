@@ -1,3 +1,6 @@
+import { isMainAgentEngine } from '@slopus/happy-wire';
+import { MainEngineFields } from '@/screens/mainAgent/MainEngineFields';
+import { launchOnMachine, mainEngineLabels, mainLaunchProblem, type MainAgentLaunch } from '@/assistant/mainAgentLaunch';
 /**
  * Settings → Main agent (B-916a): which machine runs the account's one main
  * agent, its mounted skills folders, and additions to the outbound deny list.
@@ -47,6 +50,15 @@ export function MainAgentSettings() {
     const currentMachineId = state.kind === 'ready' ? state.machine?.id ?? state.session.metadata?.machineId ?? null
         : state.kind === 'upgrade' || state.kind === 'starting' ? state.machine.id : null;
     const currentSessionId = state.kind === 'ready' ? state.session.id : null;
+    const activeMachine = machines.find(m => m.id === currentMachineId);
+    const savedLaunch = useSetting('mainAgentLaunch');
+    const [draft, setDraft] = useState<(MainAgentLaunch & { machineId: string }) | null>(null);
+    const activeFlavor = state.kind === 'ready' ? state.session.metadata?.flavor : null;
+    const currentLaunch = launchOnMachine(currentMachineId ?? '', savedLaunch);
+    if (isMainAgentEngine(activeFlavor)) currentLaunch.engine = activeFlavor;
+    const launch = draft && draft.machineId === currentMachineId ? draft : currentLaunch;
+    const changed = currentLaunch.engine !== launch.engine || currentLaunch.agentProfileId !== launch.agentProfileId;
+    const zh = lang.startsWith('zh');
     const [params] = useSearchParams();
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const enabled = currentMachineId !== null;
@@ -139,6 +151,18 @@ export function MainAgentSettings() {
                 )}
                 {/* folded rows stay mounted (search anchors, config load); `hidden` keeps them off screen */}
                 <div id="main-agent-advanced-body" className="ma-settings-advanced-body" hidden={!showAdvanced} data-testid="main-agent-advanced-body">
+                {activeMachine && <ItemGroup title={zh ? '执行器与账号' : 'Agent and account'}>
+                    <div className="ma-engine-settings">
+                        <MainEngineFields machine={activeMachine} value={launch} change={next => setDraft({ ...next, machineId: activeMachine.id })} />
+                        {changed && <Button variant="primary" loading={actions.spawning}
+                            disabled={!activeMachine.active || !!mainLaunchProblem(activeMachine, launch, zh)}
+                            onClick={async () => {
+                                const label = mainEngineLabels[launch.engine];
+                                if (!await Modal.confirm(zh ? `用 ${label} 新建主对话？原对话会在启动成功后归档。` : `Start a new main chat with ${label}? The previous chat will be archived after launch.`)) return;
+                                if (await actions.replace(activeMachine.id, currentSessionId, launch)) setDraft(null);
+                            }}>{zh ? '切换并新建对话' : 'Switch and start a new chat'}</Button>}
+                    </div>
+                </ItemGroup>}
                 <ItemGroup settingId="mainAgent.startup" title={copy.settingsStartup} footer={copy.settingsStartupHint}>
                     <Item title={copy.settingsStartup}
                         right={<Switch.Root className="set-switch vh-hit" checked={startup} aria-label={copy.settingsStartup}

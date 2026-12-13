@@ -175,6 +175,7 @@ export const MachineMetadataSchema = z.object({
   happyHomeDir: z.string(),
   happyLibDir: z.string(),
   cliAvailability: z.object({
+    roleWorkerVersion: z.number().int().positive().optional(),
     claude: z.boolean(),
     codex: z.boolean(),
     gemini: z.boolean(),
@@ -795,6 +796,8 @@ export type Metadata = {
   path: string,
   host: string,
   version?: string,
+  /** Actual executable and handshake data only, never command arguments or environment. */
+  agentRuntime?: { transport: string; executable?: string; version?: string; profile?: string; bridge?: string; baselineModel?: string; baselineEffort?: string },
   name?: string,
   os?: string,
   summary?: {
@@ -930,6 +933,7 @@ export type Metadata = {
    * old clients ignore the field (plain TS metadata, no zod).
    */
   variant?: 'assistant' | string
+  mainAgentEngine?: 'codex' | 'claude' | 'agy' | 'dsh'
   /**
    * User-visible session tags (web renders them as chips; `#tag` search).
    * Optional only — never write an empty array. B-091: sessions dispatched BY

@@ -27,6 +27,7 @@ import { forkAgySession } from '@/agent/acp/agyFork'
 export type ForkSource =
     | { agent: 'claude'; directory: string; claudeSessionId: string; permissionMode?: string; parentSessionId: string }
     | { agent: 'codex'; directory: string; codexThreadId: string; permissionMode?: string; parentSessionId: string }
+    | { agent: 'dsh'; directory: string; permissionMode?: string; parentSessionId: string }
     | { agent: 'agy'; directory: string; agySessionId: string; permissionMode?: string; parentSessionId: string }
 
 function nonEmpty(value: unknown): value is string {
@@ -46,6 +47,9 @@ export function resolveForkSource(sessionId: string, persisted: PersistedSession
     if (metadata.flavor === 'codex') {
         if (!nonEmpty(metadata.codexThreadId)) throw new Error(`Codex session ${sessionId} has no thread id yet (it never ran a turn) — nothing to fork.`)
         return { agent: 'codex', directory, codexThreadId: metadata.codexThreadId, permissionMode, parentSessionId: sessionId }
+    }
+    if (metadata.flavor === 'dsh') {
+        return { agent: 'dsh', directory, permissionMode: 'default', parentSessionId: sessionId }
     }
     if (metadata.flavor === 'agy') {
         if (!nonEmpty(metadata.agySessionId)) throw new Error(`Antigravity session ${sessionId} has no session id yet (it never ran a turn) — nothing to fork.`)
@@ -84,6 +88,7 @@ export async function forkProviderConversation(source: ForkSource, opts: { runni
             throw error
         }
     }
+    if (source.agent === 'dsh') throw new Error('DeepSeek does not support native fork. Use --fork-context with --prompt.')
     if (source.agent === 'agy') {
         const result = await forkAgySession(source.agySessionId, source.directory)
         return { resumeAgySessionId: result.newAgySessionId }

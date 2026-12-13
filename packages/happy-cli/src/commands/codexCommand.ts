@@ -1,3 +1,6 @@
+import { resolve } from 'node:path'
+import { configuration } from '@/configuration'
+import { codexProfile, newCodexWorktree } from '@/codex/nativeLaunch'
 import { authAndSetupMachineIfNeeded } from '@/ui/auth'
 import { runCodex } from '@/codex/runCodex'
 import { extractCodexResumeFlag, parseCodexNativeArgs } from '@/codex/cliArgs'
@@ -22,9 +25,23 @@ export async function handleCodexCommand(args: string[]): Promise<void> {
     }
   }
 
-  const { credentials } = await authAndSetupMachineIfNeeded()
+  if (nativeArgs.worktree && (codexArgs.resumeThreadId || startedBy === 'daemon')) {
+    throw new Error('--worktree requires a new terminal session')
+  }
+  const profileConfig = nativeArgs.profile ? codexProfile(nativeArgs.profile) : undefined
+  const { credentials, machineId } = await authAndSetupMachineIfNeeded()
   // B-965: a daemon-spawned wrapper never replaces the daemon that started it.
   await ensureDaemonRunning({ startedBy })
+
+  if (nativeArgs.worktree) {
+    const { WorktreeService } = await import('@/worktree/service')
+    const service = new WorktreeService({ home: configuration.happyHomeDir, machineId })
+    nativeArgs.additionalDirectories = nativeArgs.additionalDirectories.map(path => resolve(path))
+    const directory = await newCodexWorktree(service, process.cwd())
+    process.chdir(directory)
+    process.env.PWD = directory
+    console.log(`Codex worktree: ${directory}`)
+  }
 
   const hasNativeArgs = nativeArgs.processArgs.length > 0
     || nativeArgs.additionalDirectories.length > 0
@@ -36,6 +53,7 @@ export async function handleCodexCommand(args: string[]): Promise<void> {
     noSandbox: sandboxArgs.noSandbox,
     resumeThreadId: codexArgs.resumeThreadId ?? undefined,
     permissionMode,
+    ...(profileConfig ? { profileConfig } : {}),
     ...(hasNativeArgs ? { nativeArgs } : {}),
   })
 }

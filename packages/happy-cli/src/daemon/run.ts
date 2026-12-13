@@ -1,3 +1,4 @@
+import { isMainAgentEngine } from '@slopus/happy-wire';
 import { probeAgentVersion, startAgentVersionChecks } from './agentVersions';
 import { autoRestartLandingStore } from './autoRestartLandingStore';
 import { FS_MKDIR_CAPABILITY_VERSION } from '@/modules/fs/fsMkdir';
@@ -32,9 +33,9 @@ import { writeDaemonState, DaemonLocallyPersistedState, readDaemonState, readDae
 import type { PersistedSession } from '@/persistence';
 
 import { cleanupDaemonState, isDaemonRunningCurrentlyInstalledHappyVersion, stopDaemon } from './controlClient';
-import { checkMainAgentMachine, httpKvIo, mainAgentOnOtherMachineMessage, recordMainAgentSession } from '@/assistant/mainAgentPointer';
+import { MAIN_AGENT_KV_KEY, parseMainAgentPointer, encodeMainAgentPointer, checkMainAgentMachine, httpKvIo, mainAgentOnOtherMachineMessage } from '@/assistant/mainAgentPointer';
 import { installMainAgentDefaultsOnce } from '@/mainAgent/installOnce';
-import { assistantSpawnMode, createSpawnGate, findLiveAssistant, isAssistantTracked, listPersistedAssistantIds, pickLatestAssistantEntry, resolveAssistantClaudeSessionId } from './assistantSpawn';
+import { requestedMainMove, eligibleMainAgentRequest, mainAgentEnvironment, assistantSpawnMode, createSpawnGate, findLiveAssistant, isAssistantTracked, pickLatestAssistantEntry, resolveAssistantClaudeSessionId } from './assistantSpawn';
 import { decideAssistantReport, formatAssistantReportMessage, resolveReportSessionTitle, type AssistantReportEvent } from './assistantReport';
 import { sendUserMessage } from '@/commands/sessionMessage';
 import { sanitizeSpawnPermissionMode } from './spawnPermissionMode';
@@ -189,6 +190,9 @@ const HANDOVER_PREFLIGHT_TIMEOUT_MS = 30_000;
 /** How long a spawned wrapper has to report its session (POST /session-started). */
 const SPAWN_WEBHOOK_TIMEOUT_MS = 25_000;
 export async function startDaemon(): Promise<void> {
+    // The daemon itself can be bootstrapped from inside a managed agent's shell.
+    delete process.env.HAPPY_MAIN_AGENT_ENGINE;
+    delete process.env.HAPPY_SESSION_VARIANT;
   // B-512: computed here (not at module load) so importing this module is free
   // of the CLI availability `execSync` probes.
   const initialMachineMetadata = getInitialMachineMetadata();
@@ -566,22 +570,57 @@ export async function startDaemon(): Promise<void> {
       await refreshAgentHomes(Date.now(), { allowStale: true });
       timer.mark('agentHome');
       let result: SpawnSessionResult;
-      if (assistantSpawnMode(options) !== 'claude-singleton') {
+      if (options.mainAgent && !eligibleMainAgentRequest(options)) {
+        return { type: 'error', errorMessage: 'Invalid main agent launch', notStarted: true };
+      }
+      if (!options.mainAgent && assistantSpawnMode(options) !== 'claude-singleton') {
         result = await spawnSessionImpl(options, timer);
       } else {
         // B-916b: one main agent per account — a pointer naming another machine refuses here.
         const verdict = await checkMainAgentMachine(mainAgentKv, machineId);
-        if (!verdict.ok) {
+        if (!verdict.ok && !requestedMainMove(options)) {
           logger.warn(`[DAEMON RUN] Refusing assistant spawn: the main agent is on machine ${verdict.machineId}`);
           return { type: 'error', errorMessage: mainAgentOnOtherMachineMessage(verdict.machineId), notStarted: true };
         }
-        result = await (options.forceNew
-          ? assistantSpawnGate.replace(() => spawnSessionImpl(options, timer))
-          : assistantSpawnGate.join(() => spawnSessionImpl(options, timer)));
+        const launch = async (): Promise<SpawnSessionResult> => {
+          // A stale or failed candidate must never become the new account pointer.
+          let before;
+          try { before = await mainAgentKv.get(MAIN_AGENT_KV_KEY); }
+          catch { return { type: 'error', errorMessage: 'main_agent_pointer_unavailable', notStarted: true }; }
+          const pointer = parseMainAgentPointer(before?.value);
+          const moving = requestedMainMove(options);
+          if (moving && (!pointer || pointer.machineId === machineId || before?.version !== options.mainAgentMoveVersion)) {
+            return { type: 'error', errorMessage: 'main_agent_pointer_changed', notStarted: true };
+          }
+          if (!moving && pointer && pointer.machineId !== machineId) {
+            return { type: 'error', errorMessage: mainAgentOnOtherMachineMessage(pointer.machineId), notStarted: true };
+          }
+          const previous = options.forceNew
+            ? [...pidToTrackedSession.values()].filter(s => isAssistantTracked(s) && isProcessAlive(s.pid)) : [];
+          const busy = () => previous.some(s => !s.happySessionId || turnActivity.activeSessions().includes(s.happySessionId)
+            || backgroundTasks.count(s.happySessionId) > 0);
+          if (busy()) return { type: 'error', errorMessage: 'main_agent_busy', notStarted: true };
+          const next = await spawnSessionImpl(options, timer, moving ? null : pointer?.sessionId ?? null);
+          if (next.type !== 'success') return next;
+          if (pointer?.sessionId === next.sessionId) return next;
+          const candidate = [...pidToTrackedSession.values()].find(s => s.happySessionId === next.sessionId && isProcessAlive(s.pid));
+          const meta = candidate?.happySessionMetadataFromLocalWebhook;
+          const usable = meta?.variant === 'assistant' && meta.path === assistantHome() &&
+            (!options.mainAgent || (options.agent === meta.flavor && (meta.flavor === 'claude' || meta.mainAgentEngine === meta.flavor) && (options.agentProfileId === undefined || options.agentProfileId === (meta.agentProfile?.id ?? null))));
+          const wasBusy = busy();
+          const written = usable && !wasBusy && await mainAgentKv.set(MAIN_AGENT_KV_KEY, encodeMainAgentPointer({
+            v: 1, machineId, sessionId: next.sessionId, generation: (pointer?.generation ?? 0) + 1, updatedAt: Date.now(),
+          }), before?.version ?? -1).catch(() => 'unavailable');
+          if (written !== 'ok') {
+            if (candidate && !turnActivity.activeSessions().includes(next.sessionId)) stopSession(next.sessionId);
+            return { type: 'error', errorMessage: wasBusy ? 'main_agent_busy' : 'main_agent_switch_failed' };
+          }
+          // Keep the history and all persisted keys. A failed launch never tears down the existing session.
+          for (const old of previous) if (!busy() && old.happySessionId && old.happySessionId !== next.sessionId) stopSession(old.happySessionId);
+          return next;
+        };
+        result = await (options.forceNew || options.mainAgent ? assistantSpawnGate.replace(launch) : assistantSpawnGate.join(launch));
         if (result.type === 'success') {
-          const sessionId = result.sessionId;
-          void recordMainAgentSession(mainAgentKv, machineId, sessionId)
-            .then(outcome => logger.debug(`[DAEMON RUN] main agent pointer ${sessionId}: ${outcome}`));
           // B-924: the first main agent on this machine installs its default automations (once; best-effort).
           void installMainAgentDefaultsOnce(machineId)
             .then(created => { if (created?.length) logger.debug(`[DAEMON RUN] main agent default automations: ${created.join(', ')}`); })
@@ -603,7 +642,7 @@ export async function startDaemon(): Promise<void> {
     const currentCliAvailability = (): CLIAvailability =>
       apiMachineRef?.getCLIAvailability() ?? startupCliAvailability;
 
-    const spawnSessionImpl = async (options: SpawnSessionOptions, timer?: SpawnTimer): Promise<SpawnSessionResult> => {
+    const spawnSessionImpl = async (options: SpawnSessionOptions, timer?: SpawnTimer, preferredAssistantId?: string | null): Promise<SpawnSessionResult> => {
       logger.debugLargeJson('[DAEMON RUN] Spawning session', summarizeSpawnSessionForLog(options));
 
       // Client-requested permission mode (allowlist-validated; used by the
@@ -611,7 +650,7 @@ export async function startDaemon(): Promise<void> {
       // all three spawn paths (assistant re-attach, tmux, plain) agree; an
       // invalid value is ignored (spawn proceeds without the flag) — old webs
       // never send the field, so behavior is unchanged for them.
-      const spawnModel = (options.agent === 'pi' || options.agent === 'gemini' || options.agent === 'agy') ? sanitizeSpawnModel(options.model) : null;
+      const spawnModel = (options.agent === 'pi' || options.agent === 'gemini' || options.agent === 'agy' || options.agent === 'dsh') ? sanitizeSpawnModel(options.model) : null;
       const spawnPermissionMode = sanitizeSpawnPermissionMode(options.permissionMode);
       if (options.permissionMode !== undefined && spawnPermissionMode === null) {
         logger.warn('[DAEMON RUN] Ignoring invalid permissionMode in spawn request');
@@ -653,33 +692,21 @@ export async function startDaemon(): Promise<void> {
       // below): requested directory honoured, no singleton, TrackedSession not
       // tagged — see assistantSpawn.ts for why.
       const assistantMode = assistantSpawnMode(options);
-      const trackedVariant = assistantMode === 'claude-singleton' ? options.variant : undefined;
-      if (assistantMode === 'claude-singleton') {
+      const managedAssistant = assistantMode === 'claude-singleton' || assistantMode === 'managed';
+      const trackedVariant = managedAssistant ? options.variant : undefined;
+      if (managedAssistant) {
         options = { ...options, directory: assistantHome() };
 
-        if (options.forceNew) {
-          // C2c: force-respawn — stop any surviving assistant process and
-          // forget the persisted entries so we never re-attach to them.
-          for (const tracked of [...pidToTrackedSession.values()]) {
-            if (!isAssistantTracked(tracked)) continue;
-            logger.debug(`[DAEMON RUN] forceNew: stopping assistant (session ${tracked.happySessionId ?? 'unknown'}, pid ${tracked.pid})`);
-            stopSession(tracked.happySessionId ?? `PID-${tracked.pid}`);
-          }
-          const assistantIds = listPersistedAssistantIds(readPersistedSessions());
-          if (assistantIds.length > 0) {
-            deletePersistedSessions(assistantIds);
-            for (const id of assistantIds) {
-              sessionIdToFinishedSession.delete(id);
-            }
-            logger.debug(`[DAEMON RUN] forceNew: purged persisted assistant session(s): ${assistantIds.join(', ')}`);
-          }
-        } else {
-          // (1) Live singleton: an alive tracked assistant session wins. The
-          // spawn-time variant tag (C2b) makes this hold even in the window
-          // before the session webhook lands.
-          // A stale entry (dead pid) is pruned by the heartbeat.
-          const live = findLiveAssistant(pidToTrackedSession.values(), (pid) => isProcessAlive(pid));
+        if (!options.forceNew) {
+          const live = findLiveAssistant([...pidToTrackedSession.values()].filter(s => !preferredAssistantId || s.happySessionId === preferredAssistantId), (pid) => isProcessAlive(pid));
           if (live?.happySessionId) {
+            const actual = live.happySessionMetadataFromLocalWebhook?.flavor ?? 'claude';
+            if (options.mainAgent && actual !== options.agent) {
+              return { type: 'error', errorMessage: 'main_agent_engine_changed', notStarted: true };
+            }
+            if (options.agentProfileId !== undefined && (live.happySessionMetadataFromLocalWebhook?.agentProfile?.id ?? null) !== options.agentProfileId) {
+              return { type: 'error', errorMessage: 'main_agent_account_changed', notStarted: true };
+            }
             logger.debug(`[DAEMON RUN] Assistant already running (session ${live.happySessionId}, pid ${live.pid})`);
             return { type: 'success', sessionId: live.happySessionId };
           }
@@ -701,9 +728,26 @@ export async function startDaemon(): Promise<void> {
 
         // (2) Re-attach to the persisted assistant session with its ORIGINAL
         // encryption key (same mechanism as resume-in-place).
-        const assistantEntry = options.forceNew ? undefined : pickLatestAssistantEntry(readPersistedSessions());
+        const saved = readPersistedSessions();
+        const assistantEntry = options.forceNew ? undefined : preferredAssistantId
+          ? (saved[preferredAssistantId]?.metadata?.variant === 'assistant' ? [preferredAssistantId, saved[preferredAssistantId]] as const : undefined)
+          : options.mainAgent ? undefined : pickLatestAssistantEntry(saved);
+        if (!options.forceNew && preferredAssistantId && !assistantEntry) {
+          return { type: 'error', errorMessage: 'main_agent_history_unavailable', notStarted: true };
+        }
         if (assistantEntry) {
           const [assistantSessionId, s] = assistantEntry;
+          const actual = s.metadata?.flavor ?? 'claude';
+          if (options.mainAgent && actual !== options.agent) {
+            return { type: 'error', errorMessage: 'main_agent_engine_changed', notStarted: true };
+          }
+          if (options.agentProfileId !== undefined && (s.metadata?.agentProfile?.id ?? null) !== options.agentProfileId) {
+            return { type: 'error', errorMessage: 'main_agent_account_changed', notStarted: true };
+          }
+          if (actual !== 'claude' || options.mainAgent) {
+            if (s.metadata?.path !== assistantHome()) return { type: 'error', errorMessage: 'Invalid main agent directory' };
+            return resumeSession(assistantSessionId, { permissionMode: options.permissionMode, keepPublishedPermissionMode: true });
+          }
           logger.debug(`[DAEMON RUN] Re-attaching assistant session ${assistantSessionId}`);
           // C3: the sessions.json metadata is a webhook-time snapshot taken
           // BEFORE Claude assigned its conversation id (that later update
@@ -868,6 +912,9 @@ export async function startDaemon(): Promise<void> {
         // the ONE thing 'env-only' mode (non-Claude meta-agent) shares with the
         // Claude singleton: the runner passes the env to its agent, the agent
         // to its MCP servers, and `very-happy mcp` reads it (mcpToolSurface.ts).
+        delete extraEnv.HAPPY_SESSION_VARIANT;
+        delete extraEnv.HAPPY_MAIN_AGENT_ENGINE;
+        if (options.mainAgent && options.agent) extraEnv.HAPPY_MAIN_AGENT_ENGINE = options.agent;
         if (options.variant === 'assistant') {
           extraEnv.HAPPY_SESSION_VARIANT = 'assistant';
         }
@@ -1460,6 +1507,16 @@ export async function startDaemon(): Promise<void> {
         const relaunch = await resolveRelaunchMetadata(tracked.happySessionMetadataFromLocalWebhook,
           () => fetchServerSessionMetadata(happySessionId, encryption.encryptionKey, encryption.encryptionVariant));
         const metadata = relaunch.metadata;
+        if (metadata.variant === 'assistant' && metadata.flavor && metadata.flavor !== 'claude') {
+          // Only a matching, locally registered managed session may reclaim the account role.
+          const local = tracked.happySessionMetadataFromLocalWebhook;
+          const current = parseMainAgentPointer((await mainAgentKv.get(MAIN_AGENT_KV_KEY))?.value);
+          if (local?.mainAgentEngine !== metadata.flavor || !isMainAgentEngine(metadata.flavor)
+            || metadata.path !== assistantHome() || current?.machineId !== machineId || current.sessionId !== happySessionId) {
+            return { type: 'error', errorMessage: 'main_agent_pointer_changed', notStarted: true };
+          }
+          metadata.mainAgentEngine = metadata.flavor;
+        }
         tracked.happySessionMetadataFromLocalWebhook = metadata;
         logger.debug(`[DAEMON RUN] Session ${happySessionId} relaunch metadata from ${relaunch.source}`);
 
@@ -1478,7 +1535,7 @@ export async function startDaemon(): Promise<void> {
         // A bad cwd or an unsupported flavor is still fatal.
         let freshConversation = false;
         if (!precheck.ok) {
-          if (resumeStartsFreshConversation(precheck.reason)) {
+          if (metadata.variant !== 'assistant' && resumeStartsFreshConversation(precheck.reason)) {
             logger.debug(`[DAEMON RUN] resume: ${precheck.reason} for ${happySessionId} (${precheck.detail}); starting a fresh conversation in ${metadata.path}`);
             freshConversation = true;
           } else {
@@ -1533,6 +1590,7 @@ export async function startDaemon(): Promise<void> {
             ...issueRelaunchEnv(metadata),
             // B-1046: OrgRoom security & room bindings must ride resume as well as restart.
             ...(tracked.orgEnv ?? {}),
+            ...(!tracked.orgEnv && !teamEnv.VH_TEAM_SCOPE_FILE ? mainAgentEnvironment(metadata, assistantHome()) : {}),
           },
         });
         if (result.type === 'success') {
@@ -1683,6 +1741,16 @@ export async function startDaemon(): Promise<void> {
         const relaunch = await resolveRelaunchMetadata(tracked.happySessionMetadataFromLocalWebhook,
           () => fetchServerSessionMetadata(happySessionId, encryption.encryptionKey, encryption.encryptionVariant));
         const metadata = relaunch.metadata;
+        if (metadata.variant === 'assistant' && metadata.flavor && metadata.flavor !== 'claude') {
+          // Only a matching, locally registered managed session may reclaim the account role.
+          const local = tracked.happySessionMetadataFromLocalWebhook;
+          const current = parseMainAgentPointer((await mainAgentKv.get(MAIN_AGENT_KV_KEY))?.value);
+          if (local?.mainAgentEngine !== metadata.flavor || !isMainAgentEngine(metadata.flavor)
+            || metadata.path !== assistantHome() || current?.machineId !== machineId || current.sessionId !== happySessionId) {
+            return { type: 'error', errorMessage: 'main_agent_pointer_changed', notStarted: true };
+          }
+          metadata.mainAgentEngine = metadata.flavor;
+        }
         tracked.happySessionMetadataFromLocalWebhook = metadata;
         logger.debug(`[DAEMON RUN] Session ${happySessionId} relaunch metadata from ${relaunch.source}`);
 
@@ -1759,6 +1827,7 @@ export async function startDaemon(): Promise<void> {
             ...teamEnv,
             // B-1044: preserve VH_ORG_* room binding env across auto-restarts so org_room_* MCP tools stay active.
             ...(tracked.orgEnv ?? {}),
+            ...(!tracked.orgEnv && !teamEnv.VH_TEAM_SCOPE_FILE ? mainAgentEnvironment(metadata, assistantHome()) : {}),
             // B-874c: see resumeSessionImpl.
             ...issueRelaunchEnv(metadata),
             ...(options?.auto ? { [AUTO_RESTARTED_ENV]: encodeAutoRestarted(options.auto.kind, options.auto.target) } : {}),
@@ -2940,7 +3009,7 @@ export async function startDaemon(): Promise<void> {
       relaunch: async id => [...pidToTrackedSession.values()].some(s => s.happySessionId === id && isPidAlive(s.pid))
         ? restartSession(id, { keepPublishedPermissionMode: true, teamMode: true })
         : resumeSession(id, { keepPublishedPermissionMode: true }),
-      ...(accountServiceRef ? { resolveAccount: (agent: 'claude' | 'codex' | 'agy', requested: string | null | undefined) => accountServiceRef!.resolveSpawnAccount(agent, requested) } : {}),
+      ...(accountServiceRef ? { resolveAccount: (agent: 'claude' | 'codex' | 'agy' | 'dsh', requested: string | null | undefined) => accountServiceRef!.resolveSpawnAccount(agent, requested) } : {}),
       log: message => logger.debug(`[DAEMON RUN] ${message}`),
     });
 
@@ -2990,6 +3059,7 @@ export async function startDaemon(): Promise<void> {
 
     // B-1034 / B-1046: OrgRoom @mention dispatch worker — wakes on `org-room-dispatch` WS event + 15s fallback poll.
     orgRoomWorker = createOrgRoomWorker({
+      binding: id => [...pidToTrackedSession.values()].find(s => s.happySessionId === id && s.spawnedBy === 'org-room')?.orgEnv?.VH_ORG_BINDING,
       machineId,
       token: credentials.token,
       spawn: spawnSession,
@@ -3025,7 +3095,11 @@ export async function startDaemon(): Promise<void> {
         },
         liveMainAgent,
         startMainAgent: async () => {
-          const result = await spawnSession({ directory: assistantHome(), agent: 'claude', variant: 'assistant' });
+          const pointer = parseMainAgentPointer((await mainAgentKv.get(MAIN_AGENT_KV_KEY))?.value);
+          if (!pointer || pointer.machineId !== machineId || !pointer.sessionId) return null;
+          const last = readPersistedSessions()[pointer.sessionId]?.metadata?.flavor ?? 'claude';
+          if (!isMainAgentEngine(last)) return null;
+          const result = await spawnSession({ directory: assistantHome(), agent: last, variant: 'assistant', mainAgent: true, permissionMode: 'default' });
           return result.type === 'success' ? result.sessionId : null;
         },
         sendWake: async (sessionId, text, localId) => {
@@ -3054,7 +3128,7 @@ export async function startDaemon(): Promise<void> {
     issueWorker = createIssueWorker({
       machineId, client: createIssuesClient({ token: async () => credentials.token }), spawn: spawnSession,
       live: id => [...pidToTrackedSession.values()].some(s => s.happySessionId === id && isPidAlive(s.pid)),
-      ...(accountServiceRef ? { resolveAccount: (agent: 'claude' | 'codex' | 'agy', requested: string | null | undefined) => accountServiceRef!.resolveSpawnAccount(agent, requested) } : {}),
+      ...(accountServiceRef ? { resolveAccount: (agent: 'claude' | 'codex' | 'agy' | 'dsh', requested: string | null | undefined) => accountServiceRef!.resolveSpawnAccount(agent, requested) } : {}),
       joinProject: (sessionId, projectId) => joinProject(projectsClient, sessionId, { kind: 'explicit', projectId }, { via: 'issue' }),
       log: message => logger.debug(`[DAEMON RUN] ${message}`),
     });

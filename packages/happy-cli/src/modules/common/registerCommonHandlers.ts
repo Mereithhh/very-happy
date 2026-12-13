@@ -186,6 +186,10 @@ export interface SpawnSessionOptions {
      * into the spawned CLI, and enforces a per-machine singleton.
      */
     variant?: 'assistant';
+    /** Explicit account-level main agent, distinct from legacy ACP assistant tool sessions. */
+    mainAgent?: boolean;
+    /** Observed account pointer version for an explicit cross-machine replacement. */
+    mainAgentMoveVersion?: number;
     /**
      * B-051: assistant only — stop any live assistant process, purge its
      * persisted sessions.json entry, and spawn a brand-new assistant session

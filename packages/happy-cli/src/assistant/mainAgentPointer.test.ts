@@ -98,7 +98,10 @@ describe('daemon wiring', () => {
     it('refuses an assistant spawn when the main agent is on another machine, and records the session after', () => {
         expect(source).toContain('const verdict = await checkMainAgentMachine(mainAgentKv, machineId);')
         expect(source).toContain("return { type: 'error', errorMessage: mainAgentOnOtherMachineMessage(verdict.machineId), notStarted: true };")
-        expect(source).toContain('void recordMainAgentSession(mainAgentKv, machineId, sessionId)')
+        expect(source).toContain('moving && (!pointer || pointer.machineId === machineId || before?.version !== options.mainAgentMoveVersion)')
+        expect(source).toContain('usable && !wasBusy && await mainAgentKv.set(MAIN_AGENT_KV_KEY')
+        expect(source).toContain('before?.version ?? -1')
+        expect(source.indexOf('const next = await spawnSessionImpl(')).toBeLessThan(source.indexOf('await mainAgentKv.set('))
         expect(source.indexOf('checkMainAgentMachine(mainAgentKv')).toBeLessThan(source.indexOf('assistantSpawnGate.replace('))
     })
 })

@@ -1097,6 +1097,8 @@ export const zhHans: TranslationStructure = {
             queueEdit: '编辑排队消息',
             queueSave: '保存修改',
             queueDelete: '删除排队消息',
+            queueInterrupt: '中断并发送',
+            queueInterruptHint: '将中断当前轮并优先发送，已执行的操作会保留。',
             queueIntervene: '调整方向',
             queueDeliveryFailed: '消息未加入发送队列，草稿已保留，请重试。',
             queueMore: '排队消息选项',
@@ -4024,6 +4026,14 @@ export const zhHans: TranslationStructure = {
                 model: 'Codex 模型列表新增 gpt-6.3-astra，保留你原来的模型选择。',
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
+            },
+            dec14c: {
+                title: '选你常用的执行器来做主 Agent',
+                summary: '升级机器上的 CLI 后，Codex、Claude Code、Antigravity 和 DeepSeek Harness 都能接手主 Agent 和协作任务。',
+                main: '在「设置 → 主 Agent」选择执行器和账号。切换会新开对话，原对话留在归档里。',
+                work: '派工、交接、团队、组织 Bot、Issue 和自动化都能使用这四种执行器。机器版本过旧或权限不符合时会提示。',
+                branches: 'Antigravity 可以从原会话分支。DeepSeek Harness 可以带上最近六轮已完成的对话另开会话。优先发送会中断当前一轮，已执行的操作会保留。',
+                runtime: '在会话信息里查看实际运行的程序和模型。Codex 支持配置档与独立工作树，Claude Code 会保留本地启动时指定的模型。',
             },
             dec14b: {
                 title: 'pi 会话更稳，兼容新旧版本',

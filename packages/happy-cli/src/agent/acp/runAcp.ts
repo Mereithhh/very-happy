@@ -1,10 +1,11 @@
+import { isManagedEngine, prepareManagedEngine } from '@/assistant/sessionRuntime';
 import { VERY_HAPPY_DISCOVERY } from '@/skill/discovery';
 import { dshHintContext, loadDshWrapperAccount, MACHINE_DSH_ACCOUNT, type DshWrapperAccount } from '@/agentProfiles/dshAccount';
 import { loadGeminiWrapperAccount, MACHINE_GEMINI_ACCOUNT, type GeminiWrapperAccount } from '@/agentProfiles/geminiAccount';
 import { SPAWN_ACCOUNT_ENV } from '@/agentProfiles/store';
 import { startAcpRequestTagging } from '@/modelTagging/acpTagging';
 import { DSH_AUTO_APPROVED_REASON, DSH_COMPACT_NOTICE, DSH_LIVE_PERMISSION_CAPABILITY, DSH_SESSION_NOTICE, dshAutoApprovedNotice, acpPendingRequestExtras, dshAutoApproves, dshContextUsageOf, dshFailureHint } from './dshRunner';
-import { AGY_AUTO_APPROVED_REASON, AGY_LIVE_PERMISSION_CAPABILITY, agyAcpModeFor, agyAutoApproves, agyFailureHint, normalizeAgyPermissionMode, resolveAgyStartupEffort, resolveAgyStartupModel, shouldSteerAgyTurn } from './agyRunner';
+import { AGY_AUTH_METHOD_API_KEY, GEMINI_API_KEY_ENV, AGY_AUTO_APPROVED_REASON, AGY_LIVE_PERMISSION_CAPABILITY, agyAcpModeFor, agyAutoApproves, agyFailureHint, normalizeAgyPermissionMode, resolveAgyStartupEffort, resolveAgyStartupModel, shouldSteerAgyTurn } from './agyRunner';
 import { isSessionPeerPrompt } from '@/claude/nonUserPrompt';
 import { readPiModelsJson, resolvePiContextUsage, type PiContextReport } from './piContextUsage';
 import { buildAcpPrompt, routeAcpUserText } from './acpSlashCommand';
@@ -23,7 +24,7 @@ import { acpNoticeMessage, classifyPiRpcNotice, classifyPiUiNotify, type AcpNoti
 import { describeAcpTurnFailure } from './acpTurnFailure';
 import { DefaultTransport } from '@/agent/transport';
 import { AcpSessionManager } from './AcpSessionManager';
-import { ACP_SESSION_MODE_CAPABILITY, GEMINI_SESSION_MODEL_CAPABILITY, PI_SESSION_CAPABILITY, RUN_INTENT_CAPABILITY, RUN_INTENT_RPC, RunIntentRequestSchema, readModelIntent, AGENT_PROFILE_SESSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGY_STEER_CAPABILITY, DSH_CONTEXT_CAPABILITY, ISSUE_SESSION_CAPABILITY, PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, accountModelNameOk, type AgyPermissionMode, type SessionEnvelope } from '@slopus/happy-wire';
+import { ACP_SESSION_MODE_CAPABILITY, GEMINI_SESSION_MODEL_CAPABILITY, PI_SESSION_CAPABILITY, RUN_INTENT_CAPABILITY, RUN_INTENT_RPC, RunIntentRequestSchema, readModelIntent, AGENT_PROFILE_SESSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGY_STEER_CAPABILITY, DSH_STEER_CAPABILITY, DSH_CONTEXT_CAPABILITY, ISSUE_SESSION_CAPABILITY, PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, accountModelNameOk, type AgyPermissionMode, type SessionEnvelope } from '@slopus/happy-wire';
 import { PiRpcBackend } from '@/pi/PiRpcBackend';
 import { issueSessionMetadata } from '@/issues/sessionMetadata';
 import { createProjectInjector } from '@/projects/injector';
@@ -484,11 +485,18 @@ class GenericAcpPermissionHandler extends BasePermissionHandler implements AcpPe
     this.agentName = agentName;
   }
 
+  guard?: (name: string, input: unknown) => Promise<string | undefined>;
+
   protected getLogPrefix(): string {
     return this.logPrefix;
   }
 
   async handleToolCall(toolCallId: string, toolName: string, input: unknown): Promise<PermissionResult> {
+    if (this.guard && !isSafeHappyMcpTool(toolName, { toolCallId })) {
+      const decision = await this.guard(toolName, input);
+      if (decision === 'deny') return { decision: 'denied' };
+      if (decision === 'allow') return { decision: 'approved' };
+    }
     if (this.autoApprove() || isSafeHappyMcpTool(toolName, { toolCallId })) {
       logger.debug(`${this.logPrefix} Permission auto-approved for tool: ${toolName} (${toolCallId})`);
       return { decision: 'approved' };
@@ -561,6 +569,8 @@ export async function runAcp(opts: {
   const sessionTag = randomUUID();
   connectionState.setBackend(opts.agentName);
 
+  const paired = opts.agentName === 'agy' || opts.agentName === 'dsh';
+  const managed = isManagedEngine(opts.agentName);
   const api = await ApiClient.create(opts.credentials);
   const settings = await readSettings();
   if (!settings?.machineId) {
@@ -592,13 +602,17 @@ export async function runAcp(opts: {
     // daemon can restart it onto new code after an upgrade.
     capabilities: [PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, ...(opts.agentName === 'dsh' ? [DSH_LIVE_PERMISSION_CAPABILITY] : []), ...(opts.agentName === 'pi' && opts.startedBy === 'daemon' ? [AUTO_RESTART_CAPABILITY] : [])],
   });
+  if (managed && (opts.agentName === 'agy' || opts.agentName === 'dsh')) {
+    metadata.variant = 'assistant';
+    metadata.mainAgentEngine = opts.agentName;
+  }
   if (useNativePiRpc) {
     metadata.capabilities = [...(metadata.capabilities ?? []), PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY];
   }
   // B-874: issue_* tools (via HAPPY_MCP_URL) + issue digest (spec §5).
   metadata.capabilities = [...(metadata.capabilities ?? []), ISSUE_SESSION_CAPABILITY];
   // B-970: dsh's usage_update is mirrored into agentState.dshContextUsage (composer meter).
-  if (opts.agentName === 'dsh') metadata.capabilities = [...metadata.capabilities, DSH_CONTEXT_CAPABILITY];
+  if (opts.agentName === 'dsh') metadata.capabilities = [...metadata.capabilities, DSH_CONTEXT_CAPABILITY, DSH_STEER_CAPABILITY];
   // Antigravity CLI: live 5-mode permission toggle, steer support, 1M usage meter, image/file attachments, auto title sync, native cards, fork backfill, and per-session custom API accounts.
   if (opts.agentName === 'agy') metadata.capabilities = [...metadata.capabilities, AGY_LIVE_PERMISSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGY_STEER_CAPABILITY, FORK_BACKFILL_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY];
   const supportsAcpMode = !['pi', 'dsh', 'agy'].includes(opts.agentName);
@@ -690,7 +704,8 @@ export async function runAcp(opts: {
     session.updateMetadata((meta) => mergeReconnectMetadata(meta, metadata, Date.now()));
   }
 
-  if (response) {
+  const registerOrdinarySession = async () => {
+    if (!response || managed) return;
     try {
       await notifyDaemonSessionStarted(response.id, metadata, {
         encryptionKey: encodeBase64(response.encryptionKey),
@@ -700,13 +715,15 @@ export async function runAcp(opts: {
         agentStateVersion: response.agentStateVersion,
       });
     } catch (error) {
+      if (forkAgySessionId) throw error;
       logger.debug('[acp] Failed to report session to daemon:', error);
     }
-  }
+  };
+  if (!forkAgySessionId) await registerOrdinarySession();
 
   // B-1030: agy exposes 4 native ACP modes (default/plan/accept-edits/auto) plus
   // VH's bypassPermissions (unrestricted auto-approve in GenericAcpPermissionHandler).
-  const requestedAgyMode: AgyPermissionMode = normalizeAgyPermissionMode(opts.permissionMode) ?? normalizeAgyPermissionMode(resumedPermissionMode) ?? 'default';
+  const requestedAgyMode: AgyPermissionMode = managed ? 'default' : normalizeAgyPermissionMode(opts.permissionMode) ?? normalizeAgyPermissionMode(resumedPermissionMode) ?? 'default';
 
   let agyPermissionMode: AgyPermissionMode = 'default';
   let agyModeConfirmed = false;
@@ -769,7 +786,7 @@ export async function runAcp(opts: {
   // Mode for agents without an ACP mode selector (pi). The gate on the agent
   // side reads it from the session mode file; the web reads it from metadata
   // (rule 14: publish what is in effect, not the intent).
-  const initialPermissionMode: AcpPermissionMode = normalizeAcpPermissionMode(opts.permissionMode) ?? normalizeAcpPermissionMode(resumedPermissionMode) ?? 'default';
+  const initialPermissionMode: AcpPermissionMode = managed ? 'default' : normalizeAcpPermissionMode(opts.permissionMode) ?? normalizeAcpPermissionMode(resumedPermissionMode) ?? 'default';
   // Set once startSession has shown there is no ACP mode selector.
   let fileBackedModeActive = false;
   // pi never has an ACP permission-mode selector: pi-acp advertises the *thinking
@@ -784,6 +801,7 @@ export async function runAcp(opts: {
   // Returns false when the file could not be written: nothing is published
   // then, so the web keeps showing the mode that is really in effect.
   const publishFileBackedPermissionMode = (mode: AcpPermissionMode): boolean => {
+    if (managed && mode !== 'default') return false;
     if (fileBackedPermissionMode === mode) {
       return true;
     }
@@ -820,7 +838,10 @@ export async function runAcp(opts: {
     logger.debug(`[${opts.agentName}] pi extension connected to the steer channel`);
     session.updateMetadata((current) => ({ ...current, capabilities: [...new Set([...(current.capabilities ?? []), PI_STEER_CAPABILITY])] }));
   });
+  const mainAgent = managed ? await prepareManagedEngine(session, opts.credentials, opts.agentName) : undefined;
+  if (mainAgent) permissionHandler.guard = mainAgent.protectedTools;
   const happyServer = await startHappyServer(session, {
+    ...(mainAgent ? { mainAgent } : {}),
     assistant: isAssistantVariant,
     ...(piSteer ? { piSteer } : {}),
     push: { sendAttention: (input) => api.push().sendAttention(input) },
@@ -943,7 +964,9 @@ export async function runAcp(opts: {
     mcpServers,
     permissionHandler,
     transportHandler: new DefaultTransport(opts.agentName),
-    ...(geminiAccount.authMethodId ? { authMethodId: geminiAccount.authMethodId } : {}),
+    ...(geminiAccount.authMethodId ? { authMethodId: geminiAccount.authMethodId }
+      : opts.agentName === 'agy' && !geminiAccount.profile && process.env[GEMINI_API_KEY_ENV]?.trim()
+        ? { authMethodId: AGY_AUTH_METHOD_API_KEY } : {}),
     verbose,
   });
   // B-629: `let` — the agent process can die mid-session, and the next message starts a new one.
@@ -1076,6 +1099,7 @@ export async function runAcp(opts: {
 
   let switchingAgyMode = false;
   const applyAgyPermissionMode = async (mode: AgyPermissionMode): Promise<void> => {
+    if (managed && mode !== 'default' && mode !== 'plan') throw new Error('Main agent requires approval for native tools');
     if (!acpSessionId || switchingAgyMode) throw new Error('Antigravity is not ready to change permissions');
     const targetAcpMode = agyAcpModeFor(mode);
     const rejected = () => new Error(`Antigravity did not confirm permission mode "${mode}"`);
@@ -1524,7 +1548,7 @@ export async function runAcp(opts: {
   // already set through `change_title` (it re-checks `metadata.summary` before
   // writing), and it never sees assistant output — so pi-acp's startup banner
   // cannot become a title.
-  const titleGenerator = new TitleGenerator(session);
+  const titleGenerator = new TitleGenerator(session, opts.agentName === 'agy' || opts.agentName === 'dsh');
   registerAgentAttachmentDownloads(session, { happyHomeDir: configuration.happyHomeDir });
   let userMessageDelivery = Promise.resolve();
   session.onUserMessage((message) => {
@@ -1551,7 +1575,7 @@ export async function runAcp(opts: {
 
       const acpMode = supportsAcpMode && typeof message.meta?.acpMode === 'string' ? message.meta.acpMode : undefined;
       if (acpMode) currentPermissionMode = undefined;
-      if (typeof message.meta?.permissionMode === 'string') {
+      if (!managed && typeof message.meta?.permissionMode === 'string') {
         currentPermissionMode = message.meta.permissionMode;
         logger.debug(`[${opts.agentName}] Requested ACP permission mode: ${currentPermissionMode}`);
       }
@@ -1602,22 +1626,28 @@ export async function runAcp(opts: {
       } else if (shouldSteerAgyTurn({ agentName: opts.agentName, delivery: message.meta?.delivery, fromPeer, thinking })) {
         // B-1035: prioritise the steered prompt ahead of queued turns and cancel
         // the in-flight ACP prompt so agy immediately runs the steered message next.
-        messageQueue.pushSteer(message.content.text, {
+        messageQueue.pushSteer(mainAgent ? await mainAgent.prompt(message.content.text, message.localKey, message.meta) : message.content.text, {
           permissionMode: currentPermissionMode, acpMode,
           model: currentModel, modelIntent: currentModelIntent,
           effort: currentEffort,
         }, attachments, message.localKey);
+        if (!promptInFlight && thinking) turnCancelled = true;
         if (promptInFlight && acpSessionId && !steerCancelInFlight) {
           steerCancelInFlight = true;
-          turnCancelled = true;
+          const active = promptGeneration;
           try {
+            // Release a pending tool ask first. The old turn owns the queue until
+            // its response arrives, even if cancellation is slow or unsupported.
+            permissionHandler.reset();
             await backend.cancel(acpSessionId);
+            if (promptInFlight && promptGeneration === active) turnCancelled = true;
           } catch (err) {
-            steerCancelInFlight = false;
-            logger.debug(`[agy] Cancel for mid-turn steer failed:`, err);
+            if (promptGeneration === active) steerCancelInFlight = false;
+            logger.debug(`[${opts.agentName}] Cancel for mid-turn steer failed:`, err);
+            session.sendSessionEvent({ type: 'message', message: 'Could not interrupt this turn. Your message is first in the queue.' });
           }
         }
-        logger.debug(`[agy] User message queued as steer`);
+        logger.debug(`[${opts.agentName}] User message queued as steer`);
         return;
       }
 
@@ -1626,8 +1656,9 @@ export async function runAcp(opts: {
         model: currentModel, modelIntent: currentModelIntent,
         effort: currentEffort,
       };
-      if (fromPeer) messageQueue.pushNonUser(message.content.text, queued, attachments, message.localKey);
-      else messageQueue.push(message.content.text, queued, attachments, message.localKey);
+      const text = mainAgent ? await mainAgent.prompt(message.content.text, message.localKey, message.meta) : message.content.text;
+      if (fromPeer) messageQueue.pushNonUser(text, queued, attachments, message.localKey);
+      else messageQueue.push(text, queued, attachments, message.localKey);
     }).catch(() => {
       logger.warn('[ACP] Failed to prepare user attachments');
       session.sendSessionEvent({ type: 'message', message: 'Could not prepare this message. Please send it again.' });
@@ -1645,20 +1676,25 @@ export async function runAcp(opts: {
   // restarted does not mark the turn that then runs in full as cancelled.
   let promptInFlight = false;
   let steerCancelInFlight = false;
+  let promptGeneration = 0;
   async function handleAbort() {
-    turnCancelled = thinking && promptInFlight;
+    const generation = promptGeneration;
+    const sending = promptInFlight;
+    if (paired && thinking && !sending) turnCancelled = true;
     try {
       // B-1060: release pending permission/UI dialogs BEFORE cancelling the backend.
       // Pi's `abort` RPC waits for the active `tool_call` extension hook (`ctx.ui.confirm`)
       // to unwind, so cancelling before resetting permissionHandler deadlocks until timeout.
       permissionHandler.reset();
       await new Promise<void>((resolve) => setImmediate(resolve));
-      if (acpSessionId) {
+      if (acpSessionId && (!paired || (sending && promptInFlight && promptGeneration === generation))) {
         await backend.cancel(acpSessionId);
+        if (promptInFlight && promptGeneration === generation) turnCancelled = true;
       }
-      abortController.abort();
+      if (promptGeneration === generation) abortController.abort();
     } catch (error) {
       logger.debug(`[${opts.agentName}] Abort failed:`, error);
+      if (paired && !shouldExit) throw new Error('The agent did not confirm cancellation. Check the current turn before retrying.');
     } finally {
       abortController = new AbortController();
     }
@@ -1741,8 +1777,22 @@ export async function runAcp(opts: {
   // session says so — pi-acp has no resume for us yet (follow-up).
   // What a freshly started agent session needs before its first prompt: the saved or
   // web-chosen model, the attachment kinds it accepts, the file-backed permission mode.
+  // Snapshot native config before Very Happy applies a default. Explicit
+  // "follow machine" / "auto" resets are different from omitted message fields.
+  let nativeModel: string | undefined;
+  const nativeEfforts = new Map<string, string>();
+  const currentModelCode = () => modelSelector?.currentCode ?? legacyModels?.currentModelId;
+  const rememberNativeEffort = () => {
+    const key = currentModelCode();
+    const code = thoughtSelector?.currentCode;
+    if (key && code && !nativeEfforts.has(key)) nativeEfforts.set(key, code);
+  };
   const afterSessionStarted = async (requestedModel: string | null | undefined, startupOpts?: { preserveLoadedConfig?: boolean }) => {
     const preserveLoadedConfig = startupOpts?.preserveLoadedConfig === true;
+    if (paired) {
+      nativeModel ??= currentModelCode() ?? undefined;
+      rememberNativeEffort();
+    }
     if (opts.agentName === 'gemini') geminiInitialModel ??= modelSelector?.currentCode ?? legacyModels?.currentModelId ?? null;
     if (opts.agentName === 'agy') {
       const targetModel = resolveAgyStartupModel({
@@ -1757,8 +1807,9 @@ export async function runAcp(opts: {
           session.sendSessionEvent({ type: 'message', message: 'The saved model is unavailable for this agent; using its current model.' });
         }
       }
+      rememberNativeEffort();
       const targetEffort = resolveAgyStartupEffort({
-        currentEffort,
+        currentEffort: requestedModel === 'default' ? null : currentEffort,
         availableThoughtCodes: (thoughtSelector?.options ?? []).map((option) => option.code),
         preserveLoadedConfig,
       });
@@ -1767,7 +1818,7 @@ export async function runAcp(opts: {
           logger.debug(`[agy] Startup thought level switch skipped:`, err);
         });
       }
-    } else if (requestedModel) {
+    } else if (requestedModel && !(paired && requestedModel === 'default')) {
       await switchModelIfRequested(requestedModel);
       const applied = isCurrentRequestedModel(requestedModel);
       if (!applied) session.sendSessionEvent({ type: 'message', message: 'The saved model is unavailable for this agent; using its current model.' });
@@ -1775,6 +1826,9 @@ export async function runAcp(opts: {
     session.updateMetadata((current) => ({
       ...current,
       attachmentKinds: acpAttachmentKinds(opts.agentName, backend.supportsImageAttachments),
+      ...(paired && 'runtime' in backend && backend.runtime ? { agentRuntime: {
+        ...backend.runtime, baselineModel: nativeModel, baselineEffort: nativeEfforts.get(nativeModel ?? ''),
+      } } : {}),
     }));
     if (opts.agentName === 'agy') {
       const requested = agyModeConfirmed ? agyPermissionMode : requestedAgyMode;
@@ -1826,6 +1880,9 @@ export async function runAcp(opts: {
     backend.onMessage(onBackendMessage);
     // B-633: reopen the conversation the dead agent had (pi-acp `session/load`).
     const started = await backend.startSession(undefined, agentSessionId ? { loadSessionId: agentSessionId } : {});
+    if (paired && agentSessionId && (started.resumed !== 'loaded' || started.agentSessionId !== agentSessionId)) {
+      throw new Error(`${opts.agentName} did not restore the requested session. Start a new conversation explicitly or retry.`);
+    }
     acpSessionId = started.sessionId;
     rememberAgentSession(started.agentSessionId);
     // Only now is the death dealt with; a restart that threw above keeps `backendGone`,
@@ -1841,11 +1898,22 @@ export async function runAcp(opts: {
   try {
     const resumeId = opts.resumeAgentSessionId;
     const started = await backend.startSession(undefined, resumeId ? { loadSessionId: resumeId } : {});
+    if (paired && agentSessionId && (started.resumed !== 'loaded' || started.agentSessionId !== agentSessionId)) {
+      throw new Error(`${opts.agentName} did not restore the requested session. Start a new conversation explicitly or retry.`);
+    }
     acpSessionId = started.sessionId;
     rememberAgentSession(started.agentSessionId);
     backendStarted = true;
     await afterSessionStarted(opts.model ?? geminiAccount.defaultModel, { preserveLoadedConfig: Boolean(resumeId && started.resumed === 'loaded') });
-    if (forkAgySessionId && !reconnect) {
+    if (managed) {
+      const account = opts.agentName === 'dsh' ? dshAccount : geminiAccount;
+      if (!mainAgent || account.unavailable || (opts.agentName === 'agy' && !agyModeConfirmed)) throw new Error('ACP main agent not ready');
+      const { reportMainReady } = await import('@/assistant/ready');
+      await reportMainReady(response, metadata, account.profile);
+    }
+    if (forkAgySessionId && !reconnect && resumeId === forkAgySessionId && started.resumed === 'loaded') {
+      if (started.agentSessionId !== forkAgySessionId) throw new Error('Unexpected Antigravity fork id');
+      await registerOrdinarySession();
       await publishForkBackfillWhenCommitted(session, { count: 0 });
     }
     // B-952: say once, in the session, what dsh does differently (never on a reconnect or resume).
@@ -1927,6 +1995,7 @@ export async function runAcp(opts: {
       // A synthetic turn still open (agent output that came by itself) ends before ours.
       endOutOfTurn('prompt');
       sendEnvelopes(sessionManager.startTurn());
+      promptGeneration++;
       turnCancelled = false;
       setThinking(true);
       try {
@@ -1950,10 +2019,21 @@ export async function runAcp(opts: {
           ? await applyGeminiModel(batch.mode.model, batch.mode.modelIntent)
           : typeof batch.mode.model === 'string' && batch.mode.model.length > 0 && !(opts.agentName === 'gemini' && geminiAccount.profile)
             ? await switchModelIfRequested(batch.mode.model) : false;
-        if (batch.mode.model && batch.mode.modelIntent && supportsAcpMode && opts.agentName !== 'gemini'
+        let resetModel = false;
+        if (paired && batch.mode.model === null && batch.mode.modelIntent !== 'latest') {
+          const initial = geminiAccount.defaultModel ?? nativeModel;
+          if (initial) {
+            resetModel = await switchModelIfRequested(initial);
+            if (!isCurrentRequestedModel(initial)) throw new Error('The agent did not restore its initial model');
+          }
+        }
+        if (batch.mode.model && (paired || (batch.mode.modelIntent && supportsAcpMode && opts.agentName !== 'gemini'))
             && !isCurrentRequestedModel(batch.mode.model)) throw new Error('The agent did not confirm the selected model');
-        if (typeof batch.mode.effort === 'string') {
-          await switchEffortIfRequested(batch.mode.effort, modelChanged);
+        if (paired) rememberNativeEffort();
+        const effort = paired && batch.mode.effort === null
+          ? nativeEfforts.get(currentModelCode() ?? '') : batch.mode.effort;
+        if (typeof effort === 'string') {
+          await switchEffortIfRequested(effort, modelChanged || resetModel);
         }
         // B-727: a slash command (`/compact`, `/name x`…) is executed by the ACP agent only when the
         // prompt still starts with it — a project prefix or the todo note turned pi's /compact into
@@ -1971,6 +2051,14 @@ export async function runAcp(opts: {
           streamRelay.endTurn();
           setThinking(false);
           break;
+        }
+        if (paired && turnCancelled) {
+          heldInput.drop('aborted');
+          sendEnvelopes(sessionManager.endTurn('cancelled'));
+          streamRelay.endTurn();
+          setThinking(false);
+          session.sendSessionEvent({ type: 'ready' });
+          continue;
         }
         heldInput.delivered();
         // B-629: the turn is over when the prompt is answered (ACP sends every update
@@ -2001,7 +2089,7 @@ export async function runAcp(opts: {
             : 'the turn ended with an error reported by the agent';
           throw new Error(detail);
         }
-        const cancelled = turnCancelled || stopReason === 'cancelled';
+        const cancelled = stopReason === 'cancelled' || (turnCancelled && (!paired || !stopReason));
         sendEnvelopes(sessionManager.endTurn(cancelled ? 'cancelled' : 'completed'));
         if (!cancelled && stopReason && stopReason !== 'end_turn') {
           // `max_tokens` / `refusal`: the agent stopped short and said why.

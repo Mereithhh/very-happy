@@ -1,3 +1,4 @@
+import { ROLE_WORKER_VERSION } from '@slopus/happy-wire';
 import { randomBytes } from 'node:crypto';
 import {
     CONTEXT_INDEX_SLUG,
@@ -2009,7 +2010,7 @@ export async function decideOrgAgentHandoffApproval(
     return (await hydrateHandoffs([updated]))[0];
 }
 
-export async function claimOrgAgentHandoffs(accountId: string, machineId: string): Promise<OrgDaemonHandoffPayload[]> {
+export async function claimOrgAgentHandoffs(accountId: string, machineId: string, workerVersion = 1): Promise<OrgDaemonHandoffPayload[]> {
     const [preflight] = await db.$queryRaw<Array<{ has_work: boolean }>>`
         SELECT EXISTS (
             SELECT 1 FROM "OrgAgentHandoff"
@@ -2023,7 +2024,14 @@ export async function claimOrgAgentHandoffs(accountId: string, machineId: string
 
     const claimed = await inTx(async (tx) => {
         const candidates = await tx.orgAgentHandoff.findMany({
-            where: { toOwnerAccountId: accountId, status: 'queued' },
+            where: {
+                ...(workerVersion < ROLE_WORKER_VERSION ? { toAgent: { harness: { not: 'dsh' } } } : {}),
+                toOwnerAccountId: accountId, status: 'queued',
+                OR: [
+                    { targetMachineId: machineId }, { targetMachineId: null },
+                    { toAgent: { machineIds: { array_contains: [machineId] } } },
+                ],
+            },
             include: {
                 toAgent: true,
                 org: { select: { slug: true } },

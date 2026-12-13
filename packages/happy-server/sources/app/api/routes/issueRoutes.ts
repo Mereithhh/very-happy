@@ -84,7 +84,7 @@ export function issueRoutes(app: Fastify) {
     app.get('/v1/issues/dispatch', { ...gate, schema: { querystring: IssueDispatchPollQuerySchema } },
         async (request, reply) => handle(reply, () => pollDispatches(request.userId, request.query.machineId, request.query.workerVersion)));
     app.post('/v1/issues/dispatch/:id/claim', { ...gate, schema: { params, body: IssueDispatchClaimSchema } },
-        async (request, reply) => handle(reply, () => claimDispatch(request.userId, request.params.id, request.body.machineId)));
+        async (request, reply) => handle(reply, () => claimDispatch(request.userId, request.params.id, request.body.machineId, request.body.workerVersion)));
     app.post('/v1/issues/dispatch/:id/complete', { ...gate, schema: { params, body: IssueDispatchCompleteSchema } },
         async (request, reply) => handle(reply, () => completeDispatch(request.userId, request.params.id, request.body)));
     app.post('/v1/issues/dispatch/:id/fail', { ...gate, schema: { params, body: IssueDispatchFailSchema } },

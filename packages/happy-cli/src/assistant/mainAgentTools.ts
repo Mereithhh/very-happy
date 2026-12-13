@@ -254,7 +254,7 @@ export function registerMainAgentTools(mcp: AssistantToolRegistrar, deps: MainAg
         return ok(`created ${formatIssueLine(result.issue)}${runNote(result)}`)
     })
 
-    register('issue_assign', 'Give an issue to an agent (claude | codex | pi); a runnable issue starts a run at once — on this machine unless assignee.machineId.', {
+    register('issue_assign', 'Give an issue to an agent (claude | codex | agy | dsh | pi); a runnable issue starts a run at once — on this machine unless assignee.machineId.', {
         issueId: id.optional().describe('Issue id'),
         key: z.string().regex(/^VH-[1-9][0-9]{0,8}$/i).optional().describe('Issue key, e.g. VH-12 (instead of issueId)'),
         assignee: z.object({

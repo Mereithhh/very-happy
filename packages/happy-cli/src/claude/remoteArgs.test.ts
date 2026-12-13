@@ -54,15 +54,15 @@ describe('parseClaudeRemoteArgs (B-1015)', () => {
             whichClaude: () => '/usr/local/bin/claude',
             fileExists: (p) => p === '/usr/local/bin/claude',
         })).toBe('/usr/local/bin/claude');
-        expect(resolveClaudeExecutable('system', {
+        expect(() => resolveClaudeExecutable('system', {
             whichClaude: () => undefined,
             fileExists: () => false,
-        })).toBeUndefined();
+        })).toThrow(/executable is unavailable/);
         expect(resolveClaudeExecutable('/opt/claude', {
             fileExists: (p) => p === '/opt/claude',
         })).toBe('/opt/claude');
-        expect(resolveClaudeExecutable('/missing/claude', {
+        expect(() => resolveClaudeExecutable('/missing/claude', {
             fileExists: () => false,
-        })).toBeUndefined();
+        })).toThrow(/executable is unavailable/);
     });
 });

@@ -1,3 +1,7 @@
+import { canDispatchIssue } from '@slopus/happy-wire';
+import { useAllMachines } from '@/sync/storage';
+import { resolveAgentAvailability } from '@/utils/agentAvailability';
+import { loadIssueWorkers } from '@/sync/issuesStore';
 /**
  * B-873 `/issues/:key` (spec §10 详情): title and description (Markdown,
  * explicit save, `ifVersion` conflict reloads the latest), the property rail
@@ -316,7 +320,15 @@ function CommentBox({ issue, runs, copy, machineName }: { issue: IssueView; runs
     const ime = useImeGuard();
     const requestId = useRef('');
     const fallbackMachine = issue.projectId ? projects.projects.find((p) => p.id === issue.projectId)?.folders.find((f) => f.primary)?.machineId ?? null : null;
-    const candidates = mentionCandidates(issue, fallbackMachine);
+    const machines = useAllMachines({ includeOffline: true });
+    const workers = useIssuesStore(state => state.workers);
+    useEffect(() => { void loadIssueWorkers(); }, []);
+    const candidates = mentionCandidates(issue, fallbackMachine).filter(candidate => {
+        const worker = workers?.find(w => w.machineId === candidate.machineId);
+        const machine = machines.find(m => m.id === candidate.machineId);
+        return canDispatchIssue(candidate.agent, worker?.workerVersion)
+            && (!machine || resolveAgentAvailability(machine.metadata, candidate.agent).available);
+    });
     const preview = commentTriggerPreview({ body, mentions, issue, runs });
     const hint = previewText(preview, copy, machineName);
     const mentionItems: MenuItemDef[] = candidates.map((m) => ({

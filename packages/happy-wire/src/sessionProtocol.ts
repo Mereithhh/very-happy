@@ -68,6 +68,7 @@ export const PI_STEER_CAPABILITY = 'pi-steer-v1';
  * during an active turn by prioritising the steered prompt and cancelling the
  * in-flight ACP turn so the steered prompt starts immediately in the same session.
  */
+export const DSH_STEER_CAPABILITY = 'dsh-steer-v1';
 export const AGY_STEER_CAPABILITY = 'agy-steer-v1';
 
 export const sessionRoleSchema = z.enum(['user', 'agent']);

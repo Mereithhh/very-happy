@@ -17,12 +17,12 @@ describe('B-845 Codex publishes the permission mode a resume relaunches with', (
 
     it('wiring: the explicit flag and every accepted message mode are published; the code default is not', () => {
         const source = readFileSync(join(__dirname, 'runCodex.ts'), 'utf8');
-        expect(source).toContain('    publishPermissionMode(codexLaunchPublishablePermissionMode(opts.permissionMode));');
+        expect(source).toContain("publishPermissionMode(profileReadOnly ? 'read-only' : codexLaunchPublishablePermissionMode(opts.permissionMode));");
         expect(source).not.toContain('publishPermissionMode(initialPermissionMode)');
         expect(source).toContain([
-            '                    messagePermissionMode = incoming;',
+            "                    messagePermissionMode = profileReadOnly ? 'read-only' : incoming;",
             '                    currentPermissionMode = messagePermissionMode;',
-            '                    publishPermissionMode(incoming);',
+            '                    publishPermissionMode(messagePermissionMode);',
         ].join('\n'));
         expect(source).toContain("session.updateMetadata((currentMetadata) => ({ ...currentMetadata, permissionMode: publishable }));");
     });

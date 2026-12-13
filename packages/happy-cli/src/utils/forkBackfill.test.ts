@@ -143,7 +143,7 @@ describe('B-531 wiring (source assertions, verified with mutation-check)', () =>
 
     it('spawn gates the first message of a fork (and only of a fork)', () => {
         const source = code('commands/spawn.ts')
-        expect(source).toContain('}), { fork: forkSource !== null, waitForCatalog: waitsForModelCatalog(agent, options.model) })')
+        expect(source).toContain('}), { fork: forkSource !== null && !options.forkContext, waitForCatalog: waitsForModelCatalog(agent, options.model) })')
         const gate = source.indexOf('if (opts.fork) {')
         const wait = source.indexOf('const gate = await waitForForkBackfill({')
         // B-951: the send goes through the transient-failure retry.

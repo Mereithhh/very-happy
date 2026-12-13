@@ -16,7 +16,7 @@ const codex = readFileSync(new URL('./runCodex.ts', import.meta.url), 'utf8')
 
 describe('B-867c Codex live permission mode', () => {
     it('registers set-permission-mode: validated, sticky for the next turn, published', () => {
-        expect(codex).toContain("registerHandler<{ mode?: unknown }, { mode: PermissionMode }>('set-permission-mode', async (request) => {\n        const mode = codexPublishablePermissionMode(request?.mode);\n        if (!mode) throw new Error('Invalid Codex permission mode');\n        currentPermissionMode = mode;\n        publishPermissionMode(mode);\n        return { mode };");
+        expect(codex).toContain("registerHandler<{ mode?: unknown }, { mode: PermissionMode }>('set-permission-mode', async (request) => {\n        const mode = codexPublishablePermissionMode(request?.mode);\n        if (!mode) throw new Error('Invalid Codex permission mode');\n        if (profileReadOnly && mode !== 'read-only') throw new Error('The active Codex profile is read-only');\n        currentPermissionMode = mode;\n        publishPermissionMode(mode);\n        return { mode };");
     });
 
     it('advertises the capability', () => {

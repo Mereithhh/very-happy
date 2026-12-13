@@ -1,3 +1,4 @@
+import { canDispatchIssue } from '@slopus/happy-wire';
 /** B-873: 新建 issue and the assignee dialog (same `.ns-*` dialog shell as 新建会话). */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -66,7 +67,7 @@ export function NewIssueDialog({ onClose, initialTitle = '', initialProjectId = 
         const now = Date.now();
         const runnable = machines
             .filter((m) => machineWorkerState({ online: isMachineOnline(m), machineId: m.id }, workers, now) === 'ok')
-            .map((m) => ({ machineId: m.id, agents: ISSUE_ASSIGNABLE_AGENTS.filter((a) => isAgentOffered(m.metadata, a) && resolveAgentAvailability(m.metadata, a).available) }));
+            .map((m) => ({ machineId: m.id, agents: ISSUE_ASSIGNABLE_AGENTS.filter((a) => isAgentOffered(m.metadata, a) && resolveAgentAvailability(m.metadata, a).available && canDispatchIssue(a, workers?.find(w => w.machineId === m.id)?.workerVersion)) }));
         const pick = defaultNewIssueAssignee(remembered, { projectId, projectFolders, runnable });
         setDraft((current) => {
             const next = pick.kind === 'agent'
@@ -81,7 +82,7 @@ export function NewIssueDialog({ onClose, initialTitle = '', initialProjectId = 
     const missingDirectory = draft.kind === 'agent' && !!draft.machineId && !draft.directory.trim() && !projectFolderOn(projectFolders, draft.machineId);
     const runsNow = draft.kind === 'agent' && status !== 'backlog';
 
-    const assignee = draftToAssignee(draft, accountLabel);
+    const assignee = useAssignable(draft) ? draftToAssignee(draft, accountLabel) : null;
     const canCreate = title.trim().length > 0 && assignee !== null && !missingDirectory && !busy;
 
     async function onCreate() {
@@ -156,7 +157,7 @@ export function AssigneeDialog({ value, status, projectId, onApply, onClose }: {
     const [error, setError] = useState<string | null>(null);
     const accountLabel = useAccountLabel(draft.machineId, draft.agent);
     useEffect(() => { void loadIssueWorkers(); }, []);
-    const assignee = useMemo(() => draftToAssignee(draft, accountLabel), [draft, accountLabel]);
+    const assignee = useAssignable(draft) ? draftToAssignee(draft, accountLabel) : null;
     const apply = async () => {
         if (!assignee) return;
         setBusy(true);
@@ -181,4 +182,14 @@ export function AssigneeDialog({ value, status, projectId, onApply, onClose }: {
 /** One-line confirmation after an action whose result shows elsewhere. */
 export function toastDone(text: string): void {
     toast.success(text);
+}
+
+function useAssignable(draft: AssigneeDraft): boolean {
+    const workers = useIssuesStore(state => state.workers);
+    const machines = useAllMachines({ includeOffline: true });
+    if (draft.kind !== 'agent') return true;
+    const worker = workers?.find(w => w.machineId === draft.machineId);
+    const machine = machines.find(m => m.id === draft.machineId);
+    return canDispatchIssue(draft.agent, worker?.workerVersion)
+        && (!machine || resolveAgentAvailability(machine.metadata, draft.agent).available);
 }

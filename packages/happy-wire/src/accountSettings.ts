@@ -1,3 +1,4 @@
+import { MAIN_AGENT_ENGINES } from './agentRoles';
 import { z } from 'zod';
 
 /**
@@ -73,6 +74,9 @@ export const AccountSettingsSchema = z.object({
     // Defaults live in settingsDefaults only.
     voiceTtsVoiceId: z.string().nullable().describe('TTS voice id for assistant replies (null = server default)'),
     voiceReadTextReplies: z.boolean().describe('Also read replies to typed (non-voice) messages aloud'),
+    mainAgentLaunch: z.object({
+        machineId: z.string(), engine: z.enum(MAIN_AGENT_ENGINES), agentProfileId: z.string().nullable().optional(),
+    }).nullable().describe('Chosen main agent engine and machine-scoped account'),
     assistantMachineId: z.string().nullable().describe('Machine hosting the assistant meta-agent session (null = sole online machine)'),
     // NO zod .default(true) — ghost-pending footgun (see promptPresets note).
     // Default (true = skip approvals, current behavior) lives in settingsDefaults.

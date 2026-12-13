@@ -9,6 +9,7 @@ import { encodeBase64, encrypt } from '@/api/encryption';
 import { deletePersistedSessions, persistSession } from '@/persistence';
 import {
     createOrgRoomWorker,
+    roomBinding,
     extractAssistantTextFromRecord,
     extractLatestTurnReplyFromRecords,
     formatOrgRoomDispatchPrompt,
@@ -123,7 +124,7 @@ describe('B-1034 daemon orgRooms worker', () => {
         expect(sendPrompt).toHaveBeenCalledWith(
             'sess-room-1',
             expect.stringContaining('@infra-bot check prod health'),
-            { localId: 'org-room-dispatch-disp-1', permissionMode: 'plan' },
+            { localId: 'org-room-dispatch-disp-1', permissionMode: 'plan', model: 'claude-sonnet-4-6' },
         );
         expect(worker.hasSession('sess-room-1')).toBe(true);
 
@@ -162,6 +163,7 @@ describe('B-1034 daemon orgRooms worker', () => {
             token: 'tok',
             spawn: vi.fn(async () => ({ type: 'success' as const, sessionId: 'unused' })),
             live: (id) => id === 'sess-live',
+            binding: () => roomBinding(sampleDispatch()),
             log: () => {},
             pollMs: 60_000,
             http: fakeHttp,
@@ -180,6 +182,21 @@ describe('B-1034 daemon orgRooms worker', () => {
         worker.stop();
     });
 
+    it.each(['failed', 'cancelled'])('never returns a partial answer after a %s turn', status => {
+        const wrap = (ev: unknown) => ({ role: 'session', content: { role: 'agent', turn: 't', ev } });
+        expect(extractLatestTurnReplyFromRecords([
+            wrap({ t: 'text', text: 'half an answer' }), wrap({ t: 'turn-end', status }),
+        ])).toBeNull();
+    });
+
+    it('invalidates a warm room session whenever its identity or policy changes', () => {
+        const initial = roomBinding(sampleDispatch());
+        for (const changed of [{ harness: 'dsh' as const }, { roomId: 'r' }, { orgId: 'o' }, { directory: '/tmp' },
+            { delegated: true }, { model: 'other' }, { allowedTools: ['only'] }, { permissionTier: 'autonomous' as const }]) {
+            expect(roomBinding(sampleDispatch(changed))).not.toBe(initial);
+        }
+    });
+
     it('reuses a warm live boundSessionId without spawning a new session', async () => {
         const fakeHttp: any = {
             get: vi.fn(async () => ({ data: { dispatches: [sampleDispatch({ boundSessionId: 'sess-warm' })] } })),
@@ -193,6 +210,7 @@ describe('B-1034 daemon orgRooms worker', () => {
             token: 'tok',
             spawn,
             live: (id) => id === 'sess-warm',
+            binding: () => roomBinding(sampleDispatch()),
             log: () => {},
             pollMs: 60_000,
             http: fakeHttp,

@@ -37,11 +37,11 @@ describe('session-peer message wiring (B-940)', () => {
 
     it('Codex and pi: never steered into a running turn; queued as non-user', () => {
         const codex = read('../codex/runCodex.ts');
-        expect(codex).toContain("if (message.meta?.delivery === 'steer' && !fromPeer && !isCodexControlText(message.content.text)) {");
+        expect(codex).toContain("if (!mainAgent && message.meta?.delivery === 'steer' && !fromPeer && !isCodexControlText(message.content.text)) {");
         expect(codex).toContain('...(fromPeer ? { nonUser: true } : {}),');
         const acp = read('../agent/acp/runAcp.ts');
         expect(acp).toContain("if (message.meta?.delivery === 'steer' && !fromPeer && piSteer?.ready && thinking && !attachments?.length) {");
-        expect(acp).toContain('if (fromPeer) messageQueue.pushNonUser(message.content.text, queued, attachments, message.localKey);');
+        expect(acp).toContain('if (fromPeer) messageQueue.pushNonUser(text, queued, attachments, message.localKey);');
     });
 });
 

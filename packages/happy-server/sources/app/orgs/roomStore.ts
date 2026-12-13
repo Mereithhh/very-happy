@@ -1,3 +1,4 @@
+import { ROLE_WORKER_VERSION } from '@slopus/happy-wire';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -2135,7 +2136,7 @@ export async function retryOrgRoomDispatch(
 
 // ---- Daemon Dispatch Endpoints (WS-woken + lightweight preflight fallback) ----
 
-export async function claimOrgRoomDispatches(accountId: string, machineId: string): Promise<OrgDaemonDispatchPayload[]> {
+export async function claimOrgRoomDispatches(accountId: string, machineId: string, workerVersion = 1): Promise<OrgDaemonDispatchPayload[]> {
     // Fast single-query read-only preflight so idle 15 s daemon polls cost ~0 DB load.
     const [preflight] = await db.$queryRaw<Array<{ has_work: boolean }>>`
         SELECT EXISTS (
@@ -2150,7 +2151,19 @@ export async function claimOrgRoomDispatches(accountId: string, machineId: strin
 
     const claimed = await inTx(async (tx) => {
         const candidates = await tx.orgRoomDispatch.findMany({
-            where: { ownerAccountId: accountId, status: { in: ['queued', 'offline_queued'] } },
+            // Filter before LIMIT so work pinned to another machine cannot starve this worker.
+            where: {
+                ...(workerVersion < ROLE_WORKER_VERSION ? { agent: { harness: { not: 'dsh' } } } : {}),
+                ownerAccountId: accountId, status: { in: ['queued', 'offline_queued'] },
+                OR: [
+                    { targetMachineId: machineId },
+                    { status: 'offline_queued', agent: { OR: [
+                        { machineIds: { equals: [] } },
+                        { offlinePolicy: 'queue', machineIds: { path: ['0'], equals: machineId } },
+                        { offlinePolicy: { not: 'queue' }, machineIds: { array_contains: [machineId] } },
+                    ] } },
+                ],
+            },
             include: {
                 agent: true,
                 room: { include: { org: { select: { slug: true } } } },

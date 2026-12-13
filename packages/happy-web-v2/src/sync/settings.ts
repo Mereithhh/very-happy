@@ -58,6 +58,7 @@ export const settingsDefaults: Settings = {
     voiceTtsVoiceId: null,
     voiceReadTextReplies: false,
     assistantMachineId: null,
+    mainAgentLaunch: null,
     assistantSkipPermissions: true,
     voicePttSound: true,
     voiceCustomAgentId: null,

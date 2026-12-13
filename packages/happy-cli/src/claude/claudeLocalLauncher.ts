@@ -7,7 +7,7 @@ import { describeClaudeProcessExit } from "./claudeProcessExit";
 
 export type LauncherResult = { type: 'switch' } | { type: 'exit', code: number };
 
-export async function claudeLocalLauncher(session: Session): Promise<LauncherResult> {
+export async function claudeLocalLauncher(session: Session, model?: string): Promise<LauncherResult> {
 
     // Create scanner
     const scanner = await createSessionScanner({
@@ -111,7 +111,9 @@ export async function claudeLocalLauncher(session: Session): Promise<LauncherRes
                     onThinkingChange: session.onThinkingChange,
                     abort: processAbortController.signal,
                     claudeEnvVars: session.claudeEnvVars,
-                    claudeArgs: session.claudeArgs,
+                    claudeArgs: model && !session.claudeArgs?.some(arg => arg === '--model' || arg.startsWith('--model='))
+                        ? [...(session.claudeArgs ?? []), '--model', model]
+                        : session.claudeArgs,
                     mcpServers: session.mcpServers,
                     allowedTools: session.allowedTools,
                     hookSettingsPath: session.hookSettingsPath,

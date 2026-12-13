@@ -1346,6 +1346,8 @@
               "enum": [
                 "claude",
                 "codex",
+                "agy",
+                "dsh",
                 "pi"
               ]
             },
@@ -2504,11 +2506,13 @@
           "maxLength": 1000
         },
         "agent": {
-          "description": "Backend to run: claude | codex | pi (default claude)",
+          "description": "Backend to run: claude | codex | agy | dsh | pi (default claude)",
           "type": "string",
           "enum": [
             "claude",
             "codex",
+            "agy",
+            "dsh",
             "pi"
           ]
         },
@@ -2614,7 +2618,7 @@
           ]
         },
         "flavor": {
-          "description": "claude | codex | pi | …",
+          "description": "claude | codex | agy | dsh | pi | …",
           "type": "string",
           "minLength": 1,
           "maxLength": 32
@@ -2824,8 +2828,9 @@
           "enum": [
             "claude",
             "codex",
-            "pi-acp",
-            "agy"
+            "agy",
+            "dsh",
+            "pi-acp"
           ]
         },
         "baseBranch": {
@@ -5327,8 +5332,9 @@
           "enum": [
             "claude",
             "codex",
-            "pi-acp",
-            "agy"
+            "agy",
+            "dsh",
+            "pi-acp"
           ]
         },
         "baseBranch": {

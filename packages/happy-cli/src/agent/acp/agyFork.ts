@@ -142,7 +142,7 @@ export async function forkAgySession(
                         return;
                     }
                     const forkedId = sanitizeAgentSessionId(msg.result?.sessionId);
-                    if (!forkedId) {
+                    if (!forkedId || forkedId === safeSourceId) {
                         finish({ ok: false, error: new Error('Antigravity session/fork returned an invalid or empty sessionId') });
                         return;
                     }

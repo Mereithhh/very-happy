@@ -35,3 +35,8 @@ describe('wrapperSupportsSteer (B-628)', () => {
         expect(wrapperSupportsSteer('gemini', ['pi-steer-v1'])).toBe(false);
     });
 });
+
+it('allows DeepSeek interrupts only on an upgraded wrapper', () => {
+    expect(wrapperSupportsSteer('dsh', ['dsh-steer-v1'])).toBe(true);
+    expect(wrapperSupportsSteer('dsh', ['agy-steer-v1'])).toBe(false);
+});

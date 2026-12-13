@@ -33,11 +33,11 @@ describe('wrap-up tool surface', () => {
         expect(source).toContain('CallToolRequestSchema')
         expect(source.match(/registerTool\(/g)).toBeNull()
         // B-919: the bridge never carries the main agent's own lifecycle tools (no second session_wrapup):
-        // the main agent surface exists only with the Claude runner's gate runtime.
+        // the runner installs the shared gates, never the stdio bridge.
         expect(source).not.toContain('MAIN_AGENT')
         expect(source).not.toContain('registerMainAgentTools')
         expect(read('../claude/utils/startHappyServer.ts')).toContain('return options?.assistant === true && !env.VH_TEAM_SCOPE_FILE && options.mainAgent !== undefined;')
-        expect(read('../codex/runCodex.ts')).not.toMatch(/mainAgent/)
+        expect(read('../codex/runCodex.ts')).toContain("managed ? await prepareManagedEngine(session, opts.credentials, 'codex') : undefined")
     })
     it('B-919: the main agent gets its lifecycle backends from startHappyServer, and no code calls them on a timer', () => {
         const source = read('../claude/utils/startHappyServer.ts')

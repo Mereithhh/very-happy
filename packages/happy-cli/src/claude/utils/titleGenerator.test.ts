@@ -116,3 +116,11 @@ describe('runClaudeOneShot arguments', () => {
         expect(ONE_SHOT_ARGS.slice(ONE_SHOT_ARGS.indexOf('--model'), ONE_SHOT_ARGS.indexOf('--model') + 2)).toEqual(['--model', 'haiku']);
     });
 });
+
+it('can label a non-Claude conversation without starting a second provider', () => {
+    mocks.spawn.mockClear();
+    const session = fakeSession();
+    new TitleGenerator(session as never, true).maybeGenerate('Inspect the red build\nDo not use this line');
+    expect(mocks.spawn).not.toHaveBeenCalled();
+    expect(session.sendClaudeSessionMessage).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Inspect the red build' }));
+});

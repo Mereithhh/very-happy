@@ -1,4 +1,5 @@
-import { randomBytes } from 'node:crypto';
+import { ORG_AGENT_ENGINES, ROLE_WORKER_VERSION } from '@slopus/happy-wire';
+import { randomBytes, createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import axios, { type AxiosInstance } from 'axios';
@@ -189,12 +190,19 @@ export function extractLatestTurnReplyFromRecords(records: readonly unknown[]): 
 
     for (let i = records.length - 1; i >= 0; i--) {
         const rec = records[i];
+        const envelope = readSessionEnvelope(rec);
+        if (!envelope?.subagent && envelope?.ev?.t === 'turn-end') {
+            if (chunks.length) break;
+            if (envelope.ev.status !== 'completed') return null;
+            if (targetTurn) break;
+            targetTurn = envelope.turn ?? null;
+            continue;
+        }
         const text = extractAssistantTextFromRecord(rec);
         if (!text) continue;
 
-        const env = readSessionEnvelope(rec);
-        const turnId = typeof env?.ev?.turn === 'string' && env.ev.turn.length > 0
-            ? env.ev.turn
+        const turnId = typeof envelope?.turn === 'string' && envelope.turn.length > 0
+            ? envelope.turn
             : (typeof (rec as any)?.content?.turn === 'string' && (rec as any).content.turn.length > 0
                 ? (rec as any).content.turn
                 : (typeof (rec as any)?.content?.data?.turn === 'string' && (rec as any).content.data.turn.length > 0
@@ -202,6 +210,7 @@ export function extractLatestTurnReplyFromRecords(records: readonly unknown[]): 
                     : null));
 
         if (chunks.length === 0) {
+            if (targetTurn && turnId !== targetTurn) break;
             targetTurn = turnId;
             chunks.push(text);
             if (!targetTurn) break;
@@ -222,6 +231,7 @@ export interface OrgRoomWorkerDeps {
     token: string;
     spawn: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
     live: (sessionId: string) => boolean;
+    binding?: (sessionId: string) => string | undefined;
     hasBackgroundTasks?: (sessionId: string) => boolean;
     log: (message: string) => void;
     serverUrl?: string;
@@ -232,7 +242,7 @@ export interface OrgRoomWorkerDeps {
     /** Optional disk receipt file for surviving daemon restarts; pass null in unit tests. */
     receiptFile?: string | null;
     http?: AxiosInstance;
-    sendPrompt?: (sessionId: string, text: string, options: { localId: string; permissionMode: string }) => Promise<void>;
+    sendPrompt?: (sessionId: string, text: string, options: { localId: string; permissionMode: string; model?: string }) => Promise<void>;
     readLatestReply?: (sessionId: string, sinceMs: number, localId?: string) => Promise<string | null>;
 }
 
@@ -258,10 +268,23 @@ interface TrackedDispatch {
 }
 
 function mapHarnessToSpawnAgent(harness: OrgDaemonDispatchPayload['harness']): SpawnAgent {
-    if (harness === 'codex' || harness === 'gemini' || harness === 'pi' || harness === 'agy') {
-        return harness;
+    if (!ORG_AGENT_ENGINES.some(id => id === harness)) throw new Error('Unsupported organization bot agent');
+    return harness;
+}
+
+// The server supplies a candidate id. Only this daemon knows whether its live
+// wrapper was launched for this exact scope. Old, unmarked wrappers stay alive.
+export function roomBinding(d: OrgDaemonDispatchPayload): string {
+    return createHash('sha256').update(JSON.stringify([
+        d.orgId, d.roomId, d.agentId, d.harness, d.model, d.directory || homedir(), d.permissionTier,
+        d.delegated, d.originActorId, d.allowedDirectories, d.allowedTools, d.systemInstructions,
+    ])).digest('hex');
+}
+
+function assertOrgMode(harness: string, mode: string): void {
+    if (harness === 'dsh' && mode === 'plan') {
+        throw new Error('DeepSeek Harness cannot enforce read-only mode. Choose an agent with a read-only mode.');
     }
-    return 'claude';
 }
 
 export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
@@ -339,6 +362,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
             localId: opts.localId,
             sentFrom: 'automation',
             permissionMode: opts.permissionMode,
+            ...(opts.model ? { model: opts.model, modelIntent: opts.model } : {}),
         });
     });
 
@@ -481,21 +505,24 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
     }
 
     async function handleDispatch(d: OrgDaemonDispatchPayload) {
-        let sessionId = d.boundSessionId && deps.live(d.boundSessionId) ? d.boundSessionId : null;
+        const binding = roomBinding(d);
+        let sessionId = d.boundSessionId && deps.live(d.boundSessionId) && deps.binding?.(d.boundSessionId) === binding
+            && !Array.from(tracked.values()).some(t => t.sessionId === d.boundSessionId) ? d.boundSessionId : null;
         deps.log(`OrgRoom claimed dispatch ${d.dispatchId} (room=${d.roomId}, agent=@${d.agentHandle}, reused=${Boolean(sessionId)})`);
         const permissionMode = ORG_AGENT_PERMISSION_MODE_MAP[d.permissionTier] ?? 'plan';
 
         try {
+            assertOrgMode(d.harness, permissionMode);
+            const directory = d.directory || homedir();
+            if (d.delegated && d.allowedDirectories && d.allowedDirectories.length > 0 && !isDirectoryAllowed(directory, d.allowedDirectories)) {
+                await finishDispatch(d.dispatchId, { error: `Directory "${directory}" is outside this agent's allowedDirectories policy.` });
+                return;
+            }
             if (!sessionId) {
                 void reportProgress(d.dispatchId, {
                     phase: 'spawning',
                     statusText: `Starting ${d.harness} session...`,
                 });
-                const directory = d.directory || homedir();
-                if (d.delegated && d.allowedDirectories && d.allowedDirectories.length > 0 && !isDirectoryAllowed(directory, d.allowedDirectories)) {
-                    await finishDispatch(d.dispatchId, { error: `Directory "${directory}" is outside this agent's allowedDirectories policy.` });
-                    return;
-                }
                 const spawned = await deps.spawn({
                     directory,
                     agent: mapHarnessToSpawnAgent(d.harness),
@@ -503,6 +530,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
                     permissionMode,
                     ...(d.model ? { model: d.model } : {}),
                     environmentVariables: {
+                        VH_ORG_BINDING: binding,
                         VH_ORG_ROOM_ID: d.roomId,
                         VH_ORG_AGENT_ID: d.agentId,
                         VH_ORG_AGENT_HANDLE: d.agentHandle,
@@ -551,6 +579,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
             await sendPrompt(sessionId, prompt, {
                 localId,
                 permissionMode,
+                ...(d.model ? { model: d.model } : {}),
             });
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
@@ -563,6 +592,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         let sessionId: string | null = null;
         const permissionMode = ORG_AGENT_PERMISSION_MODE_MAP[h.effectiveTier] ?? 'plan';
         try {
+            assertOrgMode(h.harness, permissionMode);
             const directory = h.directory || homedir();
             if (h.delegated && h.allowedDirectories && h.allowedDirectories.length > 0 && !isDirectoryAllowed(directory, h.allowedDirectories)) {
                 await finishDispatch(h.handoffId, { error: `Directory "${directory}" is outside this agent's allowedDirectories policy.` }, 'handoff');
@@ -612,7 +642,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
             armWatchdog(entry);
 
             const prompt = formatOrgHandoffPrompt(h);
-            await sendPrompt(sessionId, prompt, { localId, permissionMode });
+            await sendPrompt(sessionId, prompt, { localId, permissionMode, ...(h.model ? { model: h.model } : {}) });
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
             deps.log(`OrgHandoff ${h.handoffId} failed: ${msg}`);
@@ -625,7 +655,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         running = true;
         try {
             const res = await http.get('/v1/orgs/dispatches/claim', {
-                params: { machineId: deps.machineId },
+                params: { machineId: deps.machineId, workerVersion: ROLE_WORKER_VERSION },
             });
             const dispatches = Array.isArray(res.data?.dispatches)
                 ? (res.data.dispatches as OrgDaemonDispatchPayload[])
@@ -637,7 +667,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
             // B-1041: Also claim direct cross-session handoffs for this machine
             try {
                 const hRes = await http.get('/v1/orgs/handoffs/claim', {
-                    params: { machineId: deps.machineId },
+                    params: { machineId: deps.machineId, workerVersion: ROLE_WORKER_VERSION },
                 });
                 const handoffs = Array.isArray(hRes.data?.handoffs)
                     ? (hRes.data.handoffs as OrgDaemonHandoffPayload[])

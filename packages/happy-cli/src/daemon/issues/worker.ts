@@ -54,7 +54,7 @@ export interface IssueWorkerDeps {
     live: (sessionId: string) => boolean;
     log: (message: string) => void;
     /** B-850d: the daemon's spawn-time account check (throws `agent-profile-unavailable:<reason>`). */
-    resolveAccount?: (agent: 'claude' | 'codex', requested: string | null | undefined) => string | null;
+    resolveAccount?: (agent: 'claude' | 'codex' | 'agy' | 'dsh', requested: string | null | undefined) => string | null;
     joinProject?: (sessionId: string, projectId: string) => Promise<unknown>;
     send?: (sessionId: string, text: string, options: Parameters<typeof sendUserMessage>[4]) => Promise<void>;
     capabilities?: (sessionId: string) => string[] | null;
@@ -78,7 +78,7 @@ export function issueSpawnAccount(spawn: Pick<NonNullable<IssueDispatchView['spa
 /** Why this spawn must not start (account unusable / not supported for the agent), or null. */
 export function issueAccountRefusal(resolve: IssueWorkerDeps['resolveAccount'], agent: string, requested: string | null | undefined): string | null {
     if (!resolve) return null;
-    if (agent !== 'claude' && agent !== 'codex') return typeof requested === 'string' ? `Account unavailable (agent-mismatch): accounts are not supported for ${agent} yet` : null;
+    if (agent !== 'claude' && agent !== 'codex' && agent !== 'agy' && agent !== 'dsh') return typeof requested === 'string' ? `Account unavailable (agent-mismatch): accounts are not supported for ${agent} yet` : null;
     try { resolve(agent, requested); return null; }
     catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -248,7 +248,7 @@ export function createIssueWorker(deps: IssueWorkerDeps) {
             const sessionId = receipt.sessionId!;
             const mode = sanitizeSpawnPermissionMode(spawn.permissionMode ?? undefined);
             const permissionMode = resolveSpawnPermissionMode(agent, mode ?? undefined);
-            const meta = resolveFirstMessageMeta({ agent, permissionMode, explicitModel: spawn.model ?? undefined, capabilities: capabilities(sessionId) });
+            const meta = resolveFirstMessageMeta({ useAgentDefaults: true, agent, permissionMode, explicitModel: spawn.model ?? undefined, capabilities: capabilities(sessionId) });
             try {
                 await send(sessionId, spawn.prompt, { localId: `${ISSUE_DISPATCH_LOCAL_ID_PREFIX}${view.id}`, sentFrom: ISSUE_SENT_FROM, ...meta });
             } catch (error) {

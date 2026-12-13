@@ -49,14 +49,15 @@ describe('B-916c main agent gate wiring', () => {
 
     it('runClaude builds the runtime only for the main agent and installs the guard', () => {
         const run = src('claude/runClaude.ts')
-        expect(run).toContain("const mainAgent = isAssistantVariant && !process.env.VH_TEAM_SCOPE_FILE ? await prepareMainAgentForSession(api, session, credentials) : undefined;")
+        expect(run).toContain("const mainAgent = isAssistantVariant && !process.env.VH_TEAM_SCOPE_FILE ? await prepareMainAgentForSession(session, credentials) : undefined;")
         expect(run).toContain('startHappyServer(session, { assistant: isAssistantVariant, mainAgent,')
         expect(run).toContain('if (mainAgent) sessionInstance.mainAgentGuard = { preToolUse: mainAgent.preToolUse, extraDirectories: mainAgent.extraDirectories, systemPrompt: MAIN_AGENT_PROVENANCE_SYSTEM_PROMPT };')
-        expect(run).toContain('setAssistantExtraDenied(runtime.denylist.sdkDisallowed);')
+        const runtime = src('assistant/sessionRuntime.ts')
+        expect(runtime).toContain('setAssistantExtraDenied(runtime.denylist.sdkDisallowed);')
         // B-922: the safety setting opens built-ins for the main agent only, reads the KV through the throwing client, and advertises the capability
-        expect(run).toContain('setAssistantBuiltinsAllowed(assistantBuiltinsAllowedBy(runtime.safety.policy));')
-        expect(run).toContain('kvGet: (key) => kv.get(key),')
-        expect(run).toContain('MAIN_AGENT_GATES_CAPABILITY, MAIN_AGENT_SAFETY_CAPABILITY])] }));')
+        expect(runtime).toContain('setAssistantBuiltinsAllowed(assistantBuiltinsAllowedBy(runtime.safety.policy));')
+        expect(runtime).toContain('kvGet: (key) => kv.get(key),')
+        expect(runtime).toContain('MAIN_AGENT_GATES_CAPABILITY, MAIN_AGENT_SAFETY_CAPABILITY])] }));')
     })
 
     it('the daemon advertises the main agent capability to the web', () => {

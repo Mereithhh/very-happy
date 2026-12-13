@@ -1,3 +1,4 @@
+import { canDispatchIssue, ROLE_WORKER_VERSION } from '@slopus/happy-wire';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { buildIssueCommentPrompt, isIssueRunActive, type IssueDispatchPollResponse, type IssueDispatchView, type IssueWorkersResponse } from '@slopus/happy-wire';
@@ -63,9 +64,18 @@ export async function pollDispatches(accountId: string, machineId: string, worke
             update: { workerVersion, lastSeenAt: new Date() },
         });
         await reclaimExpired(tx, accountId, machineId);
-        const rows = await tx.issueDispatch.findMany({ where: { accountId, machineId, status: 'queued' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: POLL_LIMIT });
+        const rows = await tx.issueDispatch.findMany({ where: {
+            accountId, machineId, status: 'queued',
+            // Apply before LIMIT so unsupported work cannot starve compatible jobs.
+            ...(workerVersion < ROLE_WORKER_VERSION ? { OR: [
+                { kind: { not: 'spawn' } }, { run: { agent: { notIn: ['agy', 'dsh'] } } },
+            ] } : {}),
+        }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: POLL_LIMIT });
         const dispatches: IssueDispatchView[] = [];
-        for (const row of rows) dispatches.push(await spawnView(tx, row));
+        for (const row of rows) {
+            if (row.kind === 'spawn' && !canDispatchIssue((row.payload as Prisma.JsonObject)?.agent, workerVersion)) continue;
+            dispatches.push(await spawnView(tx, row));
+        }
         return { dispatches };
     });
 }
@@ -76,11 +86,12 @@ export async function pollDispatches(accountId: string, machineId: string, worke
  * its prompt now — every claim rebuilds it, so a re-claim after an expired
  * lease sees the latest title / comments — and moves the run to `claimed`.
  */
-export async function claimDispatch(accountId: string, dispatchId: string, machineId: string): Promise<{ dispatch: IssueDispatchView }> {
+export async function claimDispatch(accountId: string, dispatchId: string, machineId: string, workerVersion = 1): Promise<{ dispatch: IssueDispatchView }> {
     return runIssueTx(accountId, async tx => {
         const row = await tx.issueDispatch.findFirst({ where: { id: dispatchId, accountId, machineId } });
         requireIssue(row, 'issue_dispatch_not_found', 404);
         const run = await tx.issueRun.findUniqueOrThrow({ where: { id: row.runId } });
+        requireIssue(row.kind !== 'spawn' || canDispatchIssue((row.payload as Prisma.JsonObject)?.agent, workerVersion), 'issue_agent_unsupported', 409);
         requireIssue(row.status !== 'queued' || isIssueRunActive(run.status), 'issue_run_not_current', 409);
         const claimId = randomUUID();
         const now = new Date();

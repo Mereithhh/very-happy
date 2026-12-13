@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-14-first-class-agents',
+    date: '2026-12-14',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.265',
+    titleKey: 'changelog.releases.dec14c.title',
+    summaryKey: 'changelog.releases.dec14c.summary',
+    itemKeys: ['changelog.releases.dec14c.main', 'changelog.releases.dec14c.work', 'changelog.releases.dec14c.branches', 'changelog.releases.dec14c.runtime'],
+  },
+  {
     id: '2026-12-14-pi-rpc-reliability',
     date: '2026-12-14',
     buildVersion: __APP_VERSION__,

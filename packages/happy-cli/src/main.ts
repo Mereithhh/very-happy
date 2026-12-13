@@ -997,8 +997,10 @@ ${chalk.bold('To clean up runaway processes:')} Use ${chalk.cyan('very-happy doc
       } else if (arg === '--yolo') {
         // Shortcut for --dangerously-skip-permissions
         unknownArgs.push('--dangerously-skip-permissions')
-      } else if (arg === '--model') {
-        options.model = args[++i]
+      } else if (arg === '--model' || arg.startsWith('--model=')) {
+        const model = arg === '--model' ? args[++i] : arg.slice('--model='.length)
+        if (!model?.trim() || model.startsWith('-')) throw new Error('--model requires a model name')
+        options.model = model
       } else if (arg === '--started-by') {
         options.startedBy = args[++i] as 'daemon' | 'terminal'
       } else if (arg === '--js-runtime') {

@@ -25,6 +25,7 @@ const DEFAULT_DAEMON_HTTP_TIMEOUT_MS = 10_000;
 const LIFECYCLE_DAEMON_HTTP_TIMEOUT_MS = 45_000;
 const LIFECYCLE_DAEMON_ROUTES = new Set([
   '/spawn-session',
+  '/main-agent/start',
   '/resume-session',
   '/restart-session',
   '/team-exit-session',
@@ -142,6 +143,14 @@ export async function listDaemonSessionsWithInfo(): Promise<{ children: any[]; d
 export async function stopDaemonSession(sessionId: string): Promise<boolean> {
   const result = await daemonPost('/stop-session', { sessionId });
   return result.success || false;
+}
+
+export async function startDaemonMainAgent(agent: import('@slopus/happy-wire').MainAgentEngine, forceNew: boolean, agentProfileId?: string | null): Promise<string> {
+  const result = await daemonPost('/main-agent/start', { agent, forceNew, agentProfileId });
+  if (typeof result?.sessionId !== 'string' || !result.sessionId) {
+    throw new Error(result?.error ?? 'Start or upgrade the daemon before choosing a main agent');
+  }
+  return result.sessionId;
 }
 
 export async function spawnDaemonSession(

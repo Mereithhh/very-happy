@@ -61,6 +61,11 @@ export const MetadataSchema = z.object({
     path: z.string(),
     host: z.string(),
     version: z.string().optional(),
+    agentRuntime: z.object({
+        transport: z.string(), executable: z.string().optional(), version: z.string().optional(),
+        profile: z.string().optional(), bridge: z.string().optional(),
+        baselineModel: z.string().optional(), baselineEffort: z.string().optional(),
+    }).optional().catch(undefined),
     name: z.string().optional(),
     os: z.string().optional(),
     summary: z.object({
@@ -93,6 +98,7 @@ export const MetadataSchema = z.object({
     capabilities: z.array(z.string()).optional(),
     /** B-586: session started inside a linked git worktree (wrapper snapshot). Lenient: never drops the session. */
     /** B-873b (spec 2026-11-issues §4): the issue a daemon spawned this session for. A display hint only — the binding is `IssueRun.sessionId`. Lenient. */
+    teamOperationId: z.string().optional(),
     issue: z.object({ id: z.string(), key: z.string().optional() }).passthrough().nullable().optional().catch(undefined),
     worktree: z.object({ branch: z.string().nullable().optional(), root: z.string().optional() }).passthrough().nullable().optional().catch(undefined),
     /**
@@ -408,6 +414,7 @@ export const MachineMetadataSchema = z.object({
     shutdownRequestedAt: z.number().optional(),
     shutdownSource: z.enum(['happy-app', 'happy-cli', 'os-signal', 'unknown']).optional(),
     cliAvailability: z.object({
+        roleWorkerVersion: z.number().int().positive().optional(),
         claude: z.boolean(),
         codex: z.boolean(),
         gemini: z.boolean(),

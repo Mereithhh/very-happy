@@ -132,6 +132,19 @@ describe('CodexAppServerClient sandbox integration', () => {
         process.env.RUST_LOG = originalRustLog;
     });
 
+    it('applies the selected profile without displacing account settings or the Happy bridge', async () => {
+        const { CodexAppServerClient } = await import('./codexAppServerClient');
+        const client = new CodexAppServerClient();
+        client.setProfileConfig({ model: 'profile-model', model_provider: 'personal', mcp_servers: { local: {} } });
+        client.setAccountOverrides({ env: {}, config: { model_provider: 'chosen' } });
+        vi.spyOn(client as any, 'ensureConnected').mockResolvedValue(undefined);
+        const request = vi.spyOn(client as any, 'request').mockResolvedValue({ thread: { id: 't' }, model: 'profile-model' });
+        await client.startThread({ mcpServers: { happy: {} } });
+        expect(request).toHaveBeenCalledWith('thread/start', expect.objectContaining({
+            config: { model: 'profile-model', model_provider: 'chosen', mcp_servers: { local: {}, happy: {} } },
+        }));
+    });
+
     it('paginates model/list and preserves per-model reasoning capabilities', async () => {
         const { CodexAppServerClient } = await import('./codexAppServerClient');
         const client = new CodexAppServerClient();
@@ -190,9 +203,9 @@ describe('CodexAppServerClient sandbox integration', () => {
         expect(seen).toEqual(['item/agentMessage/delta:side-1']);
     });
 
-    it('B-844: runCodex publishes configuredModel only when config/read answered', () => {
+    it('B-844: runCodex publishes the selected profile, otherwise the config/read answer', () => {
         const source = readFileSync(new URL('./runCodex.ts', import.meta.url), 'utf8');
-        expect(source).toContain('configured = { model: await client.readConfiguredModel(process.cwd()) };');
+        expect(source).toContain("configured = { model: typeof profileConfig?.model === 'string' ? profileConfig.model : await client.readConfiguredModel(process.cwd()) };");
         expect(source).toContain('defaultModelCode: codexAccount.profile && !codexAccount.unavailable ? accountDefault : configured?.model ?? discoveredModels.find((model) => model.isDefault)?.model,');
         expect(source).toContain('...(configured ? { configuredModel: codexAccount.profile && !codexAccount.unavailable ? accountDefault ?? null : configured.model } : {}),');
     });

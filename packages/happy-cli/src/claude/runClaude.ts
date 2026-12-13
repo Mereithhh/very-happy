@@ -1,3 +1,4 @@
+import { prepareMainAgentForSession } from '@/assistant/sessionRuntime';
 import os from 'node:os';
 import { isSessionPeerPrompt } from './nonUserPrompt';
 import { planExitUndelivered } from './exitUndelivered';
@@ -245,6 +246,7 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
         path: workingDirectory,
         host: os.hostname(),
         version: packageJson.version,
+        agentRuntime: { transport: options.startingMode === 'remote' ? 'Claude Code SDK' : 'Claude Code CLI' },
         os: os.platform(),
         machineId: machineId,
         homeDir: os.homedir(),
@@ -425,8 +427,9 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
     // handlers are registered are buffered by ApiSessionClient.
     const earlySession = startupPlan.sessionClientBeforeWebhook ? api.sessionSyncClient(response) : null;
 
-    // Always report to daemon if it exists
-    try {
+    const managed = isAssistantVariant && process.env.HAPPY_MAIN_AGENT_ENGINE === 'claude';
+    // Ordinary sessions keep their early registration.
+    if (!managed) try {
         logger.debug(`[START] Reporting session ${response.id} to daemon`);
         const result = await notifyDaemonSessionStarted(response.id, metadata, {
             encryptionKey: encodeBase64(response.encryptionKey),
@@ -745,11 +748,17 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
     // machine management tool surface — see assistant/assistantTools.ts)
     // B-916c: the main agent (assistant variant outside any team) gets gate 1
     // (outbound denylist), gate 2 (risk → decision card) and its skill segment.
-    const mainAgent = isAssistantVariant && !process.env.VH_TEAM_SCOPE_FILE ? await prepareMainAgentForSession(api, session, credentials) : undefined;
+    const mainAgent = isAssistantVariant && !process.env.VH_TEAM_SCOPE_FILE ? await prepareMainAgentForSession(session, credentials) : undefined;
     // B-924g: the gate-1 / gate-2 cards' owner choices are run by the wrapper (systemCardChoice.ts).
     if (mainAgent) registerSystemCardRunner('gates', mainAgent.boardChoice);
     const initialRemoteArgs = parseClaudeRemoteArgs(options.claudeArgs, { env: claudeEnv });
     const happyServer = await startHappyServer(session, { assistant: isAssistantVariant, mainAgent, selfReportState: boardSelfReport, mcpProfile: initialRemoteArgs.mcpProfile, push: { sendAttention: (input) => api.push().sendAttention(input) } });
+    if (managed) {
+        if (!mainAgent || account.unavailable) throw new Error('Claude main agent account or tool gates unavailable');
+        const { checkClaudeRuntime, reportMainReady } = await import('@/assistant/ready');
+        await checkClaudeRuntime(claudeEnv, initialRemoteArgs.claudeExecutable);
+        await reportMainReady(response, metadata, account.profile);
+    }
     logger.debug(`[START] Happy MCP server started at ${happyServer.url}`);
 
     // Variable to track current session instance (updated via onSessionReady callback)
@@ -1501,6 +1510,7 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
     const exitCode = await loop({
         path: workingDirectory,
         model: options.model,
+        localModel: () => currentModel,
         permissionMode: initialPermissionMode,
         startingMode: options.startingMode,
         messageQueue,
@@ -1508,6 +1518,9 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
         allowedTools: happyServer.toolNames.map(toolName => `mcp__happy__${toolName}`),
         onModeChange: (newMode) => {
             currentRunMode = newMode;
+            session.updateMetadata(current => ({
+                ...current, agentRuntime: { transport: newMode === 'remote' ? 'Claude Code SDK' : 'Claude Code CLI' },
+            }));
             session.sendSessionEvent({ type: 'switch', mode: newMode });
             session.updateAgentState((currentState) => ({
                 ...currentState,
@@ -1589,44 +1602,6 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
 
     // Exit with the code from Claude
     process.exit(exitCode);
-}
-
-/**
- * B-916c: build the main agent runtime. Gate 1 always holds its defaults; a
- * failure anywhere else leaves gate 2 failing closed (no board → non-none
- * dispatches are refused).
- */
-async function prepareMainAgentForSession(api: ApiClient, session: ApiSessionClient, credentials: Credentials) {
-    const [{ prepareMainAgent, attentionDispatchBoard, accountCardLang, MAIN_AGENT_GATES_CAPABILITY, MAIN_AGENT_SAFETY_CAPABILITY }, { setAssistantExtraDenied, setAssistantBuiltinsAllowed, assistantBuiltinsAllowedBy }, { sharedAttentionClient }, { runClaudeOneShot, resolveClaudeBinary }, { sessionWebUrl }, { httpKvIo }] = await Promise.all([
-        import('@/assistant/gates/setup'),
-        import('@/assistant/dispatcherTools'),
-        import('@/attention/client'),
-        import('@/claude/utils/titleGenerator'),
-        import('@/commands/sessionMessage'),
-        import('@/assistant/mainAgentPointer'),
-    ]);
-    const log = (line: string) => logger.debug(line);
-    const binary = resolveClaudeBinary();
-    // B-922: a KV that throws (not 404) reads as the strict preset, so read through the throwing client.
-    const kv = httpKvIo(configuration.serverUrl, () => credentials.token);
-    const runtime = await prepareMainAgent({
-        kvGet: (key) => kv.get(key),
-        kv,
-        board: attentionDispatchBoard(sharedAttentionClient(), () => session.sessionId),
-        classify: process.env.HAPPY_MAIN_AGENT_CLASSIFIER === 'off' ? null : (prompt) => runClaudeOneShot(binary, prompt),
-        approvalLink: (boardItemId) => `${sessionWebUrl(session.sessionId)}?panel=board （决策 ${boardItemId}）`,
-        lang: await accountCardLang(),
-        log,
-    });
-    setAssistantExtraDenied(runtime.denylist.sdkDisallowed);
-    setAssistantBuiltinsAllowed(assistantBuiltinsAllowedBy(runtime.safety.policy));
-    try {
-        session.updateMetadata((metadata) => ({ ...metadata, capabilities: [...new Set([...(metadata.capabilities ?? []), MAIN_AGENT_GATES_CAPABILITY, MAIN_AGENT_SAFETY_CAPABILITY])] }));
-    } catch (error) {
-        logger.debug('[START] main agent capability publish failed:', error);
-    }
-    logger.debug(`[START] Main agent gates on: ${runtime.denylist.patterns.length} deny patterns, ${runtime.extraDirectories.length} skill root(s), safety ${runtime.safety.safety.preset}${runtime.safety.failedClosed ? " (fail-closed)" : ""}`);
-    return runtime;
 }
 
 /**

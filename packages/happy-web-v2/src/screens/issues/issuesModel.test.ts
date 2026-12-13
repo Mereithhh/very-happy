@@ -121,7 +121,7 @@ describe('B-873 comment trigger preview (same wire rules the server enforces)', 
         expect(commentTriggerPreview({ body: 'x', mentions: [], issue: { status: 'todo', assignee: codex }, runs: [starting] })).toMatchObject({ targets: [{ mode: 'absorbed' }] });
     });
     it('@ picker: assignable agents on the assignee machine, at most 3 picked, toggles', () => {
-        expect(mentionCandidates({ assignee: codex }, null).map((m) => `${m.agent}@${m.machineId}`)).toEqual(['claude@m1', 'codex@m1', 'pi@m1']);
+        expect(mentionCandidates({ assignee: codex }, null).map((m) => `${m.agent}@${m.machineId}`)).toEqual(['claude@m1', 'codex@m1', 'agy@m1', 'dsh@m1', 'pi@m1']);
         expect(mentionCandidates({ assignee: { kind: 'none' } }, 'pm').every((m) => m.machineId === 'pm')).toBe(true);
         const one = toggleMention([], { kind: 'agent', agent: 'codex' });
         expect(toggleMention(one, { kind: 'agent', agent: 'codex' })).toEqual([]);

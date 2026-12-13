@@ -1,3 +1,4 @@
+import { MAIN_AGENT_ENGINES } from '@slopus/happy-wire';
 /**
  * HTTP control server for daemon management
  * Provides endpoints for listing sessions, stopping sessions, and daemon shutdown
@@ -474,6 +475,26 @@ export function startDaemonControlServer({
       logger.debug(`[CONTROL SERVER] Stop session request: ${sessionId}`);
       const success = stopSession(sessionId);
       return { success };
+    });
+
+    // Separate route: a pre-v2 daemon must never strip an unknown flag and launch a regular worker.
+    typed.post('/main-agent/start', {
+      schema: {
+        body: z.object({
+          agent: z.enum(MAIN_AGENT_ENGINES),
+          forceNew: z.boolean().optional(),
+          agentProfileId: z.string().min(1).max(64).nullable().optional(),
+        }).strict(),
+      },
+    }, async (request, reply) => {
+      const result = await spawnSession({
+        ...request.body, directory: '', mainAgent: true, variant: 'assistant', permissionMode: 'default',
+        approvedNewDirectoryCreation: true,
+      });
+      if (result.type !== 'success' || !result.sessionId) {
+        return reply.code(409).send({ error: result.type === 'error' ? result.errorMessage : 'Main agent not ready' });
+      }
+      return { sessionId: result.sessionId };
     });
 
     // Spawn new session

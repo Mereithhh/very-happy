@@ -67,6 +67,8 @@ function outboundPermissionMode(agent: string | undefined, mode: string): string
 export function resolveFirstMessageMeta(input: {
     agent: string | undefined
     permissionMode: string
+    /** Automated work has no live catalog. The engine resolves its configured defaults. */
+    useAgentDefaults?: boolean
     explicitModel?: string
     capabilities?: string[] | null
     catalog?: readonly CatalogEntryLike[] | null
@@ -78,6 +80,7 @@ export function resolveFirstMessageMeta(input: {
         permissionMode: outboundPermissionMode(input.agent, input.permissionMode),
     }
     const key = normalizeAgentKey(input.agent ?? 'claude')
+    if (key === 'agy' && input.useAgentDefaults && input.explicitModel === undefined) return meta
     const wanted = input.explicitModel ?? getAgentCodeDefaults(key).modelMode
     if (isLatestModelMode(wanted)) {
         const resolved = resolveLatestModel(input.latestTable, key, {
@@ -107,7 +110,7 @@ export function resolveFirstMessageMeta(input: {
     if (key === 'claude') {
         meta.effort = null
         meta.effortIntent = EFFORT_INTENT_AUTO
-    } else if (key === 'agy') {
+    } else if (key === 'agy' && !input.useAgentDefaults && input.explicitModel !== 'default') {
         const defaultEffort = getAgentCodeDefaults(key).effortLevel
         if (defaultEffort) {
             meta.effort = defaultEffort

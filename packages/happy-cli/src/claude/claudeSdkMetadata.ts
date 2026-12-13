@@ -3,6 +3,7 @@ import { CLAUDE_ATTACHMENT_KINDS } from './utils/attachmentContent';
 import type { ClaudeRunFacts } from './claudeRunFacts';
 
 export type ClaudeSdkMetadata = {
+    agentRuntime?: Metadata['agentRuntime'];
     models?: Metadata['models'];
     tools?: string[];
     slashCommands?: string[];
@@ -17,6 +18,7 @@ export type ClaudeSdkMetadata = {
 export function applyClaudeSdkMetadata(current: Metadata, update: ClaudeSdkMetadata): Metadata {
     return {
         ...current,
+        ...(update.agentRuntime ? { agentRuntime: update.agentRuntime } : {}),
         ...(update.models ? { models: update.models } : {}),
         tools: update.tools,
         slashCommands: update.slashCommands,

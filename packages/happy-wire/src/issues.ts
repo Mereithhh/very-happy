@@ -1,3 +1,4 @@
+import { WORK_AGENT_ENGINES, ROLE_WORKER_VERSION } from './agentRoles';
 import { z } from 'zod';
 import { AgentProfileChoiceSchema, type AgentProfileRef } from './agentProfiles';
 import type { BuiltinTodo } from './builtinTodos';
@@ -17,7 +18,7 @@ export const ISSUE_SESSION_CAPABILITY = 'issue-v1';
 /** Error code every `/v1/issues*` route returns (HTTP 404) while `VH_ISSUES_ENABLED` is off; same shape as an old server's unknown route. */
 export const ISSUES_DISABLED_ERROR = 'issues_disabled';
 /** Daemon issue-worker protocol version, sent on every dispatch poll. The server only hands dispatches to workers it knows. */
-export const ISSUE_WORKER_VERSION = 1;
+export const ISSUE_WORKER_VERSION = ROLE_WORKER_VERSION;
 /** Display prefix of the account-scoped number (`VH-12`). Fixed in phase 1. */
 export const ISSUE_KEY_PREFIX = 'VH';
 /**
@@ -64,7 +65,7 @@ export const ISSUE_RUNNABLE_STATUSES: readonly IssueStatus[] = ['todo', 'in_prog
 export const ISSUE_CLOSED_STATUSES: readonly IssueStatus[] = ['done', 'cancelled'];
 
 /** Agents an issue may be assigned to in phase 1: the runners whose happy MCP tools and prompt injection are verified. */
-export const ISSUE_ASSIGNABLE_AGENTS = ['claude', 'codex', 'pi'] as const;
+export const ISSUE_ASSIGNABLE_AGENTS = WORK_AGENT_ENGINES;
 export type IssueAssignableAgent = typeof ISSUE_ASSIGNABLE_AGENTS[number];
 
 /** `team` is reserved for phase 3 (routed by a team lead); a phase-1 server answers `issue_assignee_unsupported`. */
@@ -392,7 +393,7 @@ export const IssueDispatchPollQuerySchema = z.object({
     machineId: id,
     workerVersion: z.coerce.number().int().min(1),
 });
-export const IssueDispatchClaimSchema = z.object({ machineId: id });
+export const IssueDispatchClaimSchema = z.object({ machineId: id, workerVersion: z.number().int().positive().optional() });
 export const IssueDispatchCompleteSchema = z.object({
     machineId: id,
     claimId: id,

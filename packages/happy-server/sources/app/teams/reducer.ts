@@ -1,3 +1,4 @@
+import { ROLE_WORKER_VERSION } from '@slopus/happy-wire';
 import { archiveRestorable, restoreSessionId, teamMoveFreshNote, teamMoveRepository, teamWorktreeSource, teamBotSourceRepository, TEAM_MOVE_DIRECTORY, teamRestoreFreshNote, TEAM_RESTORE_WINDOW_MS, TEAM_OWNED_TASKS_UNFINISHED, teamBotActivity, teamCleanupHoldsSession, teamCleanupIssues, teamLeadReviveBlock, teamMemberCounts, teamOwnedOpenTasks, type TeamOwnedOpenTasks, type TeamAction, type TeamArchiveRecord, type TeamCleanupIssue, type TeamState, type TeamBot, type TeamTask, type TeamOperation, type ProjectAgentProfile } from '@slopus/happy-wire';
 
 export type TeamActor = { kind: 'owner' } | { kind: 'agent'; botId: string; generation: number };
@@ -681,6 +682,7 @@ export function reduceTeam(input: TeamState, actor: TeamActor, action: TeamActio
             owner(); requireTeam(action.machineId === s.machineId, 'machine_mismatch', 403);
             const op = s.operations.find(o => o.id === action.operationId); requireTeam(op, 'operation_not_found', 404);
             requireTeam(op.status === 'pending', 'operation_not_pending');
+            requireTeam(op.assistant !== 'dsh' || (action.workerVersion ?? 1) >= ROLE_WORKER_VERSION, 'team_launch_upgrade_required');
             requireTeam(!op.teamLaunchVersion || action.teamLaunchVersion === 1, 'team_launch_upgrade_required');
             // B-692: a launch queued behind its bot's cleanup waits for it (the daemon retries the claim).
             // B-775: only while that cleanup still holds the member's session — a failed cleanup whose

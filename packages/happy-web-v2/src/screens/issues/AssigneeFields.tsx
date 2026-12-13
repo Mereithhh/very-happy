@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { projectSettingsPath } from '@/screens/projects/projectSettings';
 import { useNavigate } from 'react-router-dom';
-import { ISSUE_ASSIGNABLE_AGENTS, type IssueAssignableAgent, type IssueAssignee, type IssueAssigneeView } from '@slopus/happy-wire';
+import { canDispatchIssue, ISSUE_ASSIGNABLE_AGENTS, type IssueAssignableAgent, type IssueAssignee, type IssueAssigneeView } from '@slopus/happy-wire';
 import { Combobox, Segmented } from '@/ui';
 import type { SelectOption } from '@/ui';
 import { SpawnAccountPicker } from '@/components/accounts/SpawnAccountPicker';
@@ -111,6 +111,7 @@ export function AssigneeFields({ draft, onChange, copy, status, projectId, idPre
     }, [draft, pickable, project, onChange]);
 
     const machine = machines.find((m) => m.id === draft.machineId);
+    const workerVersion = workers?.find(w => w.machineId === machine?.id)?.workerVersion;
     const translate = useCallback((key: string) => t(key as TranslationKey), [t]);
     const modelOptions: SelectOption[] = useMemo(() => {
         // B-978: pi goes through the same per-machine catalogs (its daemon's `pi --list-models` table first).
@@ -138,13 +139,14 @@ export function AssigneeFields({ draft, onChange, copy, status, projectId, idPre
                         onChange={(machineId) => set({ machineId, account: undefined, model: '' })} />
                     <label className="ns-label">{copy.agent}</label>
                     <div className="ns-agents" role="group" aria-label={copy.agent}>
-                        {ISSUE_ASSIGNABLE_AGENTS.filter((a) => isAgentOffered(machine?.metadata, a)).map((a) => {
-                            const unavailable = !!machine && !resolveAgentAvailability(machine.metadata, a).available;
+                        {ISSUE_ASSIGNABLE_AGENTS.filter((a) => draft.agent === a || (isAgentOffered(machine?.metadata, a) && canDispatchIssue(a, workerVersion))).map((a) => {
+                            const oldWorker = !canDispatchIssue(a, workerVersion);
+                            const unavailable = oldWorker || (!!machine && !resolveAgentAvailability(machine.metadata, a).available);
                             return (
                                 <button key={a} type="button" className={`ns-agent${draft.agent === a ? ' is-on' : ''}${unavailable ? ' is-disabled' : ''}`}
                                     aria-pressed={draft.agent === a} aria-disabled={unavailable}
                                     onClick={() => { if (!unavailable) set({ agent: a, account: undefined, model: '' }); }}>
-                                    <span>{a}</span>{unavailable && <span className="ns-agent-status">{copy.notInstalled}</span>}
+                                    <span>{a}</span>{unavailable && <span className="ns-agent-status">{oldWorker ? copy.cliOld : copy.notInstalled}</span>}
                                 </button>
                             );
                         })}

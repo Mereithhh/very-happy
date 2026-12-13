@@ -9,7 +9,8 @@
  */
 
 import chalk from 'chalk'
-import { MAIN_AGENT_AUTOMATION_KINDS, type MainAgentAutomationKind } from '@slopus/happy-wire'
+import { startDaemonMainAgent } from '@/daemon/controlClient'
+import { isMainAgentEngine, MAIN_AGENT_AUTOMATION_KINDS, type MainAgentAutomationKind } from '@slopus/happy-wire'
 import { authenticatedAutomationsClient } from '@/automations/client'
 import { assistantHome } from '@/assistant/bootstrap'
 import { installDefaultAutomations, listDefaultAutomations, machineZone, setDefaultAutomation } from '@/mainAgent/defaultAutomations'
@@ -18,6 +19,8 @@ import { liveScanDeps } from '@/mainAgent/liveDeps'
 
 const USAGE = `${chalk.bold('very-happy main-agent')} — the main agent's default automations
 
+  start <claude|codex|agy|dsh> [--account <id>|--machine-login] [--new] [--json]
+                                    start on this machine, or --new to replace the idle main conversation
   automations [list] [--json]       brief (09:00) · stuck (hourly) · wrapup (23:30): on / off / missing
   automations install [--tz <zone>] create the missing ones on this machine (existing ones are left as they are)
   automations on|off <kind>         switch one on (creates it if missing) or off (pauses it)
@@ -36,6 +39,16 @@ function flag(args: string[], name: string): string | undefined {
 
 export async function handleMainAgentCommand(args: string[]): Promise<void> {
     const [group, action, arg] = args
+    if (group === 'start') {
+        if (!isMainAgentEngine(action)) throw new Error('Choose claude, codex, agy or dsh')
+        const account = flag(args, '--account')
+        const login = args.includes('--machine-login')
+        if (args.includes('--account') && (login || !account || account.startsWith('-'))) throw new Error('Use --account <id> or --machine-login')
+        if (args.slice(2).some((arg, index) => args[index + 1] !== '--account' && !['--account', '--machine-login', '--new', '--json'].includes(arg))) throw new Error(USAGE)
+        const sessionId = await startDaemonMainAgent(action, args.includes('--new'), login ? null : account)
+        console.log(args.includes('--json') ? JSON.stringify({ agent: action, sessionId }) : sessionId)
+        return
+    }
     if (group === 'precheck') {
         const kind = kindOf(action)
         let outcome

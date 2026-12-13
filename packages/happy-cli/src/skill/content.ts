@@ -36,7 +36,7 @@ An agent session is a Claude / Codex / pi / Gemini / OpenClaw process run by a m
 If Web updates stall on a touch device, pull down from the top of the session list or from the session header and release when prompted. This reconnects the Web client and catches it up without reloading; older messages still load at the top of the conversation.
 
 ## CLI
-- \`very-happy spawn --dir <path> --prompt <text> [--agent claude|codex|pi] [--model <id>] [--permission-mode <m>] [--project <id>] [--json]\`: new session through this machine's daemon; \`--fork <sessionId>\` copies an existing one. For pi the model id is \`provider/id\` as \`pi --list-models\` on that machine prints it; the daemon publishes that table so the Web picker offers the models before a pi session exists.
+- \`very-happy spawn --dir <path> --prompt <text> [--agent claude|codex|agy|dsh|pi] [--model <id>] [--permission-mode <m>] [--project <id>] [--json]\`: new session through this machine's daemon; \`--fork <sessionId>\` copies an existing one. For pi the model id is \`provider/id\` as \`pi --list-models\` on that machine prints it; the daemon publishes that table so the Web picker offers the models before a pi session exists.
 - \`very-happy send --session <id> --prompt <text> [--resume]\`: message an existing session; exit 3 when it is not live.
 - \`very-happy sessions list [--all]\`, \`sessions read <id> [--answer] [--wait] [--users <n>] [--json]\`, \`sessions stop|archive <id>\`.
   - \`--users <n>\` takes a count from 1 to 50 and adds up to that many recent user messages, oldest first. JSON \`users\` entries carry \`seq\` (message sequence), \`at\` (Unix milliseconds), \`sentFrom\` (client-reported source), \`localId\` (client message ID), \`ownerTyped\` (whether the source and ID indicate manual typing), and \`text\` (up to 2,000 characters, with \`truncated: true\` when cut). Missing \`at\`, \`sentFrom\`, and \`localId\` are \`null\`. \`sentFrom\` and \`ownerTyped\` describe client-reported provenance, not identity authentication. Older remote daemons omit \`users\`. Each entry also has \`senderAuth\`, recorded by the server from the credential that wrote the message (clients cannot set it): \`user\` = the owner's live Web/App login, \`machine\` = CLI, daemon, agent or server, \`shared\` = another account on a shared session, \`null\` = older message. The owner typed it only when \`ownerTyped && senderAuth === "user"\`. Still \`user\`: a program driving the owner's signed-in browser or app, or one that read its stored login token.
@@ -207,7 +207,7 @@ An artifact is a page stored (encrypted) in the user's account: they open it fro
 - Never put secrets, tokens, internal addresses or personal data in it.
 - It is private. Only the user can create a public link, in the Web; never say it is shared.
 - \`artifact_get\` reads one (content cut at 64 KB); \`artifact_list\` lists this session's (session_only=false: all). Team workers may publish and read; list stays on their session. Agents cannot delete artifacts or create links (no tool, no CLI command; the server refuses machine tokens): only the user deletes, in the Web.
-- Without the MCP tools (pi, dsh, a terminal agent): \`very-happy artifact publish <file>\`. Its last line \`artifact: <id> v<n>\` becomes the card in the chat; keep it as the last line of your shell output.
+- Without the MCP tools (e.g. a terminal agent without the bridge): \`very-happy artifact publish <file>\`. Its last line \`artifact: <id> v<n>\` becomes the card in the chat; keep it as the last line of your shell output.
 - Needs CLI 0.2.235 and a server with artifacts; an old server answers "does not support artifacts yet" (nothing is published).
 
 ## \`very-happy artifact --help\`
@@ -326,7 +326,7 @@ Very Happy separates **Personal Workspace** (your private sessions, machines, pe
 - **Global Context** is synced cross-machine and cross-harness (\`personal\`, \`org\`, \`team\` scopes) and injected automatically at turn start.
 - **Delegated turns** (\`VH_ORG_DELEGATED=1\`, e.g. when a colleague triggers your Bot in a room or handoff) are isolated: personal context is never injected, \`context_write\` to personal/org docs is refused inside room turns, and directory/tool allowlists + permission tiers are enforced.
 
-## MCP tools (available in managed sessions across Claude, Codex, Gemini, Agy, pi)
+## MCP tools (available in managed sessions across Claude, Codex, Gemini, Agy, DeepSeek Harness, pi)
 - Global Context:
   - \`context_list\` (\`scope?: "all" | "personal" | "org" | "team"\`): list accessible context documents.
   - \`context_read\` (\`scope\`, \`scopeId\` — \`"me"\` or \`orgId\`/\`teamId\`, \`slug\`): read any sub-document on demand.

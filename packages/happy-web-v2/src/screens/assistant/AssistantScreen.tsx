@@ -25,17 +25,17 @@ import { useImeGuard } from '@/utils/ime';
 import { useKeyboardViewportPin } from '@/app/useKeyboardViewportPin';
 import { storage, useAllMachines, useAllSessions, useSession, useSessionMessages, useSetting, useSettingMutable, useLocalSettingMutable } from '@/sync/storage';
 import { sync } from '@/sync/sync';
-import { machineSpawnNewSession, sessionArchive } from '@/sync/ops';
+import { sessionArchive } from '@/sync/ops';
 import { transcribeAudio, synthesizeSpeech, mintVoiceStreamToken } from '@/sync/apiVoice';
 import { startTtsStream } from '@/assistant/ttsStream';
 import { machineLabel } from '@/utils/machineUtils';
-import { ASSISTANT_DIRECTORY, ASSISTANT_MIN_CLI_VERSION, TTS_MAX_CHARS } from '@/assistant/assistantConstants';
+import { ASSISTANT_MIN_CLI_VERSION, TTS_MAX_CHARS } from '@/assistant/assistantConstants';
 import { isAssistantSupported } from '@/assistant/assistantSupport';
 import { pickAssistantSession } from '@/assistant/assistantSession';
 import { pickVoiceAssistantMachine, mainAgentSupported } from '@/assistant/mainAgent';
 import { mainAgentCopy } from '@/assistant/mainAgentCopy';
 import { useMainAgentStore } from '@/assistant/mainAgentStore';
-import { useMainAgentPointerSync } from '@/assistant/useMainAgent';
+import { useMainAgentActions, useMainAgentPointerSync } from '@/assistant/useMainAgent';
 import { deriveAssistantExchange, collectNewAgentTexts, collectMessageIds, derivePendingPermission, deriveTranscript, extractOptions } from '@/assistant/assistantView';
 import { truncateAtSentenceBoundary } from '@/assistant/sentenceTruncate';
 import { useHoldToTalk } from '@/assistant/useHoldToTalk';
@@ -116,56 +116,7 @@ export function AssistantScreen() {
         () => (machine ? pickAssistantSession(sessions, machine.id) : null),
         [sessions, machine],
     );
-    const spawningRef = useRef(false);
-    const [spawnError, setSpawnError] = useState<string | null>(null);
-
-    // "Skip permission approvals" (Settings → Voice; default true = current
-    // yolo behavior). Read through a ref so toggling the setting doesn't
-    // invalidate spawnAssistant (and with it the find-or-spawn effect).
-    const assistantSkipPermissions = useSetting('assistantSkipPermissions');
-    const skipPermissionsRef = useRef(assistantSkipPermissions);
-    skipPermissionsRef.current = assistantSkipPermissions;
-
-    const spawnAssistant = useCallback(
-        async (machineId: string, opts?: { forceNew?: boolean }) => {
-            if (spawningRef.current) return;
-            spawningRef.current = true;
-            setSpawnError(null);
-            try {
-                const res = await machineSpawnNewSession({
-                    source: 'assistant',
-                    machineId,
-                    directory: ASSISTANT_DIRECTORY, // compat placeholder; new daemons pick their own cwd
-                    approvedNewDirectoryCreation: true,
-                    agent: 'claude',
-                    variant: 'assistant',
-                    // "new conversation": daemon stops the old assistant process
-                    // and spawns fresh (old daemons ignore the field)
-                    ...(opts?.forceNew ? { forceNew: true } : {}),
-                    // Setting OFF → ask for approvals: spawn with the explicit
-                    // 'default' mode. Setting ON (the default) sends nothing, so
-                    // behavior is exactly as before (fork-wide yolo default).
-                    ...(skipPermissionsRef.current ? {} : { permissionMode: 'default' }),
-                });
-                if (res.type === 'success') {
-                    // B-262: record the mode this spawn actually asked for as the
-                    // session's LOCAL intent, so the selector never shows a
-                    // code-default guess and web-side yolo enforcement only
-                    // applies when the assistant setting really is "skip".
-                    storage.getState().updateSessionPermissionMode(res.sessionId, skipPermissionsRef.current ? 'bypassPermissions' : 'default');
-                    useAssistantStore.getState().setSessionId(res.sessionId);
-                } else if (res.type === 'error') {
-                    setSpawnError(res.errorMessage);
-                } else {
-                    // requestToApproveDirectoryCreation shouldn't happen (approved above)
-                    setSpawnError(t('assistant.spawnError'));
-                }
-            } finally {
-                spawningRef.current = false;
-            }
-        },
-        [t],
-    );
+    const { enable: spawnAssistant, spawnError } = useMainAgentActions();
 
     useEffect(() => {
         if (!machine || !supported || !dataReady) return;
@@ -450,13 +401,15 @@ export function AssistantScreen() {
             playerRef.current?.stop();
             const st = useAssistantStore.getState();
             const previous = st.sessionId;
-            st.resetConversation();
-            st.setSessionId(null);
-            baselineRef.current = null;
+
             // forceNew: the daemon stops the old assistant process and spawns
             // fresh, so we don't depend on archive-before-spawn ordering (an
             // old daemon would just return the existing session — same as before).
-            await spawnAssistant(machine.id, { forceNew: true });
+            const started = await spawnAssistant(machine.id, { forceNew: true });
+            if (!started) return;
+            st.resetConversation();
+            st.setSessionId(started);
+            baselineRef.current = null;
             // archive the replaced session AFTER the new one exists (list
             // hygiene); skip if spawn failed or the daemon reused the same id.
             const fresh = useAssistantStore.getState().sessionId;

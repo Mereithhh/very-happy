@@ -613,7 +613,7 @@ export async function claimRuns(accountId: string, input: AutomationClaim): Prom
         const needsNewDaemon = canMainAgent ? new Set<string>() : new Set(queuedActions.filter(a => automationNeedsMainAgentDaemon(a.stored.action, a.stored.precheck)).map(a => a.id));
         if (!input.capabilities?.includes(AUTOMATION_DAEMON_CAPABILITY_STICKY_TARGET)) {
             for (const { id, stored: { action } } of queuedActions) {
-                if (action.kind === 'spawn' && action.sticky && (action.agent === 'gemini' || action.agent === 'agy')) needsNewDaemon.add(id);
+                if (action.kind === 'spawn' && action.sticky && (action.agent === 'gemini' || action.agent === 'agy' || action.agent === 'dsh')) needsNewDaemon.add(id);
             }
         }
         const mainAgent = mainAgentSends.size > 0 ? await readAccountMainAgent(tx, accountId) : null;

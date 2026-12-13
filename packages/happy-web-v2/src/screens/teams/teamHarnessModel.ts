@@ -1,3 +1,4 @@
+import { TEAM_AGENT_ENGINES, type TeamAssistant as WireTeamAssistant } from '@slopus/happy-wire';
 /**
  * B-698 team harness + default-model choices (pure). The team settings and the
  * new-team form offer only the harnesses the team's machine can run, and a
@@ -10,20 +11,20 @@
 import type { ModeOption } from '@/components/modelModeOptions';
 import type { MachineMetadata } from '@/sync/storageTypes';
 import type { HarnessId } from '@/sync/modelConfigTypes';
-import { resolveAgentAvailability } from '@/utils/agentAvailability';
+import { supportsAgentRoles, resolveAgentAvailability } from '@/utils/agentAvailability';
 
-export type TeamAssistant = 'claude' | 'codex' | 'pi-acp' | 'agy';
+export type TeamAssistant = WireTeamAssistant;
 /** The harnesses the Teams protocol can launch (TeamAssistantSchema). */
-export const TEAM_ASSISTANTS: readonly TeamAssistant[] = ['claude', 'codex', 'pi-acp', 'agy'];
-export const TEAM_ASSISTANT_LABELS: Record<TeamAssistant, string> = { claude: 'Claude Code', codex: 'Codex', 'pi-acp': 'pi', agy: 'Antigravity' };
+export const TEAM_ASSISTANTS: readonly TeamAssistant[] = TEAM_AGENT_ENGINES;
+export const TEAM_ASSISTANT_LABELS: Record<TeamAssistant, string> = { claude: 'Claude Code', codex: 'Codex', 'pi-acp': 'pi', agy: 'Antigravity', dsh: 'DeepSeek' };
 
-export function teamAssistantAgent(assistant: TeamAssistant): 'claude' | 'codex' | 'pi' | 'agy' {
+export function teamAssistantAgent(assistant: TeamAssistant): 'claude' | 'codex' | 'pi' | 'agy' | 'dsh' {
     return assistant === 'pi-acp' ? 'pi' : assistant;
 }
 
 export function teamAssistantHarness(assistant: TeamAssistant): HarnessId | null {
     const agent = teamAssistantAgent(assistant);
-    return agent === 'agy' ? null : agent;
+    return agent === 'agy' || agent === 'dsh' ? null : agent;
 }
 
 export interface HarnessChoice { value: TeamAssistant; label: string; available: boolean }
@@ -31,7 +32,7 @@ export interface HarnessChoice { value: TeamAssistant; label: string; available:
 /** Available harnesses on the machine; the current value stays listed (flagged) even when it is not. */
 export function teamHarnessChoices(metadata: MachineMetadata | null | undefined, current: TeamAssistant | null | undefined): HarnessChoice[] {
     return TEAM_ASSISTANTS
-        .map((value) => ({ value, label: TEAM_ASSISTANT_LABELS[value], available: resolveAgentAvailability(metadata, teamAssistantAgent(value)).available }))
+        .map((value) => ({ value, label: TEAM_ASSISTANT_LABELS[value], available: (value !== 'dsh' || supportsAgentRoles(metadata)) && resolveAgentAvailability(metadata, teamAssistantAgent(value)).available }))
         .filter((choice) => choice.available || choice.value === current);
 }
 
