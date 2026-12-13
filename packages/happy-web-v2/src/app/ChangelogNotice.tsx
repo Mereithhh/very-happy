@@ -202,7 +202,7 @@ export function ChangelogNotice({ preferHint = false }: { preferHint?: boolean }
           onInteractOutside={keepOpenWhileLocked}
         >
           {!locked && (
-            <button type="button" className="wn-close" aria-label={t('common.close')} onClick={acknowledge}>
+            <button type="button" className="wn-close" aria-label={t('common.close')} title={lang.startsWith('zh') ? '稍后阅读' : 'Read later'} onClick={closeWithoutReading}>
               <X size={18} />
             </button>
           )}

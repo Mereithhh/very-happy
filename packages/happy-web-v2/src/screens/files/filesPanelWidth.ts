@@ -5,8 +5,7 @@
  * in one host resizes the other too.
  *
  * Contract mirrors the AppLayout sidebar precedent (useSidebarPrefs):
- * - null / non-finite stored value = responsive default (the pre-B-088 CSS
- *   default: 36vw, at least 320px), NOT a hard pixel count.
+ * - null / non-finite stored value = responsive default (36vw bounded to 320–356px).
  * - user-dragged widths clamp to [MIN, 60vw] against the CURRENT viewport;
  *   the hosts additionally cap against their available container width,
  *   reserving 320px for the main pane when the sidebar is present.
@@ -29,10 +28,10 @@ export function clampFilesPanelWidth(px: number, viewportWidth: number): number 
     return Math.min(filesPanelMaxWidth(viewportWidth), Math.max(FILES_PANEL_MIN, Math.round(px)));
 }
 
-/** Responsive default: 36vw, with a readable 320px minimum. */
+/** Responsive default: 36vw, capped to leave the conversation readable. */
 export function filesPanelDefaultWidth(viewportWidth: number): number {
     const capped = Math.floor(viewportWidth * FILES_PANEL_DEFAULT_FRACTION);
-    return Math.max(FILES_PANEL_MIN, capped);
+    return Math.max(FILES_PANEL_MIN, Math.min(356, capped));
 }
 
 /**

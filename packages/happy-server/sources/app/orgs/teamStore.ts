@@ -1430,15 +1430,21 @@ export async function reviewOrgTeamIssue(
     requireOrg(issue, 'issue_not_found', 404);
     await requireActiveTeamMember(accountId, orgId, issue.teamId);
 
+    if (input.expectedUpdatedAt !== undefined) {
+        requireOrg(issue.status === 'in_review' && issue.updatedAt.getTime() === input.expectedUpdatedAt, 'issue_review_changed', 409);
+    }
+    if (input.expectedRoomId !== undefined) requireOrg(issue.linkedRoomId === input.expectedRoomId, 'issue_review_changed', 409);
+
+    // The decision and the exact room are bound to one version. A retry
+    // after someone else has acted cannot append a second delivery log.
+    const result = await db.orgTeamIssue.updateMany({
+        where: { id: issue.id, orgId, teamId: issue.teamId, status: issue.status, updatedAt: issue.updatedAt, linkedRoomId: issue.linkedRoomId },
+        data: input.decision === 'approve'
+            ? { status: 'done', reviewedByAccountId: accountId, completedAt: new Date() }
+            : { status: 'in_progress' },
+    });
+    requireOrg(result.count === 1, 'issue_review_changed', 409);
     if (input.decision === 'approve') {
-        await db.orgTeamIssue.update({
-            where: { id: issue.id },
-            data: {
-                status: 'done',
-                reviewedByAccountId: accountId,
-                completedAt: new Date(),
-            },
-        });
         await db.orgTeamIssueComment.create({
             data: {
                 issueId: issue.id,
@@ -1487,10 +1493,6 @@ export async function reviewOrgTeamIssue(
             summary: `Approved review & completed ${issue.issueKey}`,
         });
     } else {
-        await db.orgTeamIssue.update({
-            where: { id: issue.id },
-            data: { status: 'in_progress' },
-        });
         await db.orgTeamIssueComment.create({
             data: {
                 issueId: issue.id,
@@ -1913,16 +1915,27 @@ export async function decideOrgAgentHandoffApproval(
     requireOrg(handoff.toOwnerAccountId === accountId, 'forbidden', 403);
     requireOrg(handoff.status === 'pending_approval', 'handoff_not_pending', 409);
 
+    const claimDecision = async (tx: Tx) => {
+        const claimed = await tx.orgAgentHandoff.updateMany({
+            where: { id: handoff.id, orgId, toOwnerAccountId: accountId, status: 'pending_approval', approvalDecidedAt: null },
+            data: { approvalDecidedBy: accountId, approvalDecidedAt: new Date() },
+        });
+        requireOrg(claimed.count === 1, 'handoff_not_pending', 409);
+    };
+
     if (input.decision === 'reject') {
-        const updated = await db.orgAgentHandoff.update({
-            where: { id: handoff.id },
-            data: {
-                status: 'rejected',
-                error: input.note ?? 'Rejected by agent owner',
-                approvalDecidedBy: accountId,
-                approvalDecidedAt: new Date(),
-            },
-            include: { toAgent: true, team: { select: { name: true } } },
+        const updated = await inTx(async (tx) => {
+            await claimDecision(tx);
+            return tx.orgAgentHandoff.update({
+                where: { id: handoff.id },
+                data: {
+                    status: 'rejected',
+                    error: input.note ?? 'Rejected by agent owner',
+                    approvalDecidedBy: accountId,
+                    approvalDecidedAt: new Date(),
+                },
+                include: { toAgent: true, team: { select: { name: true } } },
+            });
         });
         await recordOrgAudit({
             orgId,
@@ -1937,16 +1950,6 @@ export async function decideOrgAgentHandoffApproval(
         return (await hydrateHandoffs([updated]))[0];
     }
 
-    if (input.decision === 'trust_team' && handoff.teamId) {
-        const currentTrusted = asStringArray(handoff.toAgent.trustedTeamIds);
-        if (!currentTrusted.includes(handoff.teamId)) {
-            await db.orgAgent.update({
-                where: { id: handoff.toAgentId },
-                data: { trustedTeamIds: [...currentTrusted, handoff.teamId] },
-            });
-        }
-    }
-
     const onlineMap = await onlineMachinesByOwner([handoff.toOwnerAccountId]);
     const routing = selectOrgAgentMachine({
         preferredMachineIds: asStringArray(handoff.toAgent.machineIds),
@@ -1954,15 +1957,27 @@ export async function decideOrgAgentHandoffApproval(
         onlineMachineIds: onlineMap.get(handoff.toOwnerAccountId) ?? new Set(),
     });
 
-    const updated = await db.orgAgentHandoff.update({
-        where: { id: handoff.id },
-        data: {
-            status: 'queued',
-            targetMachineId: routing.machineId,
-            approvalDecidedBy: accountId,
-            approvalDecidedAt: new Date(),
-        },
-        include: { toAgent: true, team: { select: { name: true } } },
+    const updated = await inTx(async (tx) => {
+        await claimDecision(tx);
+        if (input.decision === 'trust_team') {
+            requireOrg(handoff.teamId, 'team_not_found', 404);
+            const agent = await tx.orgAgent.findFirst({ where: { id: handoff.toAgentId, orgId, ownerAccountId: accountId } });
+            requireOrg(agent, 'agent_not_found', 404);
+            const trusted = asStringArray(agent.trustedTeamIds);
+            if (!trusted.includes(handoff.teamId)) {
+                await tx.orgAgent.update({ where: { id: agent.id }, data: { trustedTeamIds: [...trusted, handoff.teamId] } });
+            }
+        }
+        return tx.orgAgentHandoff.update({
+            where: { id: handoff.id },
+            data: {
+                status: 'queued',
+                targetMachineId: routing.machineId,
+                approvalDecidedBy: accountId,
+                approvalDecidedAt: new Date(),
+            },
+            include: { toAgent: true, team: { select: { name: true } } },
+        });
     });
 
     await recordOrgAudit({

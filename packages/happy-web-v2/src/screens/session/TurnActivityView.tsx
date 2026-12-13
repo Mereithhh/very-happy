@@ -39,7 +39,8 @@ function TurnActivityViewImpl({
     /** B-615: the finished turn's answer, still inside this row (chatTurns `keepTurnsOpen`). */
     answer?: HeldAnswer;
 }) {
-    const { t } = useTranslation();
+    const { t, lang } = useTranslation();
+    const steps = useMemo(() => messages.filter((m) => m.kind === 'tool-call').length, [messages]);
     const [expanded, setExpanded] = useState(live);
     // B-897: a turn going live again opens in the same render, not in the
     // effect below — that ran after paint, so one frame showed the row folded
@@ -130,6 +131,7 @@ function TurnActivityViewImpl({
                     </span>
                 )}
                 <span className="ta-title">
+                    {steps > 0 && (lang.startsWith('zh') ? `${steps} 步 · ` : `${steps} ${steps === 1 ? 'step' : 'steps'} · `)}
                     {/* B-615: a live row with only a draft below it has no
                         persisted step to time yet — no 「0s」. */}
                     {live && messages.length === 0

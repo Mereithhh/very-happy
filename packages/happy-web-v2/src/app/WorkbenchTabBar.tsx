@@ -1,3 +1,4 @@
+import { NewProjectChat } from './NewProjectChat';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -449,6 +450,7 @@ export function WorkbenchTabBar() {
                     );
                 })}
             </div>
+            {activeWorkspace.kind === 'personal' && <NewProjectChat />}
             {barMenuItems.length > 0 && (
                 <ActionDropdownMenu items={barMenuItems} align="end" sheetTitle={zh ? '标签页操作' : 'Tab actions'}>
                     <button

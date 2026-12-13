@@ -26,6 +26,7 @@ let root: Root;
 beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     localStorage.clear();
+    localStorage.setItem(ASCII_MOTION_STORAGE, 'on');
     resetAsciiMotionForTests();
     fieldProps.calls = [];
     live.session = { presence: 'online', thinking: false };
@@ -75,6 +76,13 @@ describe('B-752 ChatBackdrop', () => {
         live.session = { presence: 'online', thinking: true };
         act(() => root.render(<ChatBackdrop sessionId="s1" />));
         expect(lastPace()).toBe(STREAMING_FPS);
+    });
+
+    it('leaves the transcript plain until the user opts in', () => {
+        localStorage.removeItem(ASCII_MOTION_STORAGE);
+        resetAsciiMotionForTests();
+        act(() => root.render(<ChatBackdrop sessionId="s1" />));
+        expect(host.querySelector('.sd-backdrop')).toBeNull();
     });
 
     it('背景动效 off: renders nothing', () => {

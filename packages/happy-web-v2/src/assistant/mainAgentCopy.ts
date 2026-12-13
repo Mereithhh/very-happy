@@ -78,6 +78,7 @@ export interface MainAgentCopy {
     offlineSuffix: string;
     // B-991: entries on the home list, sidebar, empty detail, draft page; empty state; settings
     waiting: (n: number) => string;
+    editAsk: string;
     homeAsk: string;
     homeOpen: string;
     emptyDetailTitle: string;
@@ -169,7 +170,8 @@ const zh: MainAgentCopy = {
     settingsStoredIn: '保存在账号配置里，主 agent 下次启动时生效。',
     offlineSuffix: '离线',
     waiting: (n) => `${n} 件等你`,
-    homeAsk: '问主 agent…',
+    editAsk: '带到主 Agent 编辑',
+    homeAsk: '问主 Agent，查进度或安排工作',
     homeOpen: '打开主 agent',
     emptyDetailTitle: '告诉主 agent 你想做什么',
     emptyDetailPlaceholder: '比如：把登录页的报错修了，开在最近用的机器上',
@@ -260,7 +262,8 @@ const en: MainAgentCopy = {
     settingsStoredIn: 'Stored in your account; applies the next time the main agent starts.',
     offlineSuffix: 'offline',
     waiting: (n) => `${n} waiting on you`,
-    homeAsk: 'Ask the main agent…',
+    editAsk: 'Edit with main agent',
+    homeAsk: 'Ask, check progress or assign work',
     homeOpen: 'Open main agent',
     emptyDetailTitle: 'Tell the main agent what you want done',
     emptyDetailPlaceholder: 'e.g. fix the login page error, on the machine I used last',

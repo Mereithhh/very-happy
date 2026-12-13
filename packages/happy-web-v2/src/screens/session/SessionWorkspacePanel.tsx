@@ -32,7 +32,8 @@ import { isHistoryPanel, readArtifactTarget, readMachinePanelTarget, withArtifac
 const SessionArtifactsPanel = lazy(() => import('../artifacts/SessionArtifactsPanel').then((m) => ({ default: m.SessionArtifactsPanel })));
 
 /** One tab strip, preserving existing URL deep links and each content owner. */
-export function SessionWorkspacePanel({ sessionId, panel, subagentTarget, btwAllowed, visible = true, refreshOnMount = true, onPanel, onSubagent, onClose }: {
+export function SessionWorkspacePanel({ sessionId, changesRequest, onChangesHandled, panel, subagentTarget, btwAllowed, visible = true, refreshOnMount = true, onPanel, onSubagent, onClose }: {
+  changesRequest?: { review: boolean }; onChangesHandled?: () => void;
   sessionId: string; panel: SessionPanelTab; subagentTarget: string | null; btwAllowed: boolean;
   visible?: boolean; refreshOnMount?: boolean;
   onPanel: (panel: SessionPanelTab) => void; onSubagent: (id: string) => void; onClose: () => void;
@@ -79,7 +80,7 @@ export function SessionWorkspacePanel({ sessionId, panel, subagentTarget, btwAll
       else onPanel(filesTab.current);
     }
   };
-  return <FilesPanel sessionId={sessionId} tab={filesTab.current} active={filesActive}
+  return <FilesPanel sessionId={sessionId} changesRequest={changesRequest} onChangesHandled={onChangesHandled} tab={filesTab.current} active={filesActive}
     refreshOnMount={refreshOnMount && filesActive} onTabChange={onPanel} onClose={onClose}
     renderTabs={fileProps => <OrderedWorkspaceTabs identity={identity} {...fileProps}
       tabs={[...fileProps.tabs.filter(tab=>!tab.id.startsWith('tool:') || (!activeTool && tab.id===fileProps.active)),...tabs.filter(tab=>tab.id!=='notes').map(tab=>({...tab,id:`extra:${tab.id}`,group:'tools'})),...(tabs.some(tab=>tab.id==='notes')?notes.tabProps.tabs.map(tab=>({...tab,id:`notes:${tab.id}`,closable:true})):[])]}

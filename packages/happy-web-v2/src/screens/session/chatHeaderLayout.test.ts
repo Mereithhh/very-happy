@@ -8,14 +8,14 @@ describe('planChatHeaderActions', () => {
         expect(plan.overflow).toEqual(['notes', 'btw', 'files']);
     });
 
-    it('keeps them on the bar where there is room', () => {
+    it('prioritizes files, keeping notes and side questions in the menu', () => {
         const plan = planChatHeaderActions({ compact: false, hasBtw: true, hasFiles: true });
-        expect(plan.inline).toEqual(['notes', 'btw', 'files']);
-        expect(plan.overflow).toEqual([]);
+        expect(plan.inline).toEqual(['files']);
+        expect(plan.overflow).toEqual(['notes', 'btw']);
     });
 
     it('omits panels this session cannot host', () => {
-        expect(planChatHeaderActions({ compact: false, hasBtw: false, hasFiles: false }).inline).toEqual(['notes']);
+        expect(planChatHeaderActions({ compact: false, hasBtw: false, hasFiles: false }).overflow).toEqual(['notes']);
         expect(planChatHeaderActions({ compact: true, hasBtw: false, hasFiles: true }).overflow).toEqual(['notes', 'files']);
     });
 

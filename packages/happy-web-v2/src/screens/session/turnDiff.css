@@ -5,6 +5,7 @@
   color: var(--text-dim);
 }
 .tdr-head {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -93,4 +94,28 @@
   .tdr-file-row,
   .tdr-review { min-height: 44px; }
   .tdr-diffs { padding-left: 0; }
+}
+
+.tdr-log {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 22rem;
+  overflow: auto;
+  font-size: var(--chat-fs-caption);
+  color: var(--text);
+  padding: var(--sp-2);
+  background: var(--bg-2);
+  border-radius: var(--r-btn);
+}
+
+.tdr .tdr-tests, .tdr .tdr-summary { color: var(--text); font-weight: 500; }
+.tdr-source { font-size: var(--chat-fs-caption); color: var(--text-dim); font-weight: 400; }
+.tdr-tests [data-outcome="passed"] { color: var(--accent); }
+.tdr-tests [data-outcome="failed"], .tdr-tests [data-outcome="timeout"] { color: var(--danger); }
+.tdr-tests [data-outcome="partial"] { color: var(--warn); }
+.tdr-head .tdr-review + .tdr-review { margin-left: 0; }
+.tdr-head .tdr-toggle + .tdr-review { color: var(--text); }
+.tdr-head .tdr-review { background: var(--bg-2); min-height: 32px; }
+@media (pointer: coarse) {
+  .tdr-head .tdr-review, .tdr .tdr-toggle { min-height: 44px; }
 }

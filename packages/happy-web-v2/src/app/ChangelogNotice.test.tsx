@@ -164,6 +164,16 @@ describe('B-715 release-notes pager', () => {
     expect(card()?.textContent).toContain('changelog.pageProgress:{"current":1,"total":2}');
   });
 
+  it('keeps the last page available after closing with the X button', () => {
+    mount();
+    act(() => button('changelog.next')!.click());
+    act(() => button('changelog.next')!.click());
+    act(() => (card()!.querySelector('.wn-close') as HTMLButtonElement).click());
+    expect(card()).toBeNull();
+    remount();
+    expect(title()).toBe('changelog.releases.small.title');
+  });
+
   it('on the last page Esc closes without writing the receipt (B-315); earlier pages stay read', () => {
     mount();
     act(() => button('changelog.next')!.click());

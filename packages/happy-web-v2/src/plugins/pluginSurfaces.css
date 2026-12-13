@@ -134,3 +134,6 @@
   background: var(--fill-soft);
 }
 .plg-upgrade > span { flex: 1 1 160px; }
+
+button.plg-sb-title { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-height: 32px; }
+@media (pointer: coarse) { button.plg-sb-title { min-height: 44px; } }

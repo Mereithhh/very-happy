@@ -128,6 +128,8 @@ const STATUS_CLASS: Record<GitFileStatus['status'], string> = {
 function FilesPanelContent({
     sessionId,
     viewIdentity,
+    changesRequest,
+    onChangesHandled,
     refreshOnMount = true,
     active = true,
     renderTabs,
@@ -138,6 +140,8 @@ function FilesPanelContent({
 }: {
     sessionId: string;
     viewIdentity: string;
+    changesRequest?: { review: boolean };
+    onChangesHandled?: () => void;
     refreshOnMount?: boolean;
     active?: boolean;
     renderTabs?: (props: ComponentProps<typeof WorkspaceTabs>) => ReactNode;
@@ -184,6 +188,15 @@ function FilesPanelContent({
             setFileTabs(state => ({ ...state, active: null }));
         }
     }, [controlledTab]);
+
+    // The transcript may belong to a split pane. Its host owns this request,
+    // so it cannot navigate the main pane or change another session's tabs.
+    useEffect(() => {
+        if (!changesRequest || !active || tab !== 'changed') return;
+        if (changesRequest.review) openReview();
+        else setFileTabs((state) => ({ ...state, active: null }));
+        onChangesHandled?.();
+    }, [changesRequest, active, tab]);
 
     // Machine + working directory for the Browse tab (missing while metadata
     // is still syncing, or on legacy sessions without a machineId).

@@ -6,6 +6,7 @@ import { parseLocalCommandMessage, parseTaskNotification, stripHarnessBlocks } f
 import { GENERIC_TURN_FAILURE, presentServiceEvent } from './serviceEvent';
 import { stripThinkingWrapper } from './thinking';
 import { summarizeCompactionTurn, type CompactionSummary } from './compaction';
+import { turnTests, type TestRun } from './turnTests';
 import { turnDiffSummary, type TurnDiff } from './turnDiffs';
 import { continueOfferStopId, isUserStopEvent } from './continueOffer';
 import { userAbortedAt } from './subagentAbort';
@@ -53,6 +54,10 @@ export type ChatRow = LeafRow | ({ type: 'compaction'; key: string } & Compactio
     type: 'turn-diff';
     key: string;
     diff: TurnDiff;
+} | {
+    type: 'turn-tests';
+    key: string;
+    runs: TestRun[];
 };
 
 /**
@@ -503,6 +508,8 @@ export function buildChatRows(
         }
         // B-571: a finished turn that wrote files ends on one rollup line.
         if (options.turnDiffs && !live && !compaction) {
+            const runs = turnTests(turnMessages);
+            if (runs.length) rows.push({ type: 'turn-tests', key: `turntests-${message.id}`, runs });
             const diff = turnDiffSummary(turnMessages);
             if (diff) rows.push({ type: 'turn-diff', key: `turndiff-${message.id}`, diff });
         }

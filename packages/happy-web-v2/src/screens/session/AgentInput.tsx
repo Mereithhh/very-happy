@@ -1,3 +1,4 @@
+import { sessionMachineName } from '@/utils/machineUtils';
 import { selectDisplayedEffortKey } from './effortSelection';
 import { wrapperSupportsSteer } from './steerSupport';
 import { pendingAttachmentKinds, supportsSessionAttachments } from '@/sync/attachmentCapabilities';
@@ -443,6 +444,9 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     // B-688: the session machine's custom models (its harness config files) join the picker.
     const configMachineId = metadata?.machineId ?? '';
     const configMachine = useMachine(configMachineId);
+    const targetMachine = sessionMachineName(configMachine, metadata?.host);
+    const targetFolder = metadata?.path?.split(/[\\/]/).filter(Boolean).pop() ?? metadata?.path;
+    const destination = [targetMachine, targetFolder].filter(Boolean).join(' · ');
     // B-850c: this session's account (rows in the run-setup panel, API account models).
     const sessionAccount = useSessionAccount(sessionId, configMachine);
     const configHarness = harnessForFlavor(flavor);
@@ -2134,6 +2138,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
             </div>
 
             <div className="ci-status">
+                {destination && <span className="ci-target" title={[targetMachine, metadata?.path].filter(Boolean).join(' · ')}>{destination}</span>}
                 <div className={`ci-meter ci-meter--${meterTone}`} aria-label={t('session.chat.contextUsage')} title={contextKnown ? meterTitle : context.compacted ? t('session.chat.contextCompactedHint') : undefined}>
                     <Gauge size={14} aria-hidden />
                     <span>{percentUsed === null ? t('session.chat.contextUsage') : t('session.chat.contextMeter', { percent: Math.round(percentUsed) })}</span>

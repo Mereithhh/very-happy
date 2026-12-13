@@ -36,8 +36,8 @@ async function seed(server: FakeIssuesServer, machineId: string): Promise<void> 
     await post({ title: zh ? '整理发布说明的模板' : 'Tidy up the release-notes template', priority: 'low', labels: ['docs'] });
     await post({ title: zh ? '登录页在 iPad 横屏下按钮被遮住' : 'Login button hidden on iPad landscape', priority: 'high', labels: ['bug', 'web'], status: 'todo', assignee: { kind: 'self' } });
     const running = await post({ title: zh ? '迁移退款链路到新账本' : 'Move refunds to the new ledger', priority: 'urgent', labels: ['payments'], assignee: agent, description: zh ? '三条退款链路逐一迁移，核对上月流水。' : 'Migrate the three refund paths and reconcile last month.' });
-    server.agent.start(running.runs![0].id, 'dev-plain');
-    const review = await post({ title: zh ? '给导出接口加分页' : 'Paginate the export API', priority: 'medium', labels: ['api'], assignee: agent });
+    server.agent.start(running.runs![0].id, 'dev-refund');
+    const review = await post({ title: zh ? '给导出接口加分页' : 'Paginate the export API', priority: 'medium', labels: ['api'], assignee: agent, description: zh ? '新增游标分页，保留旧客户端的导出行为。' : 'Add cursor pagination while preserving exports for older clients.' });
     server.agent.start(review.runs![0].id, 'dev-plain');
     server.agent.setStatus(review.runs![0].id, 'in_progress');
     server.agent.setStatus(review.runs![0].id, 'in_review', zh ? '已加 cursor 分页，单测与回放通过。' : 'Added cursor pagination; unit tests and replay pass.');

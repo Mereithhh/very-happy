@@ -158,6 +158,32 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-13-workspace-alignment',
+    date: '2026-12-13',
+    buildVersion: __APP_VERSION__,
+    major: true,
+    featured: true,
+    featuredTaglineKey: 'changelog.releases.dec13f.tagline',
+    titleKey: 'changelog.releases.dec13f.title',
+    summaryKey: 'changelog.releases.dec13f.summary',
+    highlights: [
+      {
+        key: 'conversation',
+        titleKey: 'changelog.releases.dec13f.chatTitle',
+        bodyKey: 'changelog.releases.dec13f.chatBody',
+        image: changelogShots('2026-12-13f', 'chat', { width: 1440, height: 900 }, 'changelog.releases.dec13f.chatAlt'),
+      },
+      {
+        key: 'automation',
+        titleKey: 'changelog.releases.dec13f.autoTitle',
+        bodyKey: 'changelog.releases.dec13f.autoBody',
+        image: changelogShots('2026-12-13f', 'automation', { width: 1280, height: 900 }, 'changelog.releases.dec13f.autoAlt'),
+        action: { kind: 'link', href: '/automations/new' },
+      },
+    ],
+    itemKeys: ['changelog.releases.dec13f.drafts', 'changelog.releases.dec13f.review', 'changelog.releases.dec13f.mobile'],
+  },
+  {
     id: '2026-12-13-workbench-flow',
     date: '2026-12-13',
     buildVersion: __APP_VERSION__,

@@ -70,10 +70,12 @@ export function NewSessionModal({
   onClose,
   initialCommandDefault,
   initialLocation,
+  initialProjectId,
   spawnedTaskId,
 }: {
   onClose: () => void;
   initialLocation?: RecentMachinePath;
+  initialProjectId?: string;
   /** Prefill for the initial-instruction field (Task Board dispatch passes
    *  the task description so it becomes the session's first message). */
   initialCommandDefault?: string;
@@ -107,7 +109,7 @@ export function NewSessionModal({
   // inside a project folder pre-selects that project (visible, one click to
   // change to 无项目) — the dialog is an explicit choice, not a silent join.
   const projectsSnap = useProjects();
-  const [pickedProject, setPickedProject] = useState<string | null | undefined>(undefined);
+  const [pickedProject, setPickedProject] = useState<string | null | undefined>(initialProjectId);
   const liveProjects = projectsSnap.projects.filter((p) => !p.archivedAt);
   const ime = useImeGuard();
 

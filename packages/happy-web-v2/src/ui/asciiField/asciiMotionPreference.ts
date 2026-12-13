@@ -3,7 +3,7 @@
  * AsciiField. Like the chat text size (chatTextSize.ts) it is a trait of the
  * device (battery, GPU, taste on a phone vs a desktop), so it is its own
  * localStorage key, not synced settings — no zod default, nothing uploaded.
- * Absent = on (the default); only "off" is stored.
+ * Chat is quiet by default. Other surfaces retain their historic default.
  */
 import { useSyncExternalStore } from 'react';
 
@@ -28,8 +28,7 @@ function snapshot(): boolean {
 export function setAsciiMotion(enabled: boolean): void {
   current = enabled;
   try {
-    if (enabled) localStorage.removeItem(ASCII_MOTION_STORAGE);
-    else localStorage.setItem(ASCII_MOTION_STORAGE, 'off');
+    localStorage.setItem(ASCII_MOTION_STORAGE, enabled ? 'on' : 'off');
   } catch { /* private mode: still applies for this page */ }
   listeners.forEach((fn) => fn());
 }
@@ -47,6 +46,15 @@ function subscribe(fn: () => void): () => void {
   }
   listeners.add(fn);
   return () => listeners.delete(fn);
+}
+
+function chatSnapshot(): boolean {
+  try { return localStorage.getItem(ASCII_MOTION_STORAGE) === 'on' && snapshot(); }
+  catch { return current ?? false; }
+}
+
+export function useChatMotion(): [boolean, (enabled: boolean) => void] {
+  return [useSyncExternalStore(subscribe, chatSnapshot, () => false), setAsciiMotion];
 }
 
 export function useAsciiMotion(): [boolean, (enabled: boolean) => void] {

@@ -184,3 +184,8 @@
 .ch-info-list { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-2) var(--sp-3); margin: 0; font-size: var(--fs-13); }
 .ch-info-list dt { color: var(--text-faint); }
 .ch-info-list dd { margin: 0; overflow-wrap: anywhere; }
+
+@container ch (max-width: 419px) {
+  .ch-status .relay-badge-label { display: none; }
+  .ch-status .relay-badge { width: 44px; justify-content: center; padding: 0; }
+}

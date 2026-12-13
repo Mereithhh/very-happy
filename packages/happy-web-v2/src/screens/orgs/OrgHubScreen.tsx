@@ -65,6 +65,7 @@ import { ActionContextMenu, Button, EmptyState, Input, Spinner, toast, type Menu
 import { ProviderLogo } from '@/ui/ProviderLogo';
 import { SelectMenu } from '@/ui/SelectMenu';
 import { WorkspaceSwitcher } from '../sessions/WorkspaceSwitcher';
+import { Modal } from '@/modal';
 import { AgentPolicyWizardModal } from './AgentPolicyWizardModal';
 import { OrgOnboardingGuide, isOrgOnboardingDismissed, markOrgOnboardingDismissed } from './OrgOnboardingGuide';
 import { ContextDocsEditor } from './ContextDocsEditor';
@@ -777,7 +778,7 @@ function OrgHub({ standalone }: { standalone: boolean }) {
     const handleReviewLinkedIssue = async (decision: 'approve' | 'request_changes') => {
         if (!org || !linkedIssue) return;
         try {
-            const { issue } = await apiOrgs.reviewTeamIssue(org.id, linkedIssue.id, { decision });
+            const { issue } = await apiOrgs.reviewTeamIssue(org.id, linkedIssue.id, { decision, expectedUpdatedAt: linkedIssue.updatedAt });
             setLinkedIssue(issue);
             toast.success(decision === 'approve'
                 ? (c.zh ? `已验收通过 ${issue.issueKey}` : `Approved ${issue.issueKey}`)
@@ -1218,7 +1219,7 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                         onSaveToContext={handleSaveMessageToContext}
                         onConvertToIssue={openConvertMessageToIssue}
                         linkedIssue={linkedIssue}
-                        onReviewLinkedIssue={handleReviewLinkedIssue}
+                        onReviewLinkedIssue={linkedIssue?.status === 'in_review' && teams.some((team) => team.id === linkedIssue.teamId && team.myRole) ? handleReviewLinkedIssue : undefined}
                         onOpenLinkedIssue={linkedIssue ? () => selectTab('teams', { team: linkedIssue.teamId, issue: linkedIssue.id }) : undefined}
                         onBatchInvite={handleBatchInviteToRoom}
                         onRemoveParticipant={handleRemoveParticipant}
@@ -1329,6 +1330,24 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                                 <div className="org-muted">{c.zh ? '组织内尚未注册命名 Agent。' : 'No named org agents registered yet.'}</div>
                             ) : agents.map((a) => {
                                 const canManageAgent = isAdmin || (myAccountId && a.ownerAccountId === myAccountId);
+                                const revokeTeam = async (id: string, name: string) => {
+                                    const request = orgRequest.current;
+                                    const title = c.zh ? `撤销对「${name}」的信任` : `Revoke trust for “${name}”`;
+                                    const confirmed = await Modal.confirm(title, `${org.slug} · @${a.handle}`, {
+                                        destructive: true, confirmText: title, cancelText: c.zh ? '取消' : 'Cancel',
+                                    });
+                                    if (!confirmed || request !== orgRequest.current) return;
+                                    try {
+                                        const fresh = (await apiOrgs.listAgents(org.id)).agents.find((x) => x.id === a.id);
+                                        if (request !== orgRequest.current || !fresh || fresh.ownerAccountId !== myAccountId) return;
+                                        if (fresh.trustedTeamIds?.includes(id)) {
+                                            await apiOrgs.updateAgent(org.id, a.id, { trustedTeamIds: fresh.trustedTeamIds.filter((x) => x !== id) });
+                                        }
+                                        if (request === orgRequest.current) await loadOrgData({ silent: true });
+                                    } catch (err) {
+                                        toast.error(err instanceof OrgApiError ? err.code : 'Update failed');
+                                    }
+                                };
                                 const togglePause = async () => {
                                     try {
                                         const { agent } = await apiOrgs.updateAgent(org.id, a.id, { paused: !a.paused });
@@ -1362,6 +1381,11 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                                             toast.success(`@${a.handle}`);
                                         },
                                     },
+                                    ...(myAccountId && a.ownerAccountId === myAccountId ? (a.trustedTeamIds ?? []).map((id): MenuItemDef => {
+                                        const name = teams.find((team) => team.id === id)?.name ?? id;
+                                        return { key: `revoke-${id}`, icon: Shield, label: c.zh ? `撤销信任 · ${name}` : `Revoke trust · ${name}`,
+                                            onSelect: () => void revokeTeam(id, name) };
+                                    }) : []),
                                     ...(canManageAgent ? [{
                                         key: 'policy-wizard',
                                         label: c.zh ? '配置 Bot 与安全策略' : 'Edit Bot & Security Policy',

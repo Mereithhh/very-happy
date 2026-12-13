@@ -44,6 +44,8 @@ export function IssuesScreen() {
     const navigate = useNavigate();
     const location = useLocation();
     const narrow = useMediaQuery('(max-width: 720px)');
+    const [view, setViewState] = useState<View>(readView);
+    const setView = (next: View) => { setViewState(next); try { localStorage.setItem(VIEW_KEY, next); } catch { /* private mode */ } };
     const screen = useRef<HTMLElement>(null);
     const base = useIssuesBase();
     const availability = useIssuesAvailability();
@@ -56,19 +58,21 @@ export function IssuesScreen() {
     useLayoutEffect(() => {
         const node = screen.current;
         if (!node || !ready) return;
-        node.scrollTop = scrollPositions.get(location.key) ?? 0;
+        const key = `${location.key}/${view}`;
+        const board = node.querySelector<HTMLElement>('.is-board');
+        node.scrollTop = scrollPositions.get(key) ?? 0;
+        if (board) board.scrollLeft = scrollPositions.get(`${key}/x`) ?? 0;
         return () => {
-            scrollPositions.set(location.key, node.scrollTop);
-            if (scrollPositions.size > 30) scrollPositions.delete(scrollPositions.keys().next().value!);
+            scrollPositions.set(key, node.scrollTop);
+            if (board) scrollPositions.set(`${key}/x`, board.scrollLeft);
+            while (scrollPositions.size > 30) scrollPositions.delete(scrollPositions.keys().next().value!);
         };
-    }, [location.key, ready]);
+    }, [location.key, ready, view]);
     const projects = useProjects();
     const machineName = useMachineNames();
     const params = new URLSearchParams(location.search);
     const filter = useMemo(() => filterFromSearch(location.search), [location.search]);
     const tab = (['assigned', 'waiting', 'created'].includes(params.get('tab') ?? '') ? params.get('tab') : 'all') as Tab;
-    const [view, setViewState] = useState<View>(readView);
-    const setView = (next: View) => { setViewState(next); try { localStorage.setItem(VIEW_KEY, next); } catch { /* private mode */ } };
     const [creating, setCreating] = useState(false);
     // B-896: the guide's examples open the dialog prefilled; `C` opens it empty.
     const [prefill, setPrefill] = useState('');
@@ -101,15 +105,16 @@ export function IssuesScreen() {
             <header className="is-head">
                 <div className="vh-back-row"><BackButton /><h1><ListTodo size={22} aria-hidden />{copy.title}</h1></div>
                 <div className="is-head-actions">
+                    {narrow && <button type="button" className="is-icon-btn" data-testid="issues-switch"
+                        title={view === 'list' ? copy.board : copy.list} aria-label={view === 'list' ? copy.board : copy.list}
+                        onClick={() => setView(view === 'list' ? 'board' : 'list')}>
+                        {view === 'list' ? <Columns3 size={17} /> : <LayoutList size={17} />}
+                    </button>}
                     {!narrow && <Segmented className="is-view-switch" label={copy.view} value={view} onChange={setView} options={[{ value: 'list', label: copy.list, icon: LayoutList }, { value: 'board', label: copy.board, icon: Columns3 }]} />}
                     <button type="button" className="is-primary" title={copy.shortcutNew} onClick={() => openNew()} data-testid="issues-new"><Plus size={14} aria-hidden />{copy.newIssue}<kbd className="is-kbd" aria-hidden>C</kbd></button>
                     {/* B-896: 外部待办 is rare — it lives in the head ⋯. */}
                     <ActionDropdownMenu align="end" items={[
-                        ...(narrow ? [
-                            { key: 'list', label: copy.list, icon: LayoutList, checked: view === 'list', onSelect: () => setView('list') },
-                            { key: 'board', label: copy.board, icon: Columns3, checked: view === 'board', onSelect: () => setView('board') },
-                        ] : []),
-                        { key: 'external', separatorBefore: narrow, label: copy.external, icon: ExternalLink, onSelect: () => navigate(`${base}/issues/external`) }]}>
+                        { key: 'external', label: copy.external, icon: ExternalLink, onSelect: () => navigate(`${base}/issues/external`) }]}>
                         <button type="button" className="is-icon-btn" aria-label={copy.moreActions} title={copy.moreActions} data-testid="issues-more"><MoreHorizontal size={16} /></button>
                     </ActionDropdownMenu>
                 </div>
@@ -144,6 +149,10 @@ function FilterBar({ filter, onChange, copy, issues, projects }: {
     filter: IssueFilter; onChange: (f: IssueFilter) => void; copy: IssuesCopy; issues: IssueView[]; projects: { id: string; name: string; archivedAt?: number | null }[];
 }) {
     const [expanded, setExpanded] = useState(false);
+    const narrow = useMediaQuery('(max-width: 720px)');
+    const [searching, setSearching] = useState(false);
+    const search = useRef<HTMLInputElement>(null);
+    useLayoutEffect(() => { if (searching) search.current?.focus(); }, [searching]);
     const labels = useMemo(() => usedLabels(issues), [issues]);
     const chip = (key: keyof Omit<IssueFilter, 'q'>, label: string, Icon: typeof Tag, options: { value: string; label: string }[]) => {
         const selected = filter[key];
@@ -159,10 +168,14 @@ function FilterBar({ filter, onChange, copy, issues, projects }: {
     };
     return (
         <div className={expanded ? 'is-filters is-expanded' : 'is-filters'} role="group"  aria-label={copy.filters}>
+            {narrow && !filter.q && !searching ? <button type="button" className="is-icon-btn"
+                aria-label={copy.search} onClick={() => setSearching(true)}><Search size={17} /></button> :
             <label className="is-search">
                 <Search size={14} aria-hidden />
-                <input value={filter.q} placeholder={copy.search} aria-label={copy.search} onChange={(e) => onChange({ ...filter, q: e.target.value })} />
-            </label>
+                <input ref={search} onBlur={() => setSearching(false)} onKeyDown={(e) => {
+                    if (e.key === 'Escape' && !e.nativeEvent.isComposing) e.currentTarget.blur();
+                }} value={filter.q} placeholder={copy.search} aria-label={copy.search} onChange={(e) => onChange({ ...filter, q: e.target.value })} />
+            </label>}
             <button type="button" className="is-icon-btn is-filter-toggle" aria-label={copy.filters} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
                 <SlidersHorizontal size={17} aria-hidden />
             </button>
@@ -210,7 +223,7 @@ export function IssueRow({ issue, copy, base, lang, runsBy, machineName, project
                     <span className="is-row-meta">
                         <PriorityTag priority={issue.priority} copy={copy} />
                         {!compact && issue.labels.slice(0, 3).map((l) => <span key={l} className="is-label">{l}</span>)}
-                        {!compact && project && <span className="is-row-project">{project}</span>}
+                        {project && <span className="is-row-project" title={project}>{project}</span>}
                         {issue.assignee.kind !== 'none' && <span className="is-row-assignee">{assigneeText(issue.assignee, copy, machineName)}</span>}
                         {due && <span className="is-row-due">{due}</span>}
                     </span>

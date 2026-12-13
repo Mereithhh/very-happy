@@ -47,3 +47,10 @@
   .help-screen__docs > span { margin-right: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .help-topic__chevron { transition: none; } }
+
+.help-paths { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: var(--sp-2); margin-top: var(--sp-3); }
+.help-paths button { display: grid; grid-template-columns: auto 1fr; text-align: left; gap: var(--sp-1) var(--sp-2); padding: var(--sp-3); border-radius: var(--r-btn); }
+.help-paths button:focus-visible { background: var(--fill-hover); }
+.help-paths span { grid-column: 2; color: var(--text-dim); font-size: var(--fs-13); }
+.help-guides > summary { cursor: pointer; padding-block: var(--sp-3); }
+@media (hover: hover) and (pointer: fine) { .help-paths button:hover { background: var(--fill-hover); } }

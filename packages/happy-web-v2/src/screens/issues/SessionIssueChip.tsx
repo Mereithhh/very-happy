@@ -49,11 +49,11 @@ export function SessionIssueChip({ issue, onInspect }: { issue: IssueView; onIns
 }
 
 /** Phone header (identity folded into ⋯): the same entry as a menu row. */
-export function useSessionIssueMenuItem(issue: IssueView | null): MenuItemDef | null {
+export function useSessionIssueMenuItem(issue: IssueView | null, onInspect?: () => void): MenuItemDef | null {
     const navigate = useNavigate();
     const base = useIssuesBase();
     const copy = useIssuesCopy();
     if (!issue) return null;
     const status = copy.statuses[columnOf(issue.status)] ?? issue.status;
-    return { key: 'session-issue', label: copy.sessionChip(issue.key, status), icon: ListTodo, onSelect: () => navigate(issuePath(base, issue.key)) };
+    return { key: 'session-issue', label: copy.sessionChip(issue.key, status), icon: ListTodo, onSelect: onInspect ?? (() => navigate(issuePath(base, issue.key))) };
 }

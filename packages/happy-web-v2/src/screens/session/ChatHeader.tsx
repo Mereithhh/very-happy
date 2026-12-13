@@ -139,6 +139,7 @@ export function ChatHeader({
     const compact = chatHeaderCompact(headerWidth, viewportTablet);
     // B-798 P1-9: a phone-width header folds agent · machine and the relay badge into ⋯ 「会话信息」.
     const foldIdentity = chatHeaderFoldsIdentity(headerWidth, viewportTablet);
+    const inlineIssue = (headerWidth ?? 0) >= 480;
 
     const meta = session?.metadata;
     const title = meta?.summary?.text?.trim() || t('session.newChat');
@@ -238,8 +239,8 @@ export function ChatHeader({
     );
     // B-873b: the issue this session runs for — a chip on the bar, a ⋯ row once the phone header folds identity.
     const sessionIssue = useSessionIssue(sessionId)?.issue ?? null;
-    const issueMenuItem = useSessionIssueMenuItem(foldIdentity ? sessionIssue : null);
-    const infoItems: MenuItemDef[] = foldIdentity ? [{ key: 'session-info', label: t('session.infoTitle'), icon: Info, onSelect: () => setInfoOpen(true) }] : [];
+    const issueMenuItem = useSessionIssueMenuItem(inlineIssue ? null : sessionIssue, onInspectIssue);
+    const infoItems: MenuItemDef[] = [{ key: 'session-info', label: t('session.infoTitle'), icon: Info, onSelect: () => setInfoOpen(true) }];
     if (issueMenuItem) infoItems.unshift(issueMenuItem);
     // B-991 (P2-1): from any session, two taps to the main agent — prefilled with this session as a reference (not sent)
     infoItems.push({ key: 'ask-main-agent', label: mainAgentCopy(lang).sessionAsk, icon: Bot, onSelect: () => { askMainAgent({ prompt: mainAgentCopy(lang).sessionAskText, refs: [{ kind: 'session', id: sessionId, label: title }] }, lang); } });
@@ -350,12 +351,12 @@ export function ChatHeader({
                 place the input measured 4px wide at 360px — unusable. */}
             {!editing && (
                 <div className="ch-status">
-                    {sessionIssue && !foldIdentity && <SessionIssueChip issue={sessionIssue} onInspect={onInspectIssue} />}
+                    {sessionIssue && inlineIssue && <SessionIssueChip issue={sessionIssue} onInspect={onInspectIssue} />}
                     {canShare && <OperatorPresenceChip sessionId={sessionId} compact={compact} />}
                     <PrStatusChip sessionId={sessionId} compact={compact} />
                     {/* B-974d: plugin widgets (≤ 3, this machine's live installs only) */}
                     <PluginWidgetChips sessionId={sessionId} compact={compact} />
-                    {!foldIdentity && <RelayBadge status={relayStatus} />}
+                    {relayStatus.state !== 'connected' && <RelayBadge status={relayStatus} />}
                 </div>
             )}
             {!editing && operator && (
@@ -379,7 +380,7 @@ export function ChatHeader({
                 </ActionDropdownMenu>
             )}
             {canControlRuntime && <ClaudeRuntimeDialog key={sessionId} sessionId={sessionId} open={runtimeOpen} onOpenChange={setRuntimeOpen}/>}
-            {foldIdentity && <SessionInfoDialog open={infoOpen} onOpenChange={setInfoOpen} agent={agent} host={host} cwd={cwd} relay={relayStatus} feedbackOff={feedbackOff} />}
+            <SessionInfoDialog open={infoOpen} onOpenChange={setInfoOpen} agent={agent} host={host} cwd={cwd} relay={relayStatus} feedbackOff={feedbackOff} />
             {operator && session?.share && (
                 <OperatorTerminalDialog sessionId={sessionId} owner={session.share.owner.displayName}
                     expiresAt={session.share.expiresAt ? formatShareTime(session.share.expiresAt) : '—'}

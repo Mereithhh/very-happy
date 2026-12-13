@@ -1,3 +1,4 @@
+import { useChatMotion } from '@/ui/asciiField/asciiMotionPreference';
 import { PullReconnect } from '@/app/PullReconnect';
 import { PluginSidebarGroup } from '@/plugins/PluginSidebarGroup';
 import { agentStatusSignal, codingAgentLabel, type AgentExecution } from '@/sync/agentStatus';
@@ -41,7 +42,7 @@ import type { Machine, Session } from '@/sync/storageTypes';
 // aliased: keeps the name apart from lucide's `Settings` gear icon
 import type { Settings as SyncedSettings } from '@/sync/settings';
 import { TagChip, TagOverflowChip, ActionDropdownMenu, ActionContextMenu, Spinner, type MenuItemDef } from '@/ui';
-import { ProviderLogo } from '@/ui/ProviderLogo';
+import { formatSessionAge } from './newTerminalAttach';
 import { useSidebarPrefs } from '@/app/useSidebarPrefs';
 import { useIsDesktop } from '@/app/useMediaQuery';
 import { t, useTranslation } from '@/i18n/useTranslation';
@@ -261,6 +262,7 @@ export function Sidebar({ hidden = false, rootPath = '/' }: { hidden?: boolean; 
   const artifactsVisible = useAgentArtifactsSupported();
   useEffect(() => { void ensureAgentArtifactsSupport().catch(() => { /* stays hidden */ }); }, []);
   // B-1036: Workspace Switcher + dual-mode sidebar (Personal vs Organization).
+  const [showMotion] = useChatMotion();
   const activeWorkspace = useWorkspaceStore((s) => s.activeWorkspace);
   const wsOrgs = useWorkspaceStore((s) => s.orgs);
   const orgsVisible = useWorkspaceStore((s) => s.orgsSupported);
@@ -1648,7 +1650,7 @@ export function Sidebar({ hidden = false, rootPath = '/' }: { hidden?: boolean; 
       {/* B-720: a barely-there ASCII field behind the footer / list tail. First
           child + positioned rows after it = painted under every row, no new
           stacking context (inline modals here keep their z-index). */}
-      <div className="sb-ascii"><AsciiField preset="sidebar" pace={hidden ? 0 : null} /></div>
+      {showMotion && <div className="sb-ascii"><AsciiField preset="sidebar" pace={hidden ? 0 : null} /></div>}
       <header className="sb-header">
         <WorkspaceSwitcher
           activeWorkspace={activeWorkspace}
@@ -2382,6 +2384,8 @@ const SidebarRow = memo(function SidebarRow({
   const turnFailure = !isTerminal && status !== 'running' && status !== 'background' && status !== 'input' && status !== 'offline'
     ? sessionTurnFailure(s) : null;
   const slotLabel = [turnFailure ? t('sidebar.rowTurnFailed', { summary: turnFailure.summary }) : status ? statusLabel : '', progressLabel].filter(Boolean).join(' · ');
+  const shortAge = formatSessionAge(row.ts, now);
+  const age = lang.startsWith('zh') ? shortAge?.replace('now', '刚刚').replace('m', '分').replace('h', '时').replace('d', '天') : shortAge;
   const slotClass = turnFailure ? 'failed' : status;
 
   // B-992: 多选 — a chat session of mine ticks instead of opening while the mode is on.
@@ -2606,22 +2610,13 @@ const SidebarRow = memo(function SidebarRow({
         aria-describedby={peekable && peek.open !== null ? peekDomId(row.session!.id) : undefined}
       >
         {selecting ? <span className="sb-row-icon sb-row-check" data-checked={picked || undefined} aria-hidden>{picked && <Check size={12} strokeWidth={3} />}</span> : (
-        <span className="sb-row-icon sb-row-icon--neutral" title={`${agentLabel} · ${isTerminal ? t('sidebar.kindTerminal') : t('sidebar.kindChat')}`} aria-label={`${agentLabel} · ${isTerminal ? t('sidebar.kindTerminal') : t('sidebar.kindChat')}`}>
-          {row.teamRole === 'lead'
-            ? <Crown size={14} />
-            : row.teamRole === 'member'
-              ? <Bot size={14} />
-              : !isTerminal
-                ? ((s?.metadata?.flavor || s?.modelMode)
-                    ? <ProviderLogo flavor={s?.metadata?.flavor} model={s?.modelMode} size={15} />
-                    : <MessageSquare size={15} />)
-                : terminalAgent === 'claude'
-                  ? <ProviderLogo harness="claude" size={15} />
-                  : terminalAgent === 'codex'
-                    ? <ProviderLogo harness="codex" size={15} />
-                    : terminalAgent === 'pi'
-                      ? <ProviderLogo harness="pi" size={15} />
-                      : <TerminalSquare size={16} />}
+        <span className={`sb-row-status${slotClass ? ` sb-row-status--${slotClass}` : ''}`} title={[agentLabel, isTerminal ? t('sidebar.kindTerminal') : t('sidebar.kindChat'), slotLabel].filter(Boolean).join(' · ')} role={slotLabel ? 'img' : undefined} aria-label={slotLabel ? `${agentLabel} · ${slotLabel}` : undefined}>
+          {turnFailure ? <TriangleAlert size={13} data-testid="sb-row-turn-failed" />
+            : status === 'running' || status === 'background' ? <Spinner size={14} /> : status === 'input' ? <CircleAlert size={14} />
+            : status === 'unknown' ? <UnknownStatus size={13} /> : status === 'offline' ? (hibernated ? <Moon size={13} /> : <Unplug size={13} />)
+            : status === 'unread' ? <span className="sb-row-unread-dot" /> : row.teamRole === 'lead' ? <Crown size={14} />
+            : row.teamRole === 'member' ? <Bot size={14} />
+            : isTerminal ? <TerminalSquare size={16} /> : <MessageSquare size={15} />}
         </span>)}
         <span className="sb-row-text">
           <span className={`sb-row-title-line${row.teamRole ? ' sb-row-title-line--team' : ''}`}>
@@ -2682,12 +2677,6 @@ const SidebarRow = memo(function SidebarRow({
           </span>
           <span className="sb-row-sub mono">{row.subtitle}</span>
         </span>
-        <span className={`sb-row-status${slotClass ? ` sb-row-status--${slotClass}` : ''}`} title={slotLabel ? `${agentLabel} · ${slotLabel}` : undefined} role={slotLabel ? 'img' : undefined} aria-label={slotLabel ? `${agentLabel} · ${slotLabel}` : undefined}>
-          {turnFailure ? <TriangleAlert size={13} data-testid="sb-row-turn-failed" />
-            : status === 'running' || status === 'background' ? <Spinner size={14} /> : status === 'input' ? <CircleAlert size={14} />
-            : status === 'unknown' ? <UnknownStatus size={13} /> : status === 'offline' ? (hibernated ? <Moon size={13} /> : <Unplug size={13} />)
-            : status === 'unread' ? <span className="sb-row-unread-dot" /> : null}
-        </span>
         {badge != null && <kbd className="sb-row-badge mono">⌘{badge}</kbd>}
       </button>
       {restorable && (
@@ -2702,6 +2691,7 @@ const SidebarRow = memo(function SidebarRow({
           {restoring ? <Spinner size={14} /> : <RotateCcw size={16} />}
         </button>
       )}
+      {age && !selecting && !restorable && <span className="sb-row-age" aria-hidden>{age}</span>}
       <ActionDropdownMenu items={menuItems} align="end" sideOffset={4} sheetTitle={sheetTitle}>
         <button className="sb-row-menu" aria-label={t('common.moreActions')} onClick={(e) => e.stopPropagation()}>
           <MoreHorizontal size={16} />

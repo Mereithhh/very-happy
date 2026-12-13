@@ -100,6 +100,7 @@ export function AppLayout({ rootPath = '/' }: { rootPath?: string } = {}) {
   const firstRun = shouldShowFirstRun(dataReady, allMachines.length, (sessions?.length ?? 0) + inviteCount);
   const workspaceGuide = shouldShowWorkspaceGuide(dataReady, allMachines.length, sessions?.length ?? 0, terminalCount);
   const { width, collapsed, setWidth, setCollapsed, drawerOpen, setDrawer, setDrawerOpen } = useSidebarPrefs();
+  const compactTablet = useMediaQuery('(pointer: coarse) and (max-width: 1099px)');
   const touchDrawer = useMediaQuery(TOUCH_DRAWER_MQ);
   const draggingRef = useRef(false);
 
@@ -206,7 +207,7 @@ export function AppLayout({ rootPath = '/' }: { rootPath?: string } = {}) {
     <>
       {/* B-799: 「已离线，正在重连…」 / 「已恢复」 — its own row above the shell */}
       <NetworkBanner />
-      <AppShell mode={mode} width={width} onResizeStart={onDragStart} parked={parked || retainedPhoneList}
+      <AppShell mode={mode} width={compactTablet && mode === 'expanded' ? Math.min(width, 256) : width} onResizeStart={onDragStart} parked={parked || retainedPhoneList}
         drawerOpen={drawerOpen} onDrawerClose={() => setDrawerOpen(false)}
         sidebar={<RecoverableBoundary region="sidebar"><Sidebar hidden={retainedPhoneList} rootPath={rootPath} /></RecoverableBoundary>}
         rail={<>

@@ -5,15 +5,12 @@
  * review tab (B-572). Spec: specs/2026-10-change-review-surfaces.md
  */
 import { useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { ChevronRight } from 'lucide-react';
+import { Files, ChevronRight } from 'lucide-react';
 import { useSession } from '@/sync/storage';
 import { useTranslation } from '@/i18n/useTranslation';
 import { DiffView } from './DiffView';
 import { langForPath } from './langForPath';
 import { displayPath, type TurnDiff, type TurnDiffFile } from './turnDiffs';
-import { withSessionPanel } from './sessionPanelState';
-import { REVIEW_ALL_PARAM } from './reviewAll/reviewAllModel';
 import { useFeatureTipAnchor } from '@/components/featureTips/FeatureTips';
 import './diff.css';
 import './turnDiff.css';
@@ -66,33 +63,32 @@ function FileRow({ file, cwd, copy }: { file: TurnDiffFile; cwd: string | null |
     );
 }
 
-export function TurnDiffRollup({ sessionId, diff }: { sessionId: string; diff: TurnDiff }) {
+export function TurnDiffRollup({ sessionId, diff, onChanges }: { sessionId: string; diff: TurnDiff; onChanges?: (review: boolean) => void }) {
     const { lang } = useTranslation();
     const copy = copyFor(lang.startsWith('zh'));
     const session = useSession(sessionId);
-    const [, setParams] = useSearchParams();
     const [open, setOpen] = useState(false);
     const cwd = session?.metadata?.path;
-    const canReview = Boolean(session?.metadata?.machineId && cwd);
+    const canReview = Boolean(onChanges && session?.metadata?.machineId && cwd && !session.share);
     // B-588: one-time tip next to 「审阅全部」 (the host picks the lowest = newest turn's button)
     const reviewRef = useRef<HTMLButtonElement | null>(null);
     useFeatureTipAnchor('review-all', reviewRef, canReview);
-    const reviewAll = () => setParams((prev) => {
-        const next = withSessionPanel(prev, 'changed');
-        next.set(REVIEW_ALL_PARAM, '1');
-        return next;
-    });
+    const reviewAll = () => onChanges?.(true);
     return (
         <div className="tdr" data-testid="turn-diff">
             <div className="tdr-head">
                 <button type="button" className="tdr-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
                     <ChevronRight size={13} className={`tg-chevron${open ? ' is-open' : ''}`} aria-hidden/>
+                    <Files size={14} aria-hidden />
                     <span className="tdr-summary">{copy.files(diff.files.length)}</span>
                     {(diff.added > 0 || diff.removed > 0 || !diff.partial) && (
                         <span className="tdr-counts"><span className="dv-add">+{diff.added}</span><span className="dv-del">−{diff.removed}</span></span>
                     )}
                     {diff.partial && <span className="tdr-unknown">{diff.added > 0 || diff.removed > 0 ? copy.partial : copy.changed}</span>}
                 </button>
+                {canReview && !session?.share && !session?.archivedAt && <button type="button" className="tdr-review"
+                    title={lang.startsWith('zh') ? '查看整个工作区，手动选择要提交的文件' : 'Inspect the full working tree and select files'}
+                    onClick={() => onChanges?.(false)}>{lang.startsWith('zh') ? '准备提交' : 'Prepare commit'}</button>}
                 {canReview && <button ref={reviewRef} type="button" className="tdr-review" onClick={reviewAll}>{copy.reviewAll}</button>}
             </div>
             {open && (

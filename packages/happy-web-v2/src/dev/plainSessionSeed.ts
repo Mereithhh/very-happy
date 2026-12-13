@@ -5,7 +5,7 @@
 import { storage } from '@/sync/storage';
 import type { NormalizedMessage } from '@/sync/typesRaw';
 import type { Session } from '@/sync/storageTypes';
-import { ATTENTION_SESSION_CAPABILITY } from '@slopus/happy-wire';
+import { ATTENTION_SESSION_CAPABILITY, ISSUE_SESSION_CAPABILITY } from '@slopus/happy-wire';
 
 export const PLAIN_SESSION_ID = 'dev-plain';
 const ZH = typeof navigator === 'undefined' || navigator.language.toLowerCase().startsWith('zh');
@@ -36,16 +36,36 @@ function transcript(base: number): NormalizedMessage[] {
 
 export function seedPlainSession(): void {
     const now = Date.now();
-    const base = now - 90 * 60_000;
+    const issueDemo = location.hash === '#issues';
+    const base = now - (issueDemo ? 5 : 90) * 60_000;
     storage.getState().applySessions([{
         id: PLAIN_SESSION_ID, seq: 1, createdAt: base, updatedAt: now - 60_000, active: true, activeAt: now,
-        metadata: { machineId: 'dev-machine', path: '/repo/app', host: 'dev-box', flavor: 'claude', summary: { text: L('修复构建里的类型错误', 'Fix the type errors in the build'), updatedAt: now },
-            capabilities: ['claude-steer-v1', 'claude-live-permission-v1', ATTENTION_SESSION_CAPABILITY] },
+        metadata: { machineId: 'dev-machine', path: '/repo/app', host: 'dev-box', flavor: 'claude', summary: { text: issueDemo ? L('给导出接口加分页', 'Paginate the export API') : L('修复构建里的类型错误', 'Fix the type errors in the build'), updatedAt: now },
+            capabilities: ['claude-steer-v1', 'claude-live-permission-v1', ATTENTION_SESSION_CAPABILITY, ...(issueDemo ? [ISSUE_SESSION_CAPABILITY] : [])] },
         metadataVersion: 1,
         agentState: { controlledByUser: false, requests: {} },
         agentStateVersion: 1,
         thinking: false, presence: 'online', modelMode: 'sonnet',
     } as unknown as Session]);
-    storage.getState().applyMessages(PLAIN_SESSION_ID, transcript(base));
+    const messages = transcript(base);
+    storage.getState().applyMessages(PLAIN_SESSION_ID, issueDemo ? exportExample(messages) : messages);
     storage.getState().applyMessagesLoaded(PLAIN_SESSION_ID);
+}
+
+// A complete, isolated tool call for the issue + transcript device checks.
+// This module is DEV-only and does not write to a machine or a server.
+function exportExample(messages: NormalizedMessage[]): NormalizedMessage[] {
+    const [question, command, result, answer] = messages;
+    return [
+        { ...question, content: { type: 'text', text: L('给导出接口加上分页，确认旧客户端还能用。', 'Paginate exports and check compatibility with older clients.') } },
+        { ...command, content: [
+            { type: 'tool-call', id: 'edit-export', name: 'Edit', input: { file_path: '/repo/app/src/export.ts', old_string: 'return list();', new_string: 'return list({ cursor, limit });' }, description: null, uuid: 'tc-e', parentUUID: null },
+            { type: 'tool-call', id: 'check-export', name: 'Bash', input: { command: 'pnpm vitest run export.test.ts' }, description: null, uuid: 'tc-t', parentUUID: null },
+        ] },
+        { ...result, content: [
+            { type: 'tool-result', tool_use_id: 'edit-export', content: 'OK', is_error: false, uuid: 'result-e', parentUUID: null },
+            { type: 'tool-result', tool_use_id: 'check-export', content: '✓ export.test.ts (3 tests)\nTests  3 passed (3)', is_error: false, uuid: 'result-t', parentUUID: null },
+        ] },
+        { ...answer, content: [{ type: 'text', text: L('导出接口已支持分页。旧客户端不传分页参数时，仍会收到完整结果。\n\n已检查首次导出、继续翻页和旧版请求。可以在右侧查看关联任务。', 'Exports now support pagination. Clients that omit pagination parameters still receive the full result.\n\nChecked the first page, the next cursor and a legacy request. The linked issue is ready for review.'), uuid: 'answer', parentUUID: null }] },
+    ] as unknown as NormalizedMessage[];
 }

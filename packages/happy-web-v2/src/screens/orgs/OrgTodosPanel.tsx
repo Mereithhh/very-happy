@@ -1,3 +1,4 @@
+import { ScopedApproval } from './ScopedApproval';
 import { claimResult, defaultIssueTeam } from './orgWorkflow';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -91,7 +92,7 @@ export function OrgTodosPanel({
     const openSplitPeek = useWorkbenchTabsStore((s) => s.openSplitPeek);
 
     const [loading, setLoading] = useState(true);
-    const [view, setView] = useState<'action' | 'active' | 'done'>('action');
+    const [view, setView] = useState<'action' | 'waiting' | 'active' | 'done'>('action');
     const [issues, setIssues] = useState<OrgTeamIssueView[]>([]);
     const [handoffs, setHandoffs] = useState<OrgAgentHandoffView[]>([]);
     const [discoverable, setDiscoverable] = useState<OrgDiscoverableAgentView[]>([]);
@@ -163,23 +164,22 @@ export function OrgTodosPanel({
         () => handoffs.filter((h) => h.status === 'pending_approval' && myAccountId && h.toOwnerAccountId === myAccountId),
         [handoffs, myAccountId],
     );
-    const activeHandoffs = useMemo(
-        () => handoffs.filter((h) => h.status === 'queued' || h.status === 'running' || (h.status === 'pending_approval' && (!myAccountId || h.toOwnerAccountId !== myAccountId))),
-        [handoffs, myAccountId],
-    );
+    const waitingHandoffs = handoffs.filter((h) => h.status === 'pending_approval' && (!myAccountId || h.toOwnerAccountId !== myAccountId));
+    const runningHandoffs = handoffs.filter((h) => h.status === 'queued' || h.status === 'running');
+    const activeHandoffs = view === 'waiting' ? waitingHandoffs : runningHandoffs;
     const doneHandoffs = useMemo(
         () => handoffs.filter((h) => h.status === 'completed' || h.status === 'rejected' || h.status === 'failed'),
         [handoffs],
     );
 
-    const attentionIssues = useMemo(
-        () => issues.filter((i) => Boolean(i.pendingClaimAgentId) || i.status === 'awaiting_input' || i.status === 'in_review'),
-        [issues],
-    );
-    const activeIssues = useMemo(
-        () => issues.filter((i) => i.status !== 'done' && i.status !== 'cancelled'),
-        [issues],
-    );
+    // Read access alone does not grant permission to make a team decision.
+    const openIssues = issues.filter((i) => i.status !== 'done' && i.status !== 'cancelled');
+    const decisions = openIssues.filter((i) => i.pendingClaimAgentId || i.status === 'awaiting_input' || i.status === 'in_review');
+    const attentionIssues = decisions.filter((i) => teamMap.get(i.teamId)?.myRole);
+    const waitingIssues = decisions.filter((i) => !teamMap.get(i.teamId)?.myRole);
+    const decisionIds = new Set(decisions.map((i) => i.id));
+    const runningIssues = openIssues.filter((i) => !decisionIds.has(i.id));
+    const activeIssues = view === 'waiting' ? waitingIssues : runningIssues;
     const doneIssues = useMemo(
         () => issues.filter((i) => i.status === 'done' || i.status === 'cancelled'),
         [issues],
@@ -190,10 +190,12 @@ export function OrgTodosPanel({
     );
 
     const actionCount = pendingHandoffs.length + attentionIssues.length + pendingBots.length;
-    const activeCount = activeIssues.length + activeHandoffs.length;
+    const activeCount = runningIssues.length + runningHandoffs.length;
+    const waitingCount = waitingIssues.length + waitingHandoffs.length;
     const doneCount = doneIssues.length + doneHandoffs.length;
 
     const decideHandoff = async (h: OrgAgentHandoffView, decision: 'approve_once' | 'trust_team' | 'reject') => {
+        if (h.status !== 'pending_approval' || (decision === 'trust_team' && !h.teamId)) return;
         if (deciding || stale.handoffs || !myAccountId || h.toOwnerAccountId !== myAccountId) return;
         setDeciding(h.id);
         try {
@@ -210,9 +212,15 @@ export function OrgTodosPanel({
     };
 
     const decideBot = async (id: string, decision: 'approve' | 'reject') => {
-        if (deciding || !isAdmin) return;
+        if (deciding || !isAdmin || !pendingBots.some((a) => a.id === id)) return;
         setDeciding(id);
         try {
+            const request = sequence.current;
+            const fresh = (await apiOrgs.listAgents(orgId)).agents.find((a) => a.id === id);
+            if (request !== sequence.current || fresh?.approvalStatus !== 'pending') {
+                await onRefreshOrg();
+                return;
+            }
             await apiOrgs.decideAgentPendingConfig(orgId, id, decision);
             setDecidedBots((ids) => [...ids, id]);
             toast.success(zh ? '已处理 Bot 申请' : 'Bot request updated');
@@ -224,11 +232,16 @@ export function OrgTodosPanel({
         }
     };
 
-    const reviewIssue = async (id: string, decision: 'approve' | 'request_changes') => {
+    const reviewIssue = async (id: string, decision: 'approve' | 'request_changes', archiveRoom = false) => {
         if (deciding || stale.issues) return;
         setDeciding(id);
         try {
-            const { issue } = await apiOrgs.reviewTeamIssue(orgId, id, decision === 'approve' ? { decision, archiveRoom: true } : { decision });
+            const target = attentionIssues.find((item) => item.id === id && item.status === 'in_review');
+            if (!target) return;
+            const { issue } = await apiOrgs.reviewTeamIssue(orgId, id, {
+                decision, archiveRoom, expectedUpdatedAt: target.updatedAt,
+                expectedRoomId: archiveRoom ? target.linkedRoomId ?? undefined : undefined,
+            });
             setIssues((prev) => prev.map((item) => item.id === id ? issue : item));
             toast.success(zh ? '已提交验收结果' : 'Review submitted');
             await loadAll();
@@ -241,7 +254,7 @@ export function OrgTodosPanel({
     };
 
     const decideClaim = async (id: string, decision: 'approve' | 'reject') => {
-        if (deciding) return;
+        if (deciding || stale.issues) return;
         setDeciding(id);
         try {
             const { issue } = await apiOrgs.decideTeamIssueClaim(orgId, id, decision);
@@ -316,12 +329,13 @@ export function OrgTodosPanel({
         <div className="org-b1041-panel" data-org-todos-panel>
             {/* Header bar: segmented filter + quick create */}
             <div className="org-b1041-bar">
-                <Segmented<'action' | 'active' | 'done'>
+                <Segmented<'action' | 'waiting' | 'active' | 'done'>
                     label={zh ? '组织待办视图' : 'Org todos view'}
                     value={view}
                     onChange={(v) => setView(v)}
                     options={[
-                        { value: 'action', label: zh ? `待处理 (${actionCount})` : `Needs Action (${actionCount})` },
+                        { value: 'action', label: zh ? `等我处理 (${actionCount})` : `Needs Action (${actionCount})` },
+                        { value: 'waiting', label: zh ? `等对方 (${waitingCount})` : `Waiting (${waitingCount})` },
                         { value: 'active', label: zh ? `进行中 (${activeCount})` : `Active (${activeCount})` },
                         { value: 'done', label: zh ? `已完结 (${doneCount})` : `Done (${doneCount})` },
                     ]}
@@ -465,8 +479,10 @@ export function OrgTodosPanel({
                                             {h.verifiedFacts && <div className="org-faint">{h.verifiedFacts}</div>}
                                             <div className="org-inline-btns">
                                                 <Button size="sm" disabled={stale.handoffs || !!deciding} onClick={() => void decideHandoff(h, 'approve_once')}>{zh ? '批准本次' : 'Approve once'}</Button>
-                                                <Button size="sm" disabled={stale.handoffs || !!deciding} onClick={() => void decideHandoff(h, 'trust_team')}>{zh ? '批准并信任团队' : 'Approve & Trust Team'}</Button>
                                                 <Button size="sm" variant="ghost" disabled={stale.handoffs || !!deciding} onClick={() => void decideHandoff(h, 'reject')}>{zh ? '拒绝' : 'Reject'}</Button>
+                                                {h.teamId && <ScopedApproval kind="trust" id={h.id} zh={zh} orgId={orgId} orgSlug={orgSlug}
+                                                    teamId={h.teamId} team={teamMap.get(h.teamId)?.name ?? h.teamId} bot={h.toAgentHandle}
+                                                    disabled={stale.handoffs || !!deciding} onConfirm={() => decideHandoff(h, 'trust_team')} />}
                                             </div>
                                         </div>
                                     ))}
@@ -510,9 +526,12 @@ export function OrgTodosPanel({
                                                     {i.status === 'in_review' && teamMap.get(i.teamId)?.myRole && (
                                                         <>
                                                             <Button size="sm" disabled={stale.issues || !!deciding} onClick={() => void reviewIssue(i.id, 'approve')}>
-                                                                <CheckCircle2 size={12} /> {zh ? '验收通过并归档群' : 'Approve & Archive'}
+                                                                <CheckCircle2 size={12} /> {zh ? '验收通过' : 'Approve'}
                                                             </Button>
                                                             <Button size="sm" disabled={stale.issues || !!deciding} onClick={() => void reviewIssue(i.id, 'request_changes')}>{zh ? '退回修改' : 'Request Changes'}</Button>
+                                                            {i.linkedRoomId && <ScopedApproval kind="archive" id={i.id} zh={zh} orgId={orgId} orgSlug={orgSlug}
+                                                                roomId={i.linkedRoomId} updatedAt={i.updatedAt} issueKey={i.issueKey} disabled={stale.issues || !!deciding}
+                                                                onConfirm={() => reviewIssue(i.id, 'approve', true)} />}
                                                         </>
                                                     )}
                                                     {i.linkedRoomId && (
@@ -562,11 +581,11 @@ export function OrgTodosPanel({
             )}
 
             {/* VIEW 2: ALL ACTIVE ORG WORK (Issues + Active Handoffs) */}
-            {view === 'active' && (
-                activeCount === 0 ? incomplete ? null : (
+            {(view === 'active' || view === 'waiting') && (
+                (view === 'waiting' ? waitingCount : activeCount) === 0 ? incomplete ? null : (
                     <EmptyState
                         icon={<Layers size={24} />}
-                        title={zh ? '暂无进行中的组织事项' : 'No active org items'}
+                        title={view === 'waiting' ? (zh ? '没有等待对方处理的事项' : 'Nothing waiting on others') : zh ? '暂无进行中的组织事项' : 'No active org items'}
                         description={zh ? '点击上方「新建团队 Issue」或「发起 Bot 交接」开始推进团队任务。' : 'Create a Team Issue or send a Bot Handoff to get started.'}
                     />
                 ) : (
@@ -574,7 +593,7 @@ export function OrgTodosPanel({
                         {activeIssues.length > 0 && (
                             <div className="org-b1041-card">
                                 <div className="org-card-head">
-                                    <strong>{zh ? `进行中的团队 Issues (${activeIssues.length})` : `Active Team Issues (${activeIssues.length})`}</strong>
+                                    <strong>{zh ? `团队 Issues (${activeIssues.length})` : `Team Issues (${activeIssues.length})`}</strong>
                                 </div>
                                 <div className="org-issue-list">
                                     {activeIssues.map((i) => {
@@ -615,7 +634,7 @@ export function OrgTodosPanel({
                         {activeHandoffs.length > 0 && (
                             <div className="org-b1041-card">
                                 <div className="org-card-head">
-                                    <strong>{zh ? `进行中的 Bot 交接 (${activeHandoffs.length})` : `Active Bot Handoffs (${activeHandoffs.length})`}</strong>
+                                    <strong>{zh ? `Bot 交接 (${activeHandoffs.length})` : `Bot Handoffs (${activeHandoffs.length})`}</strong>
                                 </div>
                                 <div className="org-issue-list">
                                     {activeHandoffs.map((h) => (
