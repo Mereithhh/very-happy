@@ -41,6 +41,10 @@ node --test \
   examples/plugins/examples.test.mjs
 ```
 
+## Designing a panel
+
+Use the [plugin UI design guide](../../docs/plugin-ui.md) to plan the main task, match the host theme and test embedded, mobile and desktop layouts.
+
 ## Contributing a community plugin
 
 One-click installation is limited to reviewed code distributed with the CLI. Each plugin runs with the rights of the local OS user ([security boundary](../../docs/plugins.md#security-boundary-read-this)). To propose a new example or community listing:

@@ -58,6 +58,8 @@ Every plugin you generate MUST obey all six rules:
 - Never use WebSocket or SSE (`text/event-stream`) inside a v1 panel—the proxy returns `501 unsupported_upgrade`. Poll JSON endpoints (`setInterval` + visibility guard) instead.
 - Use root-relative `fetch('/api/...')` in panel JS; the panel runs at the root of its own origin. Sync dark/light theme with Very Happy via `postMessage` (`host.hello` and `host.theme.subscribe`; see `references/protocol-cheatsheet.md`).
 
+For panels, follow the [plugin UI design guide](../../docs/plugin-ui.md). Lead with the main task, keep advanced controls discoverable and preserve input and selection across refreshes. Verify the embedded panel at phone and desktop widths, in both themes, with empty, error and populated data.
+
 ## Step-by-step build & registration workflow
 
 1. **Choose a free loopback port** (1024–65535; official examples use `4310`–`4313`, so pick e.g. `4320+`) and minimal required permissions.
