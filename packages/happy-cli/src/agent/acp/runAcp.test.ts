@@ -1941,6 +1941,64 @@ it('keeps the session usable after cancelling an in-flight turn', async () => {
     }
   });
 
+  it('B-1060: surfaces real provider error text, forwards pi_notice/pi_ui_notify, resets pending permissions before cancel, and auto-approves on bypassPermissions', async () => {
+    const eventsOrder: string[] = [];
+    const runPromise = runAcp({
+      credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32) } },
+      agentName: 'pi',
+      command: 'pi',
+      args: [],
+      piNativeRpc: true,
+    });
+    try {
+      await vi.waitFor(() => expect(mocks.getUserMessageHandler()).toBeTypeOf('function'));
+      const native = mocks.backendState.nativeInstance;
+      const permHandler = mocks.backendState.constructorArgs.permissionHandler;
+
+      // 1. pi_notice and pi_ui_notify reach session events; available_commands populates metadata.slashCommands.
+      native.emit({ type: 'event', name: 'pi_notice', payload: { kind: 'auto_retry_start', attempt: 1, maxAttempts: 2, errorMessage: '429 limit' } });
+      native.emit({ type: 'event', name: 'pi_ui_notify', payload: { message: 'pong from ext', notifyType: 'info' } });
+      native.emit({ type: 'event', name: 'available_commands', payload: [{ name: 'ping' }, { name: 'compact' }] });
+      expect(mocks.mockSession.sendSessionEvent).toHaveBeenCalledWith({
+        type: 'message',
+        message: 'pi is retrying the model request (attempt 1/2: 429 limit)',
+      });
+      expect(mocks.mockSession.sendSessionEvent).toHaveBeenCalledWith({
+        type: 'message',
+        message: 'pi: pong from ext',
+      });
+
+      // 2. Real provider error text from outcome.error is surfaced instead of the generic fallback.
+      mocks.getUserMessageHandler()!({ role: 'user', content: { type: 'text', text: 'trigger 400' } });
+      await vi.waitFor(() => expect(mocks.backendState.prompts).toHaveLength(1));
+      native.complete({ stopReason: 'error', error: '400: Qwen4 invalid prompt' });
+      await vi.waitFor(() => expect(mocks.mockSession.sendSessionEvent).toHaveBeenCalledWith({
+        type: 'message',
+        message: 'pi error: 400: Qwen4 invalid prompt',
+      }));
+
+      // 3. handleAbort resets pending permissions BEFORE calling backend.cancel() so Pi confirm hooks never deadlock.
+      const origCancel = native.cancel.bind(native);
+      native.cancel = async () => {
+        eventsOrder.push('cancel');
+        return origCancel();
+      };
+      const pendingConfirm = permHandler.handleToolCall('ui-confirm-1', 'PiConfirm', { title: 'Allow bash?' })
+        .catch(() => { eventsOrder.push('permission-reset'); });
+      await mocks.sessionHandlers.get('abort')!({});
+      await pendingConfirm;
+      expect(eventsOrder).toEqual(['permission-reset', 'cancel']);
+
+      // 4. Switching Pi to bypassPermissions auto-approves any waiting PiConfirm request immediately.
+      const pendingConfirm2 = permHandler.handleToolCall('ui-confirm-2', 'PiConfirm', { title: 'Allow write?' });
+      await mocks.sessionHandlers.get('set-permission-mode')!({ mode: 'bypassPermissions' });
+      await expect(pendingConfirm2).resolves.toMatchObject({ decision: 'approved' });
+    } finally {
+      await mocks.getKillHandler()!();
+      await runPromise;
+    }
+  });
+
 });
 
 describe('extractConfigSelector (B-351)', () => {

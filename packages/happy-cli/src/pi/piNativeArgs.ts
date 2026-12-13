@@ -9,10 +9,16 @@
 export type PiBackendMode = 'rpc' | 'acp';
 export const PI_AGENT_SETTLED_MIN_VERSION = '0.80.4';
 
-export function supportsPiAgentSettled(versionOutput: string): boolean {
+/** Pure: parse `major.minor.patch` from `pi --version` output, or null. */
+export function parsePiSemver(versionOutput: string): [number, number, number] | null {
     const match = /(?:^|\s|v)(\d+)\.(\d+)\.(\d+)(?:\D|$)/.exec(versionOutput.trim());
-    if (!match) return false;
-    const actual = match.slice(1, 4).map(Number);
+    if (!match) return null;
+    return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+export function supportsPiAgentSettled(versionOutput: string): boolean {
+    const actual = parsePiSemver(versionOutput);
+    if (!actual) return false;
     const minimum = PI_AGENT_SETTLED_MIN_VERSION.split('.').map(Number);
     for (let i = 0; i < 3; i += 1) {
         if (actual[i] !== minimum[i]) return actual[i] > minimum[i];
@@ -41,6 +47,7 @@ export const PI_NATIVE_BOOL_FLAGS: ReadonlySet<string> = new Set([
     '--no-tools', '-nt',
     '--no-builtin-tools', '-nbt',
     '--no-extensions', '-ne',
+    '--no-mcp',
     '--no-skills', '-ns',
     '--no-prompt-templates', '-np',
     '--no-context-files', '-nc',

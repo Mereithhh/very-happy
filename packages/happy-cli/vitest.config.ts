@@ -32,6 +32,7 @@ export default defineConfig({
                     include: [
                         'src/claude/claude.integration.test.ts',
                         'src/codex/codex.integration.test.ts',
+                        'src/pi/piRpc.integration.test.ts',
                         'src/sandbox/network.integration.test.ts',
                         'src/terminal/webTerminal.tracker.integration.test.ts',
                         // B-121: the control-mode channel end to end (private tmux

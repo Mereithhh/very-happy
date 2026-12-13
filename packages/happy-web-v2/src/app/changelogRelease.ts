@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-14-pi-rpc-reliability',
+    date: '2026-12-14',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.264',
+    titleKey: 'changelog.releases.dec14b.title',
+    summaryKey: 'changelog.releases.dec14b.summary',
+    itemKeys: ['changelog.releases.dec14b.errors', 'changelog.releases.dec14b.commands', 'changelog.releases.dec14b.recovery', 'changelog.releases.dec14b.compat'],
+  },
+  {
     id: '2026-12-14-harness-integrity',
     date: '2026-12-14',
     buildVersion: __APP_VERSION__,

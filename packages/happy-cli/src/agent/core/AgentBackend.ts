@@ -107,6 +107,8 @@ export interface StartSessionOptions {
 /** B-629: how a prompt's turn ended, as far as the backend's protocol says. */
 export interface PromptOutcome {
   stopReason?: string;
+  /** B-1060: provider/agent error message when `stopReason === 'error'`. */
+  error?: string;
 }
 
 /**

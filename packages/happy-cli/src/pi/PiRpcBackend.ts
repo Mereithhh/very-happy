@@ -18,6 +18,7 @@
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import type {
     AgentBackend,
     AgentMessage,
@@ -32,7 +33,7 @@ import { agentExitError } from '@/agent/acp/acpAgentExit';
 import type { PendingAttachment } from '@/utils/MessageQueue2';
 import { appendStderrRing, killProcessTree, readableStderrTail, stopProcessGracefully } from '@/utils/processTree';
 import { logger } from '@/ui/logger';
-import { PI_AGENT_SETTLED_MIN_VERSION, splitPiModelSpec, supportsPiAgentSettled } from './piNativeArgs';
+import { PI_AGENT_SETTLED_MIN_VERSION, parsePiSemver, splitPiModelSpec, supportsPiAgentSettled } from './piNativeArgs';
 
 export interface PiRpcBackendOptions {
     cwd: string;
@@ -45,6 +46,8 @@ export interface PiRpcBackendOptions {
     spawnProcess?: (command: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv }) => ChildProcess;
     /** Injectable version probe for unit tests. `null` means the version could not be read. */
     resolveVersion?: (command: string, opts: { cwd: string; env: NodeJS.ProcessEnv }) => string | null;
+    /** Injectable file existence check for `--session` pre-check in unit tests. */
+    fileExists?: (path: string) => boolean;
 }
 
 type PendingRpc = {
@@ -58,6 +61,16 @@ type PiImageContent = { type: 'image'; data: string; mimeType: string };
 
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 const RPC_TIMEOUT_MS = 30_000;
+const LEGACY_SETTLE_DELAY_MS = 50;
+
+function isAbsoluteSessionPath(id: string): boolean {
+    return /^(?:\/|[A-Za-z]:[\\/])/.test(id);
+}
+
+/** Fallback thinking levels for older Pi (< 0.80) that lack `get_available_thinking_levels`. */
+function fallbackThinkingLevels(model: { reasoning?: unknown } | null | undefined): string[] {
+    return model?.reasoning === true ? ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'] : ['off'];
+}
 
 function attachmentsToPiImages(attachments?: PendingAttachment[]): PiImageContent[] {
     if (!attachments?.length) return [];
@@ -94,17 +107,23 @@ export class PiRpcBackend implements AgentBackend {
     private sessionFile: string | null = null;
     private currentModelKey: string | null = null;
     private currentThinkingLevel: string | null = null;
-    private availableModels: Array<{ provider: string; id: string; name?: string; contextWindow?: number }> = [];
+    private availableModels: Array<{ provider: string; id: string; name?: string; contextWindow?: number; reasoning?: boolean }> = [];
     private availableThinkingLevels: string[] = [];
     private availableCommands: Array<{ name: string; description?: string; source?: string }> = [];
     private activePrompt: {
         resolve: (outcome: PromptOutcome) => void;
         reject: (err: Error) => void;
         aborted: boolean;
+        sawAgentStart: boolean;
         lastError?: string;
         pendingOutcome?: PromptOutcome;
     } | null = null;
     private processing = false;
+    private supportsAgentSettled = true;
+    private exitError: Error | null = null;
+    private suppressingLoadExit = false;
+    private promptIdleProbeTimer: ReturnType<typeof setTimeout> | null = null;
+    private legacySettleTimer: ReturnType<typeof setTimeout> | null = null;
     private settledProbeGeneration = 0;
     private settledAborted = false;
     private idleWaiters = new Set<{
@@ -166,16 +185,50 @@ export class PiRpcBackend implements AgentBackend {
         if (continuing && this.activePrompt) this.activePrompt.lastError = undefined;
     }
 
+    private clearPromptIdleProbe(): void {
+        if (this.promptIdleProbeTimer) {
+            clearTimeout(this.promptIdleProbeTimer);
+            this.promptIdleProbeTimer = null;
+        }
+    }
+
+    private clearSettleTimers(): void {
+        this.clearPromptIdleProbe();
+        if (this.legacySettleTimer) {
+            clearTimeout(this.legacySettleTimer);
+            this.legacySettleTimer = null;
+        }
+    }
+
+    private recordAssistantMessageStatus(message: unknown): void {
+        if (!message || typeof message !== 'object') return;
+        const msg = message as { role?: unknown; stopReason?: unknown; errorMessage?: unknown };
+        if (msg.role !== 'assistant' || !this.activePrompt) return;
+        if (msg.stopReason === 'error') {
+            const detail = typeof msg.errorMessage === 'string' && msg.errorMessage.trim()
+                ? msg.errorMessage.trim()
+                : 'Provider returned an error';
+            this.activePrompt.lastError = detail;
+        } else if (typeof msg.stopReason === 'string' && msg.stopReason !== 'aborted') {
+            this.activePrompt.lastError = undefined;
+        }
+    }
+
     private finalizeSettled(): void {
+        this.clearSettleTimers();
         this.processing = false;
         const aborted = this.settledAborted;
         this.settledAborted = false;
         if (this.activePrompt) {
             const prompt = this.activePrompt;
             this.activePrompt = null;
-            prompt.resolve(aborted || prompt.aborted
-                ? { stopReason: 'cancelled' }
-                : (prompt.pendingOutcome ?? { stopReason: prompt.lastError ? 'error' : 'end_turn' }));
+            if (aborted || prompt.aborted) {
+                prompt.resolve({ stopReason: 'cancelled' });
+            } else if (prompt.lastError) {
+                prompt.resolve({ stopReason: 'error', error: prompt.lastError });
+            } else {
+                prompt.resolve(prompt.pendingOutcome ?? { stopReason: 'end_turn' });
+            }
         }
         this.emit({ type: 'status', status: 'idle' });
         this.releaseIdleWaiters(true);
@@ -229,9 +282,12 @@ export class PiRpcBackend implements AgentBackend {
         return { command: env.PI_ACP_PI_COMMAND || this.options.command || 'pi', env };
     }
 
-    private ensureAgentSettledProtocol(command: string, env: NodeJS.ProcessEnv): void {
+    private detectProtocolCapabilities(command: string, env: NodeJS.ProcessEnv): void {
         // Injected child processes are test doubles unless they explicitly opt into probing.
-        if (this.options.spawnProcess && !this.options.resolveVersion) return;
+        if (this.options.spawnProcess && !this.options.resolveVersion) {
+            this.supportsAgentSettled = true;
+            return;
+        }
         const output = this.options.resolveVersion
             ? this.options.resolveVersion(command, { cwd: this.options.cwd, env })
             : (() => {
@@ -244,14 +300,24 @@ export class PiRpcBackend implements AgentBackend {
                 });
                 return probe.status === 0 ? `${probe.stdout ?? ''}\n${probe.stderr ?? ''}`.trim() : null;
             })();
-        if (!output || !supportsPiAgentSettled(output)) {
-            throw new Error(`Native pi RPC requires pi >= ${PI_AGENT_SETTLED_MIN_VERSION} (agent_settled). Upgrade pi or set HAPPY_PI_BACKEND=acp.`);
+        if (!output || !parsePiSemver(output)) {
+            throw new Error(`Could not determine pi version from "${command} --version". Upgrade pi or set HAPPY_PI_BACKEND=acp.`);
+        }
+        this.supportsAgentSettled = supportsPiAgentSettled(output);
+        if (!this.supportsAgentSettled) {
+            logger.debug(`[PiRpcBackend] pi ${output} < ${PI_AGENT_SETTLED_MIN_VERSION}; using legacy agent_end + get_state settle compatibility mode`);
         }
     }
 
     private spawnChild(loadSessionId?: string): ChildProcess {
         const { command, env } = this.commandAndEnv();
-        this.ensureAgentSettledProtocol(command, env);
+        this.detectProtocolCapabilities(command, env);
+        this.exitError = null;
+        this.stdoutBuf = '';
+        this.stderrRing = '';
+        this.processing = false;
+        this.settledAborted = false;
+        this.clearSettleTimers();
         const args = [
             '--mode', 'rpc',
             '--no-themes',
@@ -268,24 +334,32 @@ export class PiRpcBackend implements AgentBackend {
         this.child = proc;
 
         proc.stdout?.on('data', (chunk: Buffer | string) => {
+            if (this.child !== proc) return;
             this.handleStdoutChunk(typeof chunk === 'string' ? chunk : chunk.toString('utf8'));
         });
         proc.stderr?.on('data', (chunk: Buffer | string) => {
+            if (this.child !== proc) return;
             const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
             this.stderrRing = appendStderrRing(this.stderrRing, text, 4000);
             if (this.options.verbose) logger.debug(`[pi-rpc stderr] ${text.trim()}`);
         });
         proc.on('error', (err) => {
+            if (this.child !== proc || this.disposed) return;
             const detail = err.message;
+            this.exitError = err;
             this.emit({ type: 'status', status: 'error', detail });
             this.failAllPending(new Error(detail));
         });
         proc.on('exit', (code, signal) => {
-            if (this.disposed) return;
+            if (this.child !== proc || this.disposed) return;
             const tail = readableStderrTail(this.stderrRing);
             const exitErr = agentExitError('pi', code, signal, tail);
+            this.exitError = exitErr;
             this.failAllPending(exitErr);
-            this.emit({ type: 'status', status: 'error', detail: exitErr.message });
+            if (this.suppressingLoadExit) return;
+            // Emit `stopped` (aligned with AcpBackend) so runAcp marks backendGone
+            // and auto-restarts Pi on the next user prompt instead of writing to a dead stdin.
+            this.emit({ type: 'status', status: 'stopped', detail: exitErr.message });
         });
         return proc;
     }
@@ -309,6 +383,7 @@ export class PiRpcBackend implements AgentBackend {
     }
 
     private failAllPending(err: Error): void {
+        this.clearSettleTimers();
         this.releaseIdleWaiters(false);
         for (const [id, req] of this.pending.entries()) {
             clearTimeout(req.timer);
@@ -324,7 +399,7 @@ export class PiRpcBackend implements AgentBackend {
 
     private writeJson(payload: Record<string, unknown>): void {
         if (!this.child?.stdin?.writable) {
-            throw new Error('pi RPC process stdin is not writable');
+            throw this.exitError ?? new Error('pi RPC process stdin is not writable');
         }
         this.child.stdin.write(JSON.stringify(payload) + '\n');
     }
@@ -378,7 +453,9 @@ export class PiRpcBackend implements AgentBackend {
 
         switch (msg.type) {
             case 'agent_start':
+                this.clearSettleTimers();
                 this.settledProbeGeneration += 1;
+                if (this.activePrompt) this.activePrompt.sawAgentStart = true;
                 this.markRunning();
                 this.emit({ type: 'status', status: 'running' });
                 break;
@@ -390,11 +467,19 @@ export class PiRpcBackend implements AgentBackend {
                     this.emit({ type: 'model-output', textDelta: ev.delta });
                 } else if (ev.type === 'thinking_delta' && typeof ev.delta === 'string') {
                     this.emit({ type: 'event', name: 'thinking', payload: { text: ev.delta } });
-                } else if (ev.type === 'error' && typeof ev.error?.errorMessage === 'string' && this.activePrompt) {
-                    this.activePrompt.lastError = ev.error.errorMessage;
+                } else if (ev.type === 'error' && this.activePrompt) {
+                    const detail = typeof ev.error?.errorMessage === 'string' && ev.error.errorMessage.trim()
+                        ? ev.error.errorMessage.trim()
+                        : (typeof ev.reason === 'string' && ev.reason.trim() ? ev.reason.trim() : 'Provider returned an error');
+                    this.activePrompt.lastError = detail;
                 }
                 break;
             }
+
+            case 'message_end':
+            case 'turn_end':
+                this.recordAssistantMessageStatus(msg.message);
+                break;
 
             case 'tool_execution_start': {
                 const callId = typeof msg.toolCallId === 'string' ? msg.toolCallId : randomUUID();
@@ -458,15 +543,38 @@ export class PiRpcBackend implements AgentBackend {
                 break;
 
             case 'auto_retry_end':
+                if (msg.success === true && this.activePrompt) {
+                    this.activePrompt.lastError = undefined;
+                } else if (msg.success === false && typeof msg.finalError === 'string' && msg.finalError.trim() && this.activePrompt) {
+                    this.activePrompt.lastError = msg.finalError.trim();
+                }
                 this.emit({ type: 'event', name: 'pi_notice', payload: { kind: 'auto_retry_end', success: msg.success, finalError: msg.finalError } });
                 break;
 
             case 'agent_end': {
                 void this.refreshSessionStats();
+                if (Array.isArray(msg.messages)) {
+                    for (let i = msg.messages.length - 1; i >= 0; i -= 1) {
+                        const entry = msg.messages[i];
+                        if (entry && typeof entry === 'object' && (entry as { role?: unknown }).role === 'assistant') {
+                            this.recordAssistantMessageStatus(entry);
+                            break;
+                        }
+                    }
+                }
                 if (this.activePrompt && msg.willRetry !== true) {
                     const p = this.activePrompt;
-                    const stopReason = p.aborted ? 'cancelled' : (p.lastError ? 'error' : 'end_turn');
-                    p.pendingOutcome = { stopReason };
+                    p.pendingOutcome = p.aborted
+                        ? { stopReason: 'cancelled' }
+                        : (p.lastError ? { stopReason: 'error', error: p.lastError } : { stopReason: 'end_turn' });
+                }
+                if (!this.supportsAgentSettled && msg.willRetry !== true) {
+                    this.clearSettleTimers();
+                    this.legacySettleTimer = setTimeout(() => {
+                        this.legacySettleTimer = null;
+                        void this.confirmSettled(false);
+                    }, LEGACY_SETTLE_DELAY_MS);
+                    this.legacySettleTimer.unref?.();
                 }
                 break;
             }
@@ -475,6 +583,7 @@ export class PiRpcBackend implements AgentBackend {
             // compaction, queued messages, or extension agent_end handlers continue
             // the same logical run. `agent_settled` is its real idle boundary.
             case 'agent_settled': {
+                this.clearSettleTimers();
                 void this.confirmSettled(msg.aborted === true);
                 break;
             }
@@ -604,18 +713,21 @@ export class PiRpcBackend implements AgentBackend {
                 payload: { configOptions },
             });
         }
-        if (this.availableCommands.length > 0) {
-            this.emit({
-                type: 'event',
-                name: 'available_commands_update',
-                payload: {
-                    availableCommands: this.availableCommands.map((c) => ({
-                        name: c.name,
-                        description: c.description,
-                    })),
-                },
-            });
+        // B-1060: publish commands in the bare array shape runAcp expects (`available_commands`),
+        // and include built-in `compact` (which Pi's `get_commands` omits even though native RPC
+        // supports the `compact` command) so routeAcpUserText never rejects `/compact`.
+        const advertisedCommands = this.availableCommands.map((c) => ({
+            name: c.name,
+            description: c.description,
+        }));
+        if (!advertisedCommands.some((c) => c.name === 'compact')) {
+            advertisedCommands.push({ name: 'compact', description: 'Compact conversation context' });
         }
+        this.emit({
+            type: 'event',
+            name: 'available_commands',
+            payload: advertisedCommands,
+        });
         this.emit({
             type: 'event',
             name: 'session_config_update',
@@ -634,7 +746,11 @@ export class PiRpcBackend implements AgentBackend {
             this.sendCommand<{ commands?: any[] }>({ type: 'get_commands' }),
         ]);
 
-        if (state.status === 'fulfilled' && state.value) {
+        // B-1060: get_state is mandatory — never swallow a dead child process during startup.
+        if (state.status === 'rejected') {
+            throw state.reason instanceof Error ? state.reason : new Error(String(state.reason));
+        }
+        if (state.value) {
             if (typeof state.value.sessionId === 'string') this.sessionId = state.value.sessionId;
             if (typeof state.value.sessionFile === 'string') this.sessionFile = state.value.sessionFile;
             if (state.value.model?.provider && state.value.model?.id) {
@@ -647,10 +763,12 @@ export class PiRpcBackend implements AgentBackend {
         if (modelsRes.status === 'fulfilled' && Array.isArray(modelsRes.value?.models)) {
             this.availableModels = modelsRes.value.models
                 .filter((m) => m && typeof m.provider === 'string' && typeof m.id === 'string')
-                .map((m) => ({ provider: m.provider, id: m.id, name: m.name, contextWindow: m.contextWindow }));
+                .map((m) => ({ provider: m.provider, id: m.id, name: m.name, contextWindow: m.contextWindow, reasoning: m.reasoning === true }));
         }
         if (levelsRes.status === 'fulfilled' && Array.isArray(levelsRes.value?.levels)) {
             this.availableThinkingLevels = levelsRes.value.levels.filter((l): l is string => typeof l === 'string');
+        } else if (levelsRes.status === 'rejected') {
+            this.availableThinkingLevels = fallbackThinkingLevels(state.value?.model);
         }
         if (commandsRes.status === 'fulfilled' && Array.isArray(commandsRes.value?.commands)) {
             this.availableCommands = commandsRes.value.commands
@@ -681,32 +799,121 @@ export class PiRpcBackend implements AgentBackend {
         }
     }
 
+    private teardownCurrentChild(): void {
+        this.clearSettleTimers();
+        for (const [id, req] of this.pending.entries()) {
+            clearTimeout(req.timer);
+            this.pending.delete(id);
+        }
+        const proc = this.child;
+        this.child = null;
+        if (proc && !proc.killed) {
+            try {
+                stopProcessGracefully(proc);
+            } catch {
+                killProcessTree(proc);
+            }
+        }
+    }
+
     async startSession(_initialPrompt?: string, options?: StartSessionOptions): Promise<StartSessionResult> {
         this.disposed = false;
-        this.spawnChild(options?.loadSessionId);
+        this.sessionId = null;
+        this.sessionFile = null;
+        this.currentModelKey = null;
+        this.currentThinkingLevel = null;
+
+        const requestedLoad = options?.loadSessionId;
+        if (requestedLoad) {
+            const checkExists = this.options.fileExists ?? (this.options.spawnProcess ? (() => true) : existsSync);
+            if (isAbsoluteSessionPath(requestedLoad) && !checkExists(requestedLoad)) {
+                this.spawnChild(undefined);
+                await this.refreshMetadata();
+                const id = this.sessionId ?? randomUUID();
+                this.sessionId = id;
+                return {
+                    sessionId: id,
+                    agentSessionId: this.sessionFile ?? id,
+                    resumed: 'fresh',
+                    loadFailure: `Session file not found: ${requestedLoad}`,
+                };
+            }
+            this.suppressingLoadExit = true;
+            try {
+                this.spawnChild(requestedLoad);
+                await this.refreshMetadata();
+                this.suppressingLoadExit = false;
+                const id = this.sessionId ?? randomUUID();
+                this.sessionId = id;
+                return {
+                    sessionId: id,
+                    agentSessionId: this.sessionFile ?? id,
+                    resumed: 'loaded',
+                };
+            } catch (loadErr) {
+                this.suppressingLoadExit = false;
+                const loadFailure = loadErr instanceof Error ? loadErr.message : String(loadErr);
+                logger.debug('[PiRpcBackend] Failed to reopen session; starting fresh:', loadFailure);
+                this.teardownCurrentChild();
+                this.spawnChild(undefined);
+                await this.refreshMetadata();
+                const id = this.sessionId ?? randomUUID();
+                this.sessionId = id;
+                return {
+                    sessionId: id,
+                    agentSessionId: this.sessionFile ?? id,
+                    resumed: 'fresh',
+                    loadFailure,
+                };
+            }
+        }
+
+        this.spawnChild(undefined);
         await this.refreshMetadata();
         const id = this.sessionId ?? randomUUID();
         this.sessionId = id;
         return {
             sessionId: id,
             agentSessionId: this.sessionFile ?? id,
-            ...(options?.loadSessionId ? { resumed: 'loaded' as const } : {}),
         };
     }
 
     async sendPrompt(_sessionId: SessionId, prompt: string, attachments?: PendingAttachment[]): Promise<PromptOutcome> {
         const images = attachmentsToPiImages(attachments);
         return new Promise<PromptOutcome>((resolve, reject) => {
-            this.activePrompt = { resolve, reject, aborted: false };
-            this.sendCommand({
+            const active = { resolve, reject, aborted: false, sawAgentStart: false };
+            this.activePrompt = active;
+            this.sendCommand<{ disposition?: string }>({
                 type: 'prompt',
                 message: prompt,
                 ...(images.length > 0 ? { images } : {}),
+            }).then((data) => {
+                if (this.activePrompt !== active) return;
+                // Pi >= 1.10.0 reports { disposition: 'handled' } when an extension command
+                // or input hook handled the prompt without launching an agent run.
+                if (data?.disposition === 'handled') {
+                    if (!this.processing && !active.sawAgentStart) {
+                        this.finalizeSettled();
+                    }
+                    return;
+                }
+                // Pi < 1.10.0 returns no disposition. If no agent_start arrives shortly,
+                // probe get_state once so handled extension commands never hang forever.
+                if (data?.disposition === undefined && !this.processing && !active.sawAgentStart) {
+                    this.clearPromptIdleProbe();
+                    this.promptIdleProbeTimer = setTimeout(() => {
+                        this.promptIdleProbeTimer = null;
+                        if (this.activePrompt === active && !this.processing && !active.sawAgentStart) {
+                            void this.confirmSettled(false);
+                        }
+                    }, LEGACY_SETTLE_DELAY_MS);
+                    this.promptIdleProbeTimer.unref?.();
+                }
             }).catch((err) => {
-                if (this.activePrompt) {
-                    const p = this.activePrompt;
+                if (this.activePrompt === active) {
+                    this.clearPromptIdleProbe();
                     this.activePrompt = null;
-                    p.reject(err instanceof Error ? err : new Error(String(err)));
+                    active.reject(err instanceof Error ? err : new Error(String(err)));
                 }
             });
         });
@@ -743,13 +950,22 @@ export class PiRpcBackend implements AgentBackend {
         if (!targetProvider) return false;
         await this.sendCommand({ type: 'set_model', provider: targetProvider, modelId });
         this.currentModelKey = `${targetProvider}/${modelId}`;
-        // Refresh available thinking levels for the newly selected model!
-        try {
-            const levelsRes = await this.sendCommand<{ levels?: string[] }>({ type: 'get_available_thinking_levels' }, 5_000);
-            if (Array.isArray(levelsRes?.levels)) {
-                this.availableThinkingLevels = levelsRes.levels.filter((l): l is string => typeof l === 'string');
-            }
-        } catch { /* ignore */ }
+        // Refresh available thinking levels AND actual effective thinkingLevel after model switch.
+        const [levelsRes, stateRes] = await Promise.allSettled([
+            this.sendCommand<{ levels?: string[] }>({ type: 'get_available_thinking_levels' }, 5_000),
+            this.sendCommand<{ thinkingLevel?: string; model?: { reasoning?: unknown } }>({ type: 'get_state' }, 5_000),
+        ]);
+        if (levelsRes.status === 'fulfilled' && Array.isArray(levelsRes.value?.levels)) {
+            this.availableThinkingLevels = levelsRes.value.levels.filter((l): l is string => typeof l === 'string');
+        } else if (levelsRes.status === 'rejected') {
+            const matched = this.availableModels.find((m) => m.provider === targetProvider && m.id === modelId);
+            this.availableThinkingLevels = fallbackThinkingLevels(
+                stateRes.status === 'fulfilled' && stateRes.value?.model ? stateRes.value.model : matched,
+            );
+        }
+        if (stateRes.status === 'fulfilled' && typeof stateRes.value?.thinkingLevel === 'string') {
+            this.currentThinkingLevel = stateRes.value.thinkingLevel;
+        }
         if (thinking) {
             await this.setThinkingLevel(thinking).catch(() => undefined);
         }
@@ -759,7 +975,15 @@ export class PiRpcBackend implements AgentBackend {
 
     async setThinkingLevel(level: string): Promise<boolean> {
         await this.sendCommand({ type: 'set_thinking_level', level });
-        this.currentThinkingLevel = level;
+        // B-1060: Pi silently clamps unsupported thinking levels (e.g. non-reasoning models → 'off')
+        // without emitting thinking_level_changed when the effective value did not change. Read back
+        // the real effective level so Web metadata never advertises a clamped-away level.
+        let effective = level;
+        try {
+            const state = await this.sendCommand<{ thinkingLevel?: string }>({ type: 'get_state' }, 5_000);
+            if (typeof state?.thinkingLevel === 'string') effective = state.thinkingLevel;
+        } catch { /* fallback to requested level when probe unavailable */ }
+        this.currentThinkingLevel = effective;
         this.emitSessionConfigUpdate();
         return true;
     }
