@@ -1,6 +1,6 @@
 # B-1061 四种执行器的启动与协作
 
-Final · 2026-12-14 · Web V2、wire、CLI、server
+Shipped · 2026-12-14 · Web V2、wire、CLI、server · `607aecaed` · CLI `0.2.265`
 
 ## 验收目标
 
@@ -24,9 +24,9 @@ Codex、Claude、Antigravity 和 DeepSeek Harness 在普通聊天、主 Agent、
 
 ### 维护时的检查顺序
 
-1. 在仓库根目录运行 `node scripts/dev/check-runner-parity.mjs` 检查四种角色、权限、队列和客户端能力。增减执行器从 `packages/happy-wire/src/agentRoles.ts` 改起，保留已有执行器的协议名。新增角色默认拒绝老 worker 认领，轮询和认领都要验。
+1. 在仓库根目录运行 `node scripts/dev/check-runner-parity.mjs` 检查四种执行器的角色、权限、队列和客户端能力。每次合并请求和主分支更新都会检查这部分契约和两份本机探针的语法，以下二、三步需要本机安装原生程序。增减执行器从 `packages/happy-wire/src/agentRoles.ts` 改起，保留已有执行器的协议名。新增角色默认拒绝老 worker 认领，轮询和认领都要验。
 2. 在有目标程序的主机运行 `node scripts/dev/verify-native-agents.mjs`。可把空格分隔的执行器名作为参数。探针验证程序版本、协议、Codex 配置、技能、ACP 恢复和工具发现。它不会发送模型请求。
-3. 在有四种程序、Node 24.9+、工作区依赖和 Prisma 客户端的开发机先构建 happy-wire 和 happy-cli，再运行 `node scripts/dev/verify-agent-loopback.mjs`。它在临时 HOME 启本地 PGlite、服务端、守护进程和真实执行器。模型由本机 HTTP 服务返回随机标记，必须通过账号隔离、主对话启动和复用、加密收发、独立分支。单独排查可运行 `node scripts/dev/verify-agent-loopback.mjs dsh agy`。缺少程序或启动失败应返回非零，不算跳过。
+3. 在有四种程序、Node 24.9+、工作区依赖和 Prisma 客户端的开发机先构建 happy-wire 和 happy-cli，再运行 `node scripts/dev/verify-agent-loopback.mjs`。它在临时 HOME 启本地 PGlite、服务端、守护进程和真实执行器。本机 HTTP 服务为每轮生成不同的问答标记，依次检查主对话启动与复用、加密收发和普通会话。四种执行器必须调用各自的原生工具读到临时项目文件中的随机值，且新分支的模型请求必须同时携带源问题、源回答和新问题。生成标题的请求不能替代工具调用。模型质量另按下表实测。单独排查可运行 `node scripts/dev/verify-agent-loopback.mjs dsh agy`。缺少程序或启动失败应返回非零，不算跳过。
 4. 改动协作功能时跑各包全量回归，特别核对 `issueApi.pglite.integration.spec.ts`、`orgs.pglite.integration.spec.ts`、`poll.spec.ts`、`assistantSpawn.test.ts`、`permissionChoice.test.ts` 和 `forkFlow.test.ts`。检查使用的包版本与发布目标一致。模拟移动视口检查主 Agent 启用、切换时账号重置、尚未安装的提示和折叠的运行信息。
 
 ### 同机实测记录
@@ -41,3 +41,9 @@ Codex、Claude、Antigravity 和 DeepSeek Harness 在普通聊天、主 Agent、
 | 中断、恢复、交接 | 没有重复副作用，账号和原生会话 ID 符合预期，未完成的回答不进入 dsh 草稿 |
 
 运行时未报告的模型或技能留空。ACP 取消取决于原生程序，取消失败保留优先消息。dsh 没有原生复制历史或只读模式，组织的只读 Bot 必须选有相应能力的执行器。跨机器切换主 Agent 时目标机器在就绪后按旧版本号提交账号指向，保留源机器的工作。切换后只有新指向接收新的主对话请求。
+
+### 2026-12-14 发布验证
+
+四种真实程序分别完成主会话复用、普通会话工具读取随机文件，另开的分支请求都包含源问题、源回答与新问题。Codex 0.154.0、Claude Code 2.1.332、Antigravity 1.5.25、dsh 0.2.2-rc.5 通过本机协议检查。远程 Claude 使用仓库锁定的 SDK 0.3.346。测试账号和目录均为临时创建，模型响应由本机提供。未做付费模型质量对比。
+
+Chromium 与 WebKit 覆盖 390、412、820、1440 像素宽度。以原线上版本和发布版本构建验证缓存接管，确认更新说明可以显示。真机输入法、手势与跨设备并发时序不在浏览器模拟结论内。

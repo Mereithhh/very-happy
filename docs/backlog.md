@@ -24,7 +24,6 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
-| B-1061 | 四种执行器的原生启动与跨入口一致性、能力回归 | feat | Owner 12-14 | doing | [设计](../specs/2026-12-first-class-agents.md) |
 | B-1035 | **Antigravity CLI（`agy`）默认 `gemini-4-neon` + `high` 思考、运行中 Steer 插队与 `/spawn-session` 超时防孤儿**：① `AGENT_CODE_DEFAULTS.agy`、CLI `afterSessionStarted`、`spawnDefaults` 与 Web composer 默认选中 `gemini-4-neon` + `high` 思考（不覆盖显式账号、恢复会话或模型目录）；② 新增 `agy-steer-v1`（`AGY_STEER_CAPABILITY`），`MessageQueue2.pushSteer` + `runAcp` 取消在飞 ACP 轮次并优先执行插队消息，Web `steerSupport` 开放「调整方向」；③ `daemonPostTimeoutMs` 为 `/spawn-session` 等生命周期路由放宽到 45s（`SPAWN_WEBHOOK_TIMEOUT_MS` 25s），且 `/spawn-session` 在调用方断连后自动停止新拉起的孤儿会话 | bug | Owner 12-11（实测反馈） | done | wire + CLI 0.2.252 + Web 更新说明 `dec11` |
 | B-1033 | **ACP / Pi 轮次结束上报 `turn-end.durationMs`**：`AcpSessionManager` 在正常 prompt 轮次用单调时钟（`performance.now()`）计时，在 `completed`/`failed`/`cancelled` 的 `turn-end` 上报非负整数毫秒耗时（含工具执行与权限等待，不含轮间空闲）；重复 `startTurn()` 不重置计时、重复 `endTurn()` 幂等清状态；`runAcp.ts` 的合成异步轮次传 `trackDuration: false` 省略 `durationMs`；同步更新 `sessionProtocol.ts` 字段口径注释 | feat | 用户反馈 12-09（远端用量统计） | done | wire 注释 + CLI 0.2.250 + Web 更新说明 `dec09` |
 | B-1032 | **SessionMessage 服务端 100 条分块压缩存储（Phase 1）**：新增 `SessionMessageChunk`（deflate-raw + AES-256-GCM 原始 `bytea`）与 `Session.compactedUpToSeq`，触发器同步维护 `Account.messageBytes`（实测省 ~77–81% 存储与配额）；统一透明读路径覆盖 `/v3`、`/v1`、`sync-hello`/`session-subscribe`、`shareLinks` 与 `sessionTurns`，提供按账号轮询限速在线压缩脚本与开关式后台压缩 | feat | Owner 12-09（Chris 撞 4 GiB 413 事故） | done | server-only；零客户端破坏；PR #1088/#1089/#1091（`38e4588c`）；spec `specs/2026-12-session-message-chunk-compaction.md` |
@@ -145,6 +144,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1061 | 四种执行器的原生启动与跨入口一致性、能力回归 | feat | Owner 12-14 | done | Web / server `607aecaed` + CLI 0.2.265 · [设计和测试](../specs/2026-12-first-class-agents.md) |
 | B-1060 | 原生 pi RPC 错误透传、扩展命令结算、审批停止解死锁、崩溃重启与旧版 pi（`<0.80.4`）兼容及真机三版本 E2E 契约测试 | bug | Owner 12-14 | done | CLI 0.2.264 + Web 更新说明 `dec14b`；已实测 `pi 0.79.10 / 0.84.4 / 1.10.0` |
 | B-1059 | 自动化目标、执行器权限、模型、结果和断线恢复一致性 | bug | Owner 12-14 | done | [设计](../specs/2026-12-harness-integrity.md) |
 | B-1058 | 工作台按确认稿复核，补齐消息结果、窄屏操作、审批与更新反馈 | ux | Owner 12-13 | done | [设计](../specs/2026-12-workspace-alignment.md) |
