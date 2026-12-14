@@ -28,8 +28,8 @@ it('asks a peer without copying the session title and tracks the exact request a
     const navigate = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
     const button = (label: string) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === label)!;
     api.discoverAgents.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ agents: [
-        { id: 'a', handle: 'self', displayName: 'Self', ownerAccountId: 'me', orgId: 'org' },
-        { id: 'b', handle: 'peer', displayName: 'Peer', ownerAccountId: 'other', orgId: 'org', capabilities: ['Timezone'] },
+        { id: 'a', handle: 'self', harness: 'codex', displayName: 'Self', ownerAccountId: 'me', orgId: 'org' },
+        { id: 'b', handle: 'peer', harness: 'claude', displayName: 'Peer', ownerAccountId: 'other', orgId: 'org', capabilities: ['Timezone'] },
     ] });
     api.createHandoff.mockResolvedValue({ handoff: { id: 'a/b', status: 'pending_approval' } });
     try {

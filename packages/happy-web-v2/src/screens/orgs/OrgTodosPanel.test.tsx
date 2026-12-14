@@ -150,8 +150,8 @@ it('keeps local shortcuts separate by account and org and restores the chosen le
 
 it('opens the starter handoff form with a peer first and preserves incoming decisions in basic mode', async () => {
     api.discoverAgents.mockResolvedValueOnce({ agents: [
-        { handle: 'mine', id: 'me-bot', ownerAccountId: 'me', displayName: 'A' },
-        { handle: 'export', id: 'b-bot', ownerAccountId: 'b', displayName: 'B', capabilities: ['Timezone'], requiresApprovalForMe: true },
+        { handle: 'mine', harness: 'claude', id: 'me-bot', ownerAccountId: 'me', displayName: 'A' },
+        { handle: 'export', harness: 'codex', id: 'b-bot', ownerAccountId: 'b', displayName: 'B', capabilities: ['Timezone'], requiresApprovalForMe: true },
     ] });
     await act(async () => root.render(<MemoryRouter><OrgTodosPanel orgId="org" orgSlug="demo" zh isAdmin myAccountId="me"
         askRequest={1} teamEnabled={false} roomsEnabled={false} teams={[team]} agents={[]}
@@ -165,12 +165,31 @@ it('opens the starter handoff form with a peer first and preserves incoming deci
 });
 
 
+it('blocks unsupported questions before requesting approval from an online bot owner', async () => {
+    api.discoverAgents.mockResolvedValueOnce({ agents: [{
+        handle: 'review', harness: 'agy', id: 'review-bot', ownerAccountId: 'b',
+        displayName: 'Review', online: true, requiresApprovalForMe: true,
+    }] });
+    await mount();
+    await act(async () => button('请同事的 Bot 帮忙').click());
+    const form = host.querySelector('[data-todo-create-handoff-form]')!;
+    const question = form.querySelector('input.vh-input')!;
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(question, 'UTC?');
+        question.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(form.textContent).toContain('不支持只读提问');
+    expect(form.textContent).not.toContain('需主人审批');
+    expect(button('发送问题').disabled).toBe(true);
+    expect(api.createHandoff).not.toHaveBeenCalled();
+});
+
 it('keeps first use simple and sends only the question unless other options are explicitly selected', async () => {
     const open = vi.fn();
     api.listTeamIssues.mockResolvedValue({ issues: [] });
     api.listHandoffs.mockResolvedValue({ handoffs: [] });
     api.createHandoff.mockResolvedValue({ handoff: { id: 'new', status: 'pending_approval' } });
-    api.discoverAgents.mockResolvedValue({ agents: [{ id: 'bot-id', handle: 'bot', ownerAccountId: 'other', displayName: 'Bot' }] });
+    api.discoverAgents.mockResolvedValue({ agents: [{ id: 'bot-id', handle: 'bot', harness: 'claude', ownerAccountId: 'other', displayName: 'Bot' }] });
     await mount(undefined, open);
     expect(button('等对方')).toBeUndefined();
     expect(button('加群聊')).toBeUndefined();
