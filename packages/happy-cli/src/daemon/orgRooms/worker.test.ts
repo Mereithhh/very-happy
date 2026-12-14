@@ -2,7 +2,7 @@ import { resolveCodexExecutionPolicy } from '@/codex/executionPolicy';
 import { orgMode } from './worker';
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { writeFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -68,6 +68,7 @@ describe('B-1034 daemon orgRooms worker', () => {
             expectedBranch: i === 2 ? 'wrong' : 'csv-test', delegated: true, allowedDirectories: [root],
         }));
         const worker = createOrgRoomWorker({
+            receiptFile: null,
             machineId: 'm-1', token: 'tok', spawn, live: () => false, log,
             http: { get: async () => ({ data: { dispatches: jobs } }), post } as any,
             sendPrompt: vi.fn(async () => {}), readLatestReply: async () => null,
@@ -129,6 +130,7 @@ describe('B-1034 daemon orgRooms worker', () => {
         const readLatestReply = vi.fn(async () => 'All pods are healthy.');
 
         const worker = createOrgRoomWorker({
+            receiptFile: null,
             machineId: 'm-1',
             token: 'tok',
             spawn,
@@ -193,6 +195,7 @@ describe('B-1034 daemon orgRooms worker', () => {
             }),
         };
         const worker = createOrgRoomWorker({
+            receiptFile: null,
             machineId: 'm-1',
             token: 'tok',
             spawn: vi.fn(async () => ({ type: 'success' as const, sessionId: 'unused' })),
@@ -271,6 +274,7 @@ describe('B-1034 daemon orgRooms worker', () => {
         const sendPrompt = vi.fn(async () => {});
 
         const worker = createOrgRoomWorker({
+            receiptFile: null,
             machineId: 'm-1',
             token: 'tok',
             spawn,
@@ -289,7 +293,33 @@ describe('B-1034 daemon orgRooms worker', () => {
         worker.stop();
     });
 
+    it('recovers a private handoff receipt after restart without posting it to the room', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'vh-worker-restart-'));
+        const receiptFile = join(dir, 'dispatches.json');
+        onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+        writeFileSync(receiptFile, JSON.stringify({ dispatches: [{
+            kind: 'handoff', dispatchId: 'ho-private', sessionId: 'private-session',
+            localId: 'org-handoff-ho-private', startedAt: Date.now(),
+        }] }));
+        const post = vi.fn(async () => ({ data: { ok: true } }));
+        const worker = createOrgRoomWorker({
+            receiptFile, machineId: 'm-1', token: 'test', live: () => true,
+            spawn: vi.fn(), log: () => {}, settleDelaysMs: [0],
+            readLatestReply: async () => 'private reply',
+            http: { get: async () => ({ data: {} }), post } as any,
+        });
+        onTestFinished(() => worker.stop());
+        expect(worker.hasSession('private-session')).toBe(true);
+        worker.onTurnEvent('private-session', 'turn_ended');
+        await vi.waitFor(() => expect(post).toHaveBeenCalledWith('/v1/orgs/handoffs/ho-private/complete',
+            expect.objectContaining({ status: 'completed', resultSummary: 'private reply' })));
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(worker.hasSession('private-session')).toBe(false);
+    });
+
     it('B-1038: resets watchdog on turn_started heartbeats and settles reply on turn_ended', async () => {
+        vi.useFakeTimers();
+        onTestFinished(() => { vi.useRealTimers(); });
         const calls: Array<{ url: string; body?: any }> = [];
         const fakeHttp: any = {
             get: vi.fn(async () => ({ data: { dispatches: [sampleDispatch()] } })),
@@ -302,6 +332,7 @@ describe('B-1034 daemon orgRooms worker', () => {
         const readLatestReply = vi.fn(async () => (replyReady ? 'llmhub is healthy.' : null));
 
         const worker = createOrgRoomWorker({
+            receiptFile: null,
             machineId: 'm-1',
             token: 'tok',
             spawn: vi.fn(async () => ({ type: 'success' as const, sessionId: 'sess-hb' })),
@@ -316,25 +347,26 @@ describe('B-1034 daemon orgRooms worker', () => {
             readLatestReply,
         });
 
-        await new Promise((r) => setTimeout(r, 25));
+        onTestFinished(() => worker.stop());
+        await vi.advanceTimersByTimeAsync(25);
+        expect(worker.hasSession('sess-hb')).toBe(true);
         // Heartbeats keep the dispatch alive past the idle timeout without false timeout error
         worker.onTurnEvent('sess-hb', 'turn_started');
-        await new Promise((r) => setTimeout(r, 45));
+        await vi.advanceTimersByTimeAsync(45);
         worker.onTurnEvent('sess-hb', 'turn_started');
-        await new Promise((r) => setTimeout(r, 45));
+        await vi.advanceTimersByTimeAsync(45);
         expect(calls.some((c) => c.url.endsWith('/complete'))).toBe(false);
 
         // Turn finishes; reply flushes on second settle attempt
         worker.onTurnEvent('sess-hb', 'turn_ended');
         setTimeout(() => { replyReady = true; }, 8);
-        await new Promise((r) => setTimeout(r, 50));
+        await vi.advanceTimersByTimeAsync(50);
 
         const completeCall = calls.find((c) => c.url === '/v1/orgs/dispatches/disp-1/complete');
         expect(completeCall).toEqual({
             url: '/v1/orgs/dispatches/disp-1/complete',
             body: { replyBody: 'llmhub is healthy.', linkedSessionId: 'sess-hb' },
         });
-        worker.stop();
     });
 
     it('B-1041: blocks delegated dispatch outside allowedDirectories and redacts outbound secrets on handoffs', async () => {
@@ -400,6 +432,7 @@ describe('B-1034 daemon orgRooms worker', () => {
         const readLatestReply = vi.fn(async () => `Checked ingress, leaked ${fakeSecret}`);
 
         const worker = createOrgRoomWorker({
+            receiptFile: null,
             machineId: 'm-1',
             token: 'tok',
             spawn,
@@ -586,6 +619,7 @@ describe('B-1034 daemon orgRooms worker', () => {
 
         try {
             const worker = createOrgRoomWorker({
+                receiptFile: null,
                 machineId: 'mach-real-e2e',
                 token: 'tok-real',
                 serverUrl: `http://127.0.0.1:${port}`,
