@@ -1,0 +1,119 @@
+export type Platform = 'GitHub' | 'GitLab';
+type Kind = 'pull' | 'merge' | 'issue' | 'file';
+export type Reference = {
+    platform: Platform; origin: string; project: string; kind: Kind; id: string;
+    url: string; ref?: string; path?: string; line?: number;
+};
+export type Query = { platform: Platform; reference?: Reference; unsupported?: boolean };
+export type Preview = { title: string; state: string; ci?: string; text?: string; updated?: string };
+
+function gitLabOrigin() {
+    const configured = import.meta.env.VITE_VH_GITLAB_ORIGIN?.trim();
+    if (!configured) return 'https://gitlab.com';
+    try {
+        const u = new URL(configured);
+        if (u.protocol === 'https:' && u.origin === configured.replace(/\/$/, '')) return u.origin;
+    } catch { /* invalid config must never fall through to a different provider */ }
+    return '';
+}
+const lab = gitLabOrigin();
+const hub = 'https://github.com';
+const safePart = (s: string) => /^[a-zA-Z0-9_.-]+$/.test(s) && s !== '.' && s !== '..';
+
+// No fetched URL is derived from an arbitrary host, query string or path traversal.
+function parseUrl(raw: string, expected?: Platform): Query | null {
+    let u: URL;
+    try { u = new URL(raw); } catch { return null; }
+    const platform = u.origin === hub ? 'GitHub' : 'GitLab';
+    if (u.hostname === 'github.com' && u.origin !== hub) return { platform: 'GitHub', unsupported: true };
+    const pieces = u.pathname.split('/').filter(Boolean);
+    const idx = platform === 'GitHub' ? 2 : pieces.indexOf('-');
+    if (idx < 2) return null;
+    const projectParts = pieces.slice(0, idx);
+    const [action, id, ...file] = pieces.slice(idx + (platform === 'GitHub' ? 0 : 1));
+    const kind = action === 'issues' ? 'issue' : action === 'blob' ? 'file'
+        : platform === 'GitHub' && action === 'pull' ? 'pull'
+        : platform === 'GitLab' && action === 'merge_requests' ? 'merge' : null;
+    if (!kind) return null;
+    if (u.username || u.password || (platform === 'GitLab' && u.origin !== lab && u.origin !== 'https://gitlab.com')
+        || (expected && expected !== platform) || !projectParts.every(safePart)) return { platform, unsupported: true };
+    const project = projectParts.join('/');
+    const base = u.origin + '/' + project + (platform === 'GitLab' ? '/-/' : '/') + action + '/';
+    if (kind === 'file') {
+        if (!id || !safePart(id) || !file.length || !file.every(safePart)) return { platform };
+        const line = Number(u.hash.match(/^#L(\d+)/)?.[1]) || 1;
+        return { platform, reference: { platform, origin: u.origin, project, kind, id, ref: id, line,
+            path: file.join('/'), url: base + id + '/' + file.join('/') + '#L' + line } };
+    }
+    if (!/^[1-9]\d{0,12}$/.test(id)) return { platform };
+    return { platform, reference: { platform, origin: u.origin, project, kind, id, url: base + id } };
+}
+
+export function codeQuery(text: string, requireMention = false): Query | null {
+    if (!/@git|https?:/i.test(text)) return null;
+    const plain = text.replace(/```[\s\S]*?```|`[^`\n]*`/g, ' ');
+    const name = plain.match(/(?:^|[\s(（[【{"'，。！？、：；])@(github|gitlab)(?![\w-]|\.[\w-])/i)?.[1]?.toLowerCase();
+    if (requireMention && !name) return null;
+    const platform = name === 'github' ? 'GitHub' : name === 'gitlab' ? 'GitLab' : undefined;
+    for (const match of plain.matchAll(/https?:\/\/[^\s<>"'，。！？、；）)\]]+/gi)) {
+        const result = parseUrl(match[0].replace(/[.,;]+$/, ''), platform);
+        if (result) return result;
+    }
+    if (!platform) return null;
+    const short = plain.match(/@git(?:hub|lab)\s+([\w.-]+(?:\/[\w.-]+)+)([#!])(\d+)\b/i);
+    if (!short) return { platform };
+    const [, project, symbol, id] = short;
+    if (!project.split('/').every(safePart) || (platform === 'GitHub' && project.split('/').length !== 2)) return { platform };
+    const prefix = platform === 'GitHub' ? hub + '/' + project + '/' : lab + '/' + project + '/-/';
+    const action = symbol === '#' ? 'issues' : platform === 'GitHub' ? 'pull' : 'merge_requests';
+    return parseUrl(prefix + action + '/' + id, platform) ?? { platform };
+}
+
+type Data = Record<string, unknown>;
+const str = (s: unknown) => typeof s === 'string' ? s : '';
+const object = (s: unknown): Data => typeof s === 'object' && s ? s as Data : {};
+
+export async function loadPreview(r: Reference, token: string, signal: AbortSignal): Promise<Preview> {
+    const github = r.platform === 'GitHub';
+    if ((github && r.origin !== hub) || (!github && (!r.origin || ![lab, 'https://gitlab.com'].includes(r.origin)))) throw Error('host');
+    const root = github ? 'https://api.github.com/repos/' + r.project : r.origin + '/api/v4/projects/' + encodeURIComponent(r.project);
+    const get = async (suffix: string) => {
+        const headers: Record<string, string> = { Accept: 'application/json' };
+        if (token) {
+            if (github) headers.Authorization = 'Bearer ' + token;
+            else headers['PRIVATE-TOKEN'] = token;
+        }
+        const res = await fetch(root + suffix, { method: 'GET', signal, headers, redirect: 'error', credentials: 'omit',
+            referrerPolicy: 'no-referrer', cache: 'no-store' });
+        if (!res.ok) throw Error(res.status === 429 ? 'rate' : [401,403,404].includes(res.status) ? 'access' : 'network');
+        return object(await res.json());
+    };
+    if (r.kind === 'file' && r.path) {
+        const path = github ? '/contents/' + r.path : '/repository/files/' + encodeURIComponent(r.path);
+        const data = await get(path + '?ref=' + encodeURIComponent(r.id));
+        if (data.encoding !== 'base64' || !str(data.content) || str(data.content).length > 1_500_000) throw Error('file');
+        const decoded = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(str(data.content)), c => c.charCodeAt(0)));
+        if (decoded.includes('\0')) throw Error('file');
+        const start = (r.line || 1) - 1;
+        const text = decoded.split('\n').slice(start, start + 12).map((l, i) => (start + i + 1) + '  ' + l.slice(0, 220)).join('\n');
+        if (!text) throw Error('file');
+        return { title: r.path, state: r.id, text };
+    }
+    let data = await get((r.kind === 'issue' ? '/issues/' : github ? '/pulls/' : '/merge_requests/') + r.id);
+    if (github && r.kind === 'issue' && data.pull_request) data = await get('/pulls/' + r.id);
+    let ci = str(object(data.head_pipeline).status);
+    const sha = str(object(data.head).sha);
+    if (github && /^[0-9a-f]{40}$/i.test(sha)) {
+        try {
+            const checks = await get('/commits/' + sha + '/check-runs?per_page=100');
+            const runs = Array.isArray(checks.check_runs) ? checks.check_runs.map(object) : [];
+            if (runs.length) ci = runs.some(run => ['failure','timed_out','cancelled','action_required'].includes(str(run.conclusion)))
+                ? 'failed' : runs.some(run => run.status !== 'completed') ? 'running'
+                : checks.total_count === runs.length && runs.every(run => ['success','neutral','skipped'].includes(str(run.conclusion))) ? 'passed' : 'unknown';
+        } catch { ci = 'unknown'; }
+    }
+    const title = str(data.title);
+    if (!title || !str(data.state)) throw Error('network');
+    return { title: title.slice(0,240), state: data.merged || data.merged_at ? 'merged' : data.draft ? 'draft' : str(data.state),
+        updated: str(data.updated_at), ci: ci || undefined };
+}

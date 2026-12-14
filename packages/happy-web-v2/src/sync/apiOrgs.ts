@@ -374,8 +374,8 @@ export const apiOrgs = {
         req<{ handoff: OrgAgentHandoffView }>(`/v1/orgs/${enc(orgId)}/handoffs`, 'POST', input),
     decideHandoffApproval: (orgId: string, handoffId: string, input: OrgAgentHandoffApproval) =>
         req<{ handoff: OrgAgentHandoffView }>(`/v1/orgs/${enc(orgId)}/handoffs/${enc(handoffId)}/approval`, 'POST', input),
-    escalateHandoffToRoom: (orgId: string, handoffId: string) =>
-        req<{ roomId: string; handoff: OrgAgentHandoffView }>(`/v1/orgs/${enc(orgId)}/handoffs/${enc(handoffId)}/escalate`, 'POST', {}),
+    escalateHandoffToRoom: (orgId: string, handoffId: string, includeSummary = false) =>
+        req<{ roomId: string; handoff: OrgAgentHandoffView }>(`/v1/orgs/${enc(orgId)}/handoffs/${enc(handoffId)}/escalate`, 'POST', { includeSummary }),
 
     getSecuritySettings: (orgId: string) => req<{ security: OrgSecuritySettings }>(`/v1/orgs/${enc(orgId)}/security`),
     updateSecuritySettings: (orgId: string, patch: Partial<OrgSecuritySettings>) =>

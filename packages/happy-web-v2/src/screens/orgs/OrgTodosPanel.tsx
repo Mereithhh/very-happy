@@ -1,3 +1,7 @@
+import { codeQuery } from '@/screens/codeLookup/reference';
+import { useCodeLookup } from '@/screens/codeLookup/CodeLookup';
+import { Modal } from '@/modal';
+import { Checkbox } from '@/ui/Checkbox';
 import { Combobox } from '@/ui/Combobox';
 import { BotRequestOptions, peersFirst, requestModeLabel } from './BotRequestOptions';
 import { CollaborationControls, IssueExecution, SharedResult, reviewNote } from './CollaborationControls';
@@ -134,7 +138,13 @@ export function OrgTodosPanel({
     const [hoTarget, setHoTarget] = useState('');
     const [hoMode, setHoMode] = useState<OrgAgentHandoffMode>('ask');
     const [hoIntent, setHoIntent] = useState('');
+    const [includeResult, setIncludeResult] = useState<string | null>(null);
     const [hoFacts, setHoFacts] = useState('');
+    const lookup = useCodeLookup(showNewHandoff ? hoIntent + '\n' + hoFacts : '', zh, myAccountId,
+        JSON.stringify([orgId, hoTarget]), () => {
+            if (codeQuery(hoIntent)) setHoIntent('');
+            if (codeQuery(hoFacts)) setHoFacts('');
+        });
     const [sendingHo, setSendingHo] = useState(false);
 
     useEffect(() => {
@@ -373,7 +383,7 @@ export function OrgTodosPanel({
     const selectedBot = discoverable.find(a => a.handle === hoTarget);
     const handleCreateHandoff = async () => {
         if (stale.bots || !selectedBot) return;
-        if (!hoTarget || !hoIntent.trim() || sendingHo) return;
+        if (lookup.intercept || !hoTarget || !hoIntent.trim() || sendingHo) return;
         setSendingHo(true);
         try {
             const { handoff } = await apiOrgs.createHandoff(orgId, {
@@ -514,11 +524,12 @@ export function OrgTodosPanel({
                             label={hoMode === 'ask' ? (zh ? '想问什么？' : 'Your question') : (zh ? '需要完成什么？' : 'Task')}
                             placeholder={hoMode === 'ask' ? (zh ? '例如，项目现在进展如何？' : 'How is the project going?')
                                 : (zh ? '写明目标和允许的改动范围' : 'Describe the goal and permitted changes')} />
+                        {lookup.panel}
                         <BotRequestOptions zh={zh} mode={hoMode} onMode={setHoMode} facts={hoFacts} onFacts={setHoFacts} />
                     </>}
                     <div className="org-actions" style={{ justifyContent: 'flex-end' }}>
                         <Button size="sm" variant="ghost" onClick={closeRequest}>{zh ? '取消' : 'Cancel'}</Button>
-                        <Button size="sm" variant="primary" disabled={stale.bots || !selectedBot || !hoIntent.trim() || sendingHo} onClick={() => void handleCreateHandoff()}>
+                        <Button size="sm" variant="primary" disabled={lookup.intercept || stale.bots || !selectedBot || !hoIntent.trim() || sendingHo} onClick={() => void handleCreateHandoff()}>
                             <Send size={12} /> {hoMode === 'ask' ? (zh ? '发送问题' : 'Send question') : (zh ? '委派任务' : 'Delegate task')}
                         </Button>
                     </div>
@@ -577,6 +588,9 @@ export function OrgTodosPanel({
                                                 </div>
                                             </div>
                                             <div className="org-desc">{h.intent}</div>
+                                            {h.mode === 'room' && h.linkedRoomId && <span className="org-faint">
+                                                {zh ? '回答将发回原群，群成员均可查看。' : 'Everyone in the room can read this answer.'}
+                                            </span>}
                                             {h.verifiedFacts && <div className="org-faint">{h.verifiedFacts}</div>}
                                             <div className="org-inline-btns">
                                                 <Button size="sm" disabled={stale.handoffs || !!deciding} onClick={() => void decideHandoff(h, 'approve_once')}>{zh ? '批准本次' : 'Approve once'}</Button>
@@ -764,9 +778,17 @@ export function OrgTodosPanel({
                                                         <Columns2 size={12} /> {zh ? '旁观' : 'Watch'}
                                                     </Button>
                                                 )}
+                                                {roomsEnabled && !h.linkedRoomId && h.resultSummary && <Checkbox
+                                                    checked={includeResult === h.id} onCheckedChange={checked => setIncludeResult(checked ? h.id : null)}>
+                                                    {zh ? '带上结果摘要' : 'Include summary'}
+                                                </Checkbox>}
                                                 {roomsEnabled && !h.linkedRoomId && (
                                                     <Button size="sm" variant="ghost" onClick={async () => {
-                                                        const res = await apiOrgs.escalateHandoffToRoom(orgId, h.id);
+                                                        const include = includeResult === h.id && !!h.resultSummary;
+                                                        const audience = [h.fromName, h.toOwnerName, '@' + h.toAgentHandle].join(' · ');
+                                                        if (!await Modal.confirm(zh ? '创建私密群聊？' : 'Create a private room?',
+                                                            audience + '\n' + (include ? h.resultSummary : zh ? '不带入提问、背景或执行会话。' : 'No question, context or session will be copied.'))) return;
+                                                        const res = await apiOrgs.escalateHandoffToRoom(orgId, h.id, include);
                                                         navigate(`/org/${encodeURIComponent(orgSlug)}/rooms/${encodeURIComponent(res.roomId)}`);
                                                     }}>
                                                         <MessageSquare size={12} /> {zh ? '升级群聊' : 'Room'}

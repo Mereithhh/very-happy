@@ -48,3 +48,10 @@ pnpm -C packages/happy-web-v2 exec vitest run src/screens/orgs/OrgTodosPanel.tes
 [产品操作说明](../docs/org-collaboration.md) · [跨账号回归](../packages/happy-server/sources/app/orgs/collaboration.pglite.integration.spec.ts) · [执行机测试进程](../packages/happy-cli/scripts/org-worker-fixture.mjs)
 
 两人试用需用独立测试仓库、升级后的 CLI 与显式目录映射。真人跨机、真实模型生成的交付质量及公网 GitHub 回调另验。接入 GitHub 仅追加公开事件动态。
+
+## 跨部门协作与代码查询 · B-1070
+
+- 已读、发言和邀请分开。私聊转群仅限参与人，预览后可选带入摘要。团队群中，组长对团队外成员的单独邀请限普通群 7 天，不能据此获得团队、Issue、关联会话、任务操作或仓库权限。旧的参与记录没有独立授权依据，需重新邀请。组织停用、团队移除在所有读取、实时通知和执行路径生效。
+- 普通群给需审批 Bot 的明确提问沿用待办审批，只传这一条问题，回复回原群。派发、领取与交付复核当前授权。冻结时撤销未完成的跨人请求，迟到回执不再投递。只读请求按执行引擎施加限制，不支持则拒绝。
+- 群聊、Session、交接框内的 GitHub 与 GitLab 查询为个人只读操作，默认不写入消息、Bot 上下文、通知或历史。保留已有同名成员与 Bot，必须明确选择。主动分享和订阅分开，不改变人工验收。
+- 兼容顺序为数据库加可空列，服务端与 Web 同版本更新，再更新 CLI。旧客户端无代码查询入口，不能用未标明类型的平台提及触发同名 Bot。执行端升级到协议 v4 并重启后再参与组织任务。回滚前暂停跨人任务，保留新增列，勿用旧服务端承载真实部门数据。

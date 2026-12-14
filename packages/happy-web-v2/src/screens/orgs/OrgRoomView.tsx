@@ -1,5 +1,6 @@
+import { useCodeLookup } from '@/screens/codeLookup/CodeLookup';
 import { useStore } from 'zustand';
-import { acknowledge, newComposer, roomComposer, type RoomDrafts } from './roomDrafts';
+import { acknowledge, hasPickedMention, newComposer, roomComposer, type RoomDrafts } from './roomDrafts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -262,6 +263,12 @@ export function OrgRoomView({
     const { draft, sending, replyToMsg, pickedMentions, pendingImages, uploads } = useStore(composer);
     const uploadingImage = uploads > 0;
     const setDraft = (value: string) => composer.setState({ draft: value });
+    const explicitTarget = pickedMentions.some(t => t.id && /^(github|gitlab)$/i.test(t.kind === 'human' ? t.displayName : t.handle ?? '')
+        && hasPickedMention(draft, t)) && !/https?:\/\//i.test(draft);
+    const lookup = useCodeLookup(explicitTarget ? '' : draft, zh, myAccountId, selectedRoomId ?? '', () => {
+        composer.setState({ draft: '', pickedMentions: [] });
+        setCursorPos(0);
+    });
     const setSending = (value: boolean) => composer.setState({ sending: value });
     const [cursorPos, setCursorPos] = useState(0);
     const [mentionIndex, setMentionIndex] = useState(0);
@@ -537,17 +544,14 @@ export function OrgRoomView({
     };
 
     const handleSend = async () => {
+        if (lookup.intercept) return lookup.lookup();
         const sent = composer.getState();
         const textBody = draft.trim();
         if ((!textBody && pendingImages.length === 0) || !selectedRoomId || sending || uploadingImage) return;
         const imgLines = pendingImages.map((img) => `![${img.filename.replace(/[\[\]()]/g, '') || 'image'}](${img.url})`);
         const body = [textBody, ...imgLines].filter(Boolean).join('\n');
         // Keep only pickedMentions still present in body
-        const activeTargets = pickedMentions.filter((t) => {
-            if (t.kind === 'all') return body.includes('@所有人') || /@all\b/i.test(body);
-            if (t.handle && body.toLowerCase().includes(`@${t.handle.toLowerCase()}`)) return true;
-            return body.includes(`@${t.displayName}`);
-        });
+        const activeTargets = pickedMentions.filter(t => hasPickedMention(body, t));
         setSending(true);
         try {
             await onSendMessage(body, replyToMsg?.id, activeTargets);
@@ -1567,9 +1571,19 @@ export function OrgRoomView({
 
                     {/* Feishu-style Bordered Composer */}
                     <div className="org-im-composer-wrap">
+                        {lookup.panel}
                         {/* Grouped @Mention Autocomplete Popover (Agents + Humans + @所有人) */}
-                        {mentionCandidates.length > 0 && (
+                        {!lookup.intercept && mentionQuery && (mentionCandidates.length > 0 || lookup.enabled &&
+                            ['github', 'gitlab'].some(name => name.startsWith(mentionQuery.query.toLowerCase()))) && (
                             <div className="org-mention-popover org-mention-popover--grouped" role="listbox" data-mention-popover>
+                                {lookup.enabled && ['GitHub', 'GitLab'].filter(p => p.toLowerCase().startsWith(mentionQuery?.query.toLowerCase() || '')).map(platform =>
+                                    <Button key={platform} variant="ghost" size="sm" onClick={() => {
+                                        if (!mentionQuery) return;
+                                        const next = insertMentionHandle(draft, mentionQuery.start, cursorPos, platform);
+                                        setDraft(next.nextText);
+                                        setCursorPos(next.nextCursor);
+                                        composerRef.current?.focus();
+                                    }}>@{platform} · {zh ? '仅自己查询' : 'Private lookup'}</Button>)}
                                 {agentCands.length > 0 && (
                                     <>
                                         <div className="org-mention-section-head">
@@ -1708,6 +1722,8 @@ export function OrgRoomView({
                                 value={draft}
                                 onChange={(e) => {
                                     setDraft(e.target.value);
+                                    const next = e.target.value;
+                                    setPickedMentions(items => items.filter(item => hasPickedMention(next, item)));
                                     setCursorPos(e.target.selectionStart ?? e.target.value.length);
                                 }}
                                 onClick={(e) => setCursorPos((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
@@ -1723,7 +1739,7 @@ export function OrgRoomView({
                                 onKeyDown={(e) => {
                                     const composing = e.nativeEvent.isComposing || e.keyCode === 229;
                                     if (composing) return;
-                                    if (mentionCandidates.length > 0) {
+                                    if (mentionCandidates.length > 0 && !lookup.intercept) {
                                         if (e.key === 'ArrowDown') {
                                             e.preventDefault();
                                             e.stopPropagation();
@@ -1805,15 +1821,15 @@ export function OrgRoomView({
                                 </div>
                                 <div className="org-im-composer-send">
                                     <span className="org-im-composer-hint org-hide-xs">
-                                        {zh ? 'Enter 发送 · Shift+Enter 换行 · 支持粘贴图片' : 'Enter to send · Shift+Enter newline · Paste images'}
+                                        {lookup.intercept ? null : zh ? 'Enter 发送 · Shift+Enter 换行 · 支持粘贴图片' : 'Enter to send · Shift+Enter newline · Paste images'}
                                     </span>
                                     <Button
                                         size="sm"
                                         data-composer-send-btn
                                         onClick={() => void handleSend()}
-                                        disabled={sending || uploadingImage || (!draft.trim() && pendingImages.length === 0)}
+                                        disabled={sending || uploadingImage || (lookup.intercept ? !lookup.canLookup : !draft.trim() && pendingImages.length === 0)}
                                     >
-                                        <Send size={13} /> {c.send}
+                                        {lookup.intercept ? (zh ? '查询' : 'Look up') : <><Send size={13} /> {c.send}</>}
                                     </Button>
                                 </div>
                             </div>

@@ -1,3 +1,5 @@
+import { codeQuery } from '@/screens/codeLookup/reference';
+import { useCodeLookup } from '@/screens/codeLookup/CodeLookup';
 /**
  * B-915 / B-1042 「交接给…」:
  * Unified Handoff dialog supporting BOTH:
@@ -59,6 +61,11 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
     const [botLoadFailed, setBotLoadFailed] = useState(false);
     const [reload, setReload] = useState(0);
     const [botFacts, setBotFacts] = useState<string>('');
+    const lookup = useCodeLookup(kind === 'bot' ? botIntent + '\n' + botFacts : '', zh, accountId,
+        JSON.stringify([sessionId, selectedOrgId, selectedBotHandle]), () => {
+            if (codeQuery(botIntent)) setBotIntent('');
+            if (codeQuery(botFacts)) setBotFacts('');
+        });
 
     useEffect(() => {
         if (!selectedOrgId && orgs[0]?.id) setSelectedOrgId(orgs[0].id);
@@ -106,7 +113,7 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
     };
 
     const confirmBot = async () => {
-        if (!selectedOrgId || loadingBots || !visibleTarget || !botIntent.trim() || busy) return;
+        if (lookup.intercept || !selectedOrgId || loadingBots || !visibleTarget || !botIntent.trim() || busy) return;
         setBusy(true);
         try {
             const res = await apiOrgs.createHandoff(selectedOrgId, {
@@ -289,12 +296,13 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
                                 : (zh ? '写明目标和允许的改动范围' : 'Describe the goal and permitted changes')}
                             onChange={(e) => setBotIntent(e.target.value)}
                         />
+                        {lookup.panel}
                         <BotRequestOptions zh={zh} mode={botMode} onMode={setBotMode} facts={botFacts} onFacts={setBotFacts} />
                         <div className="ns-actions vh-dialog-foot">
                             <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
                             <Button
                                 variant="primary"
-                                disabled={loadingBots || !visibleTarget || !botIntent.trim() || busy}
+                                disabled={lookup.intercept || loadingBots || !visibleTarget || !botIntent.trim() || busy}
                                 aria-busy={busy || undefined}
                                 onClick={() => void confirmBot()}
                             >

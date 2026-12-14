@@ -1,3 +1,4 @@
+import { LookupSetting } from '@/screens/codeLookup/CodeLookup';
 import { ChevronDown, ChevronUp, BookOpen } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { EffectiveContextResponse, OrgAgentView, OrgTeamIssueView, OrgTeamSummaryView } from '@slopus/happy-wire';
@@ -28,6 +29,7 @@ export function CollaborationControls({ accountId, orgId, zh, guide, children }:
                     { value: 'rooms', label: zh ? '加群聊' : '+ Chat' },
                     { value: 'team', label: zh ? '加团队任务' : '+ Issues' },
                 ]} />
+            <LookupSetting account={accountId} zh={zh} />
             <span className="org-faint">{zh ? '只改变这台设备上的入口，已有任务和审批都会保留。' : 'Changes shortcuts on this device. Existing tasks and approvals stay available.'}</span>
         </div>}
     </div>;

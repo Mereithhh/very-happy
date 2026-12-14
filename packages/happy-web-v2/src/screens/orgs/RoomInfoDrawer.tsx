@@ -330,8 +330,8 @@ export function RoomInfoDrawer({
                 : 'Private'
             : room.visibility === 'team' || room.teamId
               ? zh
-                  ? '仅团队可见'
-                  : 'Team only'
+                  ? (room.kind === 'issue' ? '仅团队可见' : '团队与组长邀请的访客可见，访客限 7 天')
+                  : (room.kind === 'issue' ? 'Team only' : 'Team and 7-day guests invited by leads')
               : zh
                 ? '组织公开'
                 : 'Org-wide';

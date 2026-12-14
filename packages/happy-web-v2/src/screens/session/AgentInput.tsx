@@ -1,3 +1,6 @@
+import { Search } from 'lucide-react';
+import { useCodeLookup } from '@/screens/codeLookup/CodeLookup';
+import { codeQuery } from '@/screens/codeLookup/reference';
 import { canResetAcpPick } from '@/components/modelModeOptions';
 import { useDelayedFlag } from '@/ui/useDelayedFlag';
 import { SEND_SPINNER_DELAY_MS } from './sendStatusModel';
@@ -289,6 +292,12 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     const [text, setText] = useState(session?.draft ?? pending?.initialDraft ?? '');
     const draftRef = useRef(text);
     draftRef.current = text;
+    const accountForLookup = storage.getState().profile?.id;
+    const lookup = useCodeLookup(text, (lang ?? '').startsWith('zh'), accountForLookup, sessionId, () => {
+        draftRef.current = '';
+        setText('');
+        storage.getState().updateSessionDraft(sessionId, null);
+    });
     const [sending, setSending] = useState(false);
     const showSending = useDelayedFlag(sending, SEND_SPINNER_DELAY_MS);
     // React state can batch Enter/click events; take the send slot synchronously.
@@ -390,7 +399,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     }, [text, sessionId]);
 
     // B-035: `@` file mentions — only when the / list is not showing.
-    const mentionToken = slashSuggestions.length === 0 && caret !== null ? fileMentionQuery(text, caret) : null;
+    const mentionToken = !lookup.intercept && slashSuggestions.length === 0 && caret !== null ? fileMentionQuery(text, caret) : null;
     const mention = mentionToken && dismissedMention !== fileMentionDismissKey(text, mentionToken) ? mentionToken : null;
     const fileMentions = useFileMentionSuggestions(sessionId, mention?.query ?? null);
     const mentionResults = mention ? fileMentions.results : [];
@@ -913,10 +922,10 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     // persist draft (debounced via storage's own normalization)
     useEffect(() => {
         const id = setTimeout(() => {
-            if (!pendingRef.current?.isGone?.()) storage.getState().updateSessionDraft(sessionId, text);
+            if (!pendingRef.current?.isGone?.()) storage.getState().updateSessionDraft(sessionId, codeQuery(text, !lookup.enabled) ? null : text);
         }, 400);
         return () => clearTimeout(id);
-    }, [text, sessionId]);
+    }, [text, sessionId, lookup.enabled]);
 
     // B-516: a discarded pending page must not get its draft written back by
     // the flushes below after discard() cleared its keys.
@@ -924,6 +933,10 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     pendingRef.current = pending;
     const flushDraft = () => {
         if (pendingRef.current?.isGone?.()) return;
+        if (codeQuery(draftRef.current, !lookup.enabled)) {
+            storage.getState().updateSessionDraft(sessionId, null);
+            return;
+        }
         storage.getState().updateSessionDraft(sessionId, draftRef.current || null);
     };
 
@@ -1041,6 +1054,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
 
     const doSend = async (delivery: 'queue' | 'steer' = 'queue', request?: { text: string; source?: 'quick'; onResult: (accepted: boolean) => void }) => {
         const draft = request ? request.text : draftRef.current;
+        if (!request && lookup.intercept) return lookup.lookup();
         const value = draft.trim();
         const sendFiles = !request && attachments.length > 0;
         // B-891: a send may be just the comments (no text). A pending session has no transcript to comment on.
@@ -1786,6 +1800,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     // home-indicator gap; a second one doubled the band under the composer.
     return (
         <div className="ci">
+            {lookup.panel}
             <EditedDraftChips drafts={pendingDrafts} />
             {!pending && <ChatAnnotationsTray sessionId={sessionId} />}
             <ComposerAttachments attachments={attachments} onRemove={remove} />
@@ -2155,6 +2170,10 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                             >
                                 {aborting ? <Spinner size={14} /> : <Square size={16} fill="currentColor" />}
                             </button>
+                        ) : lookup.intercept ? (
+                            <button type="button" className="ci-send" disabled={!lookup.canLookup} onClick={() => void lookup.lookup()}
+                                aria-label={(lang ?? '').startsWith('zh') ? '仅自己查询' : 'Private lookup'}
+                                title={(lang ?? '').startsWith('zh') ? '仅自己查询' : 'Private lookup'}><Search size={16} /></button>
                         ) : <button
                             type="button"
                             className={`ci-send${offlineSend ? ' ci-send--offline' : ''}`}

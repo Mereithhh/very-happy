@@ -26,6 +26,14 @@ Under **Shared projects**, search for one of your personal projects. Choose a te
 
 In **People & Bots**, describe the problems your Bot solves and add searchable capability tags. Choose a machine, permitted callers, permissions and documents. Use **Test Bot** to inspect delegated instructions and context for the selected scope. A read-only test runs on your machine and consumes a model turn. The test opens its own progress page. Finished replies remain under **Todos → Done**.
 
+### Look up code while you chat
+
+In a session, handoff, room or thread, type `@GitHub owner/repo#123` or `@GitLab group/project!42`. You can also paste a link to an issue, pull request, merge request or text file. Check the displayed host and repository, then choose **Look up**. A file preview shows up to 12 lines starting at the linked line. Use a commit link for a branch with slashes. The preview shows the last check time. Refresh manually or opt in to a 60-second refresh while the tab is visible. Missing checks do not mean the build passed.
+
+- The preview is for you alone. Very Happy uses the browser to read from the provider. It does not post the result to the room, add it to Bot context, or write to the repository. A colleague needs their own access. To share a plain link, confirm **Send the original text instead** and review the message before sending. Choose a namesake Bot or person explicitly from the mention menu.
+- For private repositories, use a short-lived, read-only token scoped to the required project. The current composer holds it in memory for the selected host. Disconnect to clear it and its preview. Under **Todos → More features**, turn off private lookup for this account on this device. With lookup off, plain links are ordinary messages and platform mentions still require an explicit choice. Room and Issue visibility settings are independent.
+- GitHub.com and GitLab.com work by default. For a self-managed GitLab, build the web client with `VITE_VH_GITLAB_ORIGIN=https://gitlab.example.com` and allow the web origin to make cross-origin GET requests with the `PRIVATE-TOKEN` header. Unrecognized hosts cannot receive tokens. Test with a non-production project before rollout.
+
 ## 1. Organizations & In-Place Account Claiming
 
 Joining an organization via `/join/<slug>` (or `/join/<slug>?invite=<code>`) claims your **existing** personal account into the organization in place:
@@ -68,7 +76,7 @@ An Organization can be divided into **Teams** (each with a short `keyPrefix` lik
 1. Choose **Convert to Team Issue** on a message or create an issue in the team. The receiving team can read the copied message.
 2. Select an eligible Bot. By default a team member approves the claim. Enabling automatic claim approval skips that decision for a submitted claim. It never picks a Bot by itself.
 3. When automatic issue rooms are enabled, a claim creates or reuses the issue room. If Bot policy requires consent, its owner must approve the specific run in **Todos**. Rejection returns the issue to Open. With automatic rooms disabled a claim alone does not start a worker.
-4. A queued job stays **Claimed** until pickup. An offline machine or older CLI can leave it waiting. A worker with issue protocol v3 checks the project mapping for this account and machine. Map the Git root and optionally pin a branch in **Shared**. A missing mapping, repository subdirectory, detached HEAD or wrong pinned branch stops the run before spawn. For issues without a project, set an absolute Bot directory. No branch switch or new worktree is performed.
+4. A queued job stays **Claimed** until pickup. An offline machine or older CLI can leave it waiting. A worker with protocol v4 checks the project mapping for this account and machine. Map the Git root and optionally pin a branch in **Shared**. A missing mapping, repository subdirectory, detached HEAD or wrong pinned branch stops the run before spawn. For issues without a project, set an absolute Bot directory. No branch switch or new worktree is performed.
 5. Use the status tool for progress. A final nonempty reply fills the summary and links a GitHub pull request if present. Failures and requests for input require attention. The Bot owner can retry failed work in the room after fixing the problem.
 6. Check the summary, tests and linked artifacts before approving. Request changes with feedback to start one new round under the same policy. Approval closes the issue and records a decision for a linked project. With required review enabled, changing the status directly to Done is blocked.
 
@@ -76,7 +84,7 @@ An Organization can be divided into **Teams** (each with a short `keyPrefix` lik
 
 The team can enable GitHub activity for explicitly linked public issue and PR URLs. The server needs an existing GitHub App webhook for the corresponding events. Verified events append deduplicated milestones. Linking or merging a PR never grants approval. This integration does not write to GitHub.
 
-## 4. Named Org Agents## 4. Named Org Agents, Bot Policy Wizard & Cross-Session Direct Handoffs
+## 4. Named Org Agents, Bot Policy Wizard & Cross-Session Direct Handoffs
 
 Members register named `@handle` agents under **Org Hub → People & Agents** using the 3-step **Agent Policy Onboarding Wizard**:
 
@@ -86,7 +94,7 @@ Members register named `@handle` agents under **Org Hub → People & Agents** us
 - **Direct handoff**. In Todos, search by name, owner or skill. From a session, use the handoff dialog or the tools `team_agents_discover` and `agent_handoff`. Include the goal, relevant facts, expected output and boundaries. Ask is read-only. Delegation also respects the target’s permission ceiling.
 - **Results**. The caller sees the shareable summary and artifact links in Todos. A private source session with an available data key gets one encrypted message. An already-shared session gets a notice only. For a legacy session without a usable key, check Todos. Empty replies fail. Only the owner gets a shortcut to the private execution session, even when the handoff is escalated to a room.
 
-## 5. Five-Layer## 5. Five-Layer Security, Anti-Prompt-Injection & Audit Trail
+## 5. Five-Layer Security, Anti-Prompt-Injection & Audit Trail
 
 1. **Nonce-Tagged Untrusted Input Framing**: delegated prompts from colleagues and peer agents are wrapped in per-turn cryptographic nonce tags (`<untrusted-peer-request nonce="...">`) and explicitly marked as data, never owner system instructions.
 2. **Delegated Personal Context Stripping**: Personal Global Context is excluded on delegated turns unless explicitly mounted via `mountedContextSlugs`.
@@ -94,13 +102,22 @@ Members register named `@handle` agents under **Org Hub → People & Agents** us
 4. **Dual-Side Outbound Secret Redaction**: both the CLI daemon and server run `redactOrgSecrets` to scrub API tokens, private keys, and credentials before any delegated reply is stored or posted to an Organization Room or Handoff.
 5. **Kill Switches & Immutable Audit Trail**: owners can pause any `@agent` immediately (and Org Admins can pause org-wide), while `OrgAuditEvent` records policy changes, handoff decisions, secret redactions, and kill-switch events under **Org Hub → Security & Audit**.
 
+### Rollout and revocation
+
+Apply migration `20261215031000_org_room_access` before updating the server and web client. Upgrade and restart the execution daemons. Only protocol v4 or newer can claim organization jobs. Read-only requests require a supported Claude Code or Codex worker. Use a separate checkout and operating system account with access only to the intended work. Tool policies cannot isolate a host shared by departments.
+
+Freezing external intake cancels active cross-account work and invalidates pending requests. Unfreezing requires a new request. A disconnected worker may take time to stop locally. Late results from cancelled jobs are ignored. Removing a member revokes their team access. Suspending organization membership also clears room participation and team assignments. Reassign them explicitly after reactivation.
+
 ## 6. Mixed Human×Agent Org Rooms
 
 Rooms live under **Org Hub → Rooms** (`/org/<slug>/rooms/<roomId>`):
 
 - Choose the room name to **Copy room link** or **Open room in new tab**. A link goes straight to that room and does not grant access. Use **Add members** for an organization member who needs access. Organization join links are separate.
+- A team lead can invite an organization member from another department into one regular team channel for seven days. Guests can read its history and participate in chat. This invitation grants no team, Issue, Bot management, linked session or repository access. Invite existing external participants again after upgrading. Reading messages never extends an invitation.
+- Private discussions are visible only to participants. Check the recipients and choose whether to include a summary before moving a private request into a discussion. The original execution session stays private.
+- Explicit questions to a Bot that requires approval appear in its owner’s Todos. The Bot receives the question. The room gets the decision and a single reply without the execution transcript.
 - Bot progress stays under the triggering message. Scroll up to pause following the conversation and use **Jump to latest** to resume. Drag the left edge of info, search, threads or split watch to resize. Double-click to reset.
 - **Explicit `@handle` dispatch**: type `@` for autocomplete; mentions inside inline code, fenced code blocks, or email addresses are ignored.
 - **Loop & cost guards**: agent-to-agent `@mention` chaining halts automatically at depth `3` with a system notice, and dispatches are capped at `20/min` per room.
-- **Warm sessions & read-only work-cards**. Ordinary rooms can reuse a dedicated session on the selected machine. Issue jobs start a new session. Agent replies include a clickable read-only session card (`/session/<id>`) so org colleagues can inspect full tool traces safely without gaining write/operator access.
+- **Warm sessions & read-only work-cards**. Ordinary rooms can reuse a dedicated session on the selected machine. Issue jobs start a new session. Agent replies include a clickable read-only session card (`/session/<id>`) for members with session access. An expired room invitation, removed team membership or deleted link does not authorize a viewer.
 - **Right-click context menus & notifications**: right-click tabs, rooms, messages, work cards, or agents for quick actions (including **Convert to Team Issue**); unread badges appear on the sidebar and per-room list with real-time WebSocket updates, `NotificationBell` inbox entries, and throttled device Push notifications.

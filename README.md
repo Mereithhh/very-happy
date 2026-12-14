@@ -86,7 +86,7 @@ It is neither a browser repaint of one vendor's CLI nor a bare remote shell. Ver
       Choose the room name to copy a link for people with access or to open chat in a new browser tab. Notifications and quotes open the original message. New arrivals stay unread until you return to the bottom.
       Search rooms or filter by unread messages and mentions on the left. Drag the divider to resize, collapse the list to focus, or tap Back on phones to switch rooms.
       Switch spaces in the sidebar. Close or restore tabs independently in each space without stopping running sessions. Turn a room message into an issue by choosing the receiving team. Only approved team Bots can claim its issues.<br/>
-      Join via <code>/join/&lt;slug&gt;</code> to share sessions and projects, find a colleague’s Bot by skill, and preview your own Bot’s context. Open a reply notification to see the exact request. Turn on rooms and team tasks in Todos → More features when needed. See the <a href="docs/org-collaboration.md">Organization Collaboration guide</a>.
+      Join via <code>/join/&lt;slug&gt;</code> to share sessions and projects, find a colleague’s Bot by skill, and preview your own Bot’s context. Open a reply notification to see the exact request. Turn on rooms and team tasks in Todos → More features when needed. Use <code>@GitHub</code> or <code>@GitLab</code> to look up a change privately while chatting. See the <a href="docs/org-collaboration.md">Organization Collaboration guide</a>.
     </td>
   </tr>
 </table>
