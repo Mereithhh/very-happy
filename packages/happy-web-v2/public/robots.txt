@@ -1,0 +1,39 @@
+# LLMs Index: https://veryhappy.dev/llms.txt
+
+User-agent: *
+Allow: /welcome
+Allow: /docs
+Allow: /privacy
+Allow: /terms
+Allow: /llms.txt
+Allow: /sitemap.xml
+Disallow: /api/
+Disallow: /login
+Disallow: /session/
+
+User-agent: OAI-SearchBot
+Allow: /welcome
+Allow: /docs
+Allow: /llms.txt
+User-agent: GPTBot
+Allow: /welcome
+Allow: /docs
+Allow: /llms.txt
+User-agent: Claude-SearchBot
+Allow: /welcome
+Allow: /docs
+Allow: /llms.txt
+User-agent: ClaudeBot
+Allow: /welcome
+Allow: /docs
+Allow: /llms.txt
+User-agent: PerplexityBot
+Allow: /welcome
+Allow: /docs
+Allow: /llms.txt
+User-agent: Google-Extended
+Allow: /welcome
+Allow: /docs
+Allow: /llms.txt
+
+Sitemap: https://veryhappy.dev/sitemap.xml

@@ -1,0 +1,18 @@
+# Very Happy
+
+> Coding agent hub connecting computers, coding agents (Claude Code, Codex, and more), real terminals, files, and tasks in one web workspace. Built by Wang Lu (Mereith).
+
+## Core Capabilities
+- **Multi-machine fleet**: Connect macOS and Linux machines via a lightweight daemon (`very-happy-cli`) and switch between them from desktop or mobile browsers.
+- **Unified agent workspace**: Run, monitor, resume, and steer multiple coding agents side-by-side with live streaming, diffs, file browsing, and full interactive terminals.
+- **Self-hostable & cloud**: Deploy on your own server in one container or use `veryhappy.dev`.
+- **Automation & Teams**: Scheduled tasks, webhooks, decision queues, and multi-agent coordination.
+
+## Key Links
+- Landing Page: https://veryhappy.dev/welcome
+- Documentation: https://veryhappy.dev/docs
+- Security Model: https://veryhappy.dev/docs/security
+- GitHub Repository: https://github.com/Mereithhh/very-happy
+
+## Author
+- Wang Lu (Mereith): https://wanglu.cv/ · Blog: https://www.mereith.com/ · VanBlog: https://vanblog.mereith.com/ · GitHub: https://github.com/Mereithhh
