@@ -21,7 +21,7 @@ const sampleProfiles: AgentProfilesState = {
     updatedAt: 100,
     daemonPid: 1234,
     kinds: ['claude-subscription', 'agy-api'],
-    defaults: { claude: null, agy: 'acc-agy-1' },
+    defaults: { agy: 'acc-agy-1' },
     accounts: [
         {
             id: 'acc-agy-1',
@@ -30,7 +30,6 @@ const sampleProfiles: AgentProfilesState = {
             label: 'AGY Hub',
             status: 'ok',
             createdAt: 1,
-            updatedAt: 1,
         },
         {
             id: 'acc-agy-2',
@@ -39,7 +38,6 @@ const sampleProfiles: AgentProfilesState = {
             label: 'AGY Backup',
             status: 'ok',
             createdAt: 2,
-            updatedAt: 2,
         },
     ],
 };
