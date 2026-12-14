@@ -41,6 +41,13 @@ import { delay } from '@/utils/time';
 import { contentLogMetadata, errorLogMetadata } from '@/utils/contentLogMetadata';
 import { appendStderrRing, killProcessTree, readableStderrTail, stopProcessGracefully } from '@/utils/processTree';
 import { agentExitError, isAgentExitError, type AgentExitError } from './acpAgentExit';
+import {
+  AGY_AUTH_METHOD_API_KEY,
+  GEMINI_API_KEY_ENV,
+  clearStaleAgyApiKeyAuthCache,
+  resolveAgyAuthStateCachePath,
+  snapshotAgyAuthStateCacheForApiKey,
+} from './agyRunner';
 import packageJson from '../../../package.json';
 
 export { isAgentExitError, type AgentExitError };
@@ -319,26 +326,50 @@ function nodeToWebStreams(
 }
 
 /**
- * Helper to run an async operation with retry logic
+ * Determine whether an ACP startup rejection is deterministic (binary missing,
+ * broken pipe, authentication required `-32000`, or invalid JSON-RPC request)
+ * and must fail immediately rather than burning retry attempts.
  */
-async function withRetry<T>(
+export function isNonRetryableAcpStartupError(error: unknown, startupFailure?: Error | null): boolean {
+  if (startupFailure && error === startupFailure) {
+    return true;
+  }
+  const code = (error as { code?: unknown } | null)?.code;
+  return (
+    code === 'ENOENT'
+    || code === 'EACCES'
+    || code === 'EPIPE'
+    || code === -32000
+    || code === -32600
+    || code === -32601
+    || code === -32602
+  );
+}
+
+/**
+ * Helper to run an async operation with retry logic.
+ * B-1062: Preserves plain JSON-RPC rejection objects (`{ code, message }`) from
+ * `@agentclientprotocol/sdk` instead of wrapping them in `new Error(String(error))`
+ * (`Error("[object Object]")`), so `error.code` reaches `shouldRetry` and `startupMessage`.
+ */
+export async function withRetry<T>(
   operation: () => Promise<T>,
   options: {
     operationName: string;
     maxAttempts: number;
     baseDelayMs: number;
     maxDelayMs: number;
-    shouldRetry?: (error: Error) => boolean;
-    onRetry?: (attempt: number, error: Error) => void;
+    shouldRetry?: (error: unknown) => boolean;
+    onRetry?: (attempt: number, error: unknown) => void;
   }
 ): Promise<T> {
-  let lastError: Error | null = null;
+  let lastError: unknown = null;
 
   for (let attempt = 1; attempt <= options.maxAttempts; attempt++) {
     try {
       return await operation();
     } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error));
+      lastError = error;
 
       const shouldRetry = options.shouldRetry ? options.shouldRetry(lastError) : true;
       if (attempt < options.maxAttempts && shouldRetry) {
@@ -481,11 +512,28 @@ export class AcpBackend implements AgentBackend {
     const sessionId = randomUUID();
     this.emit({ type: 'status', status: 'starting' });
     let startupStatusErrorEmitted = false;
+    const args = this.options.args || [];
+    const effectiveEnv: NodeJS.ProcessEnv = { ...process.env, ...this.options.env };
+    const isAgyApiKeySession = this.options.agentName === 'agy'
+      && (this.options.authMethodId === AGY_AUTH_METHOD_API_KEY || Boolean(effectiveEnv[GEMINI_API_KEY_ENV]?.trim()));
+    const isAgyMachineLoginSession = this.options.agentName === 'agy'
+      && !isAgyApiKeySession
+      && !this.options.authMethodId;
+    const agyAuthCachePath = this.options.agentName === 'agy'
+      ? resolveAgyAuthStateCachePath(effectiveEnv, args)
+      : null;
+    if (isAgyMachineLoginSession && agyAuthCachePath) {
+      if (clearStaleAgyApiKeyAuthCache(agyAuthCachePath)) {
+        logger.debug(`[AcpBackend] Cleared stale gemini-api-key pin from ${agyAuthCachePath} before machine-login session`);
+      }
+    }
+    const restoreAgyAuthCache = isAgyApiKeySession && agyAuthCachePath
+      ? snapshotAgyAuthStateCacheForApiKey(agyAuthCachePath)
+      : null;
 
     try {
       logger.debug(`[AcpBackend] Starting session: ${sessionId}`);
       // Spawn the ACP agent process
-      const args = this.options.args || [];
       
       // On Windows, spawn via cmd.exe to handle .cmd files and PATH resolution
       // This ensures proper stdio piping without shell buffering
@@ -825,13 +873,8 @@ export class AcpBackend implements AgentBackend {
 
       const initTimeout = this.transport.getInitTimeout();
       logger.debug(`[AcpBackend] Initializing connection (timeout: ${initTimeout}ms)...`);
-      const isNonRetryableStartupError = (error: Error): boolean => {
-        const maybeErr = error as NodeJS.ErrnoException;
-        if (startupFailure && error === startupFailure) {
-          return true;
-        }
-        return maybeErr.code === 'ENOENT' || maybeErr.code === 'EACCES' || maybeErr.code === 'EPIPE';
-      };
+      const isNonRetryableStartupError = (error: unknown): boolean =>
+        isNonRetryableAcpStartupError(error, startupFailure);
 
       const initializeResponse = await withRetry(
         async () => {
@@ -924,33 +967,52 @@ export class AcpBackend implements AgentBackend {
           loadFailure = `${this.transport.agentName} cannot reopen sessions`;
         } else {
           const loadRequest: LoadSessionRequest = { ...newSessionRequest, sessionId: options.loadSessionId };
-          let timeoutHandle: NodeJS.Timeout | null = null;
-          // `session/resume` replays nothing; only `session/load` streams the old turns back.
-          this.replayingHistory = reopenMethod === 'load';
+          const runLoadOnce = async () => {
+            let timeoutHandle: NodeJS.Timeout | null = null;
+            this.replayingHistory = reopenMethod === 'load';
+            try {
+              return await Promise.race([
+                startupFailurePromise,
+                reopenMethod === 'load'
+                  ? this.connection!.loadSession(loadRequest)
+                  : this.connection!.unstable_resumeSession(loadRequest),
+                new Promise<never>((_, reject) => {
+                  timeoutHandle = setTimeout(() => reject(new Error(`Load session timeout after ${LOAD_SESSION_TIMEOUT_MS}ms`)), LOAD_SESSION_TIMEOUT_MS);
+                }),
+              ]);
+            } finally {
+              if (timeoutHandle) clearTimeout(timeoutHandle);
+              this.replayingHistory = false;
+            }
+          };
           try {
-            const loaded = await Promise.race([
-              startupFailurePromise,
-              reopenMethod === 'load'
-                ? this.connection!.loadSession(loadRequest)
-                : this.connection!.unstable_resumeSession(loadRequest),
-              new Promise<never>((_, reject) => {
-                timeoutHandle = setTimeout(() => reject(new Error(`Load session timeout after ${LOAD_SESSION_TIMEOUT_MS}ms`)), LOAD_SESSION_TIMEOUT_MS);
-              }),
-            ]);
+            let loaded: unknown;
+            try {
+              loaded = await runLoadOnce();
+            } catch (firstLoadErr) {
+              if (
+                isAgyMachineLoginSession
+                && agyAuthCachePath
+                && (firstLoadErr as { code?: unknown } | null)?.code === -32000
+                && clearStaleAgyApiKeyAuthCache(agyAuthCachePath)
+              ) {
+                loaded = await runLoadOnce();
+              } else {
+                throw firstLoadErr;
+              }
+            }
             this.acpSessionId = options.loadSessionId;
             resumed = 'loaded';
             logger.debug(`[AcpBackend] Session reopened: ${this.acpSessionId}`);
             this.emitInitialSessionMetadata(loaded as NewSessionResponse);
           } catch (error) {
             if (startupFailure && error === startupFailure) throw error;
+            if ((error as { code?: unknown } | null)?.code === -32000) throw error;
             resumed = 'fresh';
             // The ACP SDK rejects with the JSON-RPC error object, not an Error.
             const message = (error as { message?: unknown } | null)?.message;
             loadFailure = typeof message === 'string' ? message : String(error);
             logger.debug(`[AcpBackend] Reopening session ${options.loadSessionId} failed; starting a new one: ${loadFailure}`);
-          } finally {
-            if (timeoutHandle) clearTimeout(timeoutHandle);
-            this.replayingHistory = false;
           }
         }
       }
@@ -959,6 +1021,7 @@ export class AcpBackend implements AgentBackend {
         throw new Error(`${this.options.agentName} could not restore the requested conversation. Retry or start a new one explicitly.`);
       }
       if (resumed === 'loaded') {
+        restoreAgyAuthCache?.();
         this.emitIdleStatus();
         if (initialPrompt) {
           this.sendPrompt(sessionId, initialPrompt).catch((error) => {
@@ -1002,9 +1065,20 @@ export class AcpBackend implements AgentBackend {
           maxAttempts: RETRY_CONFIG.maxAttempts,
           baseDelayMs: RETRY_CONFIG.baseDelayMs,
           maxDelayMs: RETRY_CONFIG.maxDelayMs,
-          shouldRetry: (error) => !isNonRetryableStartupError(error),
+          shouldRetry: (error) => {
+            if (
+              isAgyMachineLoginSession
+              && agyAuthCachePath
+              && (error as { code?: unknown } | null)?.code === -32000
+              && clearStaleAgyApiKeyAuthCache(agyAuthCachePath)
+            ) {
+              return true;
+            }
+            return !isNonRetryableStartupError(error);
+          },
         }
       );
+      restoreAgyAuthCache?.();
       this.acpSessionId = sessionResponse.sessionId;
       logger.debug(`[AcpBackend] Session created: ${this.acpSessionId}`);
       if (this.options.verbose) {
@@ -1032,6 +1106,7 @@ export class AcpBackend implements AgentBackend {
       };
 
     } catch (error) {
+      restoreAgyAuthCache?.();
       // Log to file only, not console
       logger.debug('[AcpBackend] Error starting session:', errorLogMetadata(error));
       if (!startupStatusErrorEmitted) {

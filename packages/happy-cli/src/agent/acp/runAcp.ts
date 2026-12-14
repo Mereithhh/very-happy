@@ -1079,8 +1079,15 @@ export async function runAcp(opts: {
       ? `${opts.agentName} backend ${status}: ${detail}`
       : `${opts.agentName} backend ${status}`;
     logger.debug(`[${opts.agentName}] ${reason}; stopping ACP runner`);
+    const hint = status === 'error'
+      ? (opts.agentName === 'agy'
+          ? agyFailureHint(detail, !!geminiAccount.profile)
+          : opts.agentName === 'dsh'
+            ? dshFailureHint(detail, dshHintContext(configuration.happyHomeDir, dshAccount))
+            : null)
+      : null;
     // B-854: say why, then mark what was waiting for it as not run.
-    session.sendSessionEvent({ type: 'message', message: reason });
+    session.sendSessionEvent({ type: 'message', message: hint ?? reason });
     beginExit('offline', 'failed');
   };
 

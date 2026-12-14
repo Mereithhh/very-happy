@@ -144,6 +144,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1062 | 修复 `agy` 自定义 API Key 会话污染全局 `acp-auth-state.json` 致后续「本机登录」会话启动报 `-32000` 及 `AcpBackend.withRetry` 吞 JSON-RPC 错误码重试 3 次的问题 | bug | Owner 12-14 | done | CLI 0.2.266 + Web 更新说明 `dec14d`；隔离实测自愈 `gemini-api-key` 残留并还原本地 OAuth 状态 |
 | B-1061 | 四种执行器的原生启动与跨入口一致性、能力回归 | feat | Owner 12-14 | done | Web / server `607aecaed` + CLI 0.2.265 · [设计和测试](../specs/2026-12-first-class-agents.md) |
 | B-1060 | 原生 pi RPC 错误透传、扩展命令结算、审批停止解死锁、崩溃重启与旧版 pi（`<0.80.4`）兼容及真机三版本 E2E 契约测试 | bug | Owner 12-14 | done | CLI 0.2.264 + Web 更新说明 `dec14b`；已实测 `pi 0.79.10 / 0.84.4 / 1.10.0` |
 | B-1059 | 自动化目标、执行器权限、模型、结果和断线恢复一致性 | bug | Owner 12-14 | done | [设计](../specs/2026-12-harness-integrity.md) |

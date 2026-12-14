@@ -1,3 +1,6 @@
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
     AGY_AUTH_METHOD_API_KEY,
@@ -7,6 +10,9 @@ import {
     agyFailureHint,
     agySetupMessage,
     agySpawnRefusal,
+    clearStaleAgyApiKeyAuthCache,
+    resolveAgyAuthStateCachePath,
+    snapshotAgyAuthStateCacheForApiKey,
 } from './agyRunner';
 
 describe('agyRunner', () => {
@@ -40,5 +46,54 @@ describe('agyRunner', () => {
     it('returns null for unrelated errors', () => {
         expect(agyFailureHint('model overloaded')).toBeNull();
         expect(agyFailureHint(null)).toBeNull();
+    });
+
+    it('resolves acp-auth-state.json under default and overridden gemini/app-data dirs', () => {
+        expect(resolveAgyAuthStateCachePath({ HOME: '/home/ubuntu' }, ['acp', '--process-per-session']))
+            .toBe(join('/home/ubuntu', '.gemini', 'antigravity-cli', 'cache', 'acp-auth-state.json'));
+        expect(resolveAgyAuthStateCachePath({ HOME: '/home/ubuntu' }, ['acp', '--gemini-dir=/srv/g', '--app-data-dir', 'custom-agy']))
+            .toBe(join('/srv/g', 'custom-agy', 'cache', 'acp-auth-state.json'));
+    });
+
+    it('clears stale gemini-api-key cache pins while preserving machine OAuth/ADC choices', () => {
+        const home = mkdtempSync(join(tmpdir(), 'agy-auth-cache-'));
+        try {
+            const cachePath = resolveAgyAuthStateCachePath({ HOME: home });
+            mkdirSync(join(home, '.gemini', 'antigravity-cli', 'cache'), { recursive: true });
+
+            writeFileSync(cachePath, JSON.stringify({ methodId: 'oauth-personal' }));
+            expect(clearStaleAgyApiKeyAuthCache(cachePath)).toBe(false);
+            expect(JSON.parse(readFileSync(cachePath, 'utf8'))).toEqual({ methodId: 'oauth-personal' });
+
+            writeFileSync(cachePath, JSON.stringify({ methodId: 'gemini-api-key' }));
+            expect(clearStaleAgyApiKeyAuthCache(cachePath)).toBe(true);
+            expect(existsSync(cachePath)).toBe(false);
+        } finally {
+            rmSync(home, { recursive: true, force: true });
+        }
+    });
+
+    it('restores prior machine OAuth state (or removes temporary API-key pin) after an agy-api session boots', () => {
+        const home = mkdtempSync(join(tmpdir(), 'agy-auth-snap-'));
+        try {
+            const cachePath = resolveAgyAuthStateCachePath({ HOME: home });
+            mkdirSync(join(home, '.gemini', 'antigravity-cli', 'cache'), { recursive: true });
+
+            // Case 1: machine previously had oauth-personal
+            writeFileSync(cachePath, '{"methodId":"oauth-personal"}');
+            const restoreOauth = snapshotAgyAuthStateCacheForApiKey(cachePath);
+            writeFileSync(cachePath, '{"methodId":"gemini-api-key"}');
+            restoreOauth();
+            expect(readFileSync(cachePath, 'utf8')).toBe('{"methodId":"oauth-personal"}');
+
+            // Case 2: machine had no cache file (or already had stale gemini-api-key)
+            rmSync(cachePath, { force: true });
+            const restoreEmpty = snapshotAgyAuthStateCacheForApiKey(cachePath);
+            writeFileSync(cachePath, '{"methodId":"gemini-api-key"}');
+            restoreEmpty();
+            expect(existsSync(cachePath)).toBe(false);
+        } finally {
+            rmSync(home, { recursive: true, force: true });
+        }
     });
 });

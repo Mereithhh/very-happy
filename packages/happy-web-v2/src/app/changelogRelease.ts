@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-14-agy-auth-isolation',
+    date: '2026-12-14',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.266',
+    titleKey: 'changelog.releases.dec14d.title',
+    summaryKey: 'changelog.releases.dec14d.summary',
+    itemKeys: ['changelog.releases.dec14d.isolation', 'changelog.releases.dec14d.errors'],
+  },
+  {
     id: '2026-12-14-first-class-agents',
     date: '2026-12-14',
     buildVersion: __APP_VERSION__,
