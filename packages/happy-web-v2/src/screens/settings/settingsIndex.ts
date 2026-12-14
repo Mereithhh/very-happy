@@ -72,6 +72,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   { id: 'appearance.language', section: 'appearance', title: 'settingsLanguage.title', description: 'settingsLanguage.description', keywords: ['language', 'locale', 'english', 'chinese', 'i18n', '语言', '中文', '英文', '界面语言'] },
   { id: 'appearance.lineNumbers', section: 'appearance', title: 'settingsAppearance.showLineNumbersInDiffs', description: 'settingsAppearance.showLineNumbersInDiffsDescription', keywords: ['line numbers', 'diff', 'gutter', '行号', '代码', '差异'] },
   { id: 'appearance.wrapDiff', section: 'appearance', title: 'settingsAppearance.wrapLinesInDiffs', description: 'settingsAppearance.wrapLinesInDiffsDescription', keywords: ['wrap', 'soft wrap', 'line wrap', 'diff', '换行', '自动换行', '折行', '差异'] },
+  { id: 'appearance.turnDiffSummary', section: 'appearance', title: 'settingsAppearance.showTurnDiffSummary', description: 'settingsAppearance.showTurnDiffSummaryDescription', keywords: ['turn diff', 'changed files', 'prepare commit', 'review all', 'diff', '改动', '修改了', '准备提交', '审阅', '汇总'] },
   { id: 'appearance.featureTips', section: 'appearance', title: 'featureTips.resetTitle', description: 'featureTips.resetDescription', keywords: ['tips', 'hints', 'onboarding', 'reset', 'feature', '提示', '功能提示', '引导', '重置', '新功能'] },
   // ── account ──
   { id: 'account.profile', section: 'account', title: 'settingsProfile.title', description: 'settingsProfile.subtitle', keywords: ['profile', 'name', 'handle', 'username', 'display name', '资料', '昵称', '名字', '用户名', '句柄'] },

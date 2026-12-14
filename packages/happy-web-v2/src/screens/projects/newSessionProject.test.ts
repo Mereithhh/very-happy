@@ -1,15 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ProjectView } from '@slopus/happy-wire';
-import { clearQuickSession, isQuickSession, markQuickSession, newSessionProjectHint, projectHintText, quickSessionProjectNote, QUICK_NOTE_TTL_MS } from './newSessionProject';
+import { newSessionProjectHint, projectHintText } from './newSessionProject';
 import { suggestProjectFor } from './projectSuggestion';
 
 const p = (id: string, folders: { machineId: string; path: string }[], extra: Partial<ProjectView> = {}): ProjectView => ({ id, name: id.toUpperCase(), goal: null, instructions: '', instructionsVersion: 0, instructionsUpdatedBy: null, instructionsUpdatedAt: null, folders: folders.map(f => ({ ...f, primary: false })), defaults: {}, archivedAt: null, createdAt: 1, updatedAt: 1, teamIds: [], automationIds: [], ...extra });
 const projects = [p('repo', [{ machineId: 'm', path: '/code/repo' }]), p('other', [{ machineId: 'm', path: '/code/other' }])];
-
-function memoryStorage() {
-  const map = new Map<string, string>();
-  return { map, getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
-}
 
 describe('B-757 新建会话弹窗：所属项目预选与说明', () => {
   it('a folder inside a project preselects it (the same rule as the folder suggestion)', () => {
@@ -36,35 +32,19 @@ describe('B-757 新建会话弹窗：所属项目预选与说明', () => {
     // a picked project that disappeared (archived elsewhere) is not joined
     expect(newSessionProjectHint(null, 'gone', projects)).toEqual({ kind: 'none' });
   });
+  it('the new-session dialog derives its project from the one hint (preselect + explanation line)', () => {
+    const modal = readFileSync(new URL('../sessions/NewSessionModal.tsx', import.meta.url), 'utf8');
+    expect(modal).toMatch(/const projectHint = newSessionProjectHint\(suggestedProject, pickedProject, liveProjects\);/);
+    expect(modal).toMatch(/const projectId = projectHint\.kind === 'auto' \|\| projectHint\.kind === 'picked' \? projectHint\.project\.id : null;/);
+    expect(modal).toMatch(/data-testid="ns-project-hint"[^>]*>\{projectHintText\(projectHint, /);
+  });
 });
 
-describe('B-757 快捷新建提示条', () => {
-  const snap = (members: { sessionId: string; projectId: string }[] = []) => ({ status: 'ready', projects, members });
-  it('member → 属于项目 X; folder in a project → suggest X; otherwise none; loading → nothing yet', () => {
-    expect(quickSessionProjectNote('s', { machineId: 'm', path: '/code/repo' }, snap([{ sessionId: 's', projectId: 'other' }]))).toEqual({ kind: 'member', project: projects[1] });
-    expect(quickSessionProjectNote('s', { machineId: 'm', path: '/code/repo/x' }, snap())).toEqual({ kind: 'suggest', project: projects[0] });
-    expect(quickSessionProjectNote('s', { machineId: 'm', path: '/elsewhere' }, snap())).toEqual({ kind: 'none' });
-    expect(quickSessionProjectNote('s', undefined, snap())).toEqual({ kind: 'none' });
-    expect(quickSessionProjectNote('s', { machineId: 'm', path: '/code/repo' }, { status: 'loading', projects, members: [] })).toBeNull();
-  });
-  it('the quick mark lasts a day, survives a reload (storage), clears on dismiss, and ignores broken storage', () => {
-    const storage = memoryStorage();
-    markQuickSession('s1', 1_000, storage);
-    expect(isQuickSession('s1', 1_000 + QUICK_NOTE_TTL_MS - 1, storage)).toBe(true);
-    expect(isQuickSession('s1', 1_000 + QUICK_NOTE_TTL_MS, storage)).toBe(false);
-    expect(isQuickSession('s2', 1_000, storage)).toBe(false);
-    clearQuickSession('s1', storage);
-    expect(isQuickSession('s1', 1_001, storage)).toBe(false);
-    storage.map.set('vh:quick-session-note:v1', '{bad');
-    expect(isQuickSession('s1', 1, storage)).toBe(false);
-    expect(() => markQuickSession('s3', 1, storage)).not.toThrow();
-    expect(isQuickSession('s3', 2, storage)).toBe(true);
-  });
-  it('marks are bounded and expired ones are dropped on write', () => {
-    const storage = memoryStorage();
-    for (let i = 0; i < 80; i++) markQuickSession(`s${i}`, 10_000 + i, storage);
-    expect(Object.keys(JSON.parse(storage.map.get('vh:quick-session-note:v1')!))).toHaveLength(50);
-    markQuickSession('late', 10_000 + QUICK_NOTE_TTL_MS + 100, storage);
-    expect(Object.keys(JSON.parse(storage.map.get('vh:quick-session-note:v1')!))).toEqual(['late']);
+describe('B-1069 会话顶部不再显示快捷新建项目确认条', () => {
+  it('SessionDetailScreen renders only ProjectSuggestionBanner for unjoined project folders', () => {
+    const detail = readFileSync(new URL('../session/SessionDetailScreen.tsx', import.meta.url), 'utf8');
+    expect(detail).toMatch(/<ProjectSuggestionBanner key=\{`project-suggestion:\$\{id\}`\} sessionId=\{id\} \/>/);
+    expect(detail).not.toContain('QuickSessionProjectBanner');
+    expect(detail).not.toContain('isQuickSession');
   });
 });

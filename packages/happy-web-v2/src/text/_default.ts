@@ -472,6 +472,8 @@ export const en = {
         expandTodoListsDescription: 'Show all todos instead of just changes',
         showLineNumbersInDiffs: 'Show Line Numbers in Diffs',
         showLineNumbersInDiffsDescription: 'Display line numbers in code diffs',
+        showTurnDiffSummary: 'Show per-turn file changes summary',
+        showTurnDiffSummaryDescription: 'Off by default — show the "Changed N files · Prepare commit / Review all" bar below each finished reply. You can always open the files panel in the header.',
         showLineNumbersInToolViews: 'Show Line Numbers in Tool Views',
         showLineNumbersInToolViewsDescription: 'Display line numbers in tool view diffs',
         wrapLinesInDiffs: 'Wrap Lines in Diffs',
@@ -3893,6 +3895,12 @@ export const en = {
                 model: 'The Codex picker now includes gpt-6.3-astra. Your current choice stays the same.',
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
+            },
+            dec15a: {
+                title: 'Quieter sessions: removed quick-new project banner and hid per-turn file summary by default',
+                summary: 'Quick-created sessions no longer show a 24-hour project banner, and the per-turn changed-files bar is now off by default with an Appearance toggle.',
+                banner: 'Removed the 24-hour quick-session project notice strip while keeping the folder suggestion banner when a session runs in an unjoined project folder.',
+                turnDiff: 'The "Changed N files · Prepare commit / Review all" bar below each reply is now hidden by default; enable it anytime under Settings → Appearance.',
             },
             dec15: {
                 title: 'File links in replies open previews instead of new tabs',

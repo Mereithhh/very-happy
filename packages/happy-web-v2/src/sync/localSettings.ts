@@ -176,6 +176,10 @@ export const LocalSettingsSchema = z.object({
     // Two booleans avoid enum safeParse rollback resets. No .default().
     workbenchTabsPersonal: z.boolean().describe('Show the desktop workbench tab bar in Personal space'),
     workbenchTabsOrg: z.boolean().describe('Show the desktop workbench tab bar in Organization spaces'),
+    // B-1069: show the per-turn changed-files summary ("Changed N files · Prepare commit / Review all")
+    // below each finished reply. Defaults OFF so multi-turn chats stay quiet; the session header's
+    // files/changes panel still lists every uncommitted change. No .default().
+    showTurnDiffSummary: z.boolean().describe('Show the per-turn changed-files summary below each finished reply'),
 });
 
 //
@@ -279,6 +283,7 @@ export const localSettingsDefaults: LocalSettings = {
     diffLayout: 'unified',
     workbenchTabsPersonal: false,
     workbenchTabsOrg: true,
+    showTurnDiffSummary: false,
 };
 Object.freeze(localSettingsDefaults);
 

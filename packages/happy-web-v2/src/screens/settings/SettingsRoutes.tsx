@@ -388,6 +388,7 @@ function Appearance() {
   const [closeTabWarning, setCloseTabWarning] = useLocalSettingMutable('closeTabWarning');
   const [workbenchTabsPersonal, setWorkbenchTabsPersonal] = useLocalSettingMutable('workbenchTabsPersonal');
   const [workbenchTabsOrg, setWorkbenchTabsOrg] = useLocalSettingMutable('workbenchTabsOrg');
+  const [showTurnDiffSummary, setShowTurnDiffSummary] = useLocalSettingMutable('showTurnDiffSummary');
   // B-588: one-time feature tips are device-local; this brings them all back.
   const toast = useToast();
 
@@ -612,6 +613,18 @@ function Appearance() {
                 checked={wrapDiffLines}
                 onChange={setWrapDiffLines}
                 label={t('settingsAppearance.wrapLinesInDiffs')}
+              />
+            }
+          />
+          <Item
+            settingId="appearance.turnDiffSummary"
+            title={t('settingsAppearance.showTurnDiffSummary')}
+            subtitle={t('settingsAppearance.showTurnDiffSummaryDescription')}
+            right={
+              <Toggle
+                checked={showTurnDiffSummary}
+                onChange={setShowTurnDiffSummary}
+                label={t('settingsAppearance.showTurnDiffSummary')}
               />
             }
           />

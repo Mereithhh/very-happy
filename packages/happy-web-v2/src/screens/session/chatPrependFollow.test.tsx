@@ -29,6 +29,7 @@ const store = vi.hoisted(() => {
     };
 });
 vi.mock('@/sync/storage', () => ({
+    useLocalSetting: () => false,
     useSession: () => ({ thinking: false, presence: 'online', metadata: {} }),
     useSessionMessages: () => useSyncExternalStore(store.subscribe, store.get),
 }));

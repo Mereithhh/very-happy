@@ -118,13 +118,10 @@ repository path). The same note sits above the folder list in project settings,
 and settings refuses a worktree path as a new folder.
 
 **Quick new session** (the sidebar's **New session**, the phone's ＋, ⌘N) opens
-no dialog, so the new session shows a note at the top saying where it landed:
-*This session is in "X"* (with **Open project**), *not in any project; its
-folder is in "X"* (with **Join "X"**), or *not in any project* (with **Join a
-project**). Close it with ×; it stays closed on this device and also silences
-the folder suggestion for that session. A session started from a project's
-group ＋ joins that project; the plain **New session** keeps the current folder
-but not its project.
+no dialog. A session started from a project's group ＋ joins that project (shown
+in the session header breadcrumb); the plain **New session** keeps the current
+folder without joining its project, and if that folder belongs to a project, the
+standard folder-suggestion banner offers to join it.
 
 To take a session out, use **Move to project…** → *No project*, the session
 header menu (**Remove from "…"**), or the leave button on its row on the project

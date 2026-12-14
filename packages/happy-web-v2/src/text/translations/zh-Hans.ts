@@ -760,6 +760,8 @@ export const zhHans: TranslationStructure = {
         expandTodoListsDescription: '显示所有待办事项而不仅仅是变更',
         showLineNumbersInDiffs: '在差异中显示行号',
         showLineNumbersInDiffsDescription: '在代码差异中显示行号',
+        showTurnDiffSummary: '每轮下方显示文件改动汇总',
+        showTurnDiffSummaryDescription: '默认关闭；开启后会在每轮回复下方显示「改了 N 个文件 · 准备提交 / 审阅全部」，平时可随时从顶栏打开文件面板查看变更。',
         showLineNumbersInToolViews: '在工具视图中显示行号',
         showLineNumbersInToolViewsDescription: '在工具视图差异中显示行号',
         wrapLinesInDiffs: '在差异中换行',
@@ -4043,6 +4045,12 @@ export const zhHans: TranslationStructure = {
                 model: 'Codex 模型列表新增 gpt-6.3-astra，保留你原来的模型选择。',
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
+            },
+            dec15a: {
+                title: '会话视图降噪：移除快捷新建项目提示条，默认隐藏每轮文件改动汇总',
+                summary: '快捷新建会话不再在顶部常驻项目归属条，每轮回复下方的「改了 N 个文件 · 准备提交 / 审阅全部」改为默认隐藏，可在「设置 → 外观」按需开启。',
+                banner: '移除了快捷新建会话的 24 小时项目确认条；若会话所在目录属于某个项目但尚未加入，仍会保留「加入项目」推荐提示。',
+                turnDiff: '每轮回复下方的「改了 N 个文件 · 准备提交 / 审阅全部」汇总条默认隐藏，可在「设置 → 外观 → 每轮下方显示文件改动汇总」随时重新打开。',
             },
             dec15: {
                 title: '修复回复里点击文件链接会新开 Very Happy 页面',
