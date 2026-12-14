@@ -9,6 +9,7 @@ import {
     readArtifactFrameMessage,
     withViewportMeta,
 } from './artifactRender';
+import { renderArtifactMarkdown } from './artifactMarkdown';
 
 const md = (s: string) => `<p>${s}</p>`;
 
@@ -36,6 +37,15 @@ describe('B-994 artifact frame document', () => {
 
     it('Markdown goes through the injected renderer into the frame page', () => {
         expect(artifactFrameHtml({ kind: 'markdown', content: 'hi' }, 't', 'light', md)).toContain('<main><p>hi</p></main>');
+    });
+
+    it('Markdown artifact renderer keeps external links and strips local/blocked navigating anchors', () => {
+        const html = renderArtifactMarkdown('[ext](https://example.com) [local](/mnt/a.py) [line](a.py:12) [bad](javascript:alert(1)) [sec](#top)');
+        expect(html).toContain('href="https://example.com"');
+        expect(html).toContain('href="#top" target="_self"');
+        expect(html).not.toContain('href="/mnt/a.py"');
+        expect(html).not.toContain('href="a.py:12"');
+        expect(html).not.toContain('href=""');
     });
 
     it('public views: unknown kinds / mimes / encodings render nothing', () => {

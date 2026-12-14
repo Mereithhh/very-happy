@@ -24,7 +24,7 @@ import { useTranslation } from '@/i18n/useTranslation';
 import { Spinner } from '@/ui';
 import { CopyButton } from '@/ui/CopyButton';
 import { CodeView } from '../session/CodeView';
-import { Markdown } from '../session/Markdown';
+import { LocalFileLinkScope, Markdown } from '../session/Markdown';
 import { langForPath } from '../session/langForPath';
 import { formatFsSize } from './fsBrowseModel';
 import {
@@ -53,6 +53,14 @@ type ViewerState =
     | { phase: 'binary'; size: number }
     | { phase: 'text'; text: string; size: number; truncated: boolean }
     | { phase: 'bytes'; bytes: Uint8Array; size: number };
+
+function parentDirOf(filePath: string): string | null {
+    const trimmed = filePath.trim();
+    const slash = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+    if (slash < 0) return null;
+    if (slash === 0) return trimmed[0];
+    return trimmed.slice(0, slash);
+}
 
 function decodeUtf8(b64: string): string {
     const bin = atob(b64);
@@ -351,7 +359,9 @@ function FsFileViewerContent({ machineId, path, onClose, fullscreen, onToggleFul
                         <div className="fsb-viewer-body fsb-viewer-body--md">
                             {truncNotice}
                             <div className="fsb-md">
-                                <Markdown text={state.text} trustContent />
+                                <LocalFileLinkScope sessionId={sessionId} machineId={machineId} baseDir={parentDirOf(path)}>
+                                    <Markdown text={state.text} trustContent />
+                                </LocalFileLinkScope>
                             </div>
                         </div>
                     );

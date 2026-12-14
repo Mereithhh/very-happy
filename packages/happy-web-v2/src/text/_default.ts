@@ -3894,6 +3894,12 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec15: {
+                title: 'File links in replies open previews instead of new tabs',
+                summary: 'Clicking cited file links with line numbers, ranges or editor URIs now opens the file preview directly instead of spawning another Very Happy tab.',
+                links: 'Recognizes bare filenames with line numbers or ranges (like file.py:42), sandbox: paths and editor file URIs, and prevents blocked or empty links from opening a duplicate Very Happy tab.',
+                preview: 'Relative file links inside rendered Markdown file previews now resolve against the previewed file directory and open in the viewer.',
+            },
             dec14j: {
                 title: 'Your message bubbles no longer wrap early',
                 summary: 'Short and medium messages expand to their full single-line width and line up cleanly with the timestamp.',

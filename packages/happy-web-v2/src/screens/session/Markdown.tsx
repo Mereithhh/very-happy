@@ -45,7 +45,7 @@ import { skillDocumentUrl } from '@/ui/skillDocumentUrl';
 import { useSession, useSessionMessages } from '@/sync/storage';
 import { openFsPreview } from '@/sync/filePreviewOpen';
 import { toast } from '@/ui/Toast';
-import { localPathFromHref } from './markdownHref';
+import { isLocalFileHrefCandidate, localPathFromHref } from './markdownHref';
 import { resolveAgainstCwd } from './toolFilePath';
 import { RecoverableBoundary } from '@/ui/RecoverableBoundary';
 
@@ -61,6 +61,19 @@ const PathLinkContext = React.createContext<PathLinkCtx | null>(null);
 /** B-639: the session explicit file links open against. `NoPathLinks` leaves it
  *  set — a link the agent wrote is clickable in the draft too. */
 const LinkSessionContext = React.createContext<string | null>(null);
+/** Optional override for file previews (`FsFileViewer`): resolve links relative to the previewed file. */
+interface LocalFileLinkCtx { sessionId?: string; machineId: string; baseDir?: string | null }
+const LocalFileLinkContext = React.createContext<LocalFileLinkCtx | null>(null);
+
+export function LocalFileLinkScope({ sessionId, machineId, baseDir, children }: {
+    sessionId?: string;
+    machineId: string;
+    baseDir?: string | null;
+    children: React.ReactNode;
+}) {
+    const value = React.useMemo(() => ({ sessionId, machineId, baseDir }), [sessionId, machineId, baseDir]);
+    return <LocalFileLinkContext.Provider value={value}>{children}</LocalFileLinkContext.Provider>;
+}
 
 /**
  * 显式给定白名单的 scope。`MarkdownPathProvider` 是它的会话版包装（从消息里推白名单），
@@ -111,13 +124,27 @@ function TextLeaf({ text }: { text: string }) {
 
 function MarkdownLink({ href, children }: { href?: string; children: React.ReactNode }) {
     const document = React.useContext(SkillDocumentBase);
+    const trimmed = href?.trim() ?? '';
     // Inside a skill document, relative links belong to the bundled skill tree.
-    const local = document ? null : localPathFromHref(href);
-    if (local && !skillDocumentUrl(href, window.location.href, undefined, import.meta.env.BASE_URL)) {
+    const local = document ? null : localPathFromHref(trimmed);
+    if (local && !skillDocumentUrl(trimmed, window.location.href, undefined, import.meta.env.BASE_URL)) {
         return <LocalPathLink path={local}>{children}</LocalPathLink>;
     }
+    // B-1068: an empty/blocked href (e.g. blanked by safeUrlTransform) or a
+    // malformed local-file URI must never render `<a href="" target="_blank">`,
+    // which resolves to the current URL and opens a new Very Happy tab.
+    if (!trimmed || (!document && isLocalFileHrefCandidate(trimmed))) {
+        return (
+            <a href="" className="md-link md-link--blocked" aria-disabled="true" onClick={(e) => e.preventDefault()}>
+                {children}
+            </a>
+        );
+    }
+    if (trimmed.startsWith('#')) {
+        return <a href={trimmed} className="md-link">{children}</a>;
+    }
     return (
-        <SkillDocumentLink href={href} target="_blank" rel="noopener noreferrer" className="md-link">
+        <SkillDocumentLink href={trimmed} target="_blank" rel="noopener noreferrer" className="md-link">
             {children}
         </SkillDocumentLink>
     );
@@ -130,10 +157,13 @@ function MarkdownLink({ href, children }: { href?: string; children: React.React
  */
 function LocalPathLink({ path, children }: { path: string; children: React.ReactNode }) {
     const { t } = useTranslation();
-    const sessionId = React.useContext(LinkSessionContext);
+    const previewScope = React.useContext(LocalFileLinkContext);
+    const contextSessionId = React.useContext(LinkSessionContext);
+    const sessionId = previewScope?.sessionId ?? contextSessionId;
     const session = useSession(sessionId ?? '');
-    const machineId = session?.metadata?.machineId ?? null;
-    const absolute = resolveAgainstCwd(path, session?.metadata?.path);
+    const machineId = previewScope?.machineId ?? session?.metadata?.machineId ?? null;
+    const baseDir = previewScope?.baseDir ?? session?.metadata?.path;
+    const absolute = resolveAgainstCwd(path, baseDir);
     return (
         <button
             type="button"
@@ -141,11 +171,11 @@ function LocalPathLink({ path, children }: { path: string; children: React.React
             title={machineId ? t('filePreview.openPath', { path: absolute }) : absolute}
             onClick={(e) => {
                 e.stopPropagation();
-                if (!sessionId || !machineId) {
+                if (!machineId) {
                     toast.error(t('filePreview.linkUnavailable', { path: absolute }));
                     return;
                 }
-                openFsPreview({ sessionId, machineId, path: absolute, mode: 'file' });
+                openFsPreview({ ...(sessionId ? { sessionId } : {}), machineId, path: absolute, mode: 'file' });
             }}
         >
             {children}

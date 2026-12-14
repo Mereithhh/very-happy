@@ -158,6 +158,14 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-15-markdown-file-links',
+    date: '2026-12-15',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec15.title',
+    summaryKey: 'changelog.releases.dec15.summary',
+    itemKeys: ['changelog.releases.dec15.links', 'changelog.releases.dec15.preview'],
+  },
+  {
     id: '2026-12-14-user-bubble-width',
     date: '2026-12-14',
     buildVersion: __APP_VERSION__,
