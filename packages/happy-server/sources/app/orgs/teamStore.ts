@@ -42,9 +42,13 @@ import {
     type ProjectLocalMappingUpsert,
 } from '@slopus/happy-wire';
 import { db } from '@/storage/db';
-import { inTx, type Tx } from '@/storage/inTx';
+import { afterTx, inTx, type Tx } from '@/storage/inTx';
 import { displayNameOf, identitiesOf } from '@/app/social/accountDirectory';
-import { eventRouter } from '@/app/events/eventRouter';
+import { openSessionDataKey } from '@/app/session/sessionShares';
+import { encryptWithDataKey } from '@/app/session/sessionCrypto';
+import { storeSessionMessagesInTx } from '@/app/api/sessionMessageStore';
+import { randomKeyNaked } from '@/utils/randomKeyNaked';
+import { buildNewMessageUpdate, eventRouter } from '@/app/events/eventRouter';
 import { dispatchDeviceEventPush } from '@/app/push/pushDispatch';
 import { OrgError, requireOrg } from './errors';
 import { isOrgAdminRole, requireActiveOrgMember, requireOrgAdmin } from './orgStore';
@@ -747,6 +751,7 @@ export async function listOrgProjectsDetailed(accountId: string, orgId: string, 
             id: m.id,
             machineId: m.machineId,
             localPath: m.localPath,
+            expectedBranch: m.expectedBranch,
         })),
         updatedAt: p.updatedAt.getTime(),
         createdAt: p.createdAt.getTime(),
@@ -760,7 +765,7 @@ export async function promoteProjectToOrgTeam(
     input: OrgProjectPromote,
 ): Promise<OrgProjectView> {
     await requireActiveOrgMember(accountId, orgId);
-    const proj = await db.project.findFirst({ where: { id: projectId, accountId } });
+    const proj = await db.project.findFirst({ where: { id: projectId, accountId, orgId: null, archivedAt: null } });
     requireOrg(proj, 'project_not_found', 404);
     if (input.teamId) {
         const team = await db.orgTeam.findFirst({ where: { id: input.teamId, orgId, archivedAt: null }, select: { id: true } });
@@ -793,7 +798,7 @@ export async function upsertProjectLocalMapping(
     orgId: string,
     projectId: string,
     input: ProjectLocalMappingUpsert,
-): Promise<{ id: string; machineId: string; localPath: string }> {
+): Promise<{ id: string; machineId: string; localPath: string; expectedBranch: string | null }> {
     await requireActiveOrgMember(accountId, orgId);
     const [proj, machine] = await Promise.all([
         db.project.findFirst({ where: { id: projectId, orgId }, select: { id: true, teamId: true, orgVisibility: true, accountId: true } }),
@@ -801,15 +806,16 @@ export async function upsertProjectLocalMapping(
     ]);
     requireOrg(proj, 'project_not_found', 404);
     requireOrg(machine, 'machine_not_found', 404);
+    requireOrg(proj.accountId === accountId || proj.orgVisibility !== 'private', 'project_not_found', 404);
     if (proj.accountId !== accountId && proj.teamId && proj.orgVisibility !== 'org') {
         await requireActiveTeamMember(accountId, orgId, proj.teamId);
     }
     const saved = await db.projectLocalMapping.upsert({
         where: { projectId_accountId_machineId: { projectId, accountId, machineId: input.machineId } },
-        create: { projectId, accountId, machineId: input.machineId, localPath: input.localPath },
-        update: { localPath: input.localPath },
+        create: { projectId, accountId, machineId: input.machineId, localPath: input.localPath, expectedBranch: input.expectedBranch },
+        update: { localPath: input.localPath, expectedBranch: input.expectedBranch },
     });
-    return { id: saved.id, machineId: saved.machineId, localPath: saved.localPath };
+    return { id: saved.id, machineId: saved.machineId, localPath: saved.localPath, expectedBranch: saved.expectedBranch };
 }
 
 export async function deleteProjectLocalMapping(accountId: string, orgId: string, projectId: string, machineId: string): Promise<void> {
@@ -829,12 +835,17 @@ async function hydrateTeamIssues(rows: Array<any>): Promise<OrgTeamIssueView[]> 
         if (r.assigneeAgentId) agentIds.push(r.assigneeAgentId);
         if (r.pendingClaimAgentId) agentIds.push(r.pendingClaimAgentId);
     }
-    const [names, agents] = await Promise.all([
-        lookupNames(accountIds),
+    const [dispatches, agents] = await Promise.all([
+        db.orgRoomDispatch.findMany({
+            where: { id: { in: rows.flatMap(r => r.executionDispatchId ? [r.executionDispatchId] : []) } },
+            select: { id: true, status: true },
+        }),
         agentIds.length > 0
-            ? db.orgAgent.findMany({ where: { id: { in: [...new Set(agentIds)] } }, select: { id: true, handle: true, harness: true } })
+            ? db.orgAgent.findMany({ where: { id: { in: [...new Set(agentIds)] } }, select: { id: true, handle: true, harness: true, ownerAccountId: true } })
             : Promise.resolve([]),
     ]);
+    const names = await lookupNames([...accountIds, ...agents.map(a => a.ownerAccountId)]);
+    const dispatchMap = new Map(dispatches.map(d => [d.id, d.status]));
     const agentMap = new Map(agents.map((a) => [a.id, a]));
     return rows.map((r) => {
         const assigneeAgent = r.assigneeAgentId ? agentMap.get(r.assigneeAgentId) : undefined;
@@ -868,6 +879,11 @@ async function hydrateTeamIssues(rows: Array<any>): Promise<OrgTeamIssueView[]> 
             linkedRoomId: r.linkedRoomId,
             sourceRoomId: r.sourceRoomId,
             sourceMessageId: r.sourceMessageId,
+            executionOwnerId: assigneeAgent?.ownerAccountId ?? null,
+            executionOwnerName: assigneeAgent ? names.get(assigneeAgent.ownerAccountId)?.displayName ?? null : null,
+            executionRequestId: r.executionRequestId,
+            executionStatus: r.executionRequestId ? 'pending_approval' : dispatchMap.get(r.executionDispatchId) ?? null,
+            githubIssueUrl: r.githubIssueUrl,
             prUrl: r.prUrl,
             deliverySummary: r.deliverySummary,
             reviewRequestedAt: r.reviewRequestedAt ? r.reviewRequestedAt.getTime() : null,
@@ -880,10 +896,7 @@ async function hydrateTeamIssues(rows: Array<any>): Promise<OrgTeamIssueView[]> 
     });
 }
 
-/**
- * Ensure an Issue War Room exists for a Team Issue (idempotent) and add Reporter + Agent + Agent Owner.
- * Optionally kicks off the assigned Bot by posting an initial @mention message into the War Room.
- */
+/** The issue, room and execution request commit together, including rework in an existing room. */
 async function ensureIssueWarRoom(tx: Tx, params: {
     orgId: string;
     teamId: string;
@@ -891,19 +904,27 @@ async function ensureIssueWarRoom(tx: Tx, params: {
     actorAccountId: string;
     agentId?: string | null;
     kickoffDispatch?: boolean;
-}): Promise<(() => Promise<void>) | undefined> {
+    feedback?: string;
+}) {
     const agent = params.agentId ? await requireIssueBot(params.orgId, params.teamId, params.agentId, tx) : null;
+    const start = async (roomId: string) => {
+        if (!agent || !params.kickoffDispatch) return;
+        const { routeIssueExecution } = await import('./roomStore');
+        const body = '@' + agent.handle + ' · ' + params.issue.issueKey + ' ' + params.issue.title + '\n' + params.issue.description
+            + (params.feedback ? '\nReview feedback: ' + params.feedback : '')
+            + '\nUse org_room_status for progress. Return a final delivery summary with tests and PR URL for human review.';
+        await routeIssueExecution(tx, params.issue.id, roomId, params.actorAccountId, agent, body);
+    };
     if (params.issue.linkedRoomId) {
-        const existing = await tx.orgRoom.findFirst({ where: { id: params.issue.linkedRoomId, orgId: params.orgId, teamId: params.teamId }, select: { id: true } });
+        const existing = await tx.orgRoom.findFirst({ where: { id: params.issue.linkedRoomId, orgId: params.orgId,
+            teamId: params.teamId, archivedAt: null, linkedIssueId: params.issue.id }, select: { id: true } });
         if (existing) {
-            if (params.agentId) {
-                await tx.orgRoomParticipant.upsert({
-                    where: { roomId_agentId: { roomId: existing.id, agentId: params.agentId } },
-                    create: { roomId: existing.id, kind: 'agent', agentId: params.agentId, addedByAccountId: params.actorAccountId },
-                    update: {},
-                });
-            }
-            return;
+            if (agent) await tx.orgRoomParticipant.upsert({
+                where: { roomId_agentId: { roomId: existing.id, agentId: agent.id } },
+                create: { roomId: existing.id, kind: 'agent', agentId: agent.id, addedByAccountId: params.actorAccountId },
+                update: {},
+            });
+            return start(existing.id);
         }
     }
 
@@ -948,18 +969,40 @@ async function ensureIssueWarRoom(tx: Tx, params: {
     await tx.orgRoom.update({ where: { id: room.id }, data: { lastMessageSeq: 1 } });
     await tx.orgTeamIssue.update({ where: { id: params.issue.id }, data: { linkedRoomId: room.id } });
 
-    // Only dispatch after a successful commit, never inside a retryable transaction.
-    if (!params.kickoffDispatch || !agent) return;
-    return async () => {
-        // Dynamically import postOrgRoomMessage to reuse full dispatch routing & WS wake-up without circular init issues
-        const { postOrgRoomMessage } = await import('./roomStore');
-        const kickoffBody = `@${agent.handle} Please work on **${params.issue.issueKey}: ${params.issue.title}**.\n\n${params.issue.description ? `${params.issue.description}\n\n` : ''}Post progress updates via \`org_room_status\`, summarize deliverables when ready, and request human review.`;
-        try {
-            await postOrgRoomMessage(params.actorAccountId, room.id, { body: kickoffBody });
-        } catch {
-            // Best-effort kickoff; room and issue remain intact even if rate-limited
-        }
-    };
+    await start(room.id);
+}
+
+async function validateIssueProject(tx: Tx, orgId: string, teamId: string, projectId?: string | null) {
+    if (!projectId) return;
+    const project = await tx.project.findFirst({
+        where: { id: projectId, orgId, archivedAt: null, OR: [{ teamId, orgVisibility: 'team' }, { orgVisibility: 'org' }] },
+        select: { id: true },
+    });
+    requireOrg(project, 'project_not_found', 404);
+}
+
+export async function decideIssueExecution(accountId: string, orgId: string, issueId: string, requestId: string,
+    decision: 'approve' | 'reject'): Promise<OrgTeamIssueView> {
+    const { routeIssueExecution } = await import('./roomStore');
+    await requireActiveOrgMember(accountId, orgId);
+    await inTx(async tx => {
+        const issue = await tx.orgTeamIssue.findFirst({ where: { id: issueId, orgId, archivedAt: null } });
+        requireOrg(issue && issue.assigneeAgentId && issue.linkedRoomId && issue.executionRequestId === requestId, 'issue_execution_changed', 409);
+        const member = await tx.orgTeamMember.findFirst({ where: { teamId: issue.teamId, accountId, status: 'active' } });
+        requireOrg(member, 'team_access_denied', 403);
+        const reject = decision === 'reject';
+        const agent = reject
+            ? await tx.orgAgent.findFirst({ where: { id: issue.assigneeAgentId, orgId } })
+            : await requireIssueBot(orgId, issue.teamId, issue.assigneeAgentId, tx);
+        requireOrg(agent && agent.ownerAccountId === accountId, 'forbidden', 403);
+        const cas = await tx.orgTeamIssue.updateMany({
+            where: { id: issue.id, status: 'claimed', executionRequestId: requestId, executionDispatchId: null, assigneeAgentId: agent.id },
+            data: { executionRequestId: null, ...(reject ? { status: 'open', assigneeAgentId: null, claimStatus: 'none' } : {}) },
+        });
+        requireOrg(cas.count === 1, 'issue_execution_changed', 409);
+        await routeIssueExecution(tx, issue.id, issue.linkedRoomId, accountId, agent, '', { requestId, ownerId: accountId, reject });
+    });
+    return (await getOrgTeamIssueDetail(accountId, orgId, issueId)).issue;
 }
 
 async function requireIssueBot(orgId: string, teamId: string, agentId: string, tx: Tx = db) {
@@ -987,7 +1030,8 @@ export async function createOrgTeamIssue(
 
     const sanitizedDesc = redactOrgSecrets(input.description ?? '').text;
 
-    const { created, kickoff } = await inTx(async (tx) => {
+    const created = await inTx(async (tx) => {
+        await validateIssueProject(tx, orgId, teamId, input.projectId);
         if (input.assigneeAgentId && !settings.autoCreateIssueRoom) await requireIssueBot(orgId, team.id, input.assigneeAgentId, tx);
         const bumped = await tx.orgTeam.update({
             where: { id: team.id },
@@ -995,7 +1039,7 @@ export async function createOrgTeamIssue(
             select: { issueSeq: true, keyPrefix: true },
         });
         const issueKey = `${bumped.keyPrefix}-${bumped.issueSeq}`;
-        const initialStatus: OrgTeamIssueStatus = input.assigneeAgentId ? 'in_progress' : 'open';
+        const initialStatus: OrgTeamIssueStatus = input.assigneeAgentId ? 'claimed' : 'open';
         const row = await tx.orgTeamIssue.create({
             data: {
                 orgId,
@@ -1025,13 +1069,11 @@ export async function createOrgTeamIssue(
                 body: `Created issue ${issueKey}${input.assigneeAgentId ? ' and assigned to agent' : ''}.`,
             },
         });
-        const start = input.assigneeAgentId && settings.autoCreateIssueRoom
-            ? await ensureIssueWarRoom(tx, {
+        if (input.assigneeAgentId && settings.autoCreateIssueRoom) await ensureIssueWarRoom(tx, {
                 orgId, teamId: team.id, issue: row, actorAccountId: accountId, agentId: input.assigneeAgentId, kickoffDispatch: true,
-            }) : undefined;
-        return { created: row, kickoff: start };
+            });
+        return row;
     });
-    await kickoff?.();
 
     await recordOrgAudit({
         orgId,
@@ -1074,6 +1116,7 @@ export async function listOrgTeamIssues(
                     OR: [
                         { status: { in: ['awaiting_input', 'in_review'] } },
                         { claimStatus: 'pending_approval' },
+                        { executionRequestId: { not: null } },
                     ],
                 }
                 : {}),
@@ -1089,7 +1132,7 @@ export async function listOrgTeamIssues(
     const hydrated = await hydrateTeamIssues(rows);
     // Float attention-needed items to top (Mira Work Items pattern)
     const attentionRank = (i: OrgTeamIssueView) =>
-        i.claimStatus === 'pending_approval' || i.status === 'awaiting_input' || i.status === 'in_review' ? 0 : 1;
+        i.executionRequestId || i.claimStatus === 'pending_approval' || i.status === 'awaiting_input' || i.status === 'in_review' ? 0 : 1;
     hydrated.sort((a, b) => attentionRank(a) - attentionRank(b) || b.updatedAt - a.updatedAt);
     return hydrated;
 }
@@ -1154,20 +1197,41 @@ export async function updateOrgTeamIssue(
     await requireActiveTeamMember(accountId, orgId, issue.teamId);
     const settings = normalizeOrgTeamSettings(issue.team.settings);
 
+    requireOrg(input.status !== 'done' || !settings.requireIssueReview, 'issue_review_required', 409);
+    requireOrg(!['done', 'cancelled'].includes(issue.status) || ((!input.status || input.status === issue.status)
+        && input.assigneeAgentId === undefined && input.assigneeAccountId === undefined), 'issue_closed', 409);
+    if (issue.executionRequestId || issue.executionDispatchId && issue.status !== 'in_review') {
+        requireOrg(input.assigneeAgentId === undefined && input.projectId === undefined
+            && input.title === undefined && input.description === undefined, 'issue_execution_active', 409);
+        requireOrg(!input.status || input.status === issue.status || input.status === 'cancelled', 'issue_execution_active', 409);
+    }
     const nextStatus = input.status ?? (issue.status as OrgTeamIssueStatus);
     const nextAgentId = input.assigneeAgentId !== undefined ? input.assigneeAgentId : issue.assigneeAgentId;
     const redactedSummary = input.deliverySummary !== undefined && input.deliverySummary !== null
         ? redactOrgSecrets(input.deliverySummary).text
         : input.deliverySummary;
 
-    const kickoff = await inTx(async (tx) => {
+    await inTx(async (tx) => {
+        if (input.projectId) await validateIssueProject(tx, orgId, issue.teamId, input.projectId);
         if (nextAgentId && nextAgentId !== issue.assigneeAgentId) await requireIssueBot(orgId, issue.teamId, nextAgentId, tx);
+        const assigning = Boolean(nextAgentId && nextAgentId !== issue.assigneeAgentId);
+        requireOrg(!assigning || !input.status || input.status === 'claimed', 'invalid_issue_assignment', 409);
+        requireOrg(!nextAgentId || assigning || input.status !== 'in_progress' || issue.status === 'in_progress', 'issue_not_dispatched', 409);
+        if (input.status === 'cancelled' && issue.executionDispatchId && issue.status !== 'in_review') {
+            const cancelled = await tx.orgRoomDispatch.updateMany({
+                where: { id: issue.executionDispatchId, status: { in: ['queued', 'offline_queued', 'failed', 'cancelled'] } },
+                data: { status: 'cancelled', finishedAt: new Date() },
+            });
+            requireOrg(cancelled.count, 'cancel_dispatch_first', 409);
+        }
         const updated = await tx.orgTeamIssue.update({
-            where: { id: issue.id },
+            where: { id: issue.id, updatedAt: issue.updatedAt },
             data: {
+                ...(input.status === 'cancelled' ? { executionRequestId: null } : {}),
+                ...(input.githubIssueUrl !== undefined ? { githubIssueUrl: input.githubIssueUrl } : {}),
                 ...(input.title !== undefined ? { title: input.title } : {}),
                 ...(input.description !== undefined ? { description: redactOrgSecrets(input.description).text } : {}),
-                ...(input.status !== undefined ? { status: input.status } : {}),
+                ...(assigning ? { status: 'claimed' } : input.status !== undefined ? { status: input.status } : {}),
                 ...(input.priority !== undefined ? { priority: input.priority } : {}),
                 ...(input.labels !== undefined ? { labels: input.labels } : {}),
                 ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
@@ -1192,7 +1256,7 @@ export async function updateOrgTeamIssue(
             });
         }
 
-        if (nextStatus === 'in_progress' && settings.autoCreateIssueRoom && !updated.linkedRoomId) {
+        if (settings.autoCreateIssueRoom && (assigning || nextStatus === 'in_progress' && !updated.linkedRoomId)) {
             return ensureIssueWarRoom(tx, {
                 orgId,
                 teamId: issue.teamId,
@@ -1203,7 +1267,6 @@ export async function updateOrgTeamIssue(
             });
         }
     });
-    await kickoff?.();
 
     const fresh = await db.orgTeamIssue.findUnique({
         where: { id: issue.id },
@@ -1238,7 +1301,7 @@ export async function claimOrgTeamIssue(
 
     if (settings.autoClaimIssues) {
         // Atomic CAS lock so two bots never claim the same issue simultaneously
-        const kickoff = await inTx(async (tx) => {
+        await inTx(async (tx) => {
             if (!settings.autoCreateIssueRoom) await requireIssueBot(orgId, issue.teamId, agent.id, tx);
             const cas = await tx.orgTeamIssue.updateMany({
                 where: available,
@@ -1247,7 +1310,7 @@ export async function claimOrgTeamIssue(
                     claimStatus: 'claimed',
                     pendingClaimAgentId: null,
                     pendingClaimNote: null,
-                    status: 'in_progress',
+                    status: 'claimed',
                 },
             });
             requireOrg(cas.count === 1, 'issue_already_claimed', 409);
@@ -1275,7 +1338,6 @@ export async function claimOrgTeamIssue(
                 });
             }
         });
-        await kickoff?.();
 
         await recordOrgAudit({
             orgId,
@@ -1348,7 +1410,7 @@ export async function decideOrgTeamIssueClaim(
     const agentId = issue.pendingClaimAgentId;
 
     if (decision === 'approve') {
-        const kickoff = await inTx(async (tx) => {
+        await inTx(async (tx) => {
             if (!settings.autoCreateIssueRoom) await requireIssueBot(orgId, issue.teamId, agentId, tx);
             const cas = await tx.orgTeamIssue.updateMany({
                 where: { id: issue.id, assigneeAgentId: null, assigneeAccountId: null, pendingClaimAgentId: agentId,
@@ -1358,7 +1420,7 @@ export async function decideOrgTeamIssueClaim(
                     claimStatus: 'claimed',
                     pendingClaimAgentId: null,
                     pendingClaimNote: null,
-                    status: 'in_progress',
+                    status: 'claimed',
                 },
             });
             requireOrg(cas.count === 1, 'issue_already_claimed', 409);
@@ -1369,7 +1431,7 @@ export async function decideOrgTeamIssueClaim(
                     kind: 'status_change',
                     authorKind: 'human',
                     authorAccountId: accountId,
-                    body: `Approved bot claim — issue is now in_progress.${note ? ` ${note}` : ''}`,
+                    body: `Bot claim approved. Execution has not started yet.${note ? ` ${note}` : ''}`,
                 },
             });
 
@@ -1385,7 +1447,6 @@ export async function decideOrgTeamIssueClaim(
                 });
             }
         });
-        await kickoff?.();
 
         await recordOrgAudit({
             orgId,
@@ -1431,79 +1492,49 @@ export async function reviewOrgTeamIssue(
     requireOrg(issue, 'issue_not_found', 404);
     await requireActiveTeamMember(accountId, orgId, issue.teamId);
 
-    if (input.expectedUpdatedAt !== undefined) {
-        requireOrg(issue.status === 'in_review' && issue.updatedAt.getTime() === input.expectedUpdatedAt, 'issue_review_changed', 409);
-    }
+    requireOrg(issue.status === 'in_review', 'issue_review_changed', 409);
+    if (input.expectedUpdatedAt !== undefined) requireOrg(issue.updatedAt.getTime() === input.expectedUpdatedAt, 'issue_review_changed', 409);
     if (input.expectedRoomId !== undefined) requireOrg(issue.linkedRoomId === input.expectedRoomId, 'issue_review_changed', 409);
-
-    // The decision and the exact room are bound to one version. A retry
-    // after someone else has acted cannot append a second delivery log.
-    const result = await db.orgTeamIssue.updateMany({
-        where: { id: issue.id, orgId, teamId: issue.teamId, status: issue.status, updatedAt: issue.updatedAt, linkedRoomId: issue.linkedRoomId },
-        data: input.decision === 'approve'
-            ? { status: 'done', reviewedByAccountId: accountId, completedAt: new Date() }
-            : { status: 'in_progress' },
-    });
-    requireOrg(result.count === 1, 'issue_review_changed', 409);
-    if (input.decision === 'approve') {
-        await db.orgTeamIssueComment.create({
-            data: {
-                issueId: issue.id,
-                kind: 'review_decision',
-                authorKind: 'human',
-                authorAccountId: accountId,
-                body: `Review approved — marked ${issue.issueKey} done.${input.note ? `\n\n${input.note}` : ''}`,
-            },
+    const approved = input.decision === 'approve';
+    const note = redactOrgSecrets(input.note?.trim() ?? '').text;
+    await inTx(async tx => {
+        const result = await tx.orgTeamIssue.updateMany({
+            where: { id: issue.id, orgId, teamId: issue.teamId, status: 'in_review', updatedAt: issue.updatedAt, linkedRoomId: issue.linkedRoomId },
+            data: approved
+                ? { status: 'done', reviewedByAccountId: accountId, completedAt: new Date() }
+                : { status: issue.assigneeAgentId ? 'claimed' : 'in_progress', reviewRequestedAt: null, executionDispatchId: null },
         });
-        // Append delivery digest to linked Project Log if attached
-        if (issue.projectId) {
-            try {
-                const proj = await db.project.update({
-                    where: { id: issue.projectId },
-                    data: { logSeq: { increment: 1 } },
-                    select: { id: true, accountId: true, logSeq: true },
-                });
-                await db.projectLogEntry.create({
-                    data: {
-                        id: `plog_${randomBytes(10).toString('hex')}`,
-                        projectId: proj.id,
-                        seq: proj.logSeq,
-                        kind: 'decision',
-                        title: `[${issue.issueKey}] ${issue.title}`.slice(0, 180),
-                        body: issue.deliverySummary ?? `Completed team issue ${issue.issueKey}.`,
-                        authorUser: true,
-                    },
-                });
-            } catch {
-                // Non-fatal if project disappeared
-            }
-        }
-        if (input.archiveRoom && issue.linkedRoomId) {
-            await db.orgRoom.updateMany({
-                where: { id: issue.linkedRoomId, orgId },
-                data: { archivedAt: new Date() },
+        requireOrg(result.count === 1, 'issue_review_changed', 409);
+        await tx.orgTeamIssueComment.create({ data: {
+            issueId, kind: 'review_decision', authorKind: 'human', authorAccountId: accountId,
+            body: (approved ? 'Review approved' : 'Changes requested') + (note ? '\n\n' + note : ''),
+        } });
+        if (!approved) {
+            if (issue.assigneeAgentId && issue.linkedRoomId) await ensureIssueWarRoom(tx, {
+                orgId, teamId: issue.teamId, issue, actorAccountId: accountId,
+                agentId: issue.assigneeAgentId, kickoffDispatch: true, feedback: note || 'Changes requested',
             });
+            return;
         }
-        await recordOrgAudit({
-            orgId,
-            teamId: issue.teamId,
-            actorAccountId: accountId,
-            action: 'issue.review_approved',
-            targetType: 'issue',
-            targetId: issue.id,
-            summary: `Approved review & completed ${issue.issueKey}`,
+        if (issue.projectId) {
+            await validateIssueProject(tx, orgId, issue.teamId, issue.projectId);
+            const project = await tx.project.update({
+                where: { id: issue.projectId }, data: { logSeq: { increment: 1 } }, select: { id: true, logSeq: true },
+            });
+            await tx.projectLogEntry.create({ data: {
+                id: 'plog_' + randomBytes(10).toString('hex'), projectId: project.id, seq: project.logSeq,
+                kind: 'decision', title: ('[' + issue.issueKey + '] ' + issue.title).slice(0, 180),
+                body: issue.deliverySummary || 'Completed team issue ' + issue.issueKey, authorUser: true,
+            } });
+        }
+        if (input.archiveRoom && issue.linkedRoomId) await tx.orgRoom.updateMany({
+            where: { id: issue.linkedRoomId, orgId, linkedIssueId: issue.id }, data: { archivedAt: new Date() },
         });
-    } else {
-        await db.orgTeamIssueComment.create({
-            data: {
-                issueId: issue.id,
-                kind: 'review_decision',
-                authorKind: 'human',
-                authorAccountId: accountId,
-                body: `Changes requested — moved back to in_progress.${input.note ? `\n\n${input.note}` : ''}`,
-            },
-        });
-    }
+    });
+    if (approved) await recordOrgAudit({
+        orgId, teamId: issue.teamId, actorAccountId: accountId, action: 'issue.review_approved',
+        targetType: 'issue', targetId: issue.id, summary: 'Approved review & completed ' + issue.issueKey,
+    });
 
     const hydrated = await db.orgTeamIssue.findUnique({
         where: { id: issue.id },
@@ -1522,6 +1553,9 @@ export async function addOrgTeamIssueComment(
     const issue = await db.orgTeamIssue.findFirst({ where: { id: issueId, orgId } });
     requireOrg(issue, 'issue_not_found', 404);
     await requireActiveTeamMember(accountId, orgId, issue.teamId);
+    if (input.kind === 'review_request') {
+        requireOrg(issue.status === 'in_progress' && !issue.executionDispatchId, 'issue_not_reviewable', 409);
+    }
     const redacted = redactOrgSecrets(input.body);
     const created = await db.orgTeamIssueComment.create({
         data: {
@@ -1534,8 +1568,8 @@ export async function addOrgTeamIssueComment(
         },
     });
     if (input.kind === 'review_request') {
-        await db.orgTeamIssue.update({
-            where: { id: issue.id },
+        await db.orgTeamIssue.updateMany({
+            where: { id: issue.id, status: 'in_progress', updatedAt: issue.updatedAt },
             data: { status: 'in_review', reviewRequestedAt: new Date() },
         });
     }
@@ -1649,7 +1683,7 @@ export async function discoverOrgAgents(
             || a.capabilities.some((c) => c.toLowerCase().includes(q))
         )) continue;
 
-        const sharedTeamIds = agentTeamIds.filter((id) => myTeamSet.has(id));
+        const sharedTeamIds = agentTeamIds.filter((id) => myTeamSet.has(id)).sort();
         const orgInfo = orgMap.get(a.orgId)!;
         const sec = readOrgSecuritySettings(orgInfo.settings);
         const evalRes = evaluateHandoffPolicy({
@@ -1663,10 +1697,10 @@ export async function discoverOrgAgents(
             allowedCallerIds: asStringArray(a.allowedCallerIds),
             acceptMode: a.acceptMode as any,
             trustedTeamIds: asStringArray(a.trustedTeamIds),
-            sharedTeamIds,
-            requestTeamId: opts.teamId ?? null,
+            sharedTeamIds: opts.teamId ? [opts.teamId] : sharedTeamIds.slice(0, 1),
+            requestTeamId: opts.teamId ?? sharedTeamIds[0] ?? null,
         });
-        if (!evalRes.allowed && evalRes.reason === 'caller_not_allowed') continue;
+        if (!evalRes.allowed || a.paused || a.approvalStatus !== 'approved') continue;
 
         const routing = selectOrgAgentMachine({
             preferredMachineIds: asStringArray(a.machineIds),
@@ -1678,8 +1712,8 @@ export async function discoverOrgAgents(
             id: a.id,
             orgId: a.orgId,
             orgSlug: orgInfo.slug,
-            teamIds: agentTeamIds,
-            teamNames: a.teamMemberships.map((tm) => tm.team.name),
+            teamIds: sharedTeamIds,
+            teamNames: a.teamMemberships.filter(tm => myTeamSet.has(tm.teamId)).map((tm) => tm.team.name),
             handle: a.handle,
             displayName: a.displayName,
             description: a.description,
@@ -1697,7 +1731,7 @@ export async function discoverOrgAgents(
     return out;
 }
 
-async function hydrateHandoffs(rows: Array<any>): Promise<OrgAgentHandoffView[]> {
+async function hydrateHandoffs(viewer: string, rows: Array<any>): Promise<OrgAgentHandoffView[]> {
     if (rows.length === 0) return [];
     const acctIds: string[] = [];
     for (const r of rows) {
@@ -1711,7 +1745,7 @@ async function hydrateHandoffs(rows: Array<any>): Promise<OrgAgentHandoffView[]>
         teamName: r.team?.name ?? null,
         fromAccountId: r.fromAccountId,
         fromName: names.get(r.fromAccountId)?.displayName ?? r.fromAccountId.slice(0, 8),
-        fromSessionId: r.fromSessionId,
+        fromSessionId: viewer === r.fromAccountId ? r.fromSessionId : null,
         originActorId: r.originActorId,
         callerTier: r.callerTier as OrgAgentPermissionTier,
         effectiveTier: r.effectiveTier as OrgAgentPermissionTier,
@@ -1728,10 +1762,10 @@ async function hydrateHandoffs(rows: Array<any>): Promise<OrgAgentHandoffView[]>
         artifacts: Array.isArray(r.artifacts) ? r.artifacts : [],
         expectedOutput: r.expectedOutput,
         boundaries: r.boundaries,
-        targetMachineId: r.targetMachineId,
-        resultSessionId: r.resultSessionId,
+        targetMachineId: viewer === r.toOwnerAccountId ? r.targetMachineId : null,
+        resultSessionId: viewer === r.toOwnerAccountId ? r.resultSessionId : null,
         resultSummary: r.resultSummary,
-        error: r.error,
+        error: viewer === r.toOwnerAccountId || r.status === 'rejected' || r.error === 'empty_result' ? r.error : null,
         linkedRoomId: r.linkedRoomId,
         approvalDecidedBy: r.approvalDecidedBy,
         approvalDecidedAt: r.approvalDecidedAt ? r.approvalDecidedAt.getTime() : null,
@@ -1749,6 +1783,10 @@ export async function createOrgAgentHandoff(
     const org = await db.organization.findUnique({ where: { id: orgId }, select: { id: true, slug: true, settings: true } });
     requireOrg(org, 'org_not_found', 404);
 
+    if (input.fromSessionId) {
+        const source = await db.session.findFirst({ where: { id: input.fromSessionId, accountId }, select: { id: true } });
+        requireOrg(source, 'session_not_found', 404);
+    }
     const handle = input.toHandle?.replace(/^@/, '').toLowerCase();
     const agent = input.toAgentId
         ? await db.orgAgent.findFirst({ where: { id: input.toAgentId, orgId }, include: { teamMemberships: { where: { approvalStatus: 'approved' } } } })
@@ -1760,8 +1798,9 @@ export async function createOrgAgentHandoff(
     const myTeams = await db.orgTeamMember.findMany({ where: { orgId, accountId, status: 'active' }, select: { teamId: true } });
     const myTeamSet = new Set(myTeams.map((t) => t.teamId));
     if (input.teamId) requireOrg(myTeamSet.has(input.teamId), 'team_access_denied', 403);
-    const sharedTeamIds = agent.teamMemberships.map((tm) => tm.teamId).filter((id) => myTeamSet.has(id));
+    const sharedTeamIds = agent.teamMemberships.map((tm) => tm.teamId).filter((id) => myTeamSet.has(id)).sort();
 
+    if (input.teamId) requireOrg(sharedTeamIds.includes(input.teamId), 'team_agent_not_approved', 403);
     const sec = readOrgSecuritySettings(org.settings);
     const policyDecision = evaluateHandoffPolicy({
         callerAccountId: accountId,
@@ -1774,15 +1813,16 @@ export async function createOrgAgentHandoff(
         allowedCallerIds: asStringArray(agent.allowedCallerIds),
         acceptMode: agent.acceptMode as any,
         trustedTeamIds: asStringArray(agent.trustedTeamIds),
-        sharedTeamIds,
+        sharedTeamIds: input.teamId ? [input.teamId] : sharedTeamIds.slice(0, 1),
         requestTeamId: input.teamId ?? sharedTeamIds[0] ?? null,
     });
     if (!policyDecision.allowed) {
         throw new OrgError(policyDecision.reason, 403);
     }
 
-    const callerTier: OrgAgentPermissionTier = input.callerTier ?? (accountId === agent.ownerAccountId ? (agent.permissionTier as OrgAgentPermissionTier) : 'owner_gated');
-    const effectiveTier = attenuatePermissionTier(callerTier, agent.permissionTier as OrgAgentPermissionTier);
+    const ceiling = accountId === agent.ownerAccountId ? agent.permissionTier as OrgAgentPermissionTier : 'owner_gated';
+    const callerTier = attenuatePermissionTier(input.callerTier ?? ceiling, ceiling);
+    const effectiveTier = attenuatePermissionTier((input.mode ?? 'ask') === 'ask' ? 'readonly' : callerTier, agent.permissionTier as OrgAgentPermissionTier);
 
     const safeIntent = redactOrgSecrets(input.intent);
     const safeFacts = redactOrgSecrets(input.verifiedFacts ?? '');
@@ -1802,7 +1842,7 @@ export async function createOrgAgentHandoff(
     const created = await db.orgAgentHandoff.create({
         data: {
             orgId,
-            teamId: input.teamId ?? sharedTeamIds[0] ?? null,
+            teamId: input.teamId ?? (accountId === agent.ownerAccountId ? null : sharedTeamIds[0] ?? null),
             fromAccountId: accountId,
             fromSessionId: input.fromSessionId ?? null,
             originActorId: input.originActorId ?? accountId,
@@ -1873,11 +1913,11 @@ export async function createOrgAgentHandoff(
             userId: agent.ownerAccountId,
             title: `@${agent.handle} · Handoff approval needed`,
             body: intentSnippet || 'A teammate requested a handoff to your Bot.',
-            data: { kind: 'org_handoff', orgSlug, handoffId: created.id, url: `/org/${encodeURIComponent(orgSlug)}?tab=handoffs` },
+            data: { kind: 'org_handoff', orgSlug, handoffId: created.id, url: `/org/${encodeURIComponent(orgSlug)}?tab=todos` },
         }).catch(() => {});
     }
 
-    return (await hydrateHandoffs([created]))[0];
+    return (await hydrateHandoffs(accountId, [created]))[0];
 }
 
 export async function listOrgAgentHandoffs(
@@ -1898,7 +1938,23 @@ export async function listOrgAgentHandoffs(
         orderBy: { createdAt: 'desc' },
         take: 100,
     });
-    return hydrateHandoffs(rows);
+    return hydrateHandoffs(accountId, rows);
+}
+
+function notifyHandoffStatus(h: {
+    id: string; orgId: string; fromAccountId: string; toOwnerAccountId: string;
+    fromSessionId: string | null; toAgent: { handle: string };
+}, status: string) {
+    for (const userId of new Set([h.fromAccountId, h.toOwnerAccountId])) {
+        eventRouter.emitEphemeral({
+            userId, payload: {
+                type: 'org-handoff-event', handoffId: h.id, orgId: h.orgId,
+                agentHandle: h.toAgent.handle, status, timestamp: Date.now(),
+                fromSessionId: userId === h.fromAccountId ? h.fromSessionId : null,
+            },
+            recipientFilter: { type: 'user-scoped-only' },
+        });
+    }
 }
 
 export async function decideOrgAgentHandoffApproval(
@@ -1948,7 +2004,8 @@ export async function decideOrgAgentHandoffApproval(
             targetId: handoff.id,
             summary: `Rejected handoff to @${handoff.toAgent.handle}`,
         });
-        return (await hydrateHandoffs([updated]))[0];
+        notifyHandoffStatus(handoff, updated.status);
+        return (await hydrateHandoffs(accountId, [updated]))[0];
     }
 
     const onlineMap = await onlineMachinesByOwner([handoff.toOwnerAccountId]);
@@ -1992,6 +2049,7 @@ export async function decideOrgAgentHandoffApproval(
         summary: `Approved handoff to @${handoff.toAgent.handle} (${input.decision})`,
     });
 
+    notifyHandoffStatus(handoff, updated.status);
     if (routing.machineId) {
         eventRouter.emitEphemeral({
             userId: handoff.toOwnerAccountId,
@@ -2007,7 +2065,7 @@ export async function decideOrgAgentHandoffApproval(
         });
     }
 
-    return (await hydrateHandoffs([updated]))[0];
+    return (await hydrateHandoffs(accountId, [updated]))[0];
 }
 
 export async function claimOrgAgentHandoffs(accountId: string, machineId: string, workerVersion = 1): Promise<OrgDaemonHandoffPayload[]> {
@@ -2034,7 +2092,7 @@ export async function claimOrgAgentHandoffs(accountId: string, machineId: string
             },
             include: {
                 toAgent: true,
-                org: { select: { slug: true } },
+                org: { select: { slug: true, settings: true } },
                 team: { select: { name: true } },
             },
             orderBy: { createdAt: 'asc' },
@@ -2043,13 +2101,44 @@ export async function claimOrgAgentHandoffs(accountId: string, machineId: string
         const accepted: typeof candidates = [];
         for (const h of candidates) {
             const preferred = asStringArray(h.toAgent.machineIds);
-            const eligible = !h.targetMachineId || h.targetMachineId === machineId || preferred.includes(machineId);
+            const eligible = h.targetMachineId === machineId || (!h.targetMachineId && preferred.length === 0)
+                || (h.toAgent.offlinePolicy !== 'queue' && preferred.includes(machineId));
             if (!eligible) continue;
+            const agent = h.toAgent;
+            const actors = [...new Set([h.fromAccountId, h.toOwnerAccountId])];
+            const members = await tx.organizationMember.count({ where: {
+                orgId: h.orgId, accountId: { in: actors }, status: 'active',
+            } });
+            const teamAllowed = !h.teamId || (await tx.orgTeamMember.findFirst({
+                where: { teamId: h.teamId, accountId: h.fromAccountId, status: 'active', team: { archivedAt: null } },
+            }) && await tx.orgTeamAgent.findFirst({ where: { agentId: agent.id, teamId: h.teamId, approvalStatus: 'approved' } }));
+            const policy = evaluateHandoffPolicy({
+                callerAccountId: h.fromAccountId, ownerAccountId: agent.ownerAccountId,
+                agentPaused: agent.paused, agentEnabled: agent.enabled, agentApprovalStatus: agent.approvalStatus as any,
+                orgFreezeExternalHandoffs: readOrgSecuritySettings(h.org.settings).freezeExternalHandoffs,
+                callerScope: agent.callerScope as any, allowedCallerIds: asStringArray(agent.allowedCallerIds),
+                acceptMode: agent.acceptMode as any, trustedTeamIds: asStringArray(agent.trustedTeamIds),
+                sharedTeamIds: h.teamId ? [h.teamId] : [], requestTeamId: h.teamId,
+            });
+            if (members !== actors.length || !teamAllowed || !policy.allowed || policy.requiresApproval && !h.approvalDecidedAt
+                || (preferred.length && !preferred.includes(machineId))) {
+                const changed = await tx.orgAgentHandoff.updateMany({
+                    where: { id: h.id, status: 'queued' }, data: { status: 'cancelled', error: 'handoff_policy_changed' },
+                });
+                if (changed.count) afterTx(tx, () => notifyHandoffStatus(h, 'cancelled'));
+                continue;
+            }
             const res = await tx.orgAgentHandoff.updateMany({
                 where: { id: h.id, status: 'queued' },
-                data: { status: 'running', targetMachineId: machineId },
+                data: {
+                    status: 'running', targetMachineId: machineId,
+                    effectiveTier: attenuatePermissionTier(h.effectiveTier as OrgAgentPermissionTier, agent.permissionTier as OrgAgentPermissionTier),
+                },
             });
-            if (res.count === 1) accepted.push(h);
+            if (res.count === 1) {
+                accepted.push({ ...h, effectiveTier: attenuatePermissionTier(h.effectiveTier as OrgAgentPermissionTier, agent.permissionTier as OrgAgentPermissionTier) });
+                afterTx(tx, () => notifyHandoffStatus(h, 'running'));
+            }
         }
         return accepted;
     });
@@ -2084,7 +2173,7 @@ export async function claimOrgAgentHandoffs(accountId: string, machineId: string
         artifacts: Array.isArray(h.artifacts) ? (h.artifacts as any) : [],
         expectedOutput: h.expectedOutput,
         boundaries: h.boundaries,
-        delegated: h.fromAccountId !== h.toOwnerAccountId,
+        delegated: h.fromAccountId !== h.toOwnerAccountId || h.mode === 'ask',
     }));
 }
 
@@ -2098,9 +2187,69 @@ export async function completeOrgAgentHandoff(
         include: { toAgent: true, team: { select: { name: true } } },
     });
     requireOrg(handoff, 'handoff_not_found', 404);
-    requireOrg(handoff.toOwnerAccountId === accountId || handoff.fromAccountId === accountId, 'forbidden', 403);
-
-    const redacted = input.resultSummary ? redactOrgSecrets(input.resultSummary) : null;
+    requireOrg(handoff.toOwnerAccountId === accountId, 'forbidden', 403);
+    await requireActiveOrgMember(accountId, handoff.orgId);
+    const active = ['running', 'awaiting_input'];
+    if (['completed', 'failed', 'cancelled', 'rejected'].includes(handoff.status)) {
+        return (await hydrateHandoffs(accountId, [handoff]))[0];
+    }
+    requireOrg(active.includes(handoff.status), 'handoff_not_running', 409);
+    const summary = input.resultSummary?.trim();
+    const empty = input.status === 'completed' && (!summary || /^\[?\s*NO_REPLY\s*\]?$/i.test(summary));
+    const status = empty ? 'failed' : input.status;
+    const redacted = status === 'completed' && summary ? redactOrgSecrets(summary) : null;
+    const error = empty ? 'empty_result' : input.error ? redactOrgSecrets(input.error).text : null;
+    const sessionId = handoff.fromSessionId;
+    const terminal = !active.includes(status);
+    const source = sessionId && terminal ? await db.session.findFirst({
+        where: { id: sessionId, accountId: handoff.fromAccountId },
+        select: { id: true, accountId: true, dataEncryptionKey: true },
+    }) : null;
+    const key = source ? await openSessionDataKey(source) : null;
+    const updated = await inTx(async (tx) => {
+        const changed = await tx.orgAgentHandoff.updateMany({
+            where: { id: handoff.id, status: { in: active } },
+            data: {
+                status, error, resultSummary: redacted?.text ?? null,
+                ...(input.resultSessionId ? { resultSessionId: input.resultSessionId } : {}),
+            },
+        });
+        if (!changed.count) return null;
+        if (key && source && sessionId) {
+            // Existing shared sessions have a wider audience than this two-party handoff.
+            const shared = await tx.sessionGrant.findFirst({ where: { sessionId, status: { not: 'revoked' } } })
+                || await tx.projectMember.findFirst({ where: { sessionId, project: { grants: { some: { revokedAt: null } } } } })
+                || await tx.orgSessionShare.findFirst({ where: { sessionId, revokedAt: null } })
+                || await tx.sessionShareLink.findFirst({ where: { sessionId, scope: 'live', revokedAt: null } })
+                || await tx.orgRoomParticipant.findFirst({ where: { boundSessionId: sessionId } })
+                || await tx.orgRoomMessage.findFirst({ where: { linkedSessionId: sessionId } });
+            const localId = 'org-handoff-result-' + handoff.id;
+            const text = shared ? 'Bot 交接有新结果，请在组织待办中查看。'
+                : '@' + handoff.toAgent.handle + ' · ' + (redacted?.text ?? (status === 'cancelled' ? '交接已取消' :
+                    empty ? '交接失败，未返回内容' : '交接失败，请在组织待办中查看。'));
+            const content = Buffer.from(encryptWithDataKey({
+                role: 'session', content: { id: localId, time: Date.now(), role: 'agent', ev: { t: 'service', text } },
+            }, key)).toString('base64');
+            const stored = await storeSessionMessagesInTx(tx, {
+                accountId: source.accountId, sessionId, messages: [{ localId, content }], senderAuth: 'machine',
+            });
+            for (const { updateSeq, ...row } of stored.createdMessages) {
+                const payload = buildNewMessageUpdate(row, sessionId, updateSeq, randomKeyNaked(12));
+                afterTx(tx, () => eventRouter.emitUpdate({
+                    userId: source.accountId, payload, recipientFilter: { type: 'all-interested-in-session', sessionId },
+                }));
+            }
+        }
+        return tx.orgAgentHandoff.findUniqueOrThrow({
+            where: { id: handoff.id }, include: { toAgent: true, team: { select: { name: true } } },
+        });
+    });
+    if (!updated) {
+        const current = await db.orgAgentHandoff.findUniqueOrThrow({
+            where: { id: handoff.id }, include: { toAgent: true, team: { select: { name: true } } },
+        });
+        return (await hydrateHandoffs(accountId, [current]))[0];
+    }
     if (redacted && redacted.redactedCount > 0) {
         await recordOrgAudit({
             orgId: handoff.orgId,
@@ -2115,25 +2264,14 @@ export async function completeOrgAgentHandoff(
         });
     }
 
-    const updated = await db.orgAgentHandoff.update({
-        where: { id: handoff.id },
-        data: {
-            status: input.status,
-            ...(input.resultSessionId !== undefined ? { resultSessionId: input.resultSessionId } : {}),
-            ...(redacted ? { resultSummary: redacted.text } : {}),
-            ...(input.error !== undefined ? { error: input.error } : {}),
-        },
-        include: { toAgent: true, team: { select: { name: true } } },
-    });
-
     for (const targetUid of new Set([handoff.fromAccountId, handoff.toOwnerAccountId])) {
         const payload = {
             type: 'org-handoff-event' as const,
             orgId: handoff.orgId,
             handoffId: handoff.id,
-            status: input.status,
-            fromSessionId: handoff.fromSessionId,
-            resultSessionId: updated.resultSessionId,
+            status,
+            fromSessionId: targetUid === handoff.fromAccountId ? handoff.fromSessionId : null,
+            resultSessionId: targetUid === handoff.toOwnerAccountId ? updated.resultSessionId : null,
             resultSummary: updated.resultSummary,
             agentHandle: handoff.toAgent.handle,
             timestamp: Date.now(),
@@ -2143,13 +2281,13 @@ export async function completeOrgAgentHandoff(
         eventRouter.emitEphemeral({
             userId: targetUid,
             payload,
-            recipientFilter: handoff.fromSessionId
+            recipientFilter: handoff.fromSessionId && targetUid === handoff.fromAccountId
                 ? { type: 'all-interested-in-session', sessionId: handoff.fromSessionId }
                 : { type: 'user-scoped-only' },
         });
     }
 
-    return (await hydrateHandoffs([updated]))[0];
+    return (await hydrateHandoffs(accountId, [updated]))[0];
 }
 
 export async function escalateHandoffToRoom(
@@ -2165,7 +2303,7 @@ export async function escalateHandoffToRoom(
     requireOrg(handoff, 'handoff_not_found', 404);
     requireOrg(handoff.fromAccountId === accountId || handoff.toOwnerAccountId === accountId, 'forbidden', 403);
     if (handoff.linkedRoomId) {
-        return { roomId: handoff.linkedRoomId, handoff: (await hydrateHandoffs([handoff]))[0] };
+        return { roomId: handoff.linkedRoomId, handoff: (await hydrateHandoffs(accountId, [handoff]))[0] };
     }
 
     const memberIds = [...new Set([handoff.fromAccountId, handoff.toOwnerAccountId, accountId])];
@@ -2196,8 +2334,7 @@ export async function escalateHandoffToRoom(
                 roomId: created.id,
                 kind: 'agent',
                 agentId: handoff.toAgentId,
-                boundSessionId: handoff.resultSessionId,
-                boundMachineId: handoff.targetMachineId,
+                // A private handoff session never becomes the room's shared session.
                 addedByAccountId: accountId,
             },
         });
@@ -2236,5 +2373,5 @@ export async function escalateHandoffToRoom(
         where: { id: handoff.id },
         include: { toAgent: true, team: { select: { name: true } } },
     });
-    return { roomId: room.id, handoff: (await hydrateHandoffs([fresh!]))[0] };
+    return { roomId: room.id, handoff: (await hydrateHandoffs(accountId, [fresh!]))[0] };
 }

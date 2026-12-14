@@ -1,0 +1,41 @@
+# B-1070 · 组织协作与跨账号执行
+
+状态 Final · 2026-12-15 · [backlog](../docs/backlog.md)
+
+## 修复前基线 9fd1a64d4
+- teamStore.completeOrgAgentHandoff 只写交接记录和临时事件，worker.finishDispatch 无文本也报成功。升群直接绑定私人会话，orgStore 的群访问规则会扩大可见范围。
+- teamStore.decideOrgTeamIssueClaim 先写进行中，ensureIssueWarRoom 提交后尝试 @，roomStore.enqueueMentionDispatchesTx 跳过需审批的 Bot。worker.handleDispatch 缺目录会回退到家目录。
+- OrgOnboardingGuide 已有引导，ShareDialog、HandoffDialog、AgentPolicyWizardModal 和 team_agents_discover / agent_handoff 可复用。组织内授权与群内提及独立。
+
+## 约定与验收
+1. 默认基础入口提供分享、发现、配置与上下文预览。群聊及团队工作流按账号和组织渐进展示，保留深链及待办，显示偏好不改变访问权限。新 Bot 明示面向组织、需要主人批准，旧策略不变。
+2. 交接只接受执行方领取后的回执。可分享摘要含产物链接，空回复按失败，目标私人会话永不自动共享。终态与来源会话加密消息同事务去重，已共享的来源只提醒去待办查看。
+3. 提案、认领、执行审批分别处理。预留当前轮次请求或派发 ID，拒绝不派发，领取后才进行中。执行端按账号、机器和项目取映射，缺失或目录不符则停止。任务群交付回填摘要与 GitHub PR，退回按当前版本重派一次，人工通过与项目日志原子写入。已验签的 GitHub 事件仅按显式关联记录进展，不代替人工验收。
+4. 用隔离 PGlite 双账号加第三人、模拟机器、CLI 工作器及 Web 测试核对正常、失败、越权、旧版本、重放和界面状态。无生产写入。
+
+## 兼容
+先迁移可空字段并发布 server/Web，再升级 CLI。新 Web 兼容旧返回缺字段，旧 Web 可继续读原状态，执行审批需新 Web。旧执行端不领取需要新目录检查的任务。新 CLI 对旧服务端保留已有群消息处理。回退保留新增列，暂停未完成的团队派发，避免旧端误接。
+
+
+## 隔离验收
+
+从仓库根目录执行，使用本地工具链和临时数据库。跨包用例依赖 CLI 的 tsx、Git 和本机回环端口。测试身份只在本地 Fastify 实例有效，模型用固定回复。
+
+```sh
+pnpm -C packages/happy-wire build
+pnpm -C packages/happy-server exec prisma generate
+VH_TEST_ORG_WORKER=1 pnpm -C packages/happy-server exec vitest run sources/app/orgs/collaboration.pglite.integration.spec.ts
+pnpm -C packages/happy-cli exec vitest run src/daemon/orgRooms/worker.test.ts src/context/tools.test.ts
+pnpm -C packages/happy-web-v2 exec vitest run src/screens/orgs/OrgTodosPanel.test.tsx
+```
+
+| 场景 | 原版 | 验收要求 |
+| --- | --- | --- |
+| A 发给 B 的 CSV 排查请求 | 原会话 0 条新消息，空回复完成 | 并发回执只写 1 条，A 得到 UTC 摘要和产物，B 会话保密，空回复失败 |
+| B 认领，A 批准 | 0 派发却显示进行中 | B 收到审批，机器凭证不能代批，B 批准后 1 次派发，领取才进入执行 |
+| 项目目录 | 可回退到其他目录 | 账号、项目、机器三者定位，校验真实 Git 根目录和当前分支，可选固定分支 |
+| 交付与验收 | 依赖手动操作 | 测试覆盖 PR、带意见退回、重复批准、日志唯一、GitHub 本地验签和去重 |
+
+[产品操作说明](../docs/org-collaboration.md) · [跨账号回归](../packages/happy-server/sources/app/orgs/collaboration.pglite.integration.spec.ts) · [执行机测试进程](../packages/happy-cli/scripts/org-worker-fixture.mjs)
+
+两人试用需用独立测试仓库、升级后的 CLI 与显式目录映射。真人跨机、真实模型生成的交付质量及公网 GitHub 回调另验。接入 GitHub 仅追加公开事件动态。

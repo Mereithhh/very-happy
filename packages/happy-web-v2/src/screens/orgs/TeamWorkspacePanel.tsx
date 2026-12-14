@@ -1,3 +1,5 @@
+import { IssueExecution, SharedResult, reviewNote } from './CollaborationControls';
+import { Modal } from '@/modal';
 import { ScopedApproval } from './ScopedApproval';
 import { canClaimIssue, claimResult, roomPath } from './orgWorkflow';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -41,7 +43,7 @@ import type {
     OrgTeamMemberView,
     OrgTeamSummaryView,
 } from '@slopus/happy-wire';
-import { apiOrgs, OrgApiError, subscribeOrgHandoffEvents } from '@/sync/apiOrgs';
+import { apiOrgs, OrgApiError, subscribeOrgHandoffEvents, subscribeOrgRoomEvents } from '@/sync/apiOrgs';
 import { useProjects } from '@/sync/projects';
 import { orgSessionPath, useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { useWorkspaceStore } from '@/sync/workspaceStore';
@@ -196,6 +198,7 @@ export function TeamWorkspacePanel({
     const [projTeamId, setProjTeamId] = useState('');
     const [mappingProjId, setMappingProjId] = useState<string | null>(null);
     const [mappingMachineId, setMappingMachineId] = useState(myMachines[0]?.id ?? '');
+    const [mappingBranch, setMappingBranch] = useState('');
     const [mappingPath, setMappingPath] = useState('');
 
     const loadAll = useCallback(async () => {
@@ -307,8 +310,8 @@ export function TeamWorkspacePanel({
     );
 
     const attentionIssues = useMemo(
-        () => visibleIssues.filter((i) => i.claimStatus === 'pending_approval' || i.status === 'awaiting_input' || i.status === 'in_review'),
-        [visibleIssues],
+        () => visibleIssues.filter((i) => i.executionRequestId ? i.executionOwnerId === myAccountId : i.claimStatus === 'pending_approval' || i.status === 'awaiting_input' || i.status === 'in_review'),
+        [visibleIssues, myAccountId],
     );
 
     const incomingPendingHandoffs = useMemo(
@@ -428,7 +431,10 @@ export function TeamWorkspacePanel({
     const handleReviewIssue = async (issue: OrgTeamIssueView, decision: 'approve' | 'request_changes', archiveRoom = false) => {
         try {
             if (issue.status !== 'in_review' || !teams.some((team) => team.id === issue.teamId && team.myRole)) return;
+            const note = decision === 'request_changes' ? await reviewNote(zh) : undefined;
+            if (note === null) return;
             await apiOrgs.reviewTeamIssue(orgId, issue.id, {
+                ...(note ? { note: note.trim() } : {}),
                 decision, archiveRoom, expectedUpdatedAt: issue.updatedAt,
                 expectedRoomId: archiveRoom ? issue.linkedRoomId ?? undefined : undefined,
             });
@@ -455,6 +461,21 @@ export function TeamWorkspacePanel({
             if (issueRequest.current === request) toast.error(err?.message || 'Failed to load issue');
         }
     };
+
+    useEffect(() => {
+        if (mode === 'projects') return;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const stop = subscribeOrgRoomEvents(evt => {
+            if (evt.orgId !== orgId || timer || (evt.kind !== 'dispatch' && evt.kind !== 'message')) return;
+            timer = setTimeout(() => {
+                timer = undefined;
+                void loadAll();
+                const current = activeIssueDetail?.issue;
+                if (current) void openIssueDetail(current.id);
+            }, 500);
+        });
+        return () => { stop(); clearTimeout(timer); };
+    }, [orgId, mode, loadAll, activeIssueDetail?.issue.id]);
 
     useEffect(() => {
         if (initialIssueId && selectedTeamId === initialTeamId) void openIssueDetail(initialIssueId);
@@ -561,6 +582,7 @@ export function TeamWorkspacePanel({
             await apiOrgs.upsertProjectLocalMapping(orgId, mappingProjId, {
                 machineId: mappingMachineId,
                 localPath: mappingPath.trim(),
+                expectedBranch: mappingBranch.trim() || null,
             });
             toast.success(zh ? '已绑定本机仓库目录' : 'Saved local directory mapping');
             setMappingProjId(null);
@@ -707,7 +729,7 @@ export function TeamWorkspacePanel({
                             checked={newTeamAutoClaim}
                             onCheckedChange={(checked) => setNewTeamAutoClaim(checked)}
                         >
-                            {zh ? '允许 Bot 直接认领，关闭后每次都要审批' : 'Allow bots to auto-claim open issues (off = propose & wait for approval)'}
+                            {zh ? '免审认领，仍需手动选择 Bot' : 'Skip claim approval after selecting a bot'}
                         </Checkbox>
                         <div className="org-card-actions">
                             <Button size="sm" onClick={toggleCreateTeam}>{zh ? '取消' : 'Cancel'}</Button>
@@ -723,6 +745,11 @@ export function TeamWorkspacePanel({
                             <button type="button" className="org-icon-btn" onClick={() => setShowTeamSettings(false)}><X size={14} /></button>
                         </div>
                         <div className="org-toggle-grid">
+                            <Checkbox className="org-check-row" disabled={!canEditPolicy}
+                                checked={Boolean(selectedTeam.settings.githubActivity)}
+                                onCheckedChange={value => void handleToggleTeamSetting('githubActivity', value)}>
+                                {zh ? '记录已关联的公开 GitHub 事件（需服务已接入 GitHub）' : 'Record linked public GitHub activity when connected'}
+                            </Checkbox>
                             <Checkbox
                                 className="org-check-row"
                                 data-toggle-auto-claim=""
@@ -730,7 +757,7 @@ export function TeamWorkspacePanel({
                                 checked={selectedTeam.settings.autoClaimIssues}
                                 onCheckedChange={(checked) => void handleToggleTeamSetting('autoClaimIssues', checked)}
                             >
-                                {zh ? '允许 Bot 直接认领待办，无需逐次审批' : 'Let bots claim open issues without approval'}
+                                {zh ? '免审认领，仍需选择 Bot 并遵守主人审批策略' : 'Skip claim approval only. Select a bot and follow its owner policy.'}
                             </Checkbox>
                             <Checkbox
                                 className="org-check-row"
@@ -844,6 +871,8 @@ export function TeamWorkspacePanel({
                                         <div key={i.id} className="org-attention-row">
                                             <span className="org-issue-key mono">{i.issueKey}</span>
                                             <span className="org-attention-title">{i.title}</span>
+                                            {i.executionRequestId && <IssueExecution issue={i} accountId={myAccountId} zh={zh}
+                                                refresh={async () => { await loadAll(); await onRefreshOrg(); }} />}
                                             {i.claimStatus === 'pending_approval' && teams.some((team) => team.id === i.teamId && team.myRole) && (
                                                 <div className="org-inline-btns">
                                                     <span className="org-chip is-warn">@{i.pendingClaimAgentHandle} {zh ? '申请认领' : 'proposes claim'}</span>
@@ -860,12 +889,12 @@ export function TeamWorkspacePanel({
                                                             <MessageSquare size={12} /> {zh ? '去作战群回复' : 'Reply in War Room'}
                                                         </Button>
                                                     )}
-                                                    <Button size="sm" onClick={async () => {
+                                                    {!i.executionStatus && <Button size="sm" onClick={async () => {
                                                         await apiOrgs.updateTeamIssue(orgId, i.id, { status: 'in_progress' });
                                                         await loadAll();
                                                     }}>
                                                         {zh ? '标记继续进行' : 'Resume'}
-                                                    </Button>
+                                                    </Button>}
                                                 </div>
                                             )}
                                             {teams.some((team) => team.id === i.teamId && team.myRole) && i.status === 'in_review' && (
@@ -906,12 +935,12 @@ export function TeamWorkspacePanel({
                                                     <div key={p.id} className="org-issue-row">
                                                         <div className="org-issue-main">
                                                             <div className="org-wizard-title-row">
-                                                                <Link to={`/project/${encodeURIComponent(p.id)}`} className="org-link" style={{ fontWeight: 600 }}>{p.name}</Link>
+                                                                <strong>{p.name}</strong>
                                                                 <span className="org-chip">{p.teamId ? selectedTeam.keyPrefix : (zh ? '全组织' : 'Org-wide')}</span>
                                                             </div>
                                                             {p.goal && <div className="org-faint">{p.goal}</div>}
                                                         </div>
-                                                        <Button size="sm" variant="ghost" onClick={() => navigate(`/project/${encodeURIComponent(p.id)}`)}>
+                                                        <Button size="sm" variant="ghost" onClick={() => navigate('/org/' + encodeURIComponent(orgSlug) + '?tab=shared#project-' + p.id)}>
                                                             <ExternalLink size={12} /> {zh ? '打开' : 'Open'}
                                                         </Button>
                                                     </div>
@@ -1102,6 +1131,7 @@ export function TeamWorkspacePanel({
                                                     {zh ? ISSUE_STATUS_LABELS[issue.status]?.zh ?? issue.status : ISSUE_STATUS_LABELS[issue.status]?.en ?? issue.status}
                                                 </span>
                                                 <strong className="org-issue-title">{issue.title}</strong>
+                                                <IssueExecution issue={issue} accountId={myAccountId} zh={zh} />
                                                 {issue.projectName && <span className="org-chip">{issue.projectName}</span>}
                                                 {issue.assigneeAgentHandle && (
                                                     <span className="org-chip is-agent">
@@ -1118,7 +1148,7 @@ export function TeamWorkspacePanel({
                                                             disabled={pendingClaims.has(issue.id)}
                                                             label={zh ? 'Bot 认领' : 'Bot Claim'}
                                                             value=""
-                                                            placeholder={selectedTeam?.settings.autoClaimIssues ? (zh ? '让 Bot 认领…' : 'Auto-claim with Bot…') : (zh ? '让 Bot 申请认领…' : 'Propose Bot claim…')}
+                                                            placeholder={selectedTeam?.settings.autoClaimIssues ? (zh ? '让 Bot 认领…' : 'Claim with Bot…') : (zh ? '让 Bot 申请认领…' : 'Propose Bot claim…')}
                                                             onChange={(agentId) => {
                                                                 if (agentId) void handleClaimIssue(issue.id, agentId);
                                                             }}
@@ -1163,7 +1193,8 @@ export function TeamWorkspacePanel({
                                             <MessageSquare size={14} /> {zh ? '查看群聊原消息' : 'View original message'}
                                         </Link>
                                     )}
-                                    <SelectMenu<OrgTeamIssueStatus>
+                                    {(!activeIssueDetail.issue.executionStatus || activeIssueDetail.issue.status === 'in_review')
+                                        && !['done', 'cancelled'].includes(activeIssueDetail.issue.status) && <SelectMenu<OrgTeamIssueStatus>
                                         size="sm"
                                         label={zh ? '状态' : 'Status'}
                                         value={activeIssueDetail.issue.status}
@@ -1172,11 +1203,14 @@ export function TeamWorkspacePanel({
                                             await openIssueDetail(activeIssueDetail.issue.id);
                                             await loadAll();
                                         }}
-                                        options={(['open', 'in_progress', 'awaiting_input', 'in_review', 'done', 'cancelled'] as const).map((st) => ({
+                                        options={(['open', 'in_progress', 'awaiting_input', 'in_review', 'done', 'cancelled'] as const)
+                                            .filter(st => (st !== 'done' || selectedTeam?.settings.requireIssueReview === false)
+                                                && (st !== 'in_progress' || !activeIssueDetail.issue.assigneeAgentId))
+                                            .map((st) => ({
                                             value: st,
                                             label: zh ? ISSUE_STATUS_LABELS[st].zh : ISSUE_STATUS_LABELS[st].en,
                                         }))}
-                                    />
+                                    />}
                                     {teams.some((team) => team.id === activeIssueDetail.issue.teamId && team.myRole) && activeIssueDetail.issue.status === 'in_review' && (<>
                                         <Button size="sm" variant="primary" onClick={() => void handleReviewIssue(activeIssueDetail.issue, 'approve')}>
                                             <CheckCircle2 size={13} /> {zh ? '验收通过' : 'Approve'}
@@ -1185,6 +1219,21 @@ export function TeamWorkspacePanel({
                                             roomId={activeIssueDetail.issue.linkedRoomId} updatedAt={activeIssueDetail.issue.updatedAt} issueKey={activeIssueDetail.issue.issueKey} onConfirm={() => handleReviewIssue(activeIssueDetail.issue, 'approve', true)} />}</>
                                     )}
                                 </div>
+                                <IssueExecution issue={activeIssueDetail.issue} accountId={myAccountId} zh={zh}
+                                    refresh={async () => { await openIssueDetail(activeIssueDetail.issue.id); await loadAll(); }} />
+                                {activeIssueDetail.issue.deliverySummary && <SharedResult text={activeIssueDetail.issue.deliverySummary} />}
+                                {activeIssueDetail.issue.prUrl && <SharedResult text={activeIssueDetail.issue.prUrl} />}
+                                {activeIssueDetail.issue.githubIssueUrl && <SharedResult text={activeIssueDetail.issue.githubIssueUrl} />}
+                                {selectedTeam?.settings.githubActivity && <Button size="sm" variant="ghost" onClick={async () => {
+                                    const issue = activeIssueDetail.issue;
+                                    const url = await Modal.prompt('GitHub Issue', zh ? '粘贴公开 Issue 链接，留空解除关联' : 'Public issue URL. Clear to unlink.',
+                                        { defaultValue: issue.githubIssueUrl ?? '' });
+                                    if (url == null) return;
+                                    try {
+                                        await apiOrgs.updateTeamIssue(orgId, issue.id, { githubIssueUrl: url.trim() || null });
+                                        await openIssueDetail(issue.id);
+                                    } catch (err) { toast.error(String(err)); }
+                                }}>{zh ? '关联 GitHub Issue' : 'Link GitHub Issue'}</Button>}
                                 <div className="org-timeline">
                                     {activeIssueDetail.comments.map((cm) => (
                                         <div key={cm.id} className="org-timeline-item">
@@ -1392,32 +1441,33 @@ export function TeamWorkspacePanel({
                             description={zh ? '新建一个团队项目，或将下方已有的个人项目一键升级进团队。' : 'Create a team project or promote a personal project below.'}
                         />
                     ) : orgProjects.map((p) => (
-                        <div key={p.id} className="org-b1041-card" data-org-project-card={p.id}>
+                        <div key={p.id} className="org-b1041-card" id={'project-' + p.id} data-org-project-card={p.id}>
                             <div className="org-card-head">
                                 <div className="org-wizard-title-row">
                                     <FolderGit2 size={15} />
-                                    <Link to={`/project/${encodeURIComponent(p.id)}`} style={{ color: 'var(--text)', textDecoration: 'none', fontWeight: 600 }}>
-                                        {p.name}
-                                    </Link>
+                                    {p.ownerAccountId === myAccountId ? <Link to={'/projects/' + encodeURIComponent(p.id)} className="org-link">{p.name}</Link>
+                                        : <strong>{p.name}</strong>}
                                     {p.teamName && <span className="org-chip">{p.teamName}</span>}
                                     <span className="org-chip">{p.issueCount} Issues</span>
                                 </div>
                                 <Button size="sm" onClick={() => {
                                     setMappingProjId(p.id);
                                     setMappingMachineId(myMachines[0]?.id ?? '');
-                                    setMappingPath(p.myLocalMappings[0]?.localPath ?? '');
+                                    setMappingPath(p.myLocalMappings.find(m => m.machineId === myMachines[0]?.id)?.localPath ?? '');
+                                    setMappingBranch(p.myLocalMappings.find(m => m.machineId === myMachines[0]?.id)?.expectedBranch ?? '');
                                 }}>
                                     {zh ? '配置本机目录映射' : 'Map local folder'}
                                 </Button>
                             </div>
                             {p.goal && <p className="org-faint">{p.goal}</p>}
+                            {p.instructions && <div className="org-result">{p.instructions}</div>}
                             {p.myLocalMappings.length > 0 && (
                                 <div className="org-mapping-list">
                                     {p.myLocalMappings.map((m) => {
                                         const mLabel = myMachines.find((x) => x.id === m.machineId)?.metadata?.displayName || m.machineId.slice(0, 10);
                                         return (
                                             <span key={m.id} className="org-chip mono">
-                                                <span>{mLabel}: {m.localPath}</span>
+                                                <span>{mLabel}: {m.localPath}{m.expectedBranch && ' · ' + m.expectedBranch}</span>
                                                 <button
                                                     type="button"
                                                     className="org-mapping-chip-del"
@@ -1436,13 +1486,20 @@ export function TeamWorkspacePanel({
                                     <SelectMenu
                                         label={zh ? '选择机器' : 'Machine'}
                                         value={mappingMachineId}
-                                        onChange={(v) => setMappingMachineId(v)}
+                                        onChange={v => {
+                                            setMappingMachineId(v);
+                                            setMappingPath(p.myLocalMappings.find(m => m.machineId === v)?.localPath ?? '');
+                                            setMappingBranch(p.myLocalMappings.find(m => m.machineId === v)?.expectedBranch ?? '');
+                                        }}
                                         options={myMachines.map((m) => ({
                                             value: m.id,
                                             label: m.metadata?.displayName || m.metadata?.host || m.id,
                                         }))}
                                     />
                                     <Input value={mappingPath} onChange={(e) => setMappingPath(e.target.value)} placeholder="/home/ubuntu/code/repo" />
+                                    <Input value={mappingBranch} onChange={e => setMappingBranch(e.target.value)}
+                                        placeholder={zh ? '限定 Git 分支（可选，如 csv-test）' : 'Required Git branch (optional)'} />
+                                    <span className="org-faint">{zh ? '执行项目前会检查 Git 根目录和当前分支，不自动切换。' : 'Checks repository root and current branch without switching branches.'}</span>
                                     <div className="org-inline-btns">
                                         <Button size="sm" onClick={() => { setMappingProjId(null); setMappingPath(''); }}>{zh ? '取消' : 'Cancel'}</Button>
                                         <Button size="sm" variant="primary" onClick={() => void handleSaveLocalMapping()}>{zh ? '保存映射' : 'Save'}</Button>

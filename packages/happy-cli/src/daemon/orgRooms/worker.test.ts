@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -53,6 +54,37 @@ function sampleDispatch(over: Partial<OrgDaemonDispatchPayload> = {}): OrgDaemon
 }
 
 describe('B-1034 daemon orgRooms worker', () => {
+    it('runs a mapped project in its own directory and stops before spawn on a missing mapping', async () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'vh-issue-')));
+        execFileSync('git', ['init', '-q', '-b', 'csv-test'], { cwd: root });
+        mkdirSync(join(root, 'sub'));
+        const log = vi.fn();
+        const spawn = vi.fn(async () => ({ type: 'success' as const, sessionId: 'job' }));
+        const post = vi.fn(async () => ({ data: {} }));
+        const jobs = [null, join(root, 'sub'), root, root].map((directory, i) => sampleDispatch({
+            dispatchId: 'job-' + i, issueId: 'csv', teamId: 'team', projectId: 'repo', directory,
+            expectedBranch: i === 2 ? 'wrong' : 'csv-test', delegated: true, allowedDirectories: [root],
+        }));
+        const worker = createOrgRoomWorker({
+            machineId: 'm-1', token: 'tok', spawn, live: () => false, log,
+            http: { get: async () => ({ data: { dispatches: jobs } }), post } as any,
+            sendPrompt: vi.fn(async () => {}), readLatestReply: async () => null,
+        });
+        try {
+            await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(1));
+            expect(spawn).toHaveBeenCalledWith(expect.objectContaining({
+                directory: root, environmentVariables: expect.objectContaining({ VH_ORG_TEAM_ID: 'team', VH_ORG_ID: 'org-1' }),
+            }));
+            expect(post).toHaveBeenCalledWith('/v1/orgs/dispatches/job-0/complete', { error: expect.stringContaining('mapping') });
+            expect(post).toHaveBeenCalledWith('/v1/orgs/dispatches/job-1/complete', { error: expect.stringContaining('repository root') });
+            expect(post).toHaveBeenCalledWith('/v1/orgs/dispatches/job-2/complete', { error: expect.stringContaining('branch') });
+            expect(log).toHaveBeenCalledWith(expect.stringContaining(root + ' · branch csv-test'));
+        } finally {
+            worker.stop();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it('formats room prompt with safety rule and recent history', () => {
         const prompt = formatOrgRoomDispatchPrompt(sampleDispatch());
         expect(prompt).toContain('@infra-bot');
@@ -273,6 +305,7 @@ describe('B-1034 daemon orgRooms worker', () => {
     });
 
     it('B-1041: blocks delegated dispatch outside allowedDirectories and redacts outbound secrets on handoffs', async () => {
+        const allowed = realpathSync(mkdtempSync(join(tmpdir(), 'vh-allowed-')));
         const calls: Array<{ url: string; body?: any }> = [];
         const fakeSecret = `AKIA${'0123456789ABCDEF'}`;
         const fakeHttp: any = {
@@ -295,8 +328,8 @@ describe('B-1034 daemon orgRooms worker', () => {
                                 agentDisplayName: 'Infra Bot',
                                 harness: 'claude',
                                 model: 'claude-opus-5-5',
-                                directory: '/srv/allowed/app',
-                                allowedDirectories: ['/srv/allowed'],
+                                directory: allowed,
+                                allowedDirectories: [allowed],
                                 allowedTools: ['context_list'],
                                 worktreePolicy: 'auto',
                                 effectiveTier: 'readonly',
@@ -349,7 +382,7 @@ describe('B-1034 daemon orgRooms worker', () => {
         expect(calls.find((c) => c.url === '/v1/orgs/dispatches/disp-blocked-dir/complete')?.body?.error).toContain('allowedDirectories');
         expect(spawn).toHaveBeenCalledTimes(1);
         expect(spawn).toHaveBeenCalledWith(expect.objectContaining({
-            directory: '/srv/allowed/app',
+            directory: allowed,
             environmentVariables: expect.objectContaining({
                 VH_ORG_DELEGATED: '1',
                 VH_ORG_ALLOWED_TOOLS: 'context_list',
@@ -357,11 +390,18 @@ describe('B-1034 daemon orgRooms worker', () => {
             }),
         }));
 
+        worker.report('sess-ho-1', 'blocked');
+        expect(calls.some(c => c.url === '/v1/orgs/handoffs/ho-1/complete' && c.body.status === 'awaiting_input')).toBe(true);
+        worker.report('sess-ho-1', 'idle');
+        worker.onTurnEvent('sess-ho-1', 'turn_ended');
+        expect(readLatestReply).not.toHaveBeenCalled();
+        worker.onTurnEvent('sess-ho-1', 'turn_started');
         worker.onTurnEvent('sess-ho-1', 'turn_ended');
         await new Promise((r) => setTimeout(r, 40));
         const hoComplete = calls.find((c) => c.url === '/v1/orgs/handoffs/ho-1/complete' && c.body?.status === 'completed');
         expect(hoComplete?.body?.resultSummary).toContain('[REDACTED_SECRET]');
         expect(hoComplete?.body?.resultSummary).not.toContain(fakeSecret);
+        rmSync(allowed, { recursive: true, force: true });
         worker.stop();
     });
 

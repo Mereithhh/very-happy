@@ -270,7 +270,12 @@ export const apiOrgs = {
     },
 
     // Global Context Stack (aligned 1:1 with contextRoutes.ts)
-    getEffectiveContext: () => req<EffectiveContextResponse>('/v1/context/effective'),
+    getEffectiveContext: (preview?: { orgId: string; agentId: string; teamId: string }) => {
+        const params = preview ? new URLSearchParams({
+            orgId: preview.orgId, agentId: preview.agentId, delegated: '1', ...(preview.teamId ? { teamId: preview.teamId } : {}),
+        }) : null;
+        return req<EffectiveContextResponse>('/v1/context/effective' + (params ? '?' + params : ''));
+    },
     listContextDocs: () => req<{ docs: ContextDocSummaryView[] }>('/v1/context'),
     getContextDoc: (scope: 'personal' | 'org' | 'team', scopeId: string, slug: string) =>
         req<{ doc: ContextDocView }>(contextDocPath(scope, scopeId, slug)),
@@ -314,7 +319,7 @@ export const apiOrgs = {
     promoteProjectToOrg: (orgId: string, projectId: string, input: OrgProjectPromote) =>
         req<{ project: OrgProjectView }>(`/v1/orgs/${enc(orgId)}/projects/${enc(projectId)}/promote`, 'POST', input),
     upsertProjectLocalMapping: (orgId: string, projectId: string, input: ProjectLocalMappingUpsert) =>
-        req<{ mapping: { id: string; machineId: string; localPath: string } }>(`/v1/orgs/${enc(orgId)}/projects/${enc(projectId)}/local-mapping`, 'PUT', input),
+        req<{ mapping: { id: string; machineId: string; localPath: string; expectedBranch?: string | null } }>(`/v1/orgs/${enc(orgId)}/projects/${enc(projectId)}/local-mapping`, 'PUT', input),
     deleteProjectLocalMapping: (orgId: string, projectId: string, machineId: string) =>
         req<{ ok: true }>(`/v1/orgs/${enc(orgId)}/projects/${enc(projectId)}/local-mapping/${enc(machineId)}`, 'DELETE'),
 
@@ -336,6 +341,8 @@ export const apiOrgs = {
         req<{ issue: OrgTeamIssueView; mode: 'auto_claimed' | 'pending_approval' }>(`/v1/orgs/${enc(orgId)}/issues/${enc(issueId)}/claim`, 'POST', input),
     decideTeamIssueClaim: (orgId: string, issueId: string, decision: 'approve' | 'reject', note?: string) =>
         req<{ issue: OrgTeamIssueView }>(`/v1/orgs/${enc(orgId)}/issues/${enc(issueId)}/claim/decision`, 'POST', { decision, ...(note ? { note } : {}) }),
+    decideIssueExecution: (orgId: string, issueId: string, requestId: string, decision: 'approve' | 'reject') =>
+        req<{ issue: OrgTeamIssueView }>('/v1/orgs/' + enc(orgId) + '/issues/' + enc(issueId) + '/execution', 'POST', { requestId, decision }),
     reviewTeamIssue: (orgId: string, issueId: string, input: OrgTeamIssueReview) =>
         req<{ issue: OrgTeamIssueView }>(`/v1/orgs/${enc(orgId)}/issues/${enc(issueId)}/review`, 'POST', input),
     addTeamIssueComment: (orgId: string, issueId: string, input: OrgTeamIssueCommentCreate) =>

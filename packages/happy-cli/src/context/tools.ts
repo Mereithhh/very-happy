@@ -127,10 +127,13 @@ export function createContextToolExecutor(
                     return { text: `tool_not_allowed_in_delegated_mode: "${name}" is blocked by this agent's allowedTools policy.`, isError: true };
                 }
             }
+            const inScope = (scope: string, id: string) => process.env.VH_ORG_DELEGATED !== '1'
+                || scope === 'org' && id === process.env.VH_ORG_ID
+                || scope === 'team' && id === process.env.VH_ORG_TEAM_ID;
             if (name === 'context_list') {
                 const { docs } = await client.list();
                 const filter = typeof args.scope === 'string' && args.scope !== 'all' ? args.scope : null;
-                const filtered = filter ? docs.filter(d => d.scope === filter) : docs;
+                const filtered = docs.filter(d => (!filter || d.scope === filter) && inScope(d.scope, d.scopeId));
                 if (filtered.length === 0) {
                     return { text: 'No global context documents found. Use context_write or Settings -> Global Context to add one.' };
                 }
@@ -150,6 +153,7 @@ export function createContextToolExecutor(
                 }
                 const scopeId = String(args.scopeId ?? 'me');
                 const slug = String(args.slug ?? 'index');
+                if (!inScope(scope, scopeId)) return { text: 'context_read_refused: outside delegated scope', isError: true };
                 const { doc } = await client.read(scope, scopeId, slug);
                 return {
                     text: `# ${doc.title} (${doc.scope}:${doc.scopeId}/${doc.slug}, v${doc.version})\n\n${doc.content || '(empty)'}`,
@@ -236,10 +240,18 @@ export function createContextToolExecutor(
                 return { text: `Handed off to @${rawHandle} in Org Room (seq #${message.seq}, id=${message.id}).` };
             }
 
+            const delegated = process.env.VH_ORG_DELEGATED === '1';
+            const orgScope = process.env.VH_ORG_ID;
+            const teamScope = process.env.VH_ORG_TEAM_ID;
+            if (delegated && (name === 'team_agents_discover' || name === 'agent_handoff')) {
+                if (!orgScope || (args.orgId && args.orgId !== orgScope) || (args.teamId && args.teamId !== teamScope)) {
+                    return { text: 'Outside delegated organization or team', isError: true };
+                }
+            }
             if (name === 'team_agents_discover') {
                 const { agents } = await client.discoverAgents({
-                    orgId: typeof args.orgId === 'string' ? args.orgId : undefined,
-                    teamId: typeof args.teamId === 'string' ? args.teamId : undefined,
+                    orgId: delegated ? orgScope : typeof args.orgId === 'string' ? args.orgId : undefined,
+                    teamId: delegated ? teamScope : typeof args.teamId === 'string' ? args.teamId : undefined,
                     q: typeof args.query === 'string' ? args.query : undefined,
                     capability: typeof args.capability === 'string' ? args.capability : undefined,
                 });
@@ -266,17 +278,17 @@ export function createContextToolExecutor(
                 const originActorId = process.env.VH_ORG_ORIGIN_ACTOR || undefined;
                 const { handoff } = await client.createAgentHandoff(orgId, {
                     toHandle,
-                    teamId: typeof args.teamId === 'string' && args.teamId ? args.teamId : undefined,
+                    teamId: delegated ? teamScope : typeof args.teamId === 'string' && args.teamId ? args.teamId : undefined,
                     fromSessionId: sessionId() ?? undefined,
                     originActorId,
-                    mode: args.mode === 'delegate' || args.mode === 'room' ? args.mode : 'ask',
+                    mode: !delegated && (args.mode === 'delegate' || args.mode === 'room') ? args.mode : 'ask',
                     intent,
                     verifiedFacts: typeof args.verifiedFacts === 'string' ? args.verifiedFacts : undefined,
                     expectedOutput: typeof args.expectedOutput === 'string' ? args.expectedOutput : undefined,
                     boundaries: typeof args.boundaries === 'string' ? args.boundaries : undefined,
                 });
                 return {
-                    text: `Handoff ${handoff.id} to @${handoff.toAgentHandle} created (status=${handoff.status}, effectiveTier=${handoff.effectiveTier}).${handoff.status === 'pending_approval' ? ' Waiting for the agent owner to approve.' : ' Dispatched to target agent.'}`,
+                    text: `Handoff ${handoff.id} to @${handoff.toAgentHandle} created (status=${handoff.status}, effectiveTier=${handoff.effectiveTier}).${handoff.status === 'pending_approval' ? ' Waiting for the agent owner to approve.' : ' Queued for the target agent.'}`,
                 };
             }
 

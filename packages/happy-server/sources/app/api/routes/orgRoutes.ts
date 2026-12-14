@@ -79,6 +79,7 @@ import {
     decideOrgAgentPendingConfig,
     decideOrgTeamAgentApproval,
     decideOrgTeamIssueClaim,
+    decideIssueExecution,
     deleteProjectLocalMapping,
     discoverOrgAgents,
     escalateHandoffToRoom,
@@ -735,14 +736,24 @@ export function orgRoutes(app: Fastify) {
     }, async (request, reply) => handle(reply, () => claimOrgTeamIssue(request.userId, request.params.orgId, request.params.issueId, request.body)));
 
     app.post('/v1/orgs/:orgId/issues/:issueId/claim/decision', {
-        ...auth,
+        preHandler: [app.authenticate, humanOnly('org.issue.claim')],
         schema: { params: z.object({ orgId: z.string().min(1).max(128), issueId: z.string().min(1).max(128) }), body: OrgTeamApprovalDecisionSchema },
     }, async (request, reply) => handle(reply, async () => ({
         issue: await decideOrgTeamIssueClaim(request.userId, request.params.orgId, request.params.issueId, request.body.decision, request.body.note),
     })));
 
+    app.post('/v1/orgs/:orgId/issues/:issueId/execution', {
+        preHandler: [app.authenticate, humanOnly('org.issue.execution')],
+        schema: {
+            params: z.object({ orgId: z.string().min(1).max(128), issueId: z.string().min(1).max(128) }),
+            body: z.object({ requestId: z.string().min(1).max(128), decision: z.enum(['approve', 'reject']) }),
+        },
+    }, async (request, reply) => handle(reply, async () => ({
+        issue: await decideIssueExecution(request.userId, request.params.orgId, request.params.issueId, request.body.requestId, request.body.decision),
+    })));
+
     app.post('/v1/orgs/:orgId/issues/:issueId/review', {
-        ...auth,
+        preHandler: [app.authenticate, humanOnly('org.issue.review')],
         schema: { params: z.object({ orgId: z.string().min(1).max(128), issueId: z.string().min(1).max(128) }), body: OrgTeamIssueReviewSchema },
     }, async (request, reply) => handle(reply, async () => ({
         issue: await reviewOrgTeamIssue(request.userId, request.params.orgId, request.params.issueId, request.body),

@@ -29,6 +29,9 @@ interface OrgOnboardingGuideProps {
     welcome: boolean;
     role: OrgMemberRole;
     onOpenPeople: () => void;
+    onOpenShared: () => void;
+    onEnableRooms: () => void;
+    onEnableTeam: () => void;
     firstRoomName?: string | null;
     onClose: (markDismissed: boolean) => void;
     onOpenBotWizard: () => void;
@@ -49,7 +52,7 @@ export function OrgOnboardingGuide({
     hasRooms,
     welcome,
     role,
-    onOpenPeople,
+    onOpenPeople, onOpenShared, onEnableRooms, onEnableTeam,
     firstRoomName,
     onClose,
     onOpenBotWizard,
@@ -72,7 +75,7 @@ export function OrgOnboardingGuide({
     };
 
     if (intro) {
-        return <OrgWelcome {...{ zh, orgName, role, firstRoomName, onOpenRoom, onOpenTodos, onOpenPeople }}
+        return <OrgWelcome {...{ zh, orgName, role, firstRoomName, onOpenRoom, onOpenTodos, onOpenPeople, onOpenShared }}
             finish={handleFinish} tour={() => setIntro(false)} />;
     }
 
@@ -154,9 +157,9 @@ export function OrgOnboardingGuide({
                                         <strong>{zh ? `组织空间（${orgName}）` : `Organization (${orgName})`}</strong>
                                     </div>
                                     <ul>
-                                        <li>{zh ? '人 × Bot 混合协作群、共享组织/团队上下文' : 'Human + Bot group rooms & shared Org/Team context'}</li>
-                                        <li>{zh ? '二级团队严格隔离（项目、群聊、文档、Issue）' : 'Strict Team isolation for projects, rooms, docs & issues'}</li>
-                                        <li>{zh ? '组织待办统一闭环：审批交接、认领与验收' : 'Unified Org Todos for approvals, claims & reviews'}</li>
+                                        <li>{zh ? '会话里点「分享」选择组织，组织项目可从个人项目升级' : 'Share a session with the org or promote a personal project'}</li>
+                                        <li>{zh ? '在原会话交接给同事的 Bot，结果也会回到这里' : 'Handoff from a session to receive the result there'}</li>
+                                        <li>{zh ? '在组织待办切换基础、群聊和团队任务，随时可关' : 'Change shortcuts in Todos at any time'}</li>
                                     </ul>
                                 </div>
                             </div>
@@ -185,8 +188,8 @@ export function OrgOnboardingGuide({
                                     </strong>
                                     <span>
                                         {zh
-                                            ? '内置隐私保护：外部同事调用时默认屏蔽你的个人 Context，并自动使用独立 Git Worktree。'
-                                            : 'Built-in safety: personal context is stripped on colleague calls and isolated in a Git Worktree.'}
+                                            ? '填写擅长的问题，按需挂载文档。保存后在「成员与 Bot」调试并只读试问。'
+                                            : 'List capabilities, mount selected docs and run a read-only test in People & Bots.'}
                                     </span>
                                 </div>
                                 <Button
@@ -206,6 +209,7 @@ export function OrgOnboardingGuide({
 
                     {step === 2 && (
                         <div className="org-onboarding-pane">
+                            <Button size="sm" onClick={() => { handleFinish(); onEnableRooms(); }}>{zh ? '开启群聊入口' : 'Enable chat shortcuts'}</Button>
                             <h3 className="org-onboarding-heading">
                                 {zh ? '在协作群里自然聊天，Bot 主动响应' : 'Chat naturally in Group Rooms — Bots listen smartly'}
                             </h3>
@@ -261,9 +265,10 @@ export function OrgOnboardingGuide({
                             </h3>
                             <p className="org-onboarding-desc">
                                 {zh
-                                    ? '在有权限的群聊里，把需要跟进的消息转为团队 Issue。自动认领取决于团队设置，审批和验收可在组织待办查看。'
-                                    : 'Turn a message into a team issue where permitted. Automatic claiming depends on team settings. Check organization tasks for approvals and reviews.'}
+                                    ? '将群消息转成 Issue 并选择 Bot。免审认领仍需遵守 Bot 主人的执行审批。执行机接单后才开始，交付后由人验收。'
+                                    : 'Convert a message to an issue and select a Bot. Claim approval is separate from owner consent. Work starts at pickup and ends with review.'}
                             </p>
+                            <Button size="sm" onClick={() => { handleFinish(); onEnableTeam(); }}>{zh ? '开启团队任务入口' : 'Enable team shortcuts'}</Button>
                             <div className="org-onboarding-flow">
                                 <span>{zh ? '群聊讨论' : 'Room Chat'}</span>
                                 <ArrowRight size={13} />
@@ -317,10 +322,10 @@ export function OrgOnboardingGuide({
 }
 
 type WelcomeProps = Pick<OrgOnboardingGuideProps,
-    'zh' | 'orgName' | 'role' | 'firstRoomName' | 'onOpenRoom' | 'onOpenTodos' | 'onOpenPeople'
+    'zh' | 'orgName' | 'role' | 'firstRoomName' | 'onOpenRoom' | 'onOpenTodos' | 'onOpenPeople' | 'onOpenShared'
 > & { finish: () => void; tour: () => void };
 
-function OrgWelcome({ zh, orgName, role, firstRoomName, onOpenRoom, onOpenTodos, onOpenPeople, finish, tour }: WelcomeProps) {
+function OrgWelcome({ zh, orgName, role, firstRoomName, onOpenRoom, onOpenTodos, onOpenPeople, onOpenShared, finish, tour }: WelcomeProps) {
     const ref = useRef<HTMLDialogElement>(null);
     useEffect(() => {
         const dialog = ref.current!;
@@ -330,19 +335,20 @@ function OrgWelcome({ zh, orgName, role, firstRoomName, onOpenRoom, onOpenTodos,
     const roles = zh ? { guest: '访客', member: '成员', admin: '管理员', owner: '所有者' }
         : { guest: 'Guest', member: 'Member', admin: 'Admin', owner: 'Owner' };
     const actions = [
+        { icon: Layers, go: onOpenShared, id: 'shared',
+            title: zh ? '共享会话与项目' : 'Share sessions and projects',
+            hint: zh ? '选择会话只读分享，或把项目共享给组织或团队。共享项目不会自动公开私人会话。' : 'Share a session read-only or share a project. A project does not publish your private sessions.' },
+        { icon: CheckSquare, go: onOpenTodos, id: 'todos',
+            title: zh ? '找同事的 Bot' : 'Ask a colleague’s bot',
+            hint: zh ? '按能力搜索并发起只读问询。从私人会话交接时，结果也会回到那里。' : 'Start in Todos or hand off from a session to receive the answer there.' },
+        { icon: User, go: onOpenPeople, id: 'people',
+            title: zh ? '配置并调试我的 Bot' : 'Configure and test my Bot',
+            hint: zh ? '填写能力、选择可分享的文档，预览同事调用时的上下文。' : 'Describe capabilities, choose documents and preview delegated context.' },
         ...(firstRoomName ? [{
             icon: MessageSquare, go: onOpenRoom, id: 'room',
             title: zh ? `进入「${firstRoomName}」` : `Open #${firstRoomName}`,
             hint: zh ? '查看最近的讨论，输入 @ 找同事或群里的 Bot。' : 'Catch up on the conversation. Type @ to mention a teammate or bot.',
         }] : []),
-        { icon: User, go: onOpenPeople, id: 'people',
-            title: zh ? '认识成员和 Bot' : 'Meet people and bots',
-            hint: !firstRoomName
-                ? (zh ? '暂时没有可见群聊。可在这里找到管理员，申请加入项目群。' : 'No chats are visible yet. Find an admin here to ask for access.')
-                : (zh ? '查看谁在这个组织里，以及可以协作的 Bot。' : 'See who is here and find bots you can work with.') },
-        { icon: CheckSquare, go: onOpenTodos, id: 'todos',
-            title: zh ? '查看组织待办' : 'Open organization tasks',
-            hint: zh ? '在这里跟进团队任务、交接和审批。' : 'Follow team issues, handoffs and approvals here.' },
     ];
     return (
         <dialog ref={ref} className="org-welcome" data-org-onboarding-guide data-org-welcome

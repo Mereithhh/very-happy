@@ -52,8 +52,8 @@ const BOT_PRESETS: readonly BotPreset[] = [
         titleEn: 'Team Collaborator',
         badgeZh: '推荐',
         badgeEn: 'Recommended',
-        descZh: '同团队同事直接协作，高危写操作需你点头，自动 Worktree 隔离',
-        descEn: 'Team members collaborate directly; sensitive writes ask you first; isolated worktree',
+        descZh: '同团队可直接发起交接，执行权限由你控制',
+        descEn: 'Let teammates request work with your normal permission checks',
         callerScope: 'team_members',
         acceptMode: 'team_auto_cross_approve',
         permissionTier: 'owner_gated',
@@ -76,8 +76,8 @@ const BOT_PRESETS: readonly BotPreset[] = [
         id: 'autonomous_worker',
         titleZh: '全权托管',
         titleEn: 'Autonomous Worker',
-        descZh: '同团队任务可自主改代码跑测试（自动 Worktree，可受组织审批管控）',
-        descEn: 'Autonomously edits & tests team tasks in an isolated worktree',
+        descZh: '同团队任务可自主改代码跑测试，受组织审批策略管控',
+        descEn: 'Allow edits and tests without per-tool approval',
         callerScope: 'team_members',
         acceptMode: 'team_auto_cross_approve',
         permissionTier: 'autonomous',
@@ -140,10 +140,10 @@ export function AgentPolicyWizardModal({
     const [mountedContextSlugs, setMountedContextSlugs] = useState<MountedContextRef[]>(editingAgent?.mountedContextSlugs ?? []);
     const [availableDocs, setAvailableDocs] = useState<ContextDocSummaryView[]>([]);
 
-    // Access & Approval (defaults match "Team Collaborator" preset)
-    const [callerScope, setCallerScope] = useState<OrgAgentCallerScope>(editingAgent?.callerScope ?? 'team_members');
-    const [acceptMode, setAcceptMode] = useState<OrgAgentAcceptMode>(editingAgent?.acceptMode ?? 'team_auto_cross_approve');
-    const [permissionTier, setPermissionTier] = useState<OrgAgentPermissionTier>(editingAgent?.permissionTier ?? 'owner_gated');
+    // New bots are discoverable without a team. Each outside request needs consent.
+    const [callerScope, setCallerScope] = useState<OrgAgentCallerScope>(editingAgent?.callerScope ?? 'org_members');
+    const [acceptMode, setAcceptMode] = useState<OrgAgentAcceptMode>(editingAgent?.acceptMode ?? 'owner_approve_first');
+    const [permissionTier, setPermissionTier] = useState<OrgAgentPermissionTier>(editingAgent?.permissionTier ?? 'readonly');
     const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>(() => editingAgent?.teamIds ?? [defaultIssueTeam(teams)].filter(Boolean));
     const savedTeams = useRef(new Set(editingAgent?.teamIds ?? []));
     const pendingTeams = useRef(new Set<string>());
@@ -347,6 +347,10 @@ export function AgentPolicyWizardModal({
                                 <span>{zh ? '一句话职责（选填）' : 'Role summary (optional)'}</span>
                                 <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={zh ? '负责代码评审、排障与问答' : 'Handles code review & troubleshooting'} />
                             </label>
+                            <label className="org-field">
+                                <span>{zh ? '擅长什么（用逗号分隔，供同事搜索）' : 'Searchable capabilities (comma-separated)'}</span>
+                                <Input value={capabilitiesText} onChange={(e) => setCapabilitiesText(e.target.value)} placeholder="k8s, aws, frontend, review" />
+                            </label>
                         </div>
 
                         <div className="org-field">
@@ -424,8 +428,8 @@ export function AgentPolicyWizardModal({
                                 <Lock size={12} />
                                 <span>
                                     {zh
-                                        ? `当前生效：${scopeSummary} · ${tierSummary} · ${worktreePolicy === 'auto' ? '自动 Worktree 隔离' : '直接工作区'} · 个人私密上下文默认隔离`
-                                        : `Active: ${scopeSummary} · ${tierSummary} · ${worktreePolicy === 'auto' ? 'Auto Worktree' : 'Direct workspace'} · Personal context isolated`}
+                                        ? `当前配置 · ${scopeSummary} · ${tierSummary} · ${worktreePolicy === 'auto' ? '优先独立工作区' : '直接工作区'} · ${acceptMode === 'owner_approve_first' ? '需主人批准' : '按策略接单'}`
+                                        : `Configured · ${scopeSummary} · ${tierSummary} · ${worktreePolicy === 'auto' ? 'Prefer worktree' : 'Direct workspace'} · ${acceptMode === 'owner_approve_first' ? 'Owner approval' : 'Policy-based intake'}`}
                                 </span>
                             </div>
                         </div>
@@ -502,10 +506,6 @@ export function AgentPolicyWizardModal({
                                                 <label className="org-field">
                                                     <span>{zh ? '指定模型（留空跟随默认）' : 'Model override (optional)'}</span>
                                                     <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="claude-opus-5-5 / gpt-5.6-sol" />
-                                                </label>
-                                                <label className="org-field">
-                                                    <span>{zh ? '擅长标签（逗号分隔，用于 Issue 匹配）' : 'Capabilities (comma-separated)'}</span>
-                                                    <Input value={capabilitiesText} onChange={(e) => setCapabilitiesText(e.target.value)} placeholder="k8s, aws, frontend, review" />
                                                 </label>
                                             </div>
                                             <label className="org-field">
@@ -670,7 +670,7 @@ export function AgentPolicyWizardModal({
                                                     checked={worktreePolicy === 'auto'}
                                                     onCheckedChange={(checked) => setWorktreePolicy(checked ? 'auto' : 'disabled')}
                                                 >
-                                                    {zh ? '自动使用独立 Git Worktree 隔离外部派单（不踩主工作区）' : 'Auto-isolate delegated runs in dedicated Git Worktree'}
+                                                    {zh ? '偏好独立 Git 工作区（当前任务仍使用已配置目录）' : 'Prefer an isolated worktree. Current tasks still use the configured directory.'}
                                                 </Checkbox>
                                                 {editingAgent && (
                                                     <Checkbox

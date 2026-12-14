@@ -109,13 +109,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             subscribeOrgRoomEvents((evt) => {
                 get().applyRoomEvent(evt);
             });
-            subscribeOrgHandoffEvents((evt) => {
-                if (evt.status === 'pending_approval') {
-                    get().bumpOrgAttention(evt.orgId, 1);
-                } else if (evt.status === 'queued' || evt.status === 'rejected' || evt.status === 'completed') {
-                    void get().loadOrgSidebar(evt.orgId);
-                }
-            });
+            subscribeOrgHandoffEvents(evt => { void get().loadOrgSidebar(evt.orgId); });
         }
         try {
             const res = await apiOrgs.listOrgs();
@@ -159,13 +153,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
                 apiOrgs.listAgents(orgId),
                 apiOrgs.listSharedSessions(orgId).catch(() => ({ shares: [] as OrgSessionShareView[] })),
                 apiOrgs.listTeams(orgId).catch(() => ({ teams: [] as OrgTeamSummaryView[] })),
-                apiOrgs.listHandoffs(orgId, { status: 'pending_approval' }).catch(() => ({ handoffs: [] })),
+                apiOrgs.listHandoffs(orgId, { role: 'incoming' }).catch(() => ({ handoffs: [] })),
                 apiOrgs.listTeamIssues(orgId, { attentionOnly: true }).catch(() => ({ issues: [] })),
                 apiOrgs.listOrgProjectsDetailed(orgId).catch(() => ({ projects: [] })),
                 apiOrgs.getSecuritySettings(orgId).catch(() => null),
             ]);
-            const pendingAgents = aRes.agents.filter((a) => a.approvalStatus === 'pending').length;
-            const pendingCount = (hRes.handoffs?.length ?? 0) + (iRes.issues?.length ?? 0) + pendingAgents;
+            const me = storage.getState().profile?.id;
+            const role = get().orgs.find(o => o.id === orgId)?.role;
+            const pendingAgents = role === 'admin' || role === 'owner' ? aRes.agents.filter(a => a.approvalStatus === 'pending').length : 0;
+            const pendingCount = hRes.handoffs.filter(h => h.status === 'pending_approval' || h.status === 'awaiting_input').length
+                + iRes.issues.filter(i => tRes.teams.some(t => t.id === i.teamId && t.myRole)
+                    && (!(i.executionRequestId || i.executionStatus === 'awaiting_input') || i.executionOwnerId === me)).length + pendingAgents;
             set((s) => ({
                 roomsByOrgId: { ...s.roomsByOrgId, [orgId]: rRes.rooms },
                 agentsByOrgId: { ...s.agentsByOrgId, [orgId]: aRes.agents },

@@ -1063,6 +1063,7 @@ model ProjectLocalMapping {
     accountId String
     machineId String
     localPath String
+    expectedBranch String?
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
 
@@ -1998,6 +1999,10 @@ model OrgTeamIssue {
     claimStatus         String                @default("none")
     pendingClaimAgentId String?
     pendingClaimNote    String?
+    /// Current approval is bound to exactly one immutable kickoff message.
+    executionRequestId  String?
+    executionDispatchId String? @unique
+    githubIssueUrl      String?
     linkedRoomId        String?
     sourceRoomId        String?
     sourceMessageId     String?
@@ -2014,6 +2019,8 @@ model OrgTeamIssue {
     @@unique([teamId, number])
     @@index([orgId, teamId, status])
     @@index([teamId, updatedAt])
+    @@index([prUrl])
+    @@index([githubIssueUrl])
 }
 
 model OrgTeamIssueComment {

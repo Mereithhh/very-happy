@@ -3896,6 +3896,13 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec15b: {
+                title: 'Start small with organization collaboration',
+                summary: 'Choose how much of the workspace to show.',
+                levels: 'Share a project or session, find a Bot by skill and test its context. Enable rooms or team tasks when needed.',
+                handoff: 'Private source sessions and Todos show the handoff summary and links. The other session stays private.',
+                work: 'Issues distinguish owner consent, worker pickup and human review.',
+            },
             dec15a: {
                 title: 'Quieter sessions: removed quick-new project banner and hid per-turn file summary by default',
                 summary: 'Quick-created sessions no longer show a 24-hour project banner, and the per-turn changed-files bar is now off by default with an Appearance toggle.',

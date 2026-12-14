@@ -1,3 +1,4 @@
+import { useOrgLevel } from '../orgs/orgLevel';
 import { useMemo, useState } from 'react';
 import {
     Bell,
@@ -28,7 +29,7 @@ import type {
 } from '@slopus/happy-wire';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useRoomPrefsStore } from '@/sync/roomPrefsStore';
-import { useLocalSetting, useSessions } from '@/sync/storage';
+import { storage, useLocalSetting, useSessions } from '@/sync/storage';
 import type { Session } from '@/sync/storageTypes';
 import { orgSessionPath, useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { getSessionName } from '@/utils/sessionUtils';
@@ -101,7 +102,8 @@ export function OrgSidebarBody({
 
     const base = `/org/${encodeURIComponent(org.slug)}`;
     const params = new URLSearchParams(search);
-    const activeTab = params.get('tab') ?? 'rooms';
+    const level = useOrgLevel(storage(s => s.profile?.id), org.id);
+    const activeTab = params.get('tab') ?? 'todos';
     const activeTeamParam = params.get('team') ?? null;
     const roomMatch = /^\/org\/[^/]+\/rooms\/([^/?#]+)/.exec(pathname);
     const activeRoomId = roomMatch ? decodeURIComponent(roomMatch[1]) : null;
@@ -285,7 +287,7 @@ export function OrgSidebarBody({
                     </span>
                 </div>
                 <div className="sb-org-actions">
-                    <button
+                    {level.rooms ? <button
                         type="button"
                         className="sb-org-action-btn sb-org-primary-btn"
                         data-sb-new-room-btn
@@ -293,7 +295,8 @@ export function OrgSidebarBody({
                     >
                         <Plus size={14} />
                         <span>{zh ? '新建群聊' : 'New room'}</span>
-                    </button>
+                    </button> : <button type="button" className="sb-org-action-btn sb-org-primary-btn"
+                        onClick={() => onNavigate(base + '?tab=people')}><Bot size={14} />{zh ? '成员与 Bot' : 'People & Bots'}</button>}
                     <button
                         type="button"
                         className="sb-org-action-btn sb-org-invite-btn"
@@ -329,13 +332,13 @@ export function OrgSidebarBody({
                     onClick={() => onNavigate(`${base}?tab=shared`)}
                 >
                     <FolderKanban size={14} aria-hidden />
-                    <span className="sb-org-nav-label">{zh ? '组织项目' : 'Org Projects'}</span>
+                    <span className="sb-org-nav-label">{zh ? '共享会话与项目' : 'Sessions & projects'}</span>
                     {projectCount > 0 && <span className="sb-org-count">{projectCount}</span>}
                 </button>
             </div>
 
             {/* Section: Teams (1 crisp row per Team; expands only when it has active War Rooms) */}
-            <div className="sb-org-section" data-sb-org-teams>
+            {(level.team || activeTab === 'teams') && <div className="sb-org-section" data-sb-org-teams>
                 <div className="sb-org-section-head">
                     <span>{zh ? '团队' : 'Teams'}</span>
                     <button
@@ -392,10 +395,10 @@ export function OrgSidebarBody({
                         </div>
                     );
                 })}
-            </div>
+            </div>}
 
             {/* Section: Organization Channels */}
-            <div className="sb-org-section sb-org-section--rooms">
+            {(level.rooms || activeRoomId || activeTab === 'rooms') && <div className="sb-org-section sb-org-section--rooms">
                 <div className="sb-org-section-head">
                     <span>{zh ? '协作群' : 'Channels'}</span>
                     <span className="sb-org-count">{channelRooms.length}</span>
@@ -432,7 +435,7 @@ export function OrgSidebarBody({
                         )}
                     </>
                 )}
-            </div>
+            </div>}
 
             {/* Section: Org Shared Sessions (real session titles, shown when non-empty) */}
             {sharedSessions.length > 0 && (

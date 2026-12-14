@@ -133,8 +133,8 @@ export function orgCopy(lang: string) {
         gsStep3Desc: zh ? '组织规范 + 个人全局规则自动跨机器、跨 Harness 注入每个会话。' : 'Org handbook + personal global rules inject automatically across all machines and harnesses.',
 
         // Agents & Members
-        agentsHeading: zh ? '组织命名 Agent（多机宿主机池）' : 'Named Org Agents (Multi-Machine Host Pool)',
-        agentsSub: zh ? '注册后可在群聊中通过 @handle 唤醒，自动路由到优先级最高的在线机器' : 'Summon via @handle in any room; routes automatically to the highest-priority online machine',
+        agentsHeading: zh ? '组织 Bot' : 'Organization Bots',
+        agentsSub: zh ? '说明能解决什么问题，选择可分享的上下文，再用只读问询调试。可在这里暂停接单。' : 'Describe your skills, choose context and test a read-only question. Pause new requests here.',
         registerAgent: zh ? '注册我的 Agent' : 'Register agent',
         editAgent: zh ? '编辑 Agent' : 'Edit agent',
         membersHeading: (n: number) => zh ? `组织成员 (${n})` : `Members (${n})`,

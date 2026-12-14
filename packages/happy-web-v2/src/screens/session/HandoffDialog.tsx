@@ -63,13 +63,12 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
         if (kind !== 'bot' || !selectedOrgId) return;
         let cancelled = false;
         setLoadingBots(true);
+        setBots([]);
         apiOrgs.discoverAgents({ orgId: selectedOrgId })
             .then((res) => {
                 if (cancelled) return;
                 setBots(res.agents);
-                if (!selectedBotHandle && res.agents[0]?.handle) {
-                    setSelectedBotHandle(res.agents[0].handle);
-                }
+                setSelectedBotHandle(handle => res.agents.some(a => a.handle === handle) ? handle : res.agents[0]?.handle ?? '');
             })
             .catch(() => { if (!cancelled) setBots([]); })
             .finally(() => { if (!cancelled) setLoadingBots(false); });
@@ -100,7 +99,7 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
     };
 
     const confirmBot = async () => {
-        if (!selectedOrgId || !selectedBotHandle || !botIntent.trim() || busy) return;
+        if (!selectedOrgId || loadingBots || !visibleTarget || !botIntent.trim() || busy) return;
         setBusy(true);
         try {
             const res = await apiOrgs.createHandoff(selectedOrgId, {
@@ -113,7 +112,7 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
             const orgSlug = orgs.find((o) => o.id === selectedOrgId)?.slug;
             const statusText = res.handoff.status === 'pending_approval'
                 ? (zh ? '已发出，等待 Bot 主人审批' : 'Sent, awaiting Bot owner approval')
-                : (zh ? '已直接派发给 Bot' : 'Dispatched directly to Bot');
+                : (zh ? '已排队，等待 Bot 接单' : 'Queued for Bot pickup');
             toast.show(
                 `@${selectedBotHandle} · ${statusText}`,
                 'success',
@@ -138,9 +137,12 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
         return bots.filter((b) =>
             b.handle.toLowerCase().includes(q)
             || b.displayName.toLowerCase().includes(q)
+            || (b.description ?? '').toLowerCase().includes(q)
+            || b.capabilities?.some(c => c.toLowerCase().includes(q))
             || (b.ownerDisplayName ?? '').toLowerCase().includes(q),
         );
     }, [bots, query]);
+    const visibleTarget = filteredBots.find(b => b.handle === selectedBotHandle && b.orgId === selectedOrgId);
 
     return (
         <DialogBackdrop className="ns-backdrop vh-dialog-overlay" onClose={onClose}>
@@ -258,7 +260,7 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
                                     <span className="hof-row-text">
                                         <span className="hof-row-title">@{b.handle} · {b.displayName}</span>
                                         <span className="hof-row-meta">
-                                            {[b.ownerDisplayName, b.online ? (zh ? '在线' : 'Online') : (zh ? '离线' : 'Offline'), b.requiresApprovalForMe ? (zh ? '需主人审批' : 'Needs approval') : (zh ? '直通' : 'Direct')].filter(Boolean).join(' · ')}
+                                            {[b.ownerDisplayName, ...(b.capabilities ?? []), b.online ? (zh ? '在线' : 'Online') : (zh ? '离线' : 'Offline'), b.requiresApprovalForMe ? (zh ? '需主人审批' : 'Needs approval') : (zh ? '直通' : 'Direct')].filter(Boolean).join(' · ')}
                                         </span>
                                     </span>
                                 </button>
@@ -271,7 +273,6 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
                             options={[
                                 { value: 'ask', label: zh ? '轻量查证 / 问答 (ask)' : 'Lightweight Ask (ask)' },
                                 { value: 'delegate', label: zh ? '委派实现 (delegate)' : 'Delegate Implementation (delegate)' },
-                                { value: 'room', label: zh ? '拉起协作群 (room)' : 'Collaboration Room (room)' },
                             ]}
                         />
                         <label className="ns-label" htmlFor="handoff-bot-intent">{zh ? '交接目标与验收标准' : 'Intent & acceptance criteria'}</label>
@@ -298,7 +299,7 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
                             <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
                             <Button
                                 variant="primary"
-                                disabled={!selectedBotHandle || !botIntent.trim() || busy}
+                                disabled={loadingBots || !visibleTarget || !botIntent.trim() || busy}
                                 aria-busy={busy || undefined}
                                 onClick={() => void confirmBot()}
                             >

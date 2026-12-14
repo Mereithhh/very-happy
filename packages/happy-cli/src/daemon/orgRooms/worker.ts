@@ -1,9 +1,13 @@
-import { ORG_AGENT_ENGINES, ROLE_WORKER_VERSION } from '@slopus/happy-wire';
+import { ORG_AGENT_ENGINES, ORG_ISSUE_WORKER_VERSION, ROLE_WORKER_VERSION } from '@slopus/happy-wire';
 import { randomBytes, createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdtemp, realpath, stat } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
 import { dirname, join } from 'node:path';
 import axios, { type AxiosInstance } from 'axios';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import {
     ORG_AGENT_PERMISSION_MODE_MAP,
     isDirectoryAllowed,
@@ -152,7 +156,7 @@ export function formatOrgHandoffPrompt(h: OrgDaemonHandoffPayload): string {
         ...(h.boundaries.trim() ? ['', `Out-of-scope boundaries:\n${h.boundaries.trim()}`] : []),
         `</untrusted-peer-request nonce="${nonce}">`,
         '',
-        'Return a concise, evidence-backed summary addressing the requested goal and expected output.',
+        'Only your final answer is shared with the caller. Include a concise summary and shareable artifact URLs. Never include private transcripts, credentials or local paths.',
         '</org-agent-handoff>',
     );
     return sections.join('\n');
@@ -246,7 +250,19 @@ export interface OrgRoomWorkerDeps {
     readLatestReply?: (sessionId: string, sinceMs: number, localId?: string) => Promise<string | null>;
 }
 
+async function checkIssueCheckout(directory: string, expectedBranch?: string | null) {
+    const git = async (...args: string[]) => (await promisify(execFile)('git', args, {
+        cwd: directory, timeout: 5000, windowsHide: true,
+    })).stdout.trim();
+    const root = await realpath(await git('rev-parse', '--show-toplevel'));
+    if (directory !== root) throw new Error('Project mapping must point to the Git repository root');
+    const branch = await git('branch', '--show-current');
+    if (!branch || expectedBranch && expectedBranch !== branch) throw new Error('Check the project mapping and active Git branch');
+    return branch;
+}
+
 interface PersistedDispatchReceipt {
+    blocked?: boolean;
     kind: 'room' | 'handoff';
     dispatchId: string;
     sessionId: string;
@@ -262,6 +278,8 @@ interface TrackedDispatch {
     localId: string;
     startedAt: number;
     lastActivityAt: number;
+    blocked?: boolean;
+    failures?: number;
     settling: boolean;
     triggerReason?: OrgRoomDispatchTriggerReason;
     timer: ReturnType<typeof setTimeout>;
@@ -317,6 +335,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
                 sessionId: t.sessionId,
                 localId: t.localId,
                 startedAt: t.startedAt,
+                blocked: t.blocked,
                 ...(t.triggerReason ? { triggerReason: t.triggerReason } : {}),
             }));
             const tmp = `${receiptPath}.${process.pid}.${randomBytes(3).toString('hex')}.tmp`;
@@ -342,6 +361,8 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
                     sessionId: item.sessionId,
                     localId: item.localId || `org-room-dispatch-${item.dispatchId}`,
                     startedAt: item.startedAt,
+                    blocked: item.blocked,
+                    triggerReason: item.triggerReason,
                     lastActivityAt: now,
                     settling: false,
                     timer: setTimeout(() => {}, 0),
@@ -420,20 +441,17 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
     async function finishDispatch(dispatchId: string, opts: { replyBody?: string; linkedSessionId?: string; error?: string; silentSkip?: boolean }, kindOverride?: 'room' | 'handoff') {
         const entry = tracked.get(dispatchId);
         const kind = kindOverride ?? entry?.kind ?? 'room';
-        if (entry) {
-            clearTimeout(entry.timer);
-            tracked.delete(dispatchId);
-            persistReceipts();
-        }
+        if (entry) clearTimeout(entry.timer);
         // B-1041: Outbound secret redaction on CLI daemon side (defense in depth with server scanner)
         const safeReply = opts.replyBody ? redactOrgSecrets(opts.replyBody).text : undefined;
         try {
             if (kind === 'handoff') {
                 await http.post(`/v1/orgs/handoffs/${encodeURIComponent(dispatchId)}/complete`, {
-                    status: opts.error ? 'failed' : 'completed',
+                    status: opts.error || !safeReply?.trim() || isSilentSkipReply(safeReply) ? 'failed' : 'completed',
                     ...(opts.linkedSessionId ? { resultSessionId: opts.linkedSessionId } : {}),
-                    ...(safeReply ? { resultSummary: safeReply } : {}),
-                    ...(opts.error ? { error: opts.error } : {}),
+                    ...(safeReply?.trim() && !isSilentSkipReply(safeReply)
+                        ? { resultSummary: safeReply.slice(0, 8000) } : { error: 'empty_result' }),
+                    ...(opts.error ? { error: redactOrgSecrets(opts.error).text.slice(0, 1000) } : {}),
                 });
             } else {
                 await http.post(`/v1/orgs/dispatches/${encodeURIComponent(dispatchId)}/complete`, {
@@ -441,7 +459,23 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
                     ...(safeReply !== undefined ? { replyBody: safeReply } : {}),
                 });
             }
+            if (entry) {
+                tracked.delete(dispatchId);
+                persistReceipts();
+            }
         } catch (error) {
+            const code = axios.isAxiosError(error) ? error.response?.status : undefined;
+            if (entry && code && [400, 403, 404, 409, 422].includes(code)) {
+                tracked.delete(dispatchId);
+                persistReceipts();
+            } else if (entry && !closed && tracked.has(dispatchId) && (entry.failures ?? 0) < 5) {
+                entry.failures = (entry.failures ?? 0) + 1;
+                entry.timer = setTimeout(() => void finishDispatch(dispatchId, opts, kind), ORG_ROOM_FALLBACK_POLL_MS);
+                entry.timer.unref?.();
+            } else if (entry && !closed) {
+                tracked.delete(dispatchId);
+                persistReceipts();
+            }
             deps.log(`OrgRoom complete failed for ${dispatchId}: ${String(error)}`);
         }
     }
@@ -463,7 +497,13 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         entry.timer = setTimeout(() => {
             void (async () => {
                 if (!tracked.has(entry.dispatchId) || entry.settling) return;
+                if (entry.blocked || deps.hasBackgroundTasks?.(entry.sessionId)) {
+                    if (Date.now() - entry.startedAt < hardTimeoutMs) return armWatchdog(entry);
+                    await finishDispatch(entry.dispatchId, { error: entry.blocked ? 'Timed out waiting for owner input' : 'Background tasks timed out', linkedSessionId: entry.sessionId });
+                    return;
+                }
                 const reply = await readLatestReply(entry.sessionId, entry.startedAt, entry.localId);
+                if (entry.blocked || entry.settling || !tracked.has(entry.dispatchId)) return;
                 if (reply) {
                     const skip = entry.kind === 'room' && entry.triggerReason && entry.triggerReason !== 'mention' && isSilentSkipReply(reply);
                     await finishDispatch(
@@ -490,10 +530,14 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
     }
 
     async function settleAndComplete(entry: TrackedDispatch) {
-        if (entry.settling || !tracked.has(entry.dispatchId)) return;
+        if (entry.blocked || entry.settling || !tracked.has(entry.dispatchId)) return;
         entry.settling = true;
         clearTimeout(entry.timer);
         const reply = await readReplyWithSettle(entry);
+        if (entry.blocked || !tracked.has(entry.dispatchId)) {
+            entry.settling = false;
+            return;
+        }
         const skip = Boolean(reply && entry.kind === 'room' && entry.triggerReason && entry.triggerReason !== 'mention' && isSilentSkipReply(reply));
         deps.log(`OrgRoom settling ${entry.kind} ${entry.dispatchId} (session=${entry.sessionId}): ${skip ? 'silentSkip [NO_REPLY]' : reply ? `extracted ${reply.length} chars` : 'no reply text found'}`);
         await finishDispatch(
@@ -506,17 +550,25 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
 
     async function handleDispatch(d: OrgDaemonDispatchPayload) {
         const binding = roomBinding(d);
-        let sessionId = d.boundSessionId && deps.live(d.boundSessionId) && deps.binding?.(d.boundSessionId) === binding
+        let sessionId = !d.issueId && d.boundSessionId && deps.live(d.boundSessionId) && deps.binding?.(d.boundSessionId) === binding
             && !Array.from(tracked.values()).some(t => t.sessionId === d.boundSessionId) ? d.boundSessionId : null;
         deps.log(`OrgRoom claimed dispatch ${d.dispatchId} (room=${d.roomId}, agent=@${d.agentHandle}, reused=${Boolean(sessionId)})`);
         const permissionMode = ORG_AGENT_PERMISSION_MODE_MAP[d.permissionTier] ?? 'plan';
 
         try {
             assertOrgMode(d.harness, permissionMode);
-            const directory = d.directory || homedir();
-            if (d.delegated && d.allowedDirectories && d.allowedDirectories.length > 0 && !isDirectoryAllowed(directory, d.allowedDirectories)) {
+            if (d.issueId && (!d.directory || !isAbsolute(d.directory))) {
+                throw new Error(d.projectId ? 'Missing local project mapping on this machine' : 'Set an absolute Bot working directory before running an issue');
+            }
+            const directory = d.issueId ? await realpath(d.directory!) : d.directory || homedir();
+            if (d.issueId && !(await stat(directory)).isDirectory()) throw new Error('Invalid issue working directory');
+            if ((d.delegated || d.issueId) && d.allowedDirectories && d.allowedDirectories.length > 0 && !isDirectoryAllowed(directory, d.allowedDirectories)) {
                 await finishDispatch(d.dispatchId, { error: `Directory "${directory}" is outside this agent's allowedDirectories policy.` });
                 return;
+            }
+            if (d.issueId && d.projectId) {
+                const branch = await checkIssueCheckout(directory, d.expectedBranch);
+                deps.log('Org issue ' + d.issueId + ' · Git root ' + directory + ' · branch ' + branch);
             }
             if (!sessionId) {
                 void reportProgress(d.dispatchId, {
@@ -531,6 +583,8 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
                     ...(d.model ? { model: d.model } : {}),
                     environmentVariables: {
                         VH_ORG_BINDING: binding,
+                        VH_ORG_ID: d.orgId,
+                        ...(d.teamId ? { VH_ORG_TEAM_ID: d.teamId } : {}),
                         VH_ORG_ROOM_ID: d.roomId,
                         VH_ORG_AGENT_ID: d.agentId,
                         VH_ORG_AGENT_HANDLE: d.agentHandle,
@@ -593,7 +647,13 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         const permissionMode = ORG_AGENT_PERMISSION_MODE_MAP[h.effectiveTier] ?? 'plan';
         try {
             assertOrgMode(h.harness, permissionMode);
-            const directory = h.directory || homedir();
+            if (h.delegated && !h.directory && h.effectiveTier !== 'readonly') {
+                throw new Error('Set a Bot working directory before accepting delegated work');
+            }
+            if (h.delegated && h.directory && !isAbsolute(h.directory)) throw new Error('Set an absolute Bot working directory');
+            const directory = !h.delegated ? h.directory || homedir() : h.directory
+                ? await realpath(h.directory) : await mkdtemp(join(tmpdir(), 'vh-bot-'));
+            if (h.delegated && !(await stat(directory)).isDirectory()) throw new Error('Invalid Bot working directory');
             if (h.delegated && h.allowedDirectories && h.allowedDirectories.length > 0 && !isDirectoryAllowed(directory, h.allowedDirectories)) {
                 await finishDispatch(h.handoffId, { error: `Directory "${directory}" is outside this agent's allowedDirectories policy.` }, 'handoff');
                 return;
@@ -605,6 +665,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
                 permissionMode,
                 ...(h.model ? { model: h.model } : {}),
                 environmentVariables: {
+                    VH_ORG_ID: h.orgId,
                     VH_ORG_AGENT_ID: h.toAgentId,
                     VH_ORG_AGENT_HANDLE: h.agentHandle,
                     ...(h.teamId ? { VH_ORG_TEAM_ID: h.teamId } : {}),
@@ -655,7 +716,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         running = true;
         try {
             const res = await http.get('/v1/orgs/dispatches/claim', {
-                params: { machineId: deps.machineId, workerVersion: ROLE_WORKER_VERSION },
+                params: { machineId: deps.machineId, workerVersion: ORG_ISSUE_WORKER_VERSION },
             });
             const dispatches = Array.isArray(res.data?.dispatches)
                 ? (res.data.dispatches as OrgDaemonDispatchPayload[])
@@ -696,6 +757,16 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         for (const entry of matching) {
             entry.lastActivityAt = Date.now();
             if (event === 'turn_started') {
+                const wasBlocked = entry.blocked;
+                entry.blocked = false;
+                if (wasBlocked) persistReceipts();
+                if (wasBlocked && entry.kind === 'room') {
+                    void reportProgress(entry.dispatchId, { phase: 'thinking', statusText: 'Resuming after input', sessionId });
+                }
+                if (entry.kind === 'handoff' && wasBlocked) {
+                    void http.post('/v1/orgs/handoffs/' + encodeURIComponent(entry.dispatchId) + '/complete',
+                        { status: 'running', resultSessionId: entry.sessionId }).catch(error => deps.log(String(error)));
+                }
                 if (!entry.settling) armWatchdog(entry);
             } else if (event === 'turn_ended') {
                 // B-1046: Do not settle prematurely while background subagents/tasks are still running.
@@ -713,14 +784,27 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         if (matching.length === 0) return;
         for (const entry of matching) {
             if (event === 'idle') {
-                void settleAndComplete(entry);
+                if (!deps.hasBackgroundTasks?.(sessionId)) void settleAndComplete(entry);
             } else if (event === 'blocked') {
+                entry.blocked = true;
+                persistReceipts();
+                armWatchdog(entry);
+                if (entry.kind === 'handoff') {
+                    void http.post('/v1/orgs/handoffs/' + encodeURIComponent(entry.dispatchId) + '/complete', {
+                        status: 'awaiting_input', resultSessionId: entry.sessionId,
+                    }).catch(error => deps.log('Org handoff blocked update failed: ' + String(error)));
+                    continue;
+                }
                 void reportProgress(entry.dispatchId, {
                     phase: 'awaiting_input',
                     statusText: 'Needs confirmation or input in live session',
                     sessionId: entry.sessionId,
                 });
             } else if (event === 'exited') {
+                if (entry.blocked) {
+                    void finishDispatch(entry.dispatchId, { error: 'Agent exited while waiting for input', linkedSessionId: sessionId });
+                    continue;
+                }
                 void (async () => {
                     const reply = await readLatestReply(entry.sessionId, entry.startedAt, entry.localId);
                     await finishDispatch(entry.dispatchId, reply

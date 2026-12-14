@@ -205,7 +205,11 @@ describe('B-1041 org teams, issues closed loop, cross-session handoffs, privacy 
         expect(propose.issue.claimStatus).toBe('pending_approval');
 
         const approved = await teamStore.decideOrgTeamIssueClaim(bob.id, orgId, issue1.id, 'approve');
-        expect(approved.status).toBe('in_progress');
+        expect(approved.status).toBe('claimed');
+        expect(approved.executionOwnerId).toBe(alice.id);
+        await teamStore.decideIssueExecution(alice.id, orgId, issue1.id, approved.executionRequestId!, 'approve');
+        const [job] = await roomStore.claimOrgRoomDispatches(alice.id, 'mach-alice', 3);
+        await roomStore.completeOrgRoomDispatch(alice.id, job.dispatchId, { replyBody: 'Memory limit fixed.' });
         expect(approved.assigneeAgentId).toBe(infraBotId);
         expect(approved.linkedRoomId).toBeTruthy();
 
@@ -235,7 +239,7 @@ describe('B-1041 org teams, issues closed loop, cross-session handoffs, privacy 
         });
         const autoClaim = await teamStore.claimOrgTeamIssue(alice.id, orgId, issue2.id, { agentId: infraBotId });
         expect(autoClaim.mode).toBe('auto_claimed');
-        expect(autoClaim.issue.status).toBe('in_progress');
+        expect(autoClaim.issue.status).toBe('claimed');
         expect(autoClaim.issue.linkedRoomId).toBeTruthy();
 
         // Second bot trying to claim same issue must fail with 409
@@ -501,7 +505,7 @@ describe('B-1041 org teams, issues closed loop, cross-session handoffs, privacy 
         await teamStore.addOrgTeamAgent(alice.id, orgId, team.id, bot.id);
         await teamStore.updateOrgTeamIssue(alice.id, orgId, issue.id, { assigneeAccountId: alice.id });
         await expect(claim()).rejects.toMatchObject({ code: 'issue_already_claimed' });
-        await teamStore.updateOrgTeamIssue(alice.id, orgId, issue.id, { assigneeAccountId: null, status: 'done' });
+        await teamStore.updateOrgTeamIssue(alice.id, orgId, issue.id, { assigneeAccountId: null, status: 'cancelled' });
         await expect(claim()).rejects.toMatchObject({ code: 'issue_already_claimed' });
     });
 });
