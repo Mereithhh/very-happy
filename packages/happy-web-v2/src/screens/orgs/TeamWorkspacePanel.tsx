@@ -1363,7 +1363,7 @@ export function TeamWorkspacePanel({
                                     </span>
                                 </div>
                                 <div className="org-inline-btns">
-                                    {h.resultSessionId && (
+                                    {myAccountId && h.toOwnerAccountId === myAccountId && h.resultSessionId && (
                                         <Button
                                             size="sm"
                                             onClick={() => {
@@ -1389,7 +1389,7 @@ export function TeamWorkspacePanel({
                                 </div>
                             </div>
                             <p className="org-issue-desc">{h.intent}</p>
-                            {h.resultSummary && <div className="org-handoff-result">{h.resultSummary}</div>}
+                            {h.resultSummary && <SharedResult text={h.resultSummary} />}
                         </div>
                     ))}
                 </div>

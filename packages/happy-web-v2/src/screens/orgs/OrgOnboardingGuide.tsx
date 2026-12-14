@@ -173,8 +173,8 @@ export function OrgOnboardingGuide({
                             </h3>
                             <p className="org-onboarding-desc">
                                 {zh
-                                    ? '把你的本地机器变成团队可协作的专属 Bot。只需选一个场景预设（如「团队协作者」或「只读顾问」），高危动作默认需要你本人确认，无需手配繁琐参数。'
-                                    : 'Turn your machine into a collaborative Bot using 1-click presets (Team Collaborator or Read-Only Advisor). Sensitive actions stay gated by you.'}
+                                    ? '选择在线机器，填入擅长的事情。默认「先批后答」，同事提问后由你批准。到高级配置选择文档，保存后点「调试 Bot」预览并试问。'
+                                    : 'Choose an online machine and describe your skills. You approve read-only questions by default. Choose documents in Advanced settings, save, then use Test Bot to preview and ask a question.'}
                             </p>
                             <div className="org-onboarding-callout">
                                 <div className="org-onboarding-callout-icon">
