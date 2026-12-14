@@ -11,7 +11,7 @@ import { useTranslation } from '@/i18n/useTranslation';
 import { useMachine, useSession } from '@/sync/storage';
 import { accountKindTag } from '@/sync/agentProfiles';
 import { SwitchAccountDialog } from './AccountUnavailableBanner';
-import { HistoryRejectedEventRow } from './HistoryRejected';
+import { HistoryRejectedEventRow } from './HistoryRejected.tsx';
 import { useSessionAccount, type AccountEventKind } from './sessionAccount';
 
 export function AccountEventBlock({ sessionId, kind, message }: { sessionId: string; kind: AccountEventKind; message: string }) {

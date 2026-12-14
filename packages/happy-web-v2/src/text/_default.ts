@@ -3896,6 +3896,14 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec15b: {
+                code: 'Use @GitHub or @GitLab to check code and reviews privately. Update the CLI to 0.2.270 or later for organization tasks and read-only questions.',
+                title: 'Start small with organization collaboration',
+                summary: 'Share work or ask a teammate’s Bot as soon as you join.',
+                levels: 'Share a project or session, find a Bot by skill and test your own Bot. Turn on chat and team tasks in Todos → More features.',
+                handoff: 'Questions start read-only. Add context or delegate when needed. Open the reply notification to see the request and its result.',
+                work: 'Issues distinguish owner consent, worker pickup and human review.',
+            },
             dec15a: {
                 title: 'Quieter sessions: removed quick-new project banner and hid per-turn file summary by default',
                 summary: 'Quick-created sessions no longer show a 24-hour project banner, and the per-turn changed-files bar is now off by default with an Appearance toggle.',

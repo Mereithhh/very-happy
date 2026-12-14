@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { LeadFoldPreview } from './LeadView';
+import { LeadFoldPreview } from './LeadView.tsx';
 import { TeamMessageCardView } from './TeamMessageCard';
 import { leadViewCopy } from './leadViewCopy';
 

@@ -1,3 +1,4 @@
+import { useCodeLookup } from '@/screens/codeLookup/CodeLookup';
 import { useStore } from 'zustand';
 import { acknowledge, type Composer } from './roomDrafts';
 import { Bot, MessageSquare, Send, X } from 'lucide-react';
@@ -35,6 +36,7 @@ export function RoomThreadDrawer({
     onSendReply,
 }: RoomThreadDrawerProps) {
     const { draft, sending } = useStore(composer);
+    const lookup = useCodeLookup(draft, zh, myAccountId, rootMessage.id, () => composer.setState({ draft: '' }));
 
     const metaByAccountId = new Map(
         participants
@@ -43,6 +45,7 @@ export function RoomThreadDrawer({
     );
 
     const handleSend = async () => {
+        if (lookup.intercept) return lookup.lookup();
         const sent = composer.getState();
         const text = sent.draft.trim();
         if (!text || sent.sending) return;
@@ -111,6 +114,7 @@ export function RoomThreadDrawer({
             </div>
 
             <div className="org-thread-composer">
+                {lookup.panel}
                 <textarea
                     rows={2}
                     className="org-thread-input"
@@ -128,8 +132,8 @@ export function RoomThreadDrawer({
                     }}
                 />
                 <div className="org-thread-composer-actions">
-                    <Button size="sm" data-thread-send-btn disabled={sending || !draft.trim()} onClick={() => void handleSend()}>
-                        <Send size={12} /> {zh ? '回复' : 'Reply'}
+                    <Button size="sm" data-thread-send-btn disabled={sending || (lookup.intercept ? !lookup.canLookup : !draft.trim())} onClick={() => void handleSend()}>
+                        {lookup.intercept ? (zh ? '查询' : 'Look up') : <><Send size={12} /> {zh ? '回复' : 'Reply'}</>}
                     </Button>
                 </div>
             </div>

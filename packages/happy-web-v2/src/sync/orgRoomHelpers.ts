@@ -1,3 +1,4 @@
+import type { LocalNotifEntry } from './notificationInbox';
 import type {
     OrgRoomDetailView,
     OrgRoomDispatchView,
@@ -293,6 +294,7 @@ export interface OrgHandoffRealtimeEvent {
     type: 'org-handoff-event';
     orgId: string;
     orgSlug?: string;
+    notify?: boolean;
     handoffId: string;
     status: string;
     agentHandle?: string;
@@ -301,6 +303,34 @@ export interface OrgHandoffRealtimeEvent {
     resultSessionId?: string | null;
     resultSummary?: string | null;
     timestamp?: number;
+}
+
+export function orgHandoffPath(slug: string, handoffId: string) {
+    return '/org/' + encodeURIComponent(slug) + '?tab=todos&handoffId=' + encodeURIComponent(handoffId);
+}
+
+// The notification store is device-local. Leave question text, results and session IDs in the authenticated view.
+export function handoffNotice(evt: OrgHandoffRealtimeEvent, zh: boolean): LocalNotifEntry | null {
+    if (!evt.handoffId || (!evt.notify && evt.status !== 'pending_approval')) return null;
+    const titles: Record<string, [string, string]> = {
+        pending_approval: ['有请求等你批准', 'Request awaiting approval'],
+        awaiting_input: ['需要你回复', 'Your input is needed'],
+        completed: ['已回复，查看结果', 'Reply ready'],
+        failed: ['未能完成请求', 'Request failed'],
+        rejected: ['主人已拒绝请求', 'Request declined'],
+        cancelled: ['请求已取消', 'Request cancelled'],
+    };
+    const labels = titles[evt.status];
+    if (!labels) return null;
+    const key = 'org-handoff:' + evt.handoffId + ':' + evt.status;
+    const createdAt = evt.timestamp ?? Date.now();
+    const needsInput = evt.status === 'pending_approval' || evt.status === 'awaiting_input';
+    return {
+        id: key + ':' + createdAt, key, kind: needsInput ? 'needsInput' : 'turnDone',
+        href: orgHandoffPath(evt.orgSlug || evt.orgId, evt.handoffId),
+        title: (evt.agentHandle ? '@' + evt.agentHandle : 'Bot') + ' · ' + labels[zh ? 0 : 1],
+        createdAt, since: createdAt, read: false,
+    };
 }
 
 const handoffListeners = new Set<(evt: OrgHandoffRealtimeEvent) => void>();

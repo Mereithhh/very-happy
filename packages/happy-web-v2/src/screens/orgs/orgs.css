@@ -4650,3 +4650,59 @@ html[data-keyboard-open] .org-room-standalone { height: var(--vv-h, var(--app-h)
   .org-picker-modal .org-picker-search-input { min-height: 44px; }
   .org-picker-modal button { min-height: 44px; min-width: 44px; }
 }
+
+.org-level {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-block: 6px;
+}
+.org-debug, .org-debug-body, .org-result {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.org-debug-body {
+    display: grid;
+    gap: 8px;
+    justify-items: start;
+    max-width: min(600px, 100%);
+}
+.org-result {
+    white-space: pre-wrap;
+    line-height: 1.6;
+    user-select: text;
+}
+.org-debug-body .org-result {
+    max-height: 30vh;
+    overflow: auto;
+    width: 100%;
+}
+.org-result a {
+    color: inherit;
+    text-decoration: underline;
+}
+
+.org-level > .vh-segmented {
+    width: min(100%, 312px);
+}
+[data-org-todos-panel] .org-b1041-bar > .vh-segmented {
+    width: min(100%, 456px);
+}
+@media (max-width: 480px) {
+    [data-org-level] .org-level > .vh-segmented {
+        flex: 1 1 200px;
+    }
+    [data-org-level] .org-level > .vh-segmented > button {
+        flex-basis: auto;
+        padding-inline: 4px;
+    }
+    [data-org-todos-panel] .org-b1041-bar > .vh-segmented {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        border-radius: var(--r-md);
+    }
+    [data-org-todos-panel] .org-b1041-bar > .vh-segmented > button {
+        padding-inline: 4px;
+    }
+}

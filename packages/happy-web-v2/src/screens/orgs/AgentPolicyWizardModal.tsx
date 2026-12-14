@@ -1,4 +1,4 @@
-import { ROLE_WORKER_VERSION } from '@slopus/happy-wire';
+import { ROLE_WORKER_VERSION, orgReadOnlyMode } from '@slopus/happy-wire';
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Lock, Shield, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import type {
@@ -29,7 +29,7 @@ const HARNESS_OPTIONS: ReadonlyArray<{ id: OrgAgentHarness; label: string; descZ
     { id: 'pi', label: 'pi', descZh: '轻量脚本代理', descEn: 'Lightweight agent' },
 ];
 
-type BotPresetId = 'team_collaborator' | 'readonly_advisor' | 'autonomous_worker' | 'custom';
+type BotPresetId = 'reviewed_advisor' | 'team_collaborator' | 'readonly_advisor' | 'autonomous_worker' | 'custom';
 
 interface BotPreset {
     id: Exclude<BotPresetId, 'custom'>;
@@ -47,13 +47,24 @@ interface BotPreset {
 
 const BOT_PRESETS: readonly BotPreset[] = [
     {
+        id: 'reviewed_advisor',
+        titleZh: '先批后答',
+        titleEn: 'Ask with approval',
+        badgeZh: '默认',
+        badgeEn: 'Default',
+        descZh: '组织成员可提问，默认每次由你批准，只读运行',
+        descEn: 'Organization members can ask. You approve each read-only run by default.',
+        callerScope: 'org_members',
+        acceptMode: 'owner_approve_first',
+        permissionTier: 'readonly',
+        worktreePolicy: 'auto',
+    },
+    {
         id: 'team_collaborator',
         titleZh: '团队协作者',
         titleEn: 'Team Collaborator',
-        badgeZh: '推荐',
-        badgeEn: 'Recommended',
-        descZh: '同团队同事直接协作，高危写操作需你点头，自动 Worktree 隔离',
-        descEn: 'Team members collaborate directly; sensitive writes ask you first; isolated worktree',
+        descZh: '同团队可直接发起交接，执行权限由你控制',
+        descEn: 'Let teammates request work with your normal permission checks',
         callerScope: 'team_members',
         acceptMode: 'team_auto_cross_approve',
         permissionTier: 'owner_gated',
@@ -63,8 +74,8 @@ const BOT_PRESETS: readonly BotPreset[] = [
         id: 'readonly_advisor',
         titleZh: '只读顾问',
         titleEn: 'Read-Only Advisor',
-        badgeZh: '最省心',
-        badgeEn: 'Safest',
+        badgeZh: '免审',
+        badgeEn: 'Auto',
         descZh: '全组织可随时提问查日志，只读不改文件，自动接单零打扰',
         descEn: 'Org-wide Q&A and code reading only; never modifies files; auto-accepts',
         callerScope: 'org_members',
@@ -76,8 +87,8 @@ const BOT_PRESETS: readonly BotPreset[] = [
         id: 'autonomous_worker',
         titleZh: '全权托管',
         titleEn: 'Autonomous Worker',
-        descZh: '同团队任务可自主改代码跑测试（自动 Worktree，可受组织审批管控）',
-        descEn: 'Autonomously edits & tests team tasks in an isolated worktree',
+        descZh: '同团队任务可自主改代码跑测试，受组织审批策略管控',
+        descEn: 'Allow edits and tests without per-tool approval',
         callerScope: 'team_members',
         acceptMode: 'team_auto_cross_approve',
         permissionTier: 'autonomous',
@@ -140,10 +151,10 @@ export function AgentPolicyWizardModal({
     const [mountedContextSlugs, setMountedContextSlugs] = useState<MountedContextRef[]>(editingAgent?.mountedContextSlugs ?? []);
     const [availableDocs, setAvailableDocs] = useState<ContextDocSummaryView[]>([]);
 
-    // Access & Approval (defaults match "Team Collaborator" preset)
-    const [callerScope, setCallerScope] = useState<OrgAgentCallerScope>(editingAgent?.callerScope ?? 'team_members');
-    const [acceptMode, setAcceptMode] = useState<OrgAgentAcceptMode>(editingAgent?.acceptMode ?? 'team_auto_cross_approve');
-    const [permissionTier, setPermissionTier] = useState<OrgAgentPermissionTier>(editingAgent?.permissionTier ?? 'owner_gated');
+    // New bots are discoverable without a team. Each outside request needs consent.
+    const [callerScope, setCallerScope] = useState<OrgAgentCallerScope>(editingAgent?.callerScope ?? 'org_members');
+    const [acceptMode, setAcceptMode] = useState<OrgAgentAcceptMode>(editingAgent?.acceptMode ?? 'owner_approve_first');
+    const [permissionTier, setPermissionTier] = useState<OrgAgentPermissionTier>(editingAgent?.permissionTier ?? 'readonly');
     const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>(() => editingAgent?.teamIds ?? [defaultIssueTeam(teams)].filter(Boolean));
     const savedTeams = useRef(new Set(editingAgent?.teamIds ?? []));
     const pendingTeams = useRef(new Set<string>());
@@ -164,8 +175,13 @@ export function AgentPolicyWizardModal({
     const [paused, setPaused] = useState(Boolean(editingAgent?.paused));
 
     useEffect(() => {
-        apiOrgs.listContextDocs().then((res) => setAvailableDocs(res.docs)).catch(() => {});
-    }, []);
+        let current = true;
+        apiOrgs.listContextDocs().then(({ docs }) => {
+            if (current) setAvailableDocs(docs.filter(d => d.scope === 'personal'
+                || d.scope === 'org' && d.scopeId === orgId || d.scope === 'team' && teams.some(t => t.id === d.scopeId && t.myRole)));
+        }).catch(() => { if (current) setAvailableDocs([]); });
+        return () => { current = false; };
+    }, [orgId, teams]);
 
     const activePreset = detectPreset(callerScope, acceptMode, permissionTier, worktreePolicy);
 
@@ -190,8 +206,8 @@ export function AgentPolicyWizardModal({
     };
 
     const handleSubmit = async () => {
-        if (harness === 'dsh' && permissionTier === 'readonly') {
-            toast.error(zh ? 'DeepSeek 暂不支持只读模式，请改用支持只读的执行器。' : 'DeepSeek cannot enforce read-only access. Choose an agent that supports it.');
+        if (!orgReadOnlyMode(harness) && permissionTier === 'readonly') {
+            toast.error(zh ? '只读提问需要选择 Claude Code 或 Codex。' : 'Choose Claude Code or Codex for read-only questions.');
             return;
         }
         if (!editingAgent && !handle.trim()) {
@@ -347,6 +363,10 @@ export function AgentPolicyWizardModal({
                                 <span>{zh ? '一句话职责（选填）' : 'Role summary (optional)'}</span>
                                 <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={zh ? '负责代码评审、排障与问答' : 'Handles code review & troubleshooting'} />
                             </label>
+                            <label className="org-field">
+                                <span>{zh ? '擅长什么（用逗号分隔，供同事搜索）' : 'Searchable capabilities (comma-separated)'}</span>
+                                <Input value={capabilitiesText} onChange={(e) => setCapabilitiesText(e.target.value)} placeholder="k8s, aws, frontend, review" />
+                            </label>
                         </div>
 
                         <div className="org-field">
@@ -396,7 +416,7 @@ export function AgentPolicyWizardModal({
 
                         {/* One-click Progressive Scenario Presets */}
                         <div className="org-field" data-bot-preset-picker>
-                            <span>{zh ? '选择协作模式（开箱即用，一键配齐安全策略）' : 'Collaboration Preset (safe defaults out of the box)'}</span>
+                            <span>{zh ? '谁可以调用这个 Bot' : 'Who can call this Bot'}</span>
                             <div className="org-policy-cards">
                                 {BOT_PRESETS.map((p) => {
                                     const selected = activePreset === p.id;
@@ -405,6 +425,7 @@ export function AgentPolicyWizardModal({
                                             key={p.id}
                                             type="button"
                                             data-bot-preset={p.id}
+                                            aria-pressed={selected}
                                             className={`org-policy-card${selected ? ' is-selected' : ''}`}
                                             onClick={() => applyPreset(p)}
                                         >
@@ -424,8 +445,8 @@ export function AgentPolicyWizardModal({
                                 <Lock size={12} />
                                 <span>
                                     {zh
-                                        ? `当前生效：${scopeSummary} · ${tierSummary} · ${worktreePolicy === 'auto' ? '自动 Worktree 隔离' : '直接工作区'} · 个人私密上下文默认隔离`
-                                        : `Active: ${scopeSummary} · ${tierSummary} · ${worktreePolicy === 'auto' ? 'Auto Worktree' : 'Direct workspace'} · Personal context isolated`}
+                                        ? `当前配置 · ${scopeSummary} · ${tierSummary} · ${worktreePolicy === 'auto' ? '按已配置目录执行' : '直接工作区'} · ${acceptMode === 'owner_approve_first' ? '需主人批准' : '按策略接单'}`
+                                        : `Configured · ${scopeSummary} · ${tierSummary} · ${worktreePolicy === 'auto' ? 'Use configured directory' : 'Direct workspace'} · ${acceptMode === 'owner_approve_first' ? 'Owner approval' : 'Policy-based intake'}`}
                                 </span>
                             </div>
                         </div>
@@ -503,10 +524,6 @@ export function AgentPolicyWizardModal({
                                                     <span>{zh ? '指定模型（留空跟随默认）' : 'Model override (optional)'}</span>
                                                     <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="claude-opus-5-5 / gpt-5.6-sol" />
                                                 </label>
-                                                <label className="org-field">
-                                                    <span>{zh ? '擅长标签（逗号分隔，用于 Issue 匹配）' : 'Capabilities (comma-separated)'}</span>
-                                                    <Input value={capabilitiesText} onChange={(e) => setCapabilitiesText(e.target.value)} placeholder="k8s, aws, frontend, review" />
-                                                </label>
                                             </div>
                                             <label className="org-field">
                                                 <span>{zh ? 'Bot 专属指令（Markdown，每轮自动注入）' : 'Bot Persona & System Instructions (Markdown)'}</span>
@@ -521,8 +538,11 @@ export function AgentPolicyWizardModal({
                                             <div className="org-field">
                                                 <span className="org-privacy-label">
                                                     <Lock size={12} />
-                                                    {zh ? '受托执行上下文白名单（默认绝不注入个人 Context，仅勾选以下文档）' : 'Delegated Context Allowlist (personal context stripped unless checked)'}
+                                                    {zh ? '额外提供给 Bot 的文档，个人文档默认不选' : 'Additional documents for delegated runs. Personal documents are opt-in.'}
                                                 </span>
+                                                <p className="org-faint">{zh
+                                                    ? '受托时会加载当前组织和适用团队的索引。勾选的个人文档也可用于回答同事，请勿选择私密资料。'
+                                                    : 'The current organization and applicable team indexes are loaded automatically. Selected personal documents can inform replies to colleagues.'}</p>
                                                 {availableDocs.length === 0 ? (
                                                     <p className="org-faint">{zh ? '暂无可选上下文文档，可稍后在「上下文」页新建。' : 'No context documents yet.'}</p>
                                                 ) : (
@@ -534,9 +554,11 @@ export function AgentPolicyWizardModal({
                                                                     key={`${d.scope}:${d.scopeId}:${d.slug}`}
                                                                     type="button"
                                                                     className={`org-pick-chip${active ? ' is-selected' : ''}`}
+                                                                    aria-pressed={active}
+                                                                    disabled={!active && (mountedContextSlugs.length >= 12 || (d.scope === 'team' && !selectedTeamIds.includes(d.scopeId)))}
                                                                     onClick={() => toggleMounted(d)}
                                                                 >
-                                                                    <span>[{d.scope}] {d.slug}</span>
+                                                                    <span>[{d.scope === 'team' ? teamName(d.scopeId) : d.scope}] {d.title || d.slug}</span>
                                                                 </button>
                                                             );
                                                         })}
@@ -670,7 +692,7 @@ export function AgentPolicyWizardModal({
                                                     checked={worktreePolicy === 'auto'}
                                                     onCheckedChange={(checked) => setWorktreePolicy(checked ? 'auto' : 'disabled')}
                                                 >
-                                                    {zh ? '自动使用独立 Git Worktree 隔离外部派单（不踩主工作区）' : 'Auto-isolate delegated runs in dedicated Git Worktree'}
+                                                    {zh ? '偏好独立 Git 工作区（当前任务仍使用已配置目录）' : 'Prefer an isolated worktree. Current tasks still use the configured directory.'}
                                                 </Checkbox>
                                                 {editingAgent && (
                                                     <Checkbox

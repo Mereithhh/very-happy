@@ -1,3 +1,4 @@
+import { roomReader } from '@/app/orgs/roomAccess';
 import { createHash } from 'node:crypto';
 import {
     CONTEXT_DOC_MAX_BYTES,
@@ -317,6 +318,15 @@ export async function getEffectiveContext(
     accountId: string,
     opts: { orgId?: string; roomId?: string; teamId?: string; agentId?: string; delegated?: boolean } = {},
 ): Promise<EffectiveContextResponse> {
+    const agentRow = opts.agentId ? await db.orgAgent.findFirst({ where: { id: opts.agentId, ownerAccountId: accountId } }) : null;
+    if (opts.delegated) {
+        requireOrg(agentRow && (!opts.orgId || opts.orgId === agentRow.orgId), 'agent_not_found', 404);
+        opts = { ...opts, orgId: agentRow.orgId };
+        if (opts.teamId) {
+            const linked = await db.orgTeamAgent.findFirst({ where: { teamId: opts.teamId, agentId: agentRow.id, approvalStatus: 'approved' } });
+            if (!linked) opts.teamId = undefined;
+        }
+    }
     const memberships = await db.organizationMember.findMany({
         where: { accountId, status: 'active', ...(opts.orgId ? { orgId: opts.orgId } : {}) },
         include: { org: { select: { id: true, slug: true, name: true } } },
@@ -327,7 +337,7 @@ export async function getEffectiveContext(
 
     const delegated = Boolean(opts.delegated);
 
-    const [personalDocs, orgDocs, teamMemberships, agentRow] = await Promise.all([
+    const [personalDocs, orgDocs, teamMemberships] = await Promise.all([
         delegated
             ? Promise.resolve([])
             : db.contextDocument.findMany({
@@ -340,7 +350,7 @@ export async function getEffectiveContext(
                 orderBy: { slug: 'asc' },
             })
             : Promise.resolve([]),
-        orgIds.length > 0
+        orgIds.length > 0 && (!delegated || opts.teamId)
             ? db.orgTeamMember.findMany({
                 where: {
                     accountId,
@@ -351,9 +361,6 @@ export async function getEffectiveContext(
                 include: { team: { select: { id: true, orgId: true, slug: true, name: true, archivedAt: true } } },
             })
             : Promise.resolve([]),
-        opts.agentId
-            ? db.orgAgent.findFirst({ where: { id: opts.agentId, ownerAccountId: accountId } })
-            : Promise.resolve(null),
     ]);
 
     const activeTeams = teamMemberships.map(tm => tm.team).filter(t => !t.archivedAt);
@@ -486,17 +493,7 @@ export async function getEffectiveContext(
             include: { org: { select: { slug: true } } },
         });
         if (found) {
-            // B-1046: Enforce strict team-room isolation (matching roomStore.resolveRoomAccess)
-            const isTeamScoped = found.visibility === 'team' || found.teamId != null;
-            const isExplicitParticipant = !!(await db.orgRoomParticipant.findUnique({
-                where: { roomId_accountId: { roomId: found.id, accountId } },
-                select: { id: true },
-            }));
-            const inOwningTeam = Boolean(
-                found.teamId && found.visibility !== 'private' && activeTeamIds.includes(found.teamId),
-            );
-            const canSee = (!isTeamScoped && found.visibility === 'org') || inOwningTeam || isExplicitParticipant;
-            if (canSee) {
+            if (await roomReader(found, accountId)) {
                 const desc = found.description ? truncateUtf8(found.description, EFFECTIVE_CONTEXT_ROOM_BYTES).text : null;
                 room = { roomId: found.id, orgSlug: found.org.slug, name: found.name, description: desc };
             }

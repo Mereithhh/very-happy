@@ -70,6 +70,30 @@ function fakeClient() {
 }
 
 describe('B-1034 context & org_room MCP tools', () => {
+    it('limits delegated reads and peer calls to the current organization and team', async () => {
+        const client = fakeClient();
+        const run = createContextToolExecutor(() => 'private-b', client, () => false);
+        const capture = vi.fn(async () => ({ handoff: { id: 'h', status: 'queued' } }));
+        Object.assign(client, { createAgentHandoff: capture });
+        vi.stubEnv('VH_ORG_DELEGATED', '1');
+        vi.stubEnv('VH_ORG_ID', 'acme');
+        vi.stubEnv('VH_ORG_TEAM_ID', 'csv');
+        try {
+            expect((await run('context_list', {})).text).not.toContain('My Rules');
+            for (const [scope, scopeId] of [['personal', 'me'], ['org', 'outside'], ['team', 'other']]) {
+                expect((await run('context_read', { scope, scopeId, slug: 'index' })).isError).toBe(true);
+            }
+            expect(client.read).not.toHaveBeenCalled();
+            const input = { orgId: 'acme', toHandle: '@exporter', intent: 'CSV date', mode: 'delegate' };
+            expect((await run('agent_handoff', { ...input, orgId: 'other' })).isError).toBe(true);
+            expect(capture).not.toHaveBeenCalled();
+            await run('agent_handoff', input);
+            expect(capture).toHaveBeenCalledWith('acme', expect.objectContaining({
+                mode: 'ask', teamId: 'csv', fromSessionId: 'private-b', toHandle: 'exporter',
+            }));
+        } finally { vi.unstubAllEnvs(); }
+    });
+
     it('lists, reads, writes personal context and posts to org room', async () => {
         const client = fakeClient();
         const run = createContextToolExecutor(() => 's1', client, () => false);

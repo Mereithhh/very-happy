@@ -7,7 +7,7 @@ import type { TeamBot, TeamState } from '@slopus/happy-wire';
 import { useTeamNavigation } from '@/screens/sessions/useTeamNavigation';
 import { teamSessionMembership } from '@/screens/sessions/teamNavigation';
 import { useTeamNavigationCopy } from '@/screens/sessions/teamNavigationCopy';
-import { LeadViewToggle } from './LeadView';
+import { LeadViewToggle } from './LeadView.tsx';
 import { useMediaQuery } from '@/app/useMediaQuery';
 import { useSessionBoard } from './board/useSessionBoard';
 import './sessionTeamContext.css';

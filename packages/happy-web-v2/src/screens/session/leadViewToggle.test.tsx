@@ -4,10 +4,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { installBrowserTestGlobals } from '@/testing/browserTestGlobals';
 import { leadViewCopy } from './leadViewCopy';
 
-let LeadViewToggle: typeof import('./LeadView').LeadViewToggle;
+let LeadViewToggle: typeof import('./LeadView.tsx').LeadViewToggle;
 beforeAll(async () => {
     installBrowserTestGlobals();
-    ({ LeadViewToggle } = await import('./LeadView'));
+    ({ LeadViewToggle } = await import('./LeadView.tsx'));
 });
 
 describe('B-798 P2-2 compact lead-view switch', () => {

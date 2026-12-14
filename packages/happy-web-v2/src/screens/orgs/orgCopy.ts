@@ -2,14 +2,20 @@
  * B-1034 bilingual copy for Organizations, Org Join, Mixed Human×Agent Rooms,
  * Named Org Agents, and the 3-Layer Global Context Stack.
  */
+export function orgRoleLabels(zh: boolean) {
+    return zh ? { guest: '访客', member: '成员', admin: '管理员', owner: '所有者' }
+        : { guest: 'Guest', member: 'Member', admin: 'Admin', owner: 'Owner' };
+}
+
 export function orgCopy(lang: string) {
     const zh = lang.toLowerCase().startsWith('zh');
     return {
         zh,
+        roles: orgRoleLabels(zh),
         orgsTitle: zh ? '组织协作' : 'Organizations',
         orgsSubtitle: zh
-            ? '成员通讯录、三层全局上下文、多机命名 Agent 与人 × Agent 混合群聊'
-            : 'Member directory, 3-layer global context, multi-machine named agents & mixed human-agent rooms',
+            ? '分享会话和项目，找同事的 Bot 帮忙。需要时再开启群聊和团队任务。'
+            : 'Share sessions and projects or ask a teammate’s bot. Turn on rooms and team tasks when needed.',
         createOrg: zh ? '创建组织' : 'Create organization',
         creating: zh ? '创建中…' : 'Creating…',
         confirmCreate: zh ? '确认创建' : 'Create',
@@ -24,8 +30,8 @@ export function orgCopy(lang: string) {
         copyJoinLink: zh ? '复制加入链接' : 'Copy join link',
         copiedJoinLink: (url: string) => zh ? `已复制加入链接：${url}` : `Copied join link: ${url}`,
         refresh: zh ? '刷新' : 'Refresh',
-        membersCount: (n: number) => zh ? `${n} 成员` : `${n} members`,
-        agentsCount: (n: number) => zh ? `${n} Agent` : `${n} agents`,
+        membersCount: (n: number) => zh ? `${n} 位成员` : `${n} members`,
+        agentsCount: (n: number) => zh ? `${n} 个 Bot` : `${n} bots`,
         roomsCount: (n: number) => zh ? `${n} 群聊` : `${n} rooms`,
         unreadBadge: (n: number) => zh ? `${n} 条未读` : `${n} unread`,
         noOrgsTitle: zh ? '还没有加入任何组织' : 'No organizations yet',
@@ -74,7 +80,7 @@ export function orgCopy(lang: string) {
 
         // Tabs
         tabRooms: zh ? '协作群' : 'Rooms',
-        tabPeople: zh ? '成员与 Agent' : 'People & Agents',
+        tabPeople: zh ? '成员与 Bot' : 'People & Bots',
         tabShared: zh ? '共享内容' : 'Shared',
         tabContext: zh ? '组织上下文' : 'Org Context',
 
@@ -133,8 +139,8 @@ export function orgCopy(lang: string) {
         gsStep3Desc: zh ? '组织规范 + 个人全局规则自动跨机器、跨 Harness 注入每个会话。' : 'Org handbook + personal global rules inject automatically across all machines and harnesses.',
 
         // Agents & Members
-        agentsHeading: zh ? '组织命名 Agent（多机宿主机池）' : 'Named Org Agents (Multi-Machine Host Pool)',
-        agentsSub: zh ? '注册后可在群聊中通过 @handle 唤醒，自动路由到优先级最高的在线机器' : 'Summon via @handle in any room; routes automatically to the highest-priority online machine',
+        agentsHeading: zh ? '组织 Bot' : 'Organization Bots',
+        agentsSub: zh ? '说明能解决什么问题，选择可分享的上下文，再用只读问询调试。可在这里暂停接单。' : 'Describe your skills, choose context and test a read-only question. Pause new requests here.',
         registerAgent: zh ? '注册我的 Agent' : 'Register agent',
         editAgent: zh ? '编辑 Agent' : 'Edit agent',
         membersHeading: (n: number) => zh ? `组织成员 (${n})` : `Members (${n})`,

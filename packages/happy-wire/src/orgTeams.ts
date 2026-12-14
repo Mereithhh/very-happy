@@ -53,6 +53,7 @@ export const OrgTeamSettingsSchema = z.object({
     requireBotApproval: z.boolean().default(false),
     /** Allow cross-team members/sessions to discover & hand off to this team's agents. */
     allowCrossTeamHandoff: z.boolean().default(true),
+    githubActivity: z.boolean().optional(),
 });
 export type OrgTeamSettings = z.infer<typeof OrgTeamSettingsSchema>;
 
@@ -153,7 +154,8 @@ export const OrgTeamIssueUpdateSchema = z.object({
     projectId: z.string().trim().min(1).max(128).nullable().optional(),
     assigneeAccountId: z.string().trim().min(1).max(128).nullable().optional(),
     assigneeAgentId: z.string().trim().min(1).max(128).nullable().optional(),
-    prUrl: z.string().trim().max(512).nullable().optional(),
+    prUrl: z.string().trim().max(512).regex(/^https:\/\/[^\s/]+\/\S+$/i).nullable().optional(),
+    githubIssueUrl: z.string().trim().max(512).regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/[1-9]\d*$/).nullable().optional(),
     deliverySummary: z.string().max(4000).nullable().optional(),
 });
 export type OrgTeamIssueUpdate = z.infer<typeof OrgTeamIssueUpdateSchema>;
@@ -239,6 +241,7 @@ export type OrgAgentHandoffComplete = z.infer<typeof OrgAgentHandoffCompleteSche
 export const ProjectLocalMappingUpsertSchema = z.object({
     machineId: z.string().trim().min(1).max(128),
     localPath: z.string().trim().min(1).max(512),
+    expectedBranch: z.string().trim().min(1).max(255).nullable().optional(),
 });
 export type ProjectLocalMappingUpsert = z.infer<typeof ProjectLocalMappingUpsertSchema>;
 
@@ -334,6 +337,11 @@ export interface OrgTeamIssueCommentView {
 }
 
 export interface OrgTeamIssueView {
+    executionRequestId?: string | null;
+    executionOwnerId?: string | null;
+    executionOwnerName?: string | null;
+    executionStatus?: string | null;
+    githubIssueUrl?: string | null;
     id: string;
     orgId: string;
     teamId: string;
@@ -449,7 +457,7 @@ export interface OrgProjectView {
     orgVisibility: string;
     ownerAccountId: string;
     issueCount: number;
-    myLocalMappings: Array<{ id: string; machineId: string; localPath: string }>;
+    myLocalMappings: Array<{ id: string; machineId: string; localPath: string; expectedBranch?: string | null }>;
     updatedAt: number;
     createdAt: number;
 }
@@ -483,6 +491,8 @@ export interface OrgDiscoverableAgentView {
     permissionTier: OrgAgentPermissionTier;
     capabilities: string[];
     online: boolean;
+    /** An online daemon is too old to claim organization work. */
+    upgradeRequired?: boolean;
     paused: boolean;
     ownerAccountId: string;
     ownerDisplayName: string;
@@ -526,6 +536,12 @@ export interface HandoffPolicyEvalInput {
 export type HandoffPolicyDecision =
     | { allowed: false; reason: 'agent_paused' | 'agent_disabled' | 'agent_pending_approval' | 'org_frozen' | 'caller_not_allowed' }
     | { allowed: true; requiresApproval: boolean; reason: 'owner_direct' | 'policy_auto' | 'trusted_team' | 'same_team' | 'approval_required' };
+
+export function orgReadOnlyMode(harness: string) {
+    if (harness === 'codex') return 'read-only';
+    if (harness === 'claude') return 'plan';
+    return null;
+}
 
 export function evaluateHandoffPolicy(input: HandoffPolicyEvalInput): HandoffPolicyDecision {
     if (!input.agentEnabled) return { allowed: false, reason: 'agent_disabled' };

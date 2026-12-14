@@ -1,9 +1,12 @@
+import { resolveCodexExecutionPolicy } from '@/codex/executionPolicy';
+import { orgMode } from './worker';
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { writeFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { OrgDaemonDispatchPayload } from '@slopus/happy-wire';
 import { encodeBase64, encrypt } from '@/api/encryption';
 import { deletePersistedSessions, persistSession } from '@/persistence';
@@ -53,6 +56,38 @@ function sampleDispatch(over: Partial<OrgDaemonDispatchPayload> = {}): OrgDaemon
 }
 
 describe('B-1034 daemon orgRooms worker', () => {
+    it('runs a mapped project in its own directory and stops before spawn on a missing mapping', async () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'vh-issue-')));
+        execFileSync('git', ['init', '-q', '-b', 'csv-test'], { cwd: root });
+        mkdirSync(join(root, 'sub'));
+        const log = vi.fn();
+        const spawn = vi.fn(async () => ({ type: 'success' as const, sessionId: 'job' }));
+        const post = vi.fn(async () => ({ data: {} }));
+        const jobs = [null, join(root, 'sub'), root, root].map((directory, i) => sampleDispatch({
+            dispatchId: 'job-' + i, issueId: 'csv', teamId: 'team', projectId: 'repo', directory,
+            expectedBranch: i === 2 ? 'wrong' : 'csv-test', delegated: true, allowedDirectories: [root],
+        }));
+        const worker = createOrgRoomWorker({
+            receiptFile: null,
+            machineId: 'm-1', token: 'tok', spawn, live: () => false, log,
+            http: { get: async () => ({ data: { dispatches: jobs } }), post } as any,
+            sendPrompt: vi.fn(async () => {}), readLatestReply: async () => null,
+        });
+        try {
+            await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(1));
+            expect(spawn).toHaveBeenCalledWith(expect.objectContaining({
+                directory: root, environmentVariables: expect.objectContaining({ VH_ORG_TEAM_ID: 'team', VH_ORG_ID: 'org-1' }),
+            }));
+            expect(post).toHaveBeenCalledWith('/v1/orgs/dispatches/job-0/complete', { error: expect.stringContaining('mapping') });
+            expect(post).toHaveBeenCalledWith('/v1/orgs/dispatches/job-1/complete', { error: expect.stringContaining('repository root') });
+            expect(post).toHaveBeenCalledWith('/v1/orgs/dispatches/job-2/complete', { error: expect.stringContaining('branch') });
+            expect(log).toHaveBeenCalledWith(expect.stringContaining(root + ' · branch csv-test'));
+        } finally {
+            worker.stop();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it('formats room prompt with safety rule and recent history', () => {
         const prompt = formatOrgRoomDispatchPrompt(sampleDispatch());
         expect(prompt).toContain('@infra-bot');
@@ -95,6 +130,7 @@ describe('B-1034 daemon orgRooms worker', () => {
         const readLatestReply = vi.fn(async () => 'All pods are healthy.');
 
         const worker = createOrgRoomWorker({
+            receiptFile: null,
             machineId: 'm-1',
             token: 'tok',
             spawn,
@@ -111,7 +147,7 @@ describe('B-1034 daemon orgRooms worker', () => {
             directory: '/repo/app',
             agent: 'claude',
             model: 'claude-sonnet-4-6',
-            environmentVariables: expect.objectContaining({ VH_ORG_ROOM_ID: 'room-1', VH_ORG_AGENT_ID: 'ag-1', VH_ORG_AGENT_HANDLE: 'infra-bot' }),
+            environmentVariables: expect.objectContaining({ VH_ORG_ROOM_ID: 'room-1', VH_ORG_READONLY: '1', VH_ORG_AGENT_ID: 'ag-1', VH_ORG_AGENT_HANDLE: 'infra-bot' }),
         }));
         expect(calls.find((c) => c.url === '/v1/orgs/dispatches/disp-1/progress')).toEqual({
             url: '/v1/orgs/dispatches/disp-1/progress',
@@ -159,6 +195,7 @@ describe('B-1034 daemon orgRooms worker', () => {
             }),
         };
         const worker = createOrgRoomWorker({
+            receiptFile: null,
             machineId: 'm-1',
             token: 'tok',
             spawn: vi.fn(async () => ({ type: 'success' as const, sessionId: 'unused' })),
@@ -189,6 +226,37 @@ describe('B-1034 daemon orgRooms worker', () => {
         ])).toBeNull();
     });
 
+    it('requires a completed primary turn for watchdog and process-exit recovery', () => {
+        const wrap = (ev: unknown) => ({ role: 'session', content: { role: 'agent', turn: 't', ev } });
+        const records = [wrap({ t: 'text', text: 'partial' })];
+        expect(extractLatestTurnReplyFromRecords(records, true)).toBeNull();
+        records.push(wrap({ t: 'turn-end', status: 'completed' }));
+        expect(extractLatestTurnReplyFromRecords(records, true)).toBe('partial');
+    });
+
+    it('bounds large replies before the room callback and stops a timed-out execution', async () => {
+        const stop = vi.fn();
+        const post = vi.fn(async () => ({ data: {} }));
+        const worker = createOrgRoomWorker({
+            machineId: 'm-1', token: 'test', live: () => true, receiptFile: null, stop,
+            spawn: async ({ directory }) => ({ type: 'success', sessionId: directory }),
+            sendPrompt: vi.fn(), readLatestReply: async () => 'a'.repeat(40000), log: () => {},
+            settleDelaysMs: [0], hardTimeoutMs: 700, dispatchTimeoutMs: 100,
+            http: {
+                get: async () => ({ data: { dispatches: [sampleDispatch({ directory: '/one' }),
+                    sampleDispatch({ directory: '/two', dispatchId: 'second' })] } }), post,
+            } as any,
+        });
+        try {
+            await vi.waitFor(() => expect(worker.hasSession('/two')).toBe(true));
+            worker.onTurnEvent('/one', 'turn_ended');
+            worker.report('/two', 'blocked');
+            await vi.waitFor(() => expect(post).toHaveBeenCalledWith('/v1/orgs/dispatches/disp-1/complete',
+                expect.objectContaining({ replyBody: 'a'.repeat(32768) })));
+            await vi.waitFor(() => expect(stop).toHaveBeenCalledWith('/two'), { timeout: 2500 });
+        } finally { worker.stop(); }
+    });
+
     it('invalidates a warm room session whenever its identity or policy changes', () => {
         const initial = roomBinding(sampleDispatch());
         for (const changed of [{ harness: 'dsh' as const }, { roomId: 'r' }, { orgId: 'o' }, { directory: '/tmp' },
@@ -206,6 +274,7 @@ describe('B-1034 daemon orgRooms worker', () => {
         const sendPrompt = vi.fn(async () => {});
 
         const worker = createOrgRoomWorker({
+            receiptFile: null,
             machineId: 'm-1',
             token: 'tok',
             spawn,
@@ -224,7 +293,33 @@ describe('B-1034 daemon orgRooms worker', () => {
         worker.stop();
     });
 
+    it('recovers a private handoff receipt after restart without posting it to the room', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'vh-worker-restart-'));
+        const receiptFile = join(dir, 'dispatches.json');
+        onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+        writeFileSync(receiptFile, JSON.stringify({ dispatches: [{
+            kind: 'handoff', dispatchId: 'ho-private', sessionId: 'private-session',
+            localId: 'org-handoff-ho-private', startedAt: Date.now(),
+        }] }));
+        const post = vi.fn(async () => ({ data: { ok: true } }));
+        const worker = createOrgRoomWorker({
+            receiptFile, machineId: 'm-1', token: 'test', live: () => true,
+            spawn: vi.fn(), log: () => {}, settleDelaysMs: [0],
+            readLatestReply: async () => 'private reply',
+            http: { get: async () => ({ data: {} }), post } as any,
+        });
+        onTestFinished(() => worker.stop());
+        expect(worker.hasSession('private-session')).toBe(true);
+        worker.onTurnEvent('private-session', 'turn_ended');
+        await vi.waitFor(() => expect(post).toHaveBeenCalledWith('/v1/orgs/handoffs/ho-private/complete',
+            expect.objectContaining({ status: 'completed', resultSummary: 'private reply' })));
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(worker.hasSession('private-session')).toBe(false);
+    });
+
     it('B-1038: resets watchdog on turn_started heartbeats and settles reply on turn_ended', async () => {
+        vi.useFakeTimers();
+        onTestFinished(() => { vi.useRealTimers(); });
         const calls: Array<{ url: string; body?: any }> = [];
         const fakeHttp: any = {
             get: vi.fn(async () => ({ data: { dispatches: [sampleDispatch()] } })),
@@ -237,6 +332,7 @@ describe('B-1034 daemon orgRooms worker', () => {
         const readLatestReply = vi.fn(async () => (replyReady ? 'llmhub is healthy.' : null));
 
         const worker = createOrgRoomWorker({
+            receiptFile: null,
             machineId: 'm-1',
             token: 'tok',
             spawn: vi.fn(async () => ({ type: 'success' as const, sessionId: 'sess-hb' })),
@@ -251,28 +347,30 @@ describe('B-1034 daemon orgRooms worker', () => {
             readLatestReply,
         });
 
-        await new Promise((r) => setTimeout(r, 25));
+        onTestFinished(() => worker.stop());
+        await vi.advanceTimersByTimeAsync(25);
+        expect(worker.hasSession('sess-hb')).toBe(true);
         // Heartbeats keep the dispatch alive past the idle timeout without false timeout error
         worker.onTurnEvent('sess-hb', 'turn_started');
-        await new Promise((r) => setTimeout(r, 45));
+        await vi.advanceTimersByTimeAsync(45);
         worker.onTurnEvent('sess-hb', 'turn_started');
-        await new Promise((r) => setTimeout(r, 45));
+        await vi.advanceTimersByTimeAsync(45);
         expect(calls.some((c) => c.url.endsWith('/complete'))).toBe(false);
 
         // Turn finishes; reply flushes on second settle attempt
         worker.onTurnEvent('sess-hb', 'turn_ended');
         setTimeout(() => { replyReady = true; }, 8);
-        await new Promise((r) => setTimeout(r, 50));
+        await vi.advanceTimersByTimeAsync(50);
 
         const completeCall = calls.find((c) => c.url === '/v1/orgs/dispatches/disp-1/complete');
         expect(completeCall).toEqual({
             url: '/v1/orgs/dispatches/disp-1/complete',
             body: { replyBody: 'llmhub is healthy.', linkedSessionId: 'sess-hb' },
         });
-        worker.stop();
     });
 
     it('B-1041: blocks delegated dispatch outside allowedDirectories and redacts outbound secrets on handoffs', async () => {
+        const allowed = realpathSync(mkdtempSync(join(tmpdir(), 'vh-allowed-')));
         const calls: Array<{ url: string; body?: any }> = [];
         const fakeSecret = `AKIA${'0123456789ABCDEF'}`;
         const fakeHttp: any = {
@@ -295,11 +393,11 @@ describe('B-1034 daemon orgRooms worker', () => {
                                 agentDisplayName: 'Infra Bot',
                                 harness: 'claude',
                                 model: 'claude-opus-5-5',
-                                directory: '/srv/allowed/app',
-                                allowedDirectories: ['/srv/allowed'],
+                                directory: allowed,
+                                allowedDirectories: [allowed],
                                 allowedTools: ['context_list'],
                                 worktreePolicy: 'auto',
-                                effectiveTier: 'readonly',
+                                effectiveTier: 'owner_gated', // legacy server returning an unattenuated question
                                 systemInstructions: 'Be concise.',
                                 mode: 'ask',
                                 intent: 'Check ingress',
@@ -334,6 +432,7 @@ describe('B-1034 daemon orgRooms worker', () => {
         const readLatestReply = vi.fn(async () => `Checked ingress, leaked ${fakeSecret}`);
 
         const worker = createOrgRoomWorker({
+            receiptFile: null,
             machineId: 'm-1',
             token: 'tok',
             spawn,
@@ -345,24 +444,37 @@ describe('B-1034 daemon orgRooms worker', () => {
             readLatestReply,
         });
 
-        await new Promise((r) => setTimeout(r, 40));
+        onTestFinished(() => {
+            worker.stop();
+            rmSync(allowed, { recursive: true, force: true });
+        });
+        await vi.waitFor(() => expect(sendPrompt).toHaveBeenCalledTimes(1));
         expect(calls.find((c) => c.url === '/v1/orgs/dispatches/disp-blocked-dir/complete')?.body?.error).toContain('allowedDirectories');
         expect(spawn).toHaveBeenCalledTimes(1);
         expect(spawn).toHaveBeenCalledWith(expect.objectContaining({
-            directory: '/srv/allowed/app',
+            directory: allowed,
+            permissionMode: 'plan',
             environmentVariables: expect.objectContaining({
+                VH_ORG_READONLY: '1',
                 VH_ORG_DELEGATED: '1',
                 VH_ORG_ALLOWED_TOOLS: 'context_list',
                 VH_ORG_ORIGIN_ACTOR: 'bob',
             }),
         }));
 
+        worker.report('sess-ho-1', 'blocked');
+        expect(calls.some(c => c.url === '/v1/orgs/handoffs/ho-1/complete' && c.body.status === 'awaiting_input')).toBe(true);
+        worker.report('sess-ho-1', 'idle');
         worker.onTurnEvent('sess-ho-1', 'turn_ended');
-        await new Promise((r) => setTimeout(r, 40));
+        expect(readLatestReply).not.toHaveBeenCalled();
+        worker.onTurnEvent('sess-ho-1', 'turn_started');
+        worker.onTurnEvent('sess-ho-1', 'turn_ended');
+        await vi.waitFor(() => expect(calls.some(c =>
+            c.url === '/v1/orgs/handoffs/ho-1/complete' && c.body?.status === 'completed'
+        )).toBe(true));
         const hoComplete = calls.find((c) => c.url === '/v1/orgs/handoffs/ho-1/complete' && c.body?.status === 'completed');
         expect(hoComplete?.body?.resultSummary).toContain('[REDACTED_SECRET]');
         expect(hoComplete?.body?.resultSummary).not.toContain(fakeSecret);
-        worker.stop();
     });
 
     it('B-1044: extracts canonical role=session envelopes, joins multi-chunk turns, and skips thinking/subagent noise', () => {
@@ -507,6 +619,7 @@ describe('B-1034 daemon orgRooms worker', () => {
 
         try {
             const worker = createOrgRoomWorker({
+                receiptFile: null,
                 machineId: 'mach-real-e2e',
                 token: 'tok-real',
                 serverUrl: `http://127.0.0.1:${port}`,
@@ -530,7 +643,8 @@ describe('B-1034 daemon orgRooms worker', () => {
             });
 
             // Wait for claim + bind + sendPrompt
-            await new Promise((r) => setTimeout(r, 80));
+            onTestFinished(() => worker.stop());
+            await vi.waitFor(() => expect(storedMessages).toHaveLength(76));
             expect(worker.hasSession(sessionId)).toBe(true);
 
             // Simulate real Claude/Codex session writing encrypted session-protocol envelopes
@@ -574,8 +688,7 @@ describe('B-1034 daemon orgRooms worker', () => {
             );
 
             worker.onTurnEvent(sessionId, 'turn_ended');
-            await new Promise((r) => setTimeout(r, 120));
-            worker.stop();
+            await vi.waitFor(() => expect(completedBody).not.toBeNull());
 
             expect(completedBody).toEqual({
                 replyBody: 'api-gateway 正常，没有事故。\n\n- 容量：24/24 副本就绪',
@@ -621,5 +734,60 @@ describe('B-1034 daemon orgRooms worker', () => {
         });
         expect(prompt).toContain('trigger-reason="proactive"');
         expect(prompt).toContain('[NO_REPLY]');
+    });
+});
+
+describe('organization execution policy', () => {
+    it('never sends a prompt if access is revoked while a session binds', async () => {
+        const stop = vi.fn();
+        const sendPrompt = vi.fn();
+        const worker = createOrgRoomWorker({
+            machineId: 'm-1', token: 'test', live: () => false, receiptFile: null,
+            spawn: async () => ({ type: 'success', sessionId: 'new' }), stop, sendPrompt, log: () => {},
+            http: {
+                get: async () => ({ data: { dispatches: [sampleDispatch()] } }),
+                post: async (url: string) => {
+                    if (url.endsWith('/bind')) worker.cancel('disp-1');
+                    return { data: {} };
+                },
+            } as any,
+        });
+        try {
+            await vi.waitFor(() => expect(stop).toHaveBeenCalledWith('new'));
+            expect(sendPrompt).not.toHaveBeenCalled();
+        } finally { worker.stop(); }
+    });
+
+    it('rejects a second writer in a nested checkout on the same worker', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'vh-write-'));
+        const nested = join(root, 'sub');
+        mkdirSync(nested);
+        const spawn = vi.fn(async () => ({ type: 'success' as const, sessionId: 'only' }));
+        const post = vi.fn(async () => ({ data: {} }));
+        const worker = createOrgRoomWorker({
+            machineId: 'm-1', token: 'test', live: () => false, receiptFile: null,
+            spawn, sendPrompt: vi.fn(), log: () => {},
+            http: {
+                get: async () => ({ data: { dispatches: [root, nested].map((directory, i) =>
+                    sampleDispatch({ directory, dispatchId: 'job-' + i, permissionTier: 'owner_gated' })) } }),
+                post,
+            } as any,
+        });
+        try {
+            await vi.waitFor(() => expect(post).toHaveBeenCalledWith('/v1/orgs/dispatches/job-1/complete',
+                expect.objectContaining({ error: expect.stringContaining('Another organization job') })));
+            expect(spawn).toHaveBeenCalledTimes(1);
+        } finally { worker.stop(); rmSync(root, { recursive: true, force: true }); }
+    });
+
+    it('uses the native read-only mode or refuses an unsupported engine', () => {
+        expect(orgMode('codex', 'readonly')).toBe('read-only');
+        expect(resolveCodexExecutionPolicy(orgMode('codex', 'readonly'), false).sandbox).toBe('read-only');
+        expect(resolveCodexExecutionPolicy('yolo', true, undefined, { sandbox_mode: 'read-only' }).sandbox).toBe('read-only');
+        expect(orgMode('claude', 'readonly')).toBe('plan');
+        for (const engine of ['gemini', 'dsh', 'agy', 'unknown']) {
+            expect(() => orgMode(engine, 'readonly')).toThrow('cannot enforce');
+        }
+        expect(orgMode('codex', 'owner_gated')).toBe('default');
     });
 });

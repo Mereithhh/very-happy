@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import type { AttentionItem } from '@slopus/happy-wire';
 import type { Message } from '@/sync/typesMessage';
 import { buildChatRows } from '../chatTurns';
-import { leadViewEntries, turnOpenerIds, turnOrigin } from '../leadView';
+import { leadViewEntries, turnOpenerIds, turnOrigin } from '../leadView.ts';
 import { findJumpMessage } from '@/screens/search/chatJump';
 import { locateJumpTarget } from '@/screens/search/useChatJump';
 import { boardAnchors, resolveBoardAnchor, rowMessageIds } from './boardAnchor';

@@ -57,7 +57,7 @@ export function query(params: { prompt: QueryPrompt; options?: QueryOptions }): 
         // 'project'/'local' bring in repo-level CLAUDE.md + settings → parity
         // with a plain CLI invocation. This is the whole point of running our
         // own fork: remote sessions should behave like local ones.
-        settingSources: ['user', 'project', 'local'],
+        settingSources: process.env.VH_ORG_READONLY === '1' ? [] : ['user', 'project', 'local'],
         strictMcpConfig: opts?.strictMcpConfig,
         sessionId: undefined,
         effort: opts?.effort,

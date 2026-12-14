@@ -1,5 +1,5 @@
 import { useChatMotion } from '@/ui/asciiField/asciiMotionPreference';
-import { PullReconnect } from '@/app/PullReconnect';
+import { PullReconnect } from '@/app/PullReconnect.tsx';
 import { PluginSidebarGroup } from '@/plugins/PluginSidebarGroup';
 import { agentStatusSignal, codingAgentLabel, type AgentExecution } from '@/sync/agentStatus';
 import { sessionTurnFailure } from '@/sync/turnFailure';

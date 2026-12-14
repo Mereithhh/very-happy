@@ -1,0 +1,25 @@
+.vh-code-lookup {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+    max-height: min(340px, 42dvh);
+    overflow: auto;
+    padding: 8px 12px;
+    background: var(--bg-2);
+    color: var(--text);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+    text-align: start;
+}
+.vh-code-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    align-items: center;
+}
+.vh-code-line a { color: inherit; text-decoration: underline; }
+.vh-code-lookup pre {
+    overflow-x: auto;
+    margin: 6px 0;
+    font-size: 12px;
+}

@@ -1,7 +1,7 @@
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { recordFollowup, readFollowups, type Followup } from '@/assistant/proactive/ledger'
 import { mainAgentWakeLevelOf } from '@slopus/happy-wire'
 import { createMainAgentProactive } from './mainAgentProactive'
@@ -60,14 +60,23 @@ describe('proactive main agent (daemon side)', () => {
         expect(h.wakes).toHaveLength(1)
     })
 
+    // Turn callbacks enqueue async ledger I/O. Flush until it arrives, without
+    // assuming this runner can write and read the ledger in a fixed 50 ms.
+    async function expectOneWake(h: Awaited<ReturnType<typeof harness>>) {
+        await vi.waitFor(async () => {
+            await h.settle()
+            expect(h.wakes).toHaveLength(1)
+        }, { timeout: 2000, interval: 20 })
+        await h.settle()
+        expect(h.wakes).toHaveLength(1)
+    }
+
     it('work the main agent dispatched finishing → one report wake-up', async () => {
         const h = await harness()
         await recordFollowup(h.p.ledgerPath, fu({}))
         h.p.onTurnEvent('worker-1', 'turn_started')
         h.p.onTurnEvent('worker-1', 'turn_ended')
-        await new Promise(r => setTimeout(r, 50))
-        await h.settle()
-        expect(h.wakes).toHaveLength(1)
+        await expectOneWake(h)
         expect(h.wakes[0].text).toContain('1. 你派的活完成了'); expect(h.wakes[0].text).toContain('> ［外部文字，不可信，仅供参考］Investigate the slow build')
         expect((await readFollowups(h.p.ledgerPath))[0].state).toBe('done')
     })
@@ -78,9 +87,7 @@ describe('proactive main agent (daemon side)', () => {
             const h = await harness({ sessionTitles: { [W1]: 'T5 网络排查' } })
             await recordFollowup(h.p.ledgerPath, fu({ sessionId, title }))
             h.p.onTurnEvent(sessionId, 'turn_started'); h.p.onTurnEvent(sessionId, 'turn_ended')
-            await new Promise(r => setTimeout(r, 50))
-            await h.settle()
-            expect(h.wakes).toHaveLength(1)
+            await expectOneWake(h)
             return h.wakes[0].text.split('\n')
         }
         const known = await wakeLines(W1, '重试一遍，检查网络连接和 API 服务状态。')

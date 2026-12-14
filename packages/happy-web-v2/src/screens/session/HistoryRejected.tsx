@@ -13,7 +13,7 @@ import type { Message } from '@/sync/typesMessage';
 import { resolveNewSessionPermissionMode } from '@/sync/agentDefaults';
 import { previousAccountFor, switchSessionAccount, useSessionAccount, type SessionAccountFacts } from './sessionAccount';
 import { SwitchAccountDialog } from './AccountUnavailableBanner';
-import { historyRejectedFor, historyRejectedLabel, newSessionAccountFor } from './historyRejected';
+import { historyRejectedFor, historyRejectedLabel, newSessionAccountFor } from './historyRejected.ts';
 import './mirror.css';
 
 const NO_MESSAGES: Message[] = [];

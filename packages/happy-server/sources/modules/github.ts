@@ -29,12 +29,11 @@ export async function initGithub() {
         });
         
         // Register type-safe event handlers
-        registerWebhookHandlers();
+        registerWebhookHandlers(webhooks);
     }
 }
 
-function registerWebhookHandlers() {
-    if (!webhooks) return;
+export function registerWebhookHandlers(webhooks: Webhooks) {
     
     // Type-safe handlers for specific events
     webhooks.on("push", async ({ id, name, payload }: EmitterWebhookEvent<"push">) => {
@@ -42,11 +41,21 @@ function registerWebhookHandlers() {
     });
     
     webhooks.on("pull_request", async ({ id, name, payload }: EmitterWebhookEvent<"pull_request">) => {
+        const { recordGithubActivity } = await import('@/app/orgs/githubActivity');
+        await recordGithubActivity({
+            type: 'pull_request', url: payload.pull_request.html_url, updatedAt: payload.pull_request.updated_at,
+            private: payload.repository.private !== false || payload.repository.visibility !== 'public', action: payload.action === 'closed' && payload.pull_request.merged ? 'merged' : payload.action,
+        });
         log({ module: 'github-webhook', event: 'pull_request', operation: payload.action },
             'GitHub pull-request webhook received');
     });
     
     webhooks.on("issues", async ({ id, name, payload }: EmitterWebhookEvent<"issues">) => {
+        const { recordGithubActivity } = await import('@/app/orgs/githubActivity');
+        await recordGithubActivity({
+            type: 'issues', url: payload.issue.html_url, updatedAt: payload.issue.updated_at,
+            private: payload.repository.private !== false || payload.repository.visibility !== 'public', action: payload.action,
+        });
         log({ module: 'github-webhook', event: 'issues', operation: payload.action },
             'GitHub issue webhook received');
     });

@@ -339,6 +339,7 @@ describe('B-1034 org core, global context, org agents & mixed rooms (pglite)', (
 
         const aliceAgent = await roomStore.createOrgAgent(alice.id, org.id, {
             handle: 'infra-bot',
+            callerScope: 'org_members', acceptMode: 'auto', policyConfigured: true,
             displayName: 'Infra Bot',
             harness: 'claude',
             machineIds: ['m-primary', 'm-backup'],
@@ -350,6 +351,7 @@ describe('B-1034 org core, global context, org agents & mixed rooms (pglite)', (
 
         const bobAgent = await roomStore.createOrgAgent(bob.id, org.id, {
             handle: 'review-bot',
+            callerScope: 'org_members', acceptMode: 'auto', policyConfigured: true,
             displayName: 'Review Bot',
             harness: 'codex',
             machineIds: ['m-bob-1'],
@@ -375,7 +377,7 @@ describe('B-1034 org core, global context, org agents & mixed rooms (pglite)', (
         expect(posted.dispatches[0].chainDepth).toBe(1);
 
         // Daemon on m-backup claims dispatch
-        const claimed = await roomStore.claimOrgRoomDispatches(alice.id, 'm-backup');
+        const claimed = await roomStore.claimOrgRoomDispatches(alice.id, 'm-backup', 4);
         expect(claimed).toHaveLength(1);
         expect(claimed[0].dispatchId).toBe(posted.dispatches[0].id);
 
@@ -402,21 +404,21 @@ describe('B-1034 org core, global context, org agents & mixed rooms (pglite)', (
         expect(completed.alreadyCompleted).toBe(true);
 
         // Chain depth guard: depth 2 (bobAgent) -> mentions @infra-bot -> creates depth 3 dispatch
-        const d2 = (await roomStore.claimOrgRoomDispatches(bob.id, 'm-bob-1'))[0];
+        const d2 = (await roomStore.claimOrgRoomDispatches(bob.id, 'm-bob-1', 4))[0];
         expect(d2.chainDepth).toBe(2);
         await roomStore.completeOrgRoomDispatch(bob.id, d2.dispatchId, {
             replyBody: 'Checking @infra-bot ping 3',
         });
 
         // Depth 3 (aliceAgent) -> mentions @review-bot -> HALTED (0 dispatches + system message)
-        const d3 = (await roomStore.claimOrgRoomDispatches(alice.id, 'm-backup'))[0];
+        const d3 = (await roomStore.claimOrgRoomDispatches(alice.id, 'm-backup', 4))[0];
         expect(d3.chainDepth).toBe(3);
         await roomStore.completeOrgRoomDispatch(alice.id, d3.dispatchId, {
             replyBody: 'Ping @review-bot depth 4 should halt',
         });
 
         // No depth-4 dispatch should be queued for bob's machine
-        const d4 = await roomStore.claimOrgRoomDispatches(bob.id, 'm-bob-1');
+        const d4 = await roomStore.claimOrgRoomDispatches(bob.id, 'm-bob-1', 4);
         expect(d4).toHaveLength(0);
 
         const detail = await roomStore.getOrgRoomDetail(alice.id, room.id);
@@ -457,7 +459,7 @@ describe('B-1034 org core, global context, org agents & mixed rooms (pglite)', (
 
         // Machine comes online and polls -> offline_queued dispatch is claimed!
         await db.machine.update({ where: { id: 'm-carol-offline' }, data: { active: true } });
-        const claimed = await roomStore.claimOrgRoomDispatches(carol.id, 'm-carol-offline');
+        const claimed = await roomStore.claimOrgRoomDispatches(carol.id, 'm-carol-offline', 4);
         expect(claimed).toHaveLength(1);
         expect(claimed[0].dispatchId).toBe(posted.dispatches[0].id);
     });
@@ -499,6 +501,7 @@ describe('B-1034 org core, global context, org agents & mixed rooms (pglite)', (
         await createMachine(alice.id, 'm-alice-b1040', true);
         const agent = await roomStore.createOrgAgent(alice.id, org.id, {
             handle: 'watch-bot',
+            callerScope: 'org_members', acceptMode: 'auto', policyConfigured: true,
             displayName: 'Watch Bot',
             description: 'Checks staging logs',
             harness: 'claude',
@@ -516,7 +519,7 @@ describe('B-1034 org core, global context, org agents & mixed rooms (pglite)', (
         // First dispatch: bind a live session
         const first = await roomStore.postOrgRoomMessage(bob.id, room.id, { body: '@watch-bot check latency' });
         expect(first.dispatches).toHaveLength(1);
-        const claimed1 = await roomStore.claimOrgRoomDispatches(alice.id, 'm-alice-b1040');
+        const claimed1 = await roomStore.claimOrgRoomDispatches(alice.id, 'm-alice-b1040', 4);
         expect(claimed1).toHaveLength(1);
         expect(claimed1[0].roomRoster?.some((r) => r.kind === 'agent' && r.handle === 'watch-bot' && r.description === 'Checks staging logs')).toBe(true);
         expect(claimed1[0].roomRoster?.some((r) => r.kind === 'human')).toBe(true);

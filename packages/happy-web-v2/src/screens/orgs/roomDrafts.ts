@@ -34,3 +34,11 @@ export function acknowledge(composer: Composer, sent: ReturnType<Composer['getSt
         pendingImages: current.pendingImages.filter(image => !sent.pendingImages.includes(image)),
     }));
 }
+
+// Human picks insert a display name. Bot picks insert the unique handle.
+export function hasPickedMention(body: string, target: OrgRoomMentionTarget) {
+    const label = target.kind === 'all' ? '(?:all|所有人)'
+        : (target.kind === 'human' ? target.displayName : target.handle ?? target.displayName)
+            .replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+    return new RegExp('(?:^|[\\s(（[【{"\\x27，。！？、：；])@' + label + '(?![\\w.-])', 'i').test(body);
+}

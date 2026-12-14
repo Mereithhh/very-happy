@@ -1063,6 +1063,7 @@ model ProjectLocalMapping {
     accountId String
     machineId String
     localPath String
+    expectedBranch String?
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
 
@@ -1885,6 +1886,7 @@ model OrgRoomParticipant {
     agent            OrgAgent? @relation(fields: [agentId], references: [id], onDelete: Cascade)
     boundSessionId   String?
     boundMachineId   String?
+    guestUntil       DateTime?
     lastReadSeq      Int       @default(0)
     addedByAccountId String
     joinedAt         DateTime  @default(now())
@@ -1939,6 +1941,8 @@ model OrgRoomDispatch {
     agent            OrgAgent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
     ownerAccountId   String
     triggerMessageId String
+    approvedBy       String?
+    originActorId    String?
     targetMachineId  String?
     sessionId        String?
     /// queued | offline_queued | claimed | running | completed | failed
@@ -1998,6 +2002,10 @@ model OrgTeamIssue {
     claimStatus         String                @default("none")
     pendingClaimAgentId String?
     pendingClaimNote    String?
+    /// Current approval is bound to exactly one immutable kickoff message.
+    executionRequestId  String?
+    executionDispatchId String? @unique
+    githubIssueUrl      String?
     linkedRoomId        String?
     sourceRoomId        String?
     sourceMessageId     String?
@@ -2014,6 +2022,8 @@ model OrgTeamIssue {
     @@unique([teamId, number])
     @@index([orgId, teamId, status])
     @@index([teamId, updatedAt])
+    @@index([prUrl])
+    @@index([githubIssueUrl])
 }
 
 model OrgTeamIssueComment {
@@ -2062,6 +2072,7 @@ model OrgAgentHandoff {
     resultSummary     String?
     error             String?
     linkedRoomId      String?
+    roomMessageId     String?
     approvalDecidedBy String?
     approvalDecidedAt DateTime?
     createdAt         DateTime     @default(now())

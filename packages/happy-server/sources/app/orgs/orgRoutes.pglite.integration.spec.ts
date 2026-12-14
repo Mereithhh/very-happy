@@ -187,6 +187,7 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
             headers: asAdmin,
             payload: {
                 handle: 'ops-bot',
+                callerScope: 'org_members', acceptMode: 'auto', policyConfigured: true,
                 displayName: 'Ops Bot',
                 machineIds: [machine.id],
                 harness: 'claude',
@@ -217,6 +218,13 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
         expect(retryRes.statusCode).toBe(200);
         expect(retryRes.json().dispatch.status).toBe('queued');
         expect(retryRes.json().dispatch.error).toBeNull();
+        // Finish the retry before another writer uses this same machine and checkout.
+        const retryClaim = await app.inject({ method: 'GET',
+            url: '/v1/orgs/dispatches/claim?workerVersion=4&machineId=' + machine.id, headers: asAdmin });
+        expect(retryClaim.json().dispatches).toMatchObject([{ dispatchId }]);
+        const finishedRetry = await app.inject({ method: 'POST',
+            url: '/v1/orgs/dispatches/' + dispatchId + '/complete', headers: asAdmin, payload: { replyBody: 'Done' } });
+        expect(finishedRetry.statusCode).toBe(200);
 
         // B-1037 IM features: batch invite, human @mention + hasUnreadMention, reactions, recall, room update
         const member2 = await db.account.create({ data: { publicKey: 'pk-org-im-m2', firstName: 'Carol', lastName: 'Lin' } });
@@ -489,7 +497,7 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
 
         const claimEmpty = await app.inject({
             method: 'GET',
-            url: `/v1/orgs/dispatches/claim?machineId=${machine.id}`,
+            url: `/v1/orgs/dispatches/claim?workerVersion=4&machineId=${machine.id}`,
             headers: asAdmin,
         });
         expect(claimEmpty.statusCode).toBe(200);
@@ -520,7 +528,7 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
         await db.session.create({
             data: { id: 'sess-mcp-1', accountId: adminId, tag: 'mcp', metadata: '{}', active: true },
         });
-        await app.inject({ method: 'GET', url: `/v1/orgs/dispatches/claim?machineId=${machine.id}`, headers: asAdmin });
+        await app.inject({ method: 'GET', url: `/v1/orgs/dispatches/claim?workerVersion=4&machineId=${machine.id}`, headers: asAdmin });
         await app.inject({
             method: 'POST',
             url: `/v1/orgs/dispatches/${mcpDispatchId}/bind`,
@@ -649,7 +657,7 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
 
         const claimedProactive = await app.inject({
             method: 'GET',
-            url: `/v1/orgs/dispatches/claim?machineId=${machine.id}`,
+            url: `/v1/orgs/dispatches/claim?workerVersion=4&machineId=${machine.id}`,
             headers: asAdmin,
         });
         expect(claimedProactive.statusCode).toBe(200);

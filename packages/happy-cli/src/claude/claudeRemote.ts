@@ -7,7 +7,8 @@ import type { MessageParam } from '@anthropic-ai/sdk/resources'
 import { mapToClaudeMode } from "./utils/permissionMode";
 import { claudeCheckSession, resolveClaudeTranscriptFile } from "./utils/claudeCheckSession";
 import { parseClaudeRemoteArgs, resolveClaudeExecutable } from './remoteArgs';
-import { join } from 'node:path';
+import { join, relative, resolve, isAbsolute, sep } from 'node:path';
+import { realpath } from 'node:fs/promises';
 import { parseSpecialCommand } from "@/parsers/specialCommands";
 import { logger } from "@/lib";
 import { QUERY_RECYCLE_NOTICE, queryRecycleReason } from './utils/remoteQueryRecycle';
@@ -310,6 +311,34 @@ export async function claudeRemote(opts: {
             // B-980: the conversation's own requests go through the tracked forwarder path.
             env: conversationEnvOverride(),
         };
+        if (process.env.VH_ORG_READONLY === '1') {
+            // Permission prompts can change plan mode. The SDK tool set and hook stay locked.
+            const reads = ['Read', 'Glob', 'Grep'];
+            sdkOptions.permissionMode = 'plan';
+            sdkOptions.allowDangerouslySkipPermissions = false;
+            sdkOptions.tools = reads;
+            sdkOptions.allowedTools = reads;
+            sdkOptions.additionalDirectories = [];
+            sdkOptions.mcpServers = {};
+            sdkOptions.strictMcpConfig = true;
+            sdkOptions.plugins = [];
+            sdkOptions.agents = {};
+            sdkOptions.hooks = { PreToolUse: [{ onFailure: 'block', hooks: [async (input: any) => {
+                const requested = input.tool_input?.file_path ?? input.tool_input?.path ?? '.';
+                const allowed = async () => {
+                    if (!reads.includes(input.tool_name) || typeof requested !== 'string') return false;
+                    const root = await realpath(opts.path);
+                    const child = relative(root, await realpath(resolve(root, requested)));
+                    if (child === '..' || child.startsWith('..' + sep) || isAbsolute(child)) return false;
+                    const pattern = input.tool_name === 'Glob' ? input.tool_input?.pattern : null;
+                    return !pattern || (!isAbsolute(pattern) && !pattern.includes('..'));
+                };
+                if (!await allowed().catch(() => false)) return { hookSpecificOutput: {
+                    hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Read-only Bot question',
+                } };
+                return opts.preToolUseHook ? opts.preToolUseHook(input) : {};
+            }] }] };
+        }
         if(sdkOptions.canCallTool) sdkOptions.canCallTool=guardCallback(sdkOptions.canCallTool);
         if(sdkOptions.onElicitation) sdkOptions.onElicitation=guardCallback(sdkOptions.onElicitation);
         if(sdkOptions.onUserDialog) sdkOptions.onUserDialog=guardCallback(sdkOptions.onUserDialog);
@@ -486,7 +515,7 @@ export async function claudeRemote(opts: {
                 // while idle rejects here). Otherwise a ~1 ms mcpServerStatus.
                 try {
                     if (decision.setPermissionMode) {
-                        await withTimeout(w.response.setPermissionMode(decision.setPermissionMode), w.lease.adoptTimeoutMs);
+                        await withTimeout(w.response.setPermissionMode(process.env.VH_ORG_READONLY === '1' ? 'plan' : decision.setPermissionMode), w.lease.adoptTimeoutMs);
                     } else {
                         await withTimeout(w.response.mcpServerStatus(), w.lease.adoptTimeoutMs);
                     }
@@ -605,7 +634,10 @@ export async function claudeRemote(opts: {
             stopTask: (id) => response.stopTask(id),
             backgroundTasks: (id) => response.backgroundTasks(id),
             rewindFiles: (id, options) => response.rewindFiles(id, options),
-            setPermissionMode: async (mode: string) => { await response.setPermissionMode(mode as any); },
+            setPermissionMode: async (mode: string) => {
+                if (process.env.VH_ORG_READONLY === '1' && mode !== 'plan') throw new Error('Read-only Bot question');
+                await response.setPermissionMode(mode as any);
+            },
             setModel: (model?: string) => response.setModel(modelTarget(model)),
             interrupt: async () => {
                 // B-631: a Stop also withdraws the steers still queued behind the

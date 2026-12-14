@@ -1,4 +1,4 @@
-import { PullReconnect } from '@/app/PullReconnect';
+import { PullReconnect } from '@/app/PullReconnect.tsx';
 import { PluginWidgetChips } from '@/plugins/PluginWidgets';
 import { ClaudeRuntimeDialog } from './ClaudeRuntimeDialog';
 import { useTeamNavigation } from '@/screens/sessions/useTeamNavigation';
