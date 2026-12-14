@@ -8,8 +8,8 @@ import { useBackdropDismiss } from './backdropDismiss';
  * `onClose` undefined keeps it inert.
  */
 export function DialogBackdrop({ className, onClose, children }: { className: string; onClose?: () => void; children: ReactNode }) {
-    const dismiss = useBackdropDismiss<HTMLDivElement>(onClose);
-    return <div className={className} {...dismiss}>{children}</div>;
+    const [element] = useDialogBackdrop({ className, onClose, children });
+    return element;
 }
 
 /**
