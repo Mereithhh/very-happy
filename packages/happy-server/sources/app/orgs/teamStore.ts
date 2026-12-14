@@ -1,6 +1,6 @@
 import { mayRun, revokeWork, cancelHandoff, canClaimWork, needsWorkerUpgrade, releaseAbandonedClaims } from './workPolicy';
 import { roomReader } from './roomAccess';
-import { ORG_POLICY_WORKER_VERSION } from '@slopus/happy-wire';
+import { ORG_POLICY_WORKER_VERSION, orgReadOnlyMode } from '@slopus/happy-wire';
 import { randomBytes } from 'node:crypto';
 import {
     CONTEXT_INDEX_SLUG,
@@ -1863,6 +1863,7 @@ export async function createOrgAgentHandoff(
     const callerTier = attenuatePermissionTier(input.callerTier ?? ceiling, ceiling);
     const effectiveTier = attenuatePermissionTier((input.mode ?? 'ask') === 'ask' ? 'readonly' : callerTier, agent.permissionTier as OrgAgentPermissionTier);
 
+    requireOrg(effectiveTier !== 'readonly' || !!orgReadOnlyMode(agent.harness), 'agent_readonly_unsupported', 400);
     const safeIntent = redactOrgSecrets(input.intent);
     const safeFacts = redactOrgSecrets(input.verifiedFacts ?? '');
 

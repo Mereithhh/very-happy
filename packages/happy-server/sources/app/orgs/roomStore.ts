@@ -1625,16 +1625,8 @@ async function enqueueMentionDispatchesTx(
             skippedPolicy.push('@' + agent.handle + ' (room_access_denied)');
             continue;
         }
-        const isUnconfiguredOrgWideLegacy = !agent.policyConfigured
-            && agentTeamIds.length === 0
-            && !room.teamId
-            && agent.callerScope === 'team_members';
-        const effectiveCallerScope = isUnconfiguredOrgWideLegacy
-            ? 'org_members'
-            : (agent.callerScope as OrgAgentCallerScope);
-        const effectiveAcceptMode = isUnconfiguredOrgWideLegacy && agent.acceptMode === 'team_auto_cross_approve'
-            ? 'auto'
-            : (agent.acceptMode as OrgAgentAcceptMode);
+        // No approved team is not consent to organization-wide execution.
+        // Apply the same stored caller scope as discovery and pickup.
         const policyDecision = evaluateHandoffPolicy({
             callerAccountId: addedByAccountId,
             ownerAccountId: agent.ownerAccountId,
@@ -1642,9 +1634,9 @@ async function enqueueMentionDispatchesTx(
             agentEnabled: agent.enabled,
             agentApprovalStatus: agent.approvalStatus as OrgApprovalStatus,
             orgFreezeExternalHandoffs: freezeExternalHandoffs,
-            callerScope: effectiveCallerScope,
+            callerScope: agent.callerScope as OrgAgentCallerScope,
             allowedCallerIds: parseMachineIds(agent.allowedCallerIds),
-            acceptMode: effectiveAcceptMode,
+            acceptMode: agent.acceptMode as OrgAgentAcceptMode,
             trustedTeamIds: parseMachineIds(agent.trustedTeamIds),
             sharedTeamIds: room.teamId ? sharedTeamIds.filter(id => id === room.teamId) : sharedTeamIds,
             requestTeamId: room.teamId ?? sharedTeamIds[0] ?? null,

@@ -187,6 +187,34 @@ describe('B-1070 collaboration (pglite)', () => {
         expect((await db.orgAgentHandoff.findUniqueOrThrow({ where: { id: h.id } })).effectiveTier).toBe('readonly');
     });
 
+    it('does not queue or request approval for a question an engine cannot safely run', async () => {
+        const bot = await roomStore.createOrgAgent(bob.id, orgId, { handle: 'unsupported', displayName: 'Unsupported',
+            harness: 'agy', machineIds: ['mach-bob'], callerScope: 'org_members', acceptMode: 'owner_approve_first' });
+        try {
+            await expect(teamStore.createOrgAgentHandoff(alice.id, orgId, { toAgentId: bot.id, intent, mode: 'ask' }))
+                .rejects.toThrow('agent_readonly_unsupported');
+            expect(await db.orgAgentHandoff.count({ where: { toAgentId: bot.id } })).toBe(0);
+        } finally { await roomStore.deleteOrgAgent(bob.id, orgId, bot.id); }
+    });
+
+    it('keeps an unconfigured team-only bot private even in a non-team room', async () => {
+        const bot = await roomStore.createOrgAgent(bob.id, orgId, {
+            handle: 'unconfigured', displayName: 'Unconfigured', machineIds: ['mach-bob'],
+        });
+        try {
+            const room = await roomStore.createOrgRoom(alice.id, orgId, { name: 'General chat', agentIds: [bot.id] });
+            const message = await roomStore.postOrgRoomMessage(alice.id, room.id, { body: '@unconfigured hello' });
+            expect(message.dispatches).toEqual([]);
+            expect(await db.orgAgentHandoff.count({ where: { toAgentId: bot.id } })).toBe(0);
+            const own = await roomStore.postOrgRoomMessage(bob.id, room.id, { body: '@unconfigured hello' });
+            expect(own.dispatches).toHaveLength(1);
+            // Simulate a dispatch queued by the previous server before the upgrade.
+            await db.orgRoomDispatch.update({ where: { id: own.dispatches[0].id }, data: { originActorId: alice.id } });
+            expect(await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 4)).toEqual([]);
+            expect((await db.orgRoomDispatch.findUniqueOrThrow({ where: { id: own.dispatches[0].id } })).status).toBe('cancelled');
+        } finally { await roomStore.deleteOrgAgent(bob.id, orgId, bot.id); }
+    });
+
     it('respects one shared concurrency budget for a room and a direct request', async () => {
         const bot = await roomStore.createOrgAgent(bob.id, orgId, { handle: 'serial', displayName: 'Serial', maxConcurrency: 1,
             directory: '/repo/serial', machineIds: ['mach-bob'], teamIds: [infraTeamId], callerScope: 'team_members',

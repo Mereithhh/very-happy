@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
     attenuatePermissionTier,
     evaluateHandoffPolicy,
+    orgReadOnlyMode,
     isDirectoryAllowed,
     normalizeOrgTeamSettings,
     redactOrgSecrets,
 } from './orgTeams';
 
 describe('B-1041 orgTeams security & policy helpers', () => {
+    it('only offers read-only questions on workers with a native read-only mode', () => {
+        expect(orgReadOnlyMode('claude')).toBe('plan');
+        expect(orgReadOnlyMode('codex')).toBe('read-only');
+        for (const engine of ['pi', 'agy', 'dsh', 'gemini', 'unknown']) expect(orgReadOnlyMode(engine)).toBeNull();
+    });
     it('attenuates permission tiers strictly (never escalates)', () => {
         expect(attenuatePermissionTier('readonly', 'autonomous')).toBe('readonly');
         expect(attenuatePermissionTier('autonomous', 'readonly')).toBe('readonly');

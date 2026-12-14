@@ -537,6 +537,12 @@ export type HandoffPolicyDecision =
     | { allowed: false; reason: 'agent_paused' | 'agent_disabled' | 'agent_pending_approval' | 'org_frozen' | 'caller_not_allowed' }
     | { allowed: true; requiresApproval: boolean; reason: 'owner_direct' | 'policy_auto' | 'trusted_team' | 'same_team' | 'approval_required' };
 
+export function orgReadOnlyMode(harness: string) {
+    if (harness === 'codex') return 'read-only';
+    if (harness === 'claude') return 'plan';
+    return null;
+}
+
 export function evaluateHandoffPolicy(input: HandoffPolicyEvalInput): HandoffPolicyDecision {
     if (!input.agentEnabled) return { allowed: false, reason: 'agent_disabled' };
     if (input.callerAccountId === input.ownerAccountId) {

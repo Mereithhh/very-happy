@@ -26,6 +26,8 @@ Under **Shared projects**, search for one of your personal projects. Choose a te
 
 In **People & Bots**, describe the problems your Bot solves and add searchable capability tags. Choose a machine, permitted callers, permissions and documents. Use **Test Bot** to inspect delegated instructions and context for the selected scope. A read-only test runs on your machine and consumes a model turn. The test opens its own progress page. Finished replies remain under **Todos → Done**.
 
+A team-only Bot with no approved team accepts requests from its owner only. A room mention does not widen its audience. For read-only questions choose Claude Code or Codex. Other engines cannot enforce that mode and will not receive those questions.
+
 ### Look up code while you chat
 
 In a session, handoff, room or thread, type `@GitHub owner/repo#123` or `@GitLab group/project!42`. You can also paste a link to an issue, pull request, merge request or text file. Check the displayed host and repository, then choose **Look up**. A file preview shows up to 12 lines starting at the linked line. Use a commit link for a branch with slashes. The preview shows the last check time. Refresh manually or opt in to a 60-second refresh while the tab is visible. Missing checks do not mean the build passed. Review counts reflect individual decisions. GitHub histories of 100 or more reviews and inaccessible reviews show as unavailable. Neither approvals nor builds replace team acceptance.

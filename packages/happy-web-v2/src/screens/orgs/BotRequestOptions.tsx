@@ -1,11 +1,17 @@
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useId, useState } from 'react';
-import type { OrgAgentHandoffMode, OrgDiscoverableAgentView } from '@slopus/happy-wire';
+import { orgReadOnlyMode, type OrgAgentHandoffMode, type OrgDiscoverableAgentView } from '@slopus/happy-wire';
 import { Button, Segmented } from '@/ui';
 import './botRequestOptions.css';
 
 export function peersFirst(agents: readonly OrgDiscoverableAgentView[], accountId: string | null) {
     return [...agents].sort((a, b) => Number(a.ownerAccountId === accountId) - Number(b.ownerAccountId === accountId));
+}
+
+export function readOnlyWarning(bot: OrgDiscoverableAgentView | undefined, mode: OrgAgentHandoffMode, zh: boolean) {
+    if (!bot || (mode !== 'ask' && bot.permissionTier !== 'readonly') || orgReadOnlyMode(bot.harness)) return null;
+    return zh ? '这个 Bot 不支持只读提问，请选用 Claude Code 或 Codex 的 Bot。'
+        : 'This bot cannot answer read-only questions. Choose a Claude Code or Codex bot.';
 }
 
 export function requestModeLabel(mode: OrgAgentHandoffMode, zh: boolean) {

@@ -14,7 +14,7 @@ import { DialogHead } from '@/ui/DialogHead';
 import { ProviderLogo } from '@/ui/ProviderLogo';
 import { useTranslation } from '@/i18n/useTranslation';
 import { storage, useAllSessions, useSession } from '@/sync/storage';
-import { BotRequestOptions, peersFirst } from '@/screens/orgs/BotRequestOptions';
+import { BotRequestOptions, readOnlyWarning, peersFirst } from '@/screens/orgs/BotRequestOptions';
 import { orgHandoffPath } from '@/sync/orgRoomHelpers';
 import { apiOrgs } from '@/sync/apiOrgs';
 import { useWorkspaceStore } from '@/sync/workspaceStore';
@@ -113,7 +113,7 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
     };
 
     const confirmBot = async () => {
-        if (lookup.intercept || !selectedOrgId || loadingBots || !visibleTarget || !botIntent.trim() || busy) return;
+        if (lookup.intercept || !selectedOrgId || loadingBots || warning !== null || !visibleTarget || !botIntent.trim() || busy) return;
         setBusy(true);
         try {
             const res = await apiOrgs.createHandoff(selectedOrgId, {
@@ -157,6 +157,7 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
         );
     }, [bots, query]);
     const visibleTarget = filteredBots.find(b => b.handle === selectedBotHandle && b.orgId === selectedOrgId);
+    const warning = readOnlyWarning(visibleTarget, botMode, zh);
 
     return (
         <DialogBackdrop className="ns-backdrop vh-dialog-overlay" onClose={onClose}>
@@ -297,12 +298,13 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
                             onChange={(e) => setBotIntent(e.target.value)}
                         />
                         {lookup.panel}
+                        {warning && <div role="status">{warning}</div>}
                         <BotRequestOptions zh={zh} mode={botMode} onMode={setBotMode} facts={botFacts} onFacts={setBotFacts} />
                         <div className="ns-actions vh-dialog-foot">
                             <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
                             <Button
                                 variant="primary"
-                                disabled={lookup.intercept || loadingBots || !visibleTarget || !botIntent.trim() || busy}
+                                disabled={lookup.intercept || loadingBots || warning !== null || !visibleTarget || !botIntent.trim() || busy}
                                 aria-busy={busy || undefined}
                                 onClick={() => void confirmBot()}
                             >

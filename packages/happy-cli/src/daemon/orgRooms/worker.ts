@@ -1,4 +1,4 @@
-import { ORG_AGENT_ENGINES, ORG_POLICY_WORKER_VERSION } from '@slopus/happy-wire';
+import { ORG_AGENT_ENGINES, ORG_POLICY_WORKER_VERSION, orgReadOnlyMode } from '@slopus/happy-wire';
 import { randomBytes, createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
@@ -310,8 +310,8 @@ export function roomBinding(d: OrgDaemonDispatchPayload): string {
 export function orgMode(harness: string, tier: keyof typeof ORG_AGENT_PERMISSION_MODE_MAP) {
     const mode = ORG_AGENT_PERMISSION_MODE_MAP[tier] ?? 'plan';
     if (mode !== 'plan') return mode;
-    if (harness === 'codex') return 'read-only';
-    if (harness === 'claude') return 'plan';
+    const readonly = orgReadOnlyMode(harness);
+    if (readonly) return readonly;
     throw new Error(harness + ' cannot enforce read-only mode. Choose Claude or Codex.');
 }
 

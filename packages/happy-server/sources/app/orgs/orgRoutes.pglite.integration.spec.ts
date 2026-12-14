@@ -187,6 +187,7 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
             headers: asAdmin,
             payload: {
                 handle: 'ops-bot',
+                callerScope: 'org_members', acceptMode: 'auto', policyConfigured: true,
                 displayName: 'Ops Bot',
                 machineIds: [machine.id],
                 harness: 'claude',

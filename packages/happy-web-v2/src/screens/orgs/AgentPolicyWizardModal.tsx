@@ -1,4 +1,4 @@
-import { ROLE_WORKER_VERSION } from '@slopus/happy-wire';
+import { ROLE_WORKER_VERSION, orgReadOnlyMode } from '@slopus/happy-wire';
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Lock, Shield, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import type {
@@ -206,8 +206,8 @@ export function AgentPolicyWizardModal({
     };
 
     const handleSubmit = async () => {
-        if (harness === 'dsh' && permissionTier === 'readonly') {
-            toast.error(zh ? 'DeepSeek 暂不支持只读模式，请改用支持只读的执行器。' : 'DeepSeek cannot enforce read-only access. Choose an agent that supports it.');
+        if (!orgReadOnlyMode(harness) && permissionTier === 'readonly') {
+            toast.error(zh ? '只读提问需要选择 Claude Code 或 Codex。' : 'Choose Claude Code or Codex for read-only questions.');
             return;
         }
         if (!editingAgent && !handle.trim()) {

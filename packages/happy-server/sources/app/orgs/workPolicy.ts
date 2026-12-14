@@ -52,12 +52,11 @@ export async function mayRun(tx: Tx, work: OrgRoomDispatch | OrgAgentHandoff) {
     if (teamId && !await tx.orgTeamMember.findFirst({ where: { accountId: owner, status: 'active', teamId } })) return false;
     if (room && !await roomReader(room, owner, tx)) return false;
     const org = await tx.organization.findUnique({ where: { id: work.orgId }, select: { settings: true } });
-    const legacy = !direct && !agent.policyConfigured && !agent.teamMemberships.length && !teamId && agent.callerScope === 'team_members';
     const policy = evaluateHandoffPolicy({
         callerAccountId: caller, ownerAccountId: owner, agentEnabled: true, agentPaused: false,
         agentApprovalStatus: agent.approvalStatus as OrgApprovalStatus, orgFreezeExternalHandoffs: externalIntakeFrozen(org?.settings),
-        callerScope: legacy ? 'org_members' : agent.callerScope as OrgAgentCallerScope, allowedCallerIds: strings(agent.allowedCallerIds),
-        acceptMode: legacy && agent.acceptMode === 'team_auto_cross_approve' ? 'auto' : agent.acceptMode as OrgAgentAcceptMode,
+        callerScope: agent.callerScope as OrgAgentCallerScope, allowedCallerIds: strings(agent.allowedCallerIds),
+        acceptMode: agent.acceptMode as OrgAgentAcceptMode,
         trustedTeamIds: strings(agent.trustedTeamIds), sharedTeamIds: shared, requestTeamId: teamId ?? shared[0],
     });
     return policy.allowed && (!policy.requiresApproval || (direct ? !!work.approvalDecidedAt : !!room?.linkedIssueId && work.approvedBy === owner));

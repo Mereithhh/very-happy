@@ -3,7 +3,7 @@ import { useCodeLookup } from '@/screens/codeLookup/CodeLookup';
 import { Modal } from '@/modal';
 import { Checkbox } from '@/ui/Checkbox';
 import { Combobox } from '@/ui/Combobox';
-import { BotRequestOptions, peersFirst, requestModeLabel } from './BotRequestOptions';
+import { BotRequestOptions, readOnlyWarning, peersFirst, requestModeLabel } from './BotRequestOptions';
 import { CollaborationControls, IssueExecution, SharedResult, reviewNote } from './CollaborationControls';
 import { ScopedApproval } from './ScopedApproval';
 import { claimResult, defaultIssueTeam } from './orgWorkflow';
@@ -381,8 +381,9 @@ export function OrgTodosPanel({
     };
 
     const selectedBot = discoverable.find(a => a.handle === hoTarget);
+    const warning = readOnlyWarning(selectedBot, hoMode, zh);
     const handleCreateHandoff = async () => {
-        if (stale.bots || !selectedBot) return;
+        if (stale.bots || warning !== null || !selectedBot) return;
         if (lookup.intercept || !hoTarget || !hoIntent.trim() || sendingHo) return;
         setSendingHo(true);
         try {
@@ -500,7 +501,7 @@ export function OrgTodosPanel({
             {showNewHandoff && (
                 <div className="org-b1041-card" data-todo-create-handoff-form>
                     {discoverable.length === 0 ? <div className="org-actions">
-                        {!stale.bots && <span className="org-faint">{zh ? '暂时没有可用的 Bot。' : 'No bots available yet.'}</span>}
+                        {!stale.bots && <span className="org-faint">{zh ? '还没有向你开放的 Bot。可以请同事在调用范围中添加你，或先试问自己的 Bot。' : 'No bots are available to you yet. Ask an owner for access or try your own bot.'}</span>}
                         {onOpenPeople && <Button size="sm" onClick={onOpenPeople}>{zh ? '设置我的 Bot' : 'Set up my bot'}</Button>}
                         {!stale.bots && <Button variant="ghost" size="sm" disabled={refreshing} onClick={() => void loadAll()}>{zh ? '刷新' : 'Refresh'}</Button>}
                     </div> : <>
@@ -518,7 +519,7 @@ export function OrgTodosPanel({
                         {selectedBot && <div className="org-result">
                             {[selectedBot.ownerAccountId === myAccountId ? (zh ? '我的 Bot' : 'My bot') : selectedBot.ownerDisplayName,
                                 selectedBot.upgradeRequired && (zh ? '机器在线，主人升级 CLI 后才能接单' : 'Machine online. The owner needs to update the CLI before pickup.'),
-                                selectedBot.requiresApprovalForMe ? (zh ? '需主人审批' : 'Owner consent required') : (zh ? '可直接排队' : 'Can queue directly'),
+                                warning ?? (selectedBot.requiresApprovalForMe ? (zh ? '需主人审批' : 'Owner consent required') : (zh ? '可直接排队' : 'Can queue directly')),
                                 selectedBot.description, ...(selectedBot.capabilities ?? [])].filter(Boolean).join(' · ')}
                         </div>}
                         <Input value={hoIntent} maxLength={2000} onChange={e => setHoIntent(e.target.value)}
@@ -530,7 +531,7 @@ export function OrgTodosPanel({
                     </>}
                     <div className="org-actions" style={{ justifyContent: 'flex-end' }}>
                         <Button size="sm" variant="ghost" onClick={closeRequest}>{zh ? '取消' : 'Cancel'}</Button>
-                        <Button size="sm" variant="primary" disabled={lookup.intercept || stale.bots || !selectedBot || !hoIntent.trim() || sendingHo} onClick={() => void handleCreateHandoff()}>
+                        <Button size="sm" variant="primary" disabled={lookup.intercept || stale.bots || warning !== null || !selectedBot || !hoIntent.trim() || sendingHo} onClick={() => void handleCreateHandoff()}>
                             <Send size={12} /> {hoMode === 'ask' ? (zh ? '发送问题' : 'Send question') : (zh ? '委派任务' : 'Delegate task')}
                         </Button>
                     </div>

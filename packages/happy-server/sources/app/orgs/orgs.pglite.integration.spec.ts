@@ -339,6 +339,7 @@ describe('B-1034 org core, global context, org agents & mixed rooms (pglite)', (
 
         const aliceAgent = await roomStore.createOrgAgent(alice.id, org.id, {
             handle: 'infra-bot',
+            callerScope: 'org_members', acceptMode: 'auto', policyConfigured: true,
             displayName: 'Infra Bot',
             harness: 'claude',
             machineIds: ['m-primary', 'm-backup'],
@@ -350,6 +351,7 @@ describe('B-1034 org core, global context, org agents & mixed rooms (pglite)', (
 
         const bobAgent = await roomStore.createOrgAgent(bob.id, org.id, {
             handle: 'review-bot',
+            callerScope: 'org_members', acceptMode: 'auto', policyConfigured: true,
             displayName: 'Review Bot',
             harness: 'codex',
             machineIds: ['m-bob-1'],
@@ -499,6 +501,7 @@ describe('B-1034 org core, global context, org agents & mixed rooms (pglite)', (
         await createMachine(alice.id, 'm-alice-b1040', true);
         const agent = await roomStore.createOrgAgent(alice.id, org.id, {
             handle: 'watch-bot',
+            callerScope: 'org_members', acceptMode: 'auto', policyConfigured: true,
             displayName: 'Watch Bot',
             description: 'Checks staging logs',
             harness: 'claude',
