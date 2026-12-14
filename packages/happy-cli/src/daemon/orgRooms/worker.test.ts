@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { OrgDaemonDispatchPayload } from '@slopus/happy-wire';
 import { encodeBase64, encrypt } from '@/api/encryption';
 import { deletePersistedSessions, persistSession } from '@/persistence';
@@ -411,7 +411,11 @@ describe('B-1034 daemon orgRooms worker', () => {
             readLatestReply,
         });
 
-        await new Promise((r) => setTimeout(r, 40));
+        onTestFinished(() => {
+            worker.stop();
+            rmSync(allowed, { recursive: true, force: true });
+        });
+        await vi.waitFor(() => expect(sendPrompt).toHaveBeenCalledTimes(1));
         expect(calls.find((c) => c.url === '/v1/orgs/dispatches/disp-blocked-dir/complete')?.body?.error).toContain('allowedDirectories');
         expect(spawn).toHaveBeenCalledTimes(1);
         expect(spawn).toHaveBeenCalledWith(expect.objectContaining({
@@ -432,12 +436,12 @@ describe('B-1034 daemon orgRooms worker', () => {
         expect(readLatestReply).not.toHaveBeenCalled();
         worker.onTurnEvent('sess-ho-1', 'turn_started');
         worker.onTurnEvent('sess-ho-1', 'turn_ended');
-        await new Promise((r) => setTimeout(r, 40));
+        await vi.waitFor(() => expect(calls.some(c =>
+            c.url === '/v1/orgs/handoffs/ho-1/complete' && c.body?.status === 'completed'
+        )).toBe(true));
         const hoComplete = calls.find((c) => c.url === '/v1/orgs/handoffs/ho-1/complete' && c.body?.status === 'completed');
         expect(hoComplete?.body?.resultSummary).toContain('[REDACTED_SECRET]');
         expect(hoComplete?.body?.resultSummary).not.toContain(fakeSecret);
-        rmSync(allowed, { recursive: true, force: true });
-        worker.stop();
     });
 
     it('B-1044: extracts canonical role=session envelopes, joins multi-chunk turns, and skips thinking/subagent noise', () => {
@@ -605,7 +609,8 @@ describe('B-1034 daemon orgRooms worker', () => {
             });
 
             // Wait for claim + bind + sendPrompt
-            await new Promise((r) => setTimeout(r, 80));
+            onTestFinished(() => worker.stop());
+            await vi.waitFor(() => expect(storedMessages).toHaveLength(76));
             expect(worker.hasSession(sessionId)).toBe(true);
 
             // Simulate real Claude/Codex session writing encrypted session-protocol envelopes
@@ -649,8 +654,7 @@ describe('B-1034 daemon orgRooms worker', () => {
             );
 
             worker.onTurnEvent(sessionId, 'turn_ended');
-            await new Promise((r) => setTimeout(r, 120));
-            worker.stop();
+            await vi.waitFor(() => expect(completedBody).not.toBeNull());
 
             expect(completedBody).toEqual({
                 replyBody: 'api-gateway 正常，没有事故。\n\n- 容量：24/24 副本就绪',
