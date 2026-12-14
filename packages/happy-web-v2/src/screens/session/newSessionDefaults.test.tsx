@@ -20,6 +20,9 @@ const sampleProfiles: AgentProfilesState = {
     updatedAt: 100,
     daemonPid: 1234,
     kinds: ['claude-subscription', 'agy-api'],
+    codexProviders: [],
+    features: [],
+    machineLoginKey: {},
     defaults: { agy: 'acc-agy-1' },
     accounts: [
         {
