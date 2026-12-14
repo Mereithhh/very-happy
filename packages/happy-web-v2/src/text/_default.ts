@@ -3884,7 +3884,7 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
-            dec14e: {
+            dec14f: {
                 title: 'Keep your agent when switching machines',
                 summary: 'See which machines support your agent and choose an account before moving the main conversation.',
                 start: 'Choose an agent and account on the machine page. Setup hints distinguish a missing program, an old Node version and a required Very Happy CLI update.',

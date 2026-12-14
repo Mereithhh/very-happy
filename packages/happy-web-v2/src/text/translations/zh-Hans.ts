@@ -4034,7 +4034,7 @@ export const zhHans: TranslationStructure = {
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
             },
-            dec14e: {
+            dec14f: {
                 title: '换机器时保留执行器选择',
                 summary: '新建会话时可以看到哪台机器能运行所选执行器，迁移主 Agent 前也能先选好目标账号。',
                 start: '机器页可以直接选择执行器和账号。缺少程序、Node 版本过低或需要升级 Very Happy CLI 时，会说明原因。',
