@@ -43,5 +43,6 @@ describe('session selectors write through the session flavor', () => {
         // honesty subtitles cover pi too (it publishes permissionMode + currentModelCode); steer/live-RPC stay Claude-only
         expect(agentInput).toContain("const publishesModeFacts = isClaudeFlavor || isPiAgent(flavor) && !independentAcp || flavor === 'dsh' || flavor === 'agy';");
         expect(agentInput).toContain('const permissionDisplayState = publishesModeFacts');
+        expect(agentInput).toContain('const permissionSubtitle = !session ? undefined : (() => {');
     });
 });

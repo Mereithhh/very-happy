@@ -437,6 +437,7 @@ export async function startDaemon(): Promise<void> {
         },
         pid: 0,
         ...(s.orgEnv ? { orgEnv: s.orgEnv } : {}),
+        ...(s.requestedPermissionMode ? { requestedPermissionMode: s.requestedPermissionMode } : {}),
       };
       // B-272: by persisted pid first, then by the daemon-spawned
       // `--resume <id>` command line — the record's hostPid can be stale
@@ -507,6 +508,7 @@ export async function startDaemon(): Promise<void> {
           metadata: sessionMetadata,
           savedAt: Date.now(),
           ...(trackedByPid?.orgEnv ? { orgEnv: trackedByPid.orgEnv } : {}),
+          ...(trackedByPid?.requestedPermissionMode ? { requestedPermissionMode: trackedByPid.requestedPermissionMode } : {}),
         });
       }
 
@@ -1286,6 +1288,8 @@ export async function startDaemon(): Promise<void> {
       const orgEnvEntries = Object.entries(env).filter(
         (pair): pair is [string, string] => pair[0].startsWith('VH_ORG_') && typeof pair[1] === 'string' && pair[1].length > 0,
       );
+      const pmFlagIdx = args.indexOf('--permission-mode');
+      const requestedPermissionMode = pmFlagIdx >= 0 ? sanitizeSpawnPermissionMode(args[pmFlagIdx + 1]) ?? undefined : undefined;
       const trackedSession: TrackedSession = {
         startedBy: 'daemon',
         pid: happyProcess.pid,
@@ -1295,6 +1299,7 @@ export async function startDaemon(): Promise<void> {
         variant,
         spawnedBy,
         ...(orgEnvEntries.length > 0 ? { orgEnv: Object.fromEntries(orgEnvEntries) } : {}),
+        ...(requestedPermissionMode ? { requestedPermissionMode } : {}),
       };
 
       pidToTrackedSession.set(happyProcess.pid, trackedSession);
@@ -1395,6 +1400,7 @@ export async function startDaemon(): Promise<void> {
         metadata: mergeRestoreMetadata(metadata, live?.happySessionMetadataFromLocalWebhook),
         savedAt: Date.now(),
         ...(live?.orgEnv ?? fallback.orgEnv ? { orgEnv: live?.orgEnv ?? fallback.orgEnv } : {}),
+        ...(live?.requestedPermissionMode ?? fallback.requestedPermissionMode ? { requestedPermissionMode: live?.requestedPermissionMode ?? fallback.requestedPermissionMode } : {}),
       });
     };
 
@@ -1555,7 +1561,7 @@ export async function startDaemon(): Promise<void> {
         // B-696: a daemon-initiated wake has no client to supply the mode —
         // keep the one the last wrapper published (an explicit one still wins).
         const requestedMode = options?.permissionMode
-          ?? (options?.keepPublishedPermissionMode ? publishedRelaunchPermissionMode(metadata) : undefined);
+          ?? (options?.keepPublishedPermissionMode ? publishedRelaunchPermissionMode(metadata, tracked.requestedPermissionMode) : undefined);
         const permissionMode = sanitizeSpawnPermissionMode(requestedMode);
         if (permissionMode) launch.args.push('--permission-mode', permissionMode);
         else if (requestedMode !== undefined) logger.debug(`[DAEMON RUN] resume: ignoring invalid permission mode ${JSON.stringify(requestedMode)}`);
@@ -1793,7 +1799,7 @@ export async function startDaemon(): Promise<void> {
         // B-794: a local restart (`very-happy session provider`) keeps the
         // mode the last wrapper published, like the B-707 resume path.
         const permissionMode = sanitizeSpawnPermissionMode(options?.permissionMode
-          ?? (options?.keepPublishedPermissionMode ? publishedRelaunchPermissionMode(metadata) : undefined));
+          ?? (options?.keepPublishedPermissionMode ? publishedRelaunchPermissionMode(metadata, tracked.requestedPermissionMode) : undefined));
         if (permissionMode) args.push('--permission-mode', permissionMode);
 
         // Count the attempt now that we are actually spawning (a pre-flight

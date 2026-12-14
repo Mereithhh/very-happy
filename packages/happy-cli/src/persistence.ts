@@ -661,6 +661,8 @@ export type PersistedSession = {
   keepAwake?: boolean;
   /** B-1046: persisted VH_ORG_* security/room bindings so resume & daemon restart never drop guardrails. */
   orgEnv?: Record<string, string>;
+  /** Spawn-time `--permission-mode` fallback when a wrapper exits before publishing `metadata.permissionMode`. */
+  requestedPermissionMode?: string;
 };
 
 type SessionsFile = {

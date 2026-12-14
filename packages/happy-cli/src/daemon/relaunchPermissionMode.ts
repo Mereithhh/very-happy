@@ -29,10 +29,12 @@ export function normalizeClaudeOutboundMode(value: string | null | undefined): C
 
 export function publishedRelaunchPermissionMode(
     metadata: { flavor?: string; permissionMode?: unknown } | null | undefined,
+    fallbackRequestedMode?: string | null,
 ): string | undefined {
     const published = typeof metadata?.permissionMode === 'string' ? metadata.permissionMode : null;
+    const raw = published ?? (typeof fallbackRequestedMode === 'string' ? fallbackRequestedMode : null);
     if ((metadata?.flavor ?? 'claude') === 'claude') {
-        return normalizeClaudeOutboundMode(published) ?? undefined;
+        return normalizeClaudeOutboundMode(raw) ?? undefined;
     }
-    return published ?? undefined;
+    return raw ?? undefined;
 }
