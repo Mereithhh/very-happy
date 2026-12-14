@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>Very Happy</title>
     <meta name="description" content="Your coding agent hub: connect computers, agents, conversations, and real terminals in one workspace. Work from anywhere, on your own or with Teams." />
+    <meta name="author" content="Mereith (Wang Lu)" />
+    <meta name="robots" content="index, follow" />
+    <link rel="alternate" type="text/markdown" title="LLMs Index" href="https://veryhappy.dev/llms.txt" />
     <!-- Browser chrome and the iOS home-screen status bar take this colour: dark bg-0 / light bg-0
          (tokens.css). An explicit in-app theme rewrites all three (src/ui/themeColor.ts). -->
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#151515" />
@@ -21,12 +24,39 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
     <!-- Link-preview cards (Tanka/IM link unfurls). og:image must be absolute. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Very Happy" />
+    <meta property="og:url" content="https://veryhappy.dev/welcome" />
     <meta property="og:title" content="Very Happy — Every machine. Every agent. Anywhere." />
     <meta property="og:description" content="One hub for your connected machines and coding agents. Pick up work from any screen, and use Teams to coordinate parallel tasks." />
     <meta property="og:image" content="https://veryhappy.dev/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Very Happy",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web, macOS, Linux",
+        "url": "https://veryhappy.dev/welcome",
+        "codeRepository": "https://github.com/Mereithhh/very-happy",
+        "description": "Self-hosted and cloud coding agent hub connecting computers, terminals, files, and coding agents (Claude Code, Codex, and more) in one web workspace.",
+        "author": {
+          "@type": "Person",
+          "name": "Wang Lu",
+          "alternateName": ["mereith", "Mereithhh", "王璐"],
+          "url": "https://wanglu.cv/",
+          "sameAs": [
+            "https://www.mereith.com/",
+            "https://github.com/Mereithhh",
+            "https://www.linkedin.com/in/mereith",
+            "https://vanblog.mereith.com/"
+          ]
+        }
+      }
+    </script>
     <!-- vh-startup-style -->
   </head>
   <body>
