@@ -1631,6 +1631,27 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                 {/* TAB 3: SHARED SESSIONS & ORG / TEAM PROJECTS */}
                 {tab === 'shared' && (
                     <div className="org-stack">
+                        {shareable.length > 0 && <div className="org-form-grid">
+                            <Combobox searchable value={shareTarget?.id ?? ''} onChange={setSessionToShare}
+                                label={c.zh ? '我的会话' : 'My sessions'}
+                                placeholder={c.zh ? '选择我的会话' : 'Choose one of my sessions'}
+                                options={shareable.map(s => ({ value: s.id, label: getSessionName(s) }))} />
+                            <Button variant="secondary" disabled={!shareTarget || sharing} onClick={async () => {
+                                if (!shareTarget || sharing) return;
+                                const name = getSessionName(shareTarget);
+                                if (!await Modal.confirm(c.zh ? '只读分享会话' : 'Share read-only',
+                                    c.zh ? org.name + ' 全体成员都能看到「' + name + '」的历史和后续消息。'
+                                        : 'All members of ' + org.name + ' can read past and future messages in ' + name + '.')) return;
+                                setSharing(true);
+                                try {
+                                    await apiOrgs.shareSessionWithOrg(org.id, shareTarget.id, 'viewer');
+                                    setSessionToShare('');
+                                    toast.success(c.shareOrgSuccess(org.name));
+                                    await loadOrgData({ silent: true });
+                                } catch { toast.error(c.shareOrgFailed); }
+                                finally { setSharing(false); }
+                            }}>{c.zh ? '只读分享给组织' : 'Share read-only with org'}</Button>
+                        </div>}
                         <TeamWorkspacePanel
                             orgId={org.id}
                             orgSlug={org.slug}
@@ -1646,31 +1667,10 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                             <div style={{ fontWeight: 600, fontSize: 15 }}>
                                 {c.zh ? `共享给组织的会话 (${shares.length})` : `Sessions shared with org (${shares.length})`}
                             </div>
-                            {shareable.length > 0 && <div className="org-form-grid">
-                                <Combobox searchable value={shareTarget?.id ?? ''} onChange={setSessionToShare}
-                                    label={c.zh ? '我的会话' : 'My sessions'}
-                                    placeholder={c.zh ? '选择我的会话' : 'Choose one of my sessions'}
-                                    options={shareable.map(s => ({ value: s.id, label: getSessionName(s) }))} />
-                                <Button variant="secondary" disabled={!shareTarget || sharing} onClick={async () => {
-                                    if (!shareTarget || sharing) return;
-                                    const name = getSessionName(shareTarget);
-                                    if (!await Modal.confirm(c.zh ? '只读分享会话' : 'Share read-only',
-                                        c.zh ? org.name + ' 全体成员都能看到「' + name + '」的历史和后续消息。'
-                                            : 'All members of ' + org.name + ' can read past and future messages in ' + name + '.')) return;
-                                    setSharing(true);
-                                    try {
-                                        await apiOrgs.shareSessionWithOrg(org.id, shareTarget.id, 'viewer');
-                                        setSessionToShare('');
-                                        toast.success(c.shareOrgSuccess(org.name));
-                                        await loadOrgData({ silent: true });
-                                    } catch { toast.error(c.shareOrgFailed); }
-                                    finally { setSharing(false); }
-                                }}>{c.zh ? '只读分享给组织' : 'Share read-only with org'}</Button>
-                            </div>}
                             {shares.length === 0 ? (
                                 <div className="org-muted">
                                     {c.zh
-                                        ? '暂无会话共享给组织。在任意会话点击「分享 → 分享到组织」即可加入此处。'
+                                        ? '暂时没有共享会话。你也可以在自己的会话里选择「分享」。'
                                         : 'No sessions shared with this org yet. Use Share -> Share with org in any session.'}
                                 </div>
                             ) : shares.map((s) => {

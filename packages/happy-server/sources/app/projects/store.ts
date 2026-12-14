@@ -59,6 +59,7 @@ async function run<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
 function projectView(row: ProjectRow, teamIds: string[] = [], automationIds: string[] = []): ProjectView {
     return {
         id: row.id, name: row.name, goal: row.goal, instructions: row.instructions, instructionsVersion: row.instructionsVersion,
+        ...(row.orgId ? { organizationProject: true } : {}),
         instructionsUpdatedBy: row.instructionsUpdatedBy, instructionsUpdatedAt: ms(row.instructionsUpdatedAt),
         folders: readFolders(row.folders), defaults: readDefaults(row.defaults), archivedAt: ms(row.archivedAt),
         createdAt: row.createdAt.getTime(), updatedAt: row.updatedAt.getTime(), teamIds, automationIds,

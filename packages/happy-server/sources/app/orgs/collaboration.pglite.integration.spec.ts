@@ -165,6 +165,38 @@ describe('B-1070 collaboration (pglite)', () => {
         expect(await resolveSessionAccess(bob.id, target)).toBeTruthy();
     });
 
+    it('shares only the chosen project with its team and keeps the source session private', async () => {
+        const { listProjects } = await import('@/app/projects/store');
+        const { resolveSessionAccess } = await import('@/app/session/sessionShares');
+        const id = 'personal-csv';
+        await db.project.create({ data: {
+            id, accountId: alice.id, name: 'CSV report', goal: 'UTC', instructions: 'Only dates',
+        } });
+        await db.projectMember.create({ data: { id: 'csv-session', accountId: alice.id, projectId: id, sessionId: source } });
+        const promote = (owner: string) => teamStore.promoteProjectToOrgTeam(owner, orgId, id, { teamId: infraTeamId, visibility: 'team' });
+        try {
+            await expect(promote(bob.id)).rejects.toMatchObject({ status: 404 });
+            await expect(teamStore.promoteProjectToOrgTeam(alice.id, orgId, id, { visibility: 'team' })).rejects.toMatchObject({ status: 400 });
+            await expect(teamStore.createOrgProject(alice.id, orgId, { name: 'Missing team', visibility: 'team' })).rejects.toMatchObject({ status: 400 });
+            const results = await Promise.allSettled([promote(alice.id), promote(alice.id)]);
+            expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+            expect((await listProjects(alice.id)).projects.find(p => p.id === id)).toMatchObject({ organizationProject: true });
+            expect((await teamStore.listOrgProjectsDetailed(bob.id, orgId)).find(p => p.id === id))
+                .toMatchObject({ name: 'CSV report', goal: 'UTC', instructions: 'Only dates', teamId: infraTeamId, myLocalMappings: [] });
+            expect((await teamStore.listOrgProjectsDetailed(carol.id, orgId)).some(p => p.id === id)).toBe(false);
+            expect(await resolveSessionAccess(bob.id, source)).toBeNull();
+            // Old rows can lose their team. They must not become organization-wide.
+            await db.project.update({ where: { id }, data: { teamId: null } });
+            expect((await teamStore.listOrgProjectsDetailed(bob.id, orgId)).some(p => p.id === id)).toBe(false);
+            await expect(teamStore.upsertProjectLocalMapping(bob.id, orgId, id, {
+                machineId: 'mach-bob', localPath: '/repo/csv',
+            })).rejects.toMatchObject({ status: 404 });
+        } finally {
+            await db.projectMember.deleteMany({ where: { projectId: id } });
+            await db.project.delete({ where: { id } });
+        }
+    });
+
     it('finds older requests outside the latest 100 without granting access by ID', async () => {
         const h = await teamStore.createOrgAgentHandoff(alice.id, orgId, { toAgentId: feBotId, intent });
         await teamStore.decideOrgAgentHandoffApproval(bob.id, orgId, h.id, { decision: 'reject' });

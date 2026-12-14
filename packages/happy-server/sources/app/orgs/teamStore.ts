@@ -672,6 +672,7 @@ export async function decideOrgAgentPendingConfig(
 
 export async function createOrgProject(accountId: string, orgId: string, input: OrgProjectCreate): Promise<OrgProjectView> {
     await requireActiveOrgMember(accountId, orgId);
+    requireOrg(input.visibility !== 'team' || input.teamId, 'team_required', 400);
     if (input.teamId) {
         const team = await db.orgTeam.findFirst({ where: { id: input.teamId, orgId, archivedAt: null }, select: { id: true } });
         requireOrg(team, 'team_not_found', 404);
@@ -728,7 +729,7 @@ export async function listOrgProjectsDetailed(accountId: string, orgId: string, 
     ]);
     const visibleProjects = projects.filter((p) => {
         if (p.accountId === accountId) return true;
-        if (p.orgVisibility === 'private') return false;
+        if (p.orgVisibility === 'private' || (p.orgVisibility === 'team' && !p.teamId)) return false;
         if (p.teamId != null && p.orgVisibility !== 'org') {
             return myTeamIds.has(p.teamId);
         }
@@ -765,6 +766,7 @@ export async function promoteProjectToOrgTeam(
     input: OrgProjectPromote,
 ): Promise<OrgProjectView> {
     await requireActiveOrgMember(accountId, orgId);
+    requireOrg(input.visibility !== 'team' || input.teamId, 'team_required', 400);
     const proj = await db.project.findFirst({ where: { id: projectId, accountId, orgId: null, archivedAt: null } });
     requireOrg(proj, 'project_not_found', 404);
     if (input.teamId) {
@@ -772,14 +774,15 @@ export async function promoteProjectToOrgTeam(
         requireOrg(team, 'team_not_found', 404);
         await requireActiveTeamMember(accountId, orgId, team.id);
     }
-    await db.project.update({
-        where: { id: proj.id },
+    const promoted = await db.project.updateMany({
+        where: { id: proj.id, accountId, orgId: null, archivedAt: null },
         data: {
             orgId,
             teamId: input.teamId ?? null,
             orgVisibility: input.visibility ?? (input.teamId ? 'team' : 'org'),
         },
     });
+    requireOrg(promoted.count === 1, 'project_no_longer_personal', 409);
     await recordOrgAudit({
         orgId,
         teamId: input.teamId ?? null,
@@ -806,7 +809,8 @@ export async function upsertProjectLocalMapping(
     ]);
     requireOrg(proj, 'project_not_found', 404);
     requireOrg(machine, 'machine_not_found', 404);
-    requireOrg(proj.accountId === accountId || proj.orgVisibility !== 'private', 'project_not_found', 404);
+    requireOrg(proj.accountId === accountId || (proj.orgVisibility !== 'private'
+        && (proj.orgVisibility !== 'team' || proj.teamId)), 'project_not_found', 404);
     if (proj.accountId !== accountId && proj.teamId && proj.orgVisibility !== 'org') {
         await requireActiveTeamMember(accountId, orgId, proj.teamId);
     }

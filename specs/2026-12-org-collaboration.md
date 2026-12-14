@@ -16,12 +16,13 @@
 ## 默认体验与按需学习
 
 - 新成员可以直接分享、找同事的 Bot 帮忙或配置自己的 Bot。基础入口不要求选择协作级别。群聊、团队任务放入「更多功能」，状态按账号和组织保存在本机。收起入口仍保留待处理的审批。
+- 项目与会话分别选择、确认。共享项目展示本人未归档、尚未加入组织的项目，可搜索全部条目。范围限全组织或本人已加入的团队。确认前显示项目和接收范围，成功后显示实际范围。团队缺失时拒绝共享，历史缺失的团队项目仅创建者可见，并发提交不能覆盖先前选择。
 - 默认只读提问，补充背景和委派任务按需展开。进入协作指南时先给出可直接操作的入口。已开启团队功能时，打开群聊不能降低当前设置。
 - 从会话、待办、试问或通知打开同一请求，用 handoffId 定位并跟随状态。完成时向发起人的在线网页发送结果提醒，通知不写入摘要、会话 ID 或原始问题。旧请求按 ID 在组织和收发人范围内单独读取。
 - GET handoffs 新增可选 handoffId，事件新增可选组织 slug 与通知标志。旧链接仍打开列表。旧服务端忽略过滤参数时，网页校验 ID，只在返回结果里有精确匹配时展示。无权限和已失效统一提示，网络失败可重试。
 
 ## 兼容
-先迁移可空字段并发布 server/Web，再升级 CLI。新 Web 兼容旧返回缺字段，旧 Web 可继续读原状态，执行审批需新 Web。旧执行端不领取需要新目录检查的任务。新 CLI 对旧服务端保留已有群消息处理。回退保留新增列，暂停未完成的团队派发，避免旧端误接。
+先迁移可空字段并发布 server/Web，再升级 CLI。新 Web 兼容旧返回缺字段，旧 Web 可继续读原状态，执行审批需新 Web。个人项目返回可选 organizationProject 标志，旧服务端缺字段时以当前组织项目列表过滤，服务端仍校验归属。旧执行端不领取需要新目录检查的任务。新 CLI 对旧服务端保留已有群消息处理。回退保留新增列，暂停未完成的团队派发，避免旧端误接。
 
 
 ## 隔离验收
@@ -33,11 +34,12 @@ pnpm -C packages/happy-wire build
 pnpm -C packages/happy-server exec prisma generate
 VH_TEST_ORG_WORKER=1 pnpm -C packages/happy-server exec vitest run sources/app/orgs/collaboration.pglite.integration.spec.ts
 pnpm -C packages/happy-cli exec vitest run src/daemon/orgRooms/worker.test.ts src/context/tools.test.ts
-pnpm -C packages/happy-web-v2 exec vitest run src/screens/orgs/OrgTodosPanel.test.tsx
+pnpm -C packages/happy-web-v2 exec vitest run src/screens/orgs/OrgTodosPanel.test.tsx src/screens/orgs/ProjectShareForm.test.tsx src/screens/session/HandoffDialog.test.tsx src/sync/orgRoomHelpers.test.ts
 ```
 
 | 场景 | 原版 | 验收要求 |
 | --- | --- | --- |
+| 共享第 15 个个人项目 | 仅列出前 10 个，点项目名立即共享 | 先选范围，取消不提交，确认后仅选定团队可见，成员无权打开私人会话 |
 | A 发给 B 的 CSV 排查请求 | 原会话 0 条新消息，空回复完成 | 并发回执只写 1 条，A 得到 UTC 摘要和产物，B 会话保密，空回复失败 |
 | B 认领，A 批准 | 0 派发却显示进行中 | B 收到审批，机器凭证不能代批，B 批准后 1 次派发，领取才进入执行 |
 | 项目目录 | 可回退到其他目录 | 账号、项目、机器三者定位，校验真实 Git 根目录和当前分支，可选固定分支 |

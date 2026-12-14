@@ -169,6 +169,8 @@ export const ProjectDigestQuerySchema = z.object({
 
 export type ProjectView = {
     id: string;
+    /** An existing organization project cannot be promoted as a personal project. */
+    organizationProject?: boolean;
     name: string;
     goal: string | null;
     instructions: string;

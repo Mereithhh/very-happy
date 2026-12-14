@@ -44,7 +44,7 @@ import type {
     OrgTeamSummaryView,
 } from '@slopus/happy-wire';
 import { apiOrgs, OrgApiError, subscribeOrgHandoffEvents, subscribeOrgRoomEvents } from '@/sync/apiOrgs';
-import { useProjects } from '@/sync/projects';
+import { ProjectShareForm } from './ProjectShareForm';
 import { orgSessionPath, useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { useIsDesktop } from '@/app/useMediaQuery';
@@ -128,7 +128,6 @@ export function TeamWorkspacePanel({
     const openSplitPeek = useWorkbenchTabsStore((s) => s.openSplitPeek);
     const setOrgTeamsWs = useWorkspaceStore((s) => s.setOrgTeams);
     const setOrgFreezeLocal = useWorkspaceStore((s) => s.setOrgFreezeLocal);
-    const personalProjects = useProjects().projects.filter((p) => !p.archivedAt);
 
     const [loading, setLoading] = useState(true);
     const [teams, setTeams] = useState<OrgTeamSummaryView[]>([]);
@@ -139,7 +138,6 @@ export function TeamWorkspacePanel({
     const [teamAgents, setTeamAgents] = useState<OrgTeamAgentView[]>([]);
     const [addMemberId, setAddMemberId] = useState('');
     const [addBotId, setAddBotId] = useState('');
-    const [promoteTargetTeamId, setPromoteTargetTeamId] = useState('');
     const [auditTeamFilter, setAuditTeamFilter] = useState('');
     const [issues, setIssues] = useState<OrgTeamIssueView[]>([]);
     const [handoffs, setHandoffs] = useState<OrgAgentHandoffView[]>([]);
@@ -590,20 +588,6 @@ export function TeamWorkspacePanel({
             await loadAll();
         } catch (err: any) {
             toast.error(err?.message || 'Failed to save mapping');
-        }
-    };
-
-    const handlePromotePersonalProject = async (projectId: string) => {
-        const targetTid = promoteTargetTeamId || null;
-        try {
-            await apiOrgs.promoteProjectToOrg(orgId, projectId, {
-                teamId: targetTid,
-                visibility: targetTid ? 'team' : 'org',
-            });
-            toast.success(zh ? '已升级为团队项目（原有私密会话保持私有）' : 'Promoted to Team Project (private sessions stayed private)');
-            await loadAll();
-        } catch (err: any) {
-            toast.error(err?.message || 'Promote failed');
         }
     };
 
@@ -1399,19 +1383,17 @@ export function TeamWorkspacePanel({
 
     // ---- MODE 3: ORG & TEAM PROJECTS + PER-MACHINE LOCAL MAPPINGS ----
     if (mode === 'projects') {
-        const personalOnly = personalProjects.filter((p) => !orgProjects.some((op) => op.id === p.id));
         return (
             <div className="org-b1041-panel" data-org-projects-panel>
                 <div className="org-b1041-bar">
-                    <div>
-                        <strong>{zh ? '组织 / 团队项目与本机目录映射' : 'Org & Team Projects + Local Directory Mappings'}</strong>
-                        <p className="org-faint">{zh ? '团队共享项目目标、指令、Issue 与决策日志；每位成员在各自机器上映射自己的本地仓库路径。' : 'Share goals, instructions, issues & logs while mapping your own local repo folder per machine.'}</p>
-                    </div>
-                    <Button size="sm" variant="primary" data-new-org-project-btn onClick={() => setShowCreateProj((v) => !v)}>
+                    <strong>{zh ? '共享项目' : 'Shared projects'}</strong>
+                    <Button size="sm" variant="secondary" data-new-org-project-btn onClick={() => setShowCreateProj((v) => !v)}>
                         <Plus size={13} /> {zh ? '新建组织项目' : 'New Org Project'}
                     </Button>
                 </div>
 
+                <ProjectShareForm key={JSON.stringify([orgId, myAccountId])} orgId={orgId} orgSlug={orgSlug}
+                    zh={zh} teams={teams} shared={orgProjects} reload={loadAll} />
                 {showCreateProj && (
                     <div className="org-b1041-card">
                         <div className="org-form-grid">
@@ -1422,8 +1404,8 @@ export function TeamWorkspacePanel({
                                 value={projTeamId}
                                 onChange={(v) => setProjTeamId(v)}
                                 options={[
-                                    { value: '', label: zh ? '全组织可见 (Org)' : 'Whole Org' },
-                                    ...teams.map((t) => ({ value: t.id, label: zh ? `仅 Team：${t.name}` : `Team: ${t.name}` })),
+                                    { value: '', label: zh ? '全组织可见' : 'Whole Org' },
+                                    ...teams.filter(t => t.myRole).map(t => ({ value: t.id, label: (zh ? '仅团队 · ' : 'Team only · ') + t.name })),
                                 ]}
                             />
                         </div>
@@ -1437,8 +1419,8 @@ export function TeamWorkspacePanel({
                 <div className="org-issue-list">
                     {orgProjects.length === 0 ? (
                         <EmptyState
-                            title={zh ? '暂无组织/团队项目' : 'No org projects yet'}
-                            description={zh ? '新建一个团队项目，或将下方已有的个人项目一键升级进团队。' : 'Create a team project or promote a personal project below.'}
+                            title={zh ? '暂无共享项目' : 'No org projects yet'}
+                            description={zh ? '分享项目目标与指令，私人会话不会随之公开。' : 'Share goals and instructions. Your sessions stay private.'}
                         />
                     ) : orgProjects.map((p) => (
                         <div key={p.id} className="org-b1041-card" id={'project-' + p.id} data-org-project-card={p.id}>
@@ -1447,8 +1429,12 @@ export function TeamWorkspacePanel({
                                     <FolderGit2 size={15} />
                                     {p.ownerAccountId === myAccountId ? <Link to={'/projects/' + encodeURIComponent(p.id)} className="org-link">{p.name}</Link>
                                         : <strong>{p.name}</strong>}
-                                    {p.teamName && <span className="org-chip">{p.teamName}</span>}
-                                    <span className="org-chip">{p.issueCount} Issues</span>
+                                    <span className="org-chip">
+                                        {p.orgVisibility === 'org' ? (zh ? '全组织可见' : 'Entire organization')
+                                            : p.orgVisibility === 'team' && p.teamName ? (zh ? '仅团队 · ' : 'Team only · ') + p.teamName
+                                            : (zh ? '仅自己' : 'Private')}
+                                    </span>
+                                    {p.issueCount > 0 && <span className="org-chip">{p.issueCount} Issues</span>}
                                 </div>
                                 <Button size="sm" onClick={() => {
                                     setMappingProjId(p.id);
@@ -1456,7 +1442,7 @@ export function TeamWorkspacePanel({
                                     setMappingPath(p.myLocalMappings.find(m => m.machineId === myMachines[0]?.id)?.localPath ?? '');
                                     setMappingBranch(p.myLocalMappings.find(m => m.machineId === myMachines[0]?.id)?.expectedBranch ?? '');
                                 }}>
-                                    {zh ? '配置本机目录映射' : 'Map local folder'}
+                                    {zh ? '连接本机目录' : 'Connect local folder'}
                                 </Button>
                             </div>
                             {p.goal && <p className="org-faint">{p.goal}</p>}
@@ -1509,31 +1495,6 @@ export function TeamWorkspacePanel({
                         </div>
                     ))}
                 </div>
-
-                {personalOnly.length > 0 && (
-                    <div className="org-b1041-card">
-                        <div className="org-card-head">
-                            <strong>{zh ? '将个人项目升级为组织/团队项目（原有私密会话保持私有）' : 'Promote a Personal Project (private sessions stay private)'}</strong>
-                            <SelectMenu
-                                size="sm"
-                                label={zh ? '目标可见范围' : 'Target Scope'}
-                                value={promoteTargetTeamId}
-                                onChange={(v) => setPromoteTargetTeamId(v)}
-                                options={[
-                                    { value: '', label: zh ? '全组织可见 (Org)' : 'Whole Org' },
-                                    ...teams.map((t) => ({ value: t.id, label: zh ? `归属 Team：${t.name}` : `Team: ${t.name}` })),
-                                ]}
-                            />
-                        </div>
-                        <div className="org-chip-picker">
-                            {personalOnly.slice(0, 10).map((p) => (
-                                <Button key={p.id} size="sm" onClick={() => void handlePromotePersonalProject(p.id)}>
-                                    <Sparkles size={12} /> {p.name}
-                                </Button>
-                            ))}
-                        </div>
-                    </div>
-                )}
             </div>
         );
     }

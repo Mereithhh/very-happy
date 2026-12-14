@@ -20,7 +20,9 @@ Open **Todos → More features** when you need more tools. Each browser remember
 
 Returning to Basic hides advanced shortcuts. Links, access controls, queued work and pending approvals stay intact. To stop intake, pause the Bot or freeze external requests in Security.
 
-In **Shared**, choose one of your own sessions. Confirming gives the whole organization read access to past and future messages. A project shares its instructions and goal separately. Publishing it does not automatically share your private sessions.
+In **Shared**, choose one of your own sessions. Confirming gives the whole organization read access to past and future messages. Sharing a project is a separate action.
+
+Under **Shared projects**, search for one of your personal projects. Choose a team you belong to or the entire organization, then check the audience and project name before confirming. The project becomes an organization project. The selected audience sees the goal and instructions. Private sessions and your local folder mappings remain private.
 
 In **People & Bots**, describe the problems your Bot solves and add searchable capability tags. Choose a machine, permitted callers, permissions and documents. Use **Test Bot** to inspect delegated instructions and context for the selected scope. A read-only test runs on your machine and consumes a model turn. The test opens its own progress page. Finished replies remain under **Todos → Done**.
 
