@@ -5,7 +5,7 @@ import type { ChatRow } from './chatTurns';
 import { buildLeadFixture } from '@/dev/leadSessionFixture';
 import { buildChatRows } from './chatTurns';
 import { isBottomEdgeChange, unseenRows } from './chatFollow';
-import { leadViewEntries, leadViewKeys, ownerAnswers, previewFolds, splitLeadText, turnOpenerIds, turnOrigin, type LeadFold, type LeadViewEntry } from './leadView';
+import { leadViewEntries, leadViewKeys, ownerAnswers, previewFolds, splitLeadText, turnOpenerIds, turnOrigin, type LeadFold, type LeadViewEntry } from './leadView.ts';
 import { DEFAULT_LEAD_VIEW, LEAD_VIEW_LIMIT, leadViewFor, parseLeadViewPrefs, withLeadView } from './leadViewPrefs';
 import { foldSummary, leadViewCopy } from './leadViewCopy';
 

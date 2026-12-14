@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { historyRejectedFor, historyRejectedLabel, newSessionAccountFor } from './historyRejected';
+import { historyRejectedFor, historyRejectedLabel, newSessionAccountFor } from './historyRejected.ts';
 import type { Message } from '@/sync/typesMessage';
 
 const event = (createdAt: number, kind: string, message = `This conversation's history cannot continue on account "Hub". Start a new session on it, or switch back to the previous account.`) =>

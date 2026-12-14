@@ -2,7 +2,7 @@ import { useEffect, useState, type RefObject } from 'react';
 import { useMediaQuery } from '@/app/useMediaQuery';
 import { useTranslation } from '@/i18n/useTranslation';
 import { sync } from '@/sync/sync';
-import { listenForPullReconnect, type PullReconnectStatus } from './pullReconnect';
+import { listenForPullReconnect, type PullReconnectStatus } from './pullReconnect.ts';
 import './pullReconnect.css';
 
 export function PullReconnect({ surfaceRef, scrollable = false, disabled = false }: {

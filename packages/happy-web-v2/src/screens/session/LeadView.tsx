@@ -7,7 +7,7 @@
  */
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
-import type { LeadFold, LeadViewMode, TurnOrigin } from './leadView';
+import type { LeadFold, LeadViewMode, TurnOrigin } from './leadView.ts';
 import { setLeadView, useLeadView } from './leadViewPrefs';
 import { useTranslation } from '@/i18n/useTranslation';
 import { foldSummary, leadViewCopy } from './leadViewCopy';

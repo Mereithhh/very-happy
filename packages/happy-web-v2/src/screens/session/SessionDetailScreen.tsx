@@ -46,7 +46,7 @@ import { SessionArchivedBanner } from './SessionArchivedBanner';
 import { StaleWrapperBanner } from './StaleWrapperBanner';
 import { ModelSupportBanner } from './ModelSupportBanner';
 import { AccountUnavailableBanner } from './AccountUnavailableBanner';
-import { AccountHistoryRejectedBanner } from './HistoryRejected';
+import { AccountHistoryRejectedBanner } from './HistoryRejected.tsx';
 import { spawnAccountBlockText } from '@/components/accounts/SpawnAccountPicker';
 import { readMachineAgentProfiles, resolveSpawnAccount, spawnClaudeAccount } from '@/sync/agentProfiles';
 import { projectAccountsOf } from '@/sync/accountChoice';

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { listenForPullReconnect, PULL_RECONNECT_DISTANCE, type PullReconnectStatus } from './pullReconnect';
+import { listenForPullReconnect, PULL_RECONNECT_DISTANCE, type PullReconnectStatus } from './pullReconnect.ts';
 import type { ManualReconnectResult } from '@/sync/apiSocket';
 
 let surface: HTMLDivElement;
