@@ -5,7 +5,7 @@ import { loadGeminiWrapperAccount, MACHINE_GEMINI_ACCOUNT, type GeminiWrapperAcc
 import { SPAWN_ACCOUNT_ENV } from '@/agentProfiles/store';
 import { startAcpRequestTagging } from '@/modelTagging/acpTagging';
 import { DSH_AUTO_APPROVED_REASON, DSH_COMPACT_NOTICE, DSH_LIVE_PERMISSION_CAPABILITY, DSH_SESSION_NOTICE, dshAutoApprovedNotice, acpPendingRequestExtras, dshAutoApproves, dshContextUsageOf, dshFailureHint } from './dshRunner';
-import { AGY_AUTH_METHOD_API_KEY, GEMINI_API_KEY_ENV, AGY_AUTO_APPROVED_REASON, AGY_LIVE_PERMISSION_CAPABILITY, agyAcpModeFor, agyAutoApproves, agyFailureHint, normalizeAgyPermissionMode, resolveAgyStartupEffort, resolveAgyStartupModel, shouldSteerAgyTurn } from './agyRunner';
+import { AGY_AUTH_METHOD_API_KEY, AGY_TRANSIENT_404_BACKOFF_MS, AGY_TRANSIENT_404_MAX_RETRIES, GEMINI_API_KEY_ENV, AGY_AUTO_APPROVED_REASON, AGY_LIVE_PERMISSION_CAPABILITY, agyAcpModeFor, agyAutoApproves, agyFailureHint, agyTransientNotFoundRetryPrompt, normalizeAgyPermissionMode, resolveAgyStartupEffort, resolveAgyStartupModel, shouldRetryAgyTransientNotFound, shouldSteerAgyTurn, waitForRetryBackoff } from './agyRunner';
 import { isSessionPeerPrompt } from '@/claude/nonUserPrompt';
 import { readPiModelsJson, resolvePiContextUsage, type PiContextReport } from './piContextUsage';
 import { buildAcpPrompt, routeAcpUserText } from './acpSlashCommand';
@@ -563,6 +563,8 @@ export async function runAcp(opts: {
   /** B-1017: Connect directly to native `pi --mode rpc` instead of `pi-acp`. */
   piNativeRpc?: boolean;
   resumeAgentSessionId?: string;
+  /** Internal test hook for `agy` transient 404 retry backoff delays (ms). */
+  agyRetryBackoffMs?: readonly number[];
 }): Promise<void> {
   const verbose = opts.verbose === true;
   const useNativePiRpc = opts.agentName === 'pi' && opts.piNativeRpc === true;
@@ -1049,6 +1051,9 @@ export async function runAcp(opts: {
   // B-970b / B-679: an offline exit pins the message cursor and routes nothing
   // more; the stamp tells the next wrapper where to resume routing.
   let exitCursor: ExitCursor | undefined;
+  let retrySleepAbort: AbortController | null = null;
+  let agySessionHasAnswered = Boolean(opts.resumeAgentSessionId);
+  let promptSawActivity = false;
   const beginExit = (intent: AcpExit['intent'], reason: AcpExit['reason']) => {
     if (!exit) {
       exit = { intent, reason };
@@ -1058,6 +1063,7 @@ export async function runAcp(opts: {
       }
     }
     shouldExit = true;
+    retrySleepAbort?.abort();
     heldInput.drop(exit.reason);
     messageQueue.discardAll(exit.reason);
     messageQueue.close();
@@ -1321,6 +1327,16 @@ export async function runAcp(opts: {
     return resolveRequestedLegacyModelCode(legacyModels, requested) === legacyModels.currentModelId;
   };
 
+  const isAgyCurrentModelAdvertised = (): boolean => {
+    if (modelSelector) {
+      return modelSelector.options.some((option) => option.code === modelSelector!.currentCode);
+    }
+    if (legacyModels) {
+      return legacyModels.availableModels.some((model) => model.modelId === legacyModels!.currentModelId);
+    }
+    return false;
+  };
+
   const editThrottle = new EditReportThrottle();
   const onBackendMessage = (msg: AgentMessage) => {
     if (verbose) {
@@ -1531,6 +1547,9 @@ export async function runAcp(opts: {
         reportSessionEditToDaemon({ sessionId: session.sessionId, path: edit.path, tool: edit.tool, cwd: process.cwd() });
       }
     }
+    if (promptInFlight && (msg.type === 'tool-call' || msg.type === 'model-output' || (msg.type === 'event' && msg.name === 'thinking'))) {
+      promptSawActivity = true;
+    }
 
     // B-632 ③: agent output with no prompt of ours running gets a turn of its own.
     // B-1033: synthetic turns have no reliable prompt start and may close on a
@@ -1640,7 +1659,10 @@ export async function runAcp(opts: {
           effort: currentEffort,
         }, attachments, message.localKey);
         if (!promptInFlight && thinking) turnCancelled = true;
-        if (promptInFlight && acpSessionId && !steerCancelInFlight) {
+        if (retrySleepAbort) {
+          turnCancelled = true;
+          retrySleepAbort.abort();
+        } else if (promptInFlight && acpSessionId && !steerCancelInFlight) {
           steerCancelInFlight = true;
           const active = promptGeneration;
           try {
@@ -1689,13 +1711,18 @@ export async function runAcp(opts: {
     const generation = promptGeneration;
     const sending = promptInFlight;
     if (paired && thinking && !sending) turnCancelled = true;
+    const cancelledRetrySleep = Boolean(retrySleepAbort);
+    if (retrySleepAbort) {
+      turnCancelled = true;
+      retrySleepAbort.abort();
+    }
     try {
       // B-1060: release pending permission/UI dialogs BEFORE cancelling the backend.
       // Pi's `abort` RPC waits for the active `tool_call` extension hook (`ctx.ui.confirm`)
       // to unwind, so cancelling before resetting permissionHandler deadlocks until timeout.
       permissionHandler.reset();
       await new Promise<void>((resolve) => setImmediate(resolve));
-      if (acpSessionId && (!paired || (sending && promptInFlight && promptGeneration === generation))) {
+      if (!cancelledRetrySleep && acpSessionId && (!paired || (sending && promptInFlight && promptGeneration === generation))) {
         await backend.cancel(acpSessionId);
         if (promptInFlight && promptGeneration === generation) turnCancelled = true;
       }
@@ -2074,16 +2101,73 @@ export async function runAcp(opts: {
         // B-629: the turn is over when the prompt is answered (ACP sends every update
         // before its response); no idle heuristic, no deadline (Orca: none either).
         promptInFlight = true;
+        promptSawActivity = false;
         let outcome: Awaited<ReturnType<typeof backend.sendPrompt>>;
         try {
-          const compactMatch = backend instanceof PiRpcBackend && slashCommand
-            ? /^\/compact(?:\s+([\s\S]+))?$/.exec(prompt.trim())
-            : null;
-          if (compactMatch && backend instanceof PiRpcBackend) {
-            await backend.compact(compactMatch[1]?.trim() || undefined);
-            outcome = { stopReason: 'end_turn' };
-          } else {
-            outcome = await backend.sendPrompt(acpSessionId, appendStagedAttachmentsToPrompt(prompt, staged), attachments);
+          const fullPrompt = appendStagedAttachmentsToPrompt(prompt, staged);
+          const retryBackoffs = opts.agyRetryBackoffMs ?? AGY_TRANSIENT_404_BACKOFF_MS;
+          let agyRetryAttempt = 0;
+          let turnHadActivity = false;
+          let nextPrompt = fullPrompt;
+          let nextAttachments = attachments;
+          while (true) {
+            const compactMatch = backend instanceof PiRpcBackend && slashCommand
+              ? /^\/compact(?:\s+([\s\S]+))?$/.exec(prompt.trim())
+              : null;
+            if (compactMatch && backend instanceof PiRpcBackend) {
+              await backend.compact(compactMatch[1]?.trim() || undefined);
+              outcome = { stopReason: 'end_turn' };
+            } else {
+              outcome = await backend.sendPrompt(acpSessionId, nextPrompt, nextAttachments);
+            }
+            const outcomeHadActivity = Boolean(
+              promptSawActivity
+              || (outcome && typeof outcome === 'object' && 'hadActivity' in outcome && outcome.hadActivity === true),
+            );
+            if (outcomeHadActivity) {
+              turnHadActivity = true;
+              if (opts.agentName === 'agy') agySessionHasAnswered = true;
+            }
+            const isTransientAgy404 = opts.agentName === 'agy'
+              && outcome && typeof outcome === 'object'
+              && outcome.stopReason === 'error'
+              && 'transientNotFound' in outcome && outcome.transientNotFound === true;
+            if (!isTransientAgy404) break;
+            const canRetry = shouldRetryAgyTransientNotFound({
+              attempt: agyRetryAttempt,
+              maxRetries: AGY_TRANSIENT_404_MAX_RETRIES,
+              cancelled: turnCancelled,
+              exiting: shouldExit,
+              backendGone: backendGone !== null,
+              hasCustomApiAccount: Boolean(geminiAccount.profile),
+              sessionHasAnswered: agySessionHasAnswered,
+              turnHadActivity,
+              modelAdvertised: isAgyCurrentModelAdvertised(),
+            });
+            if (!canRetry) break;
+            const backoffMs = retryBackoffs[agyRetryAttempt] ?? retryBackoffs[retryBackoffs.length - 1] ?? 0;
+            agyRetryAttempt += 1;
+            const retryNotice = `agy hit a transient upstream 404 (attempt ${agyRetryAttempt}/${AGY_TRANSIENT_404_MAX_RETRIES}); resuming automatically...`;
+            logger.debug(`[agy] ${retryNotice}`);
+            session.sendSessionEvent({ type: 'message', message: retryNotice });
+            const sleepAbort = new AbortController();
+            retrySleepAbort = sleepAbort;
+            let waited = false;
+            try {
+              waited = await waitForRetryBackoff(backoffMs, sleepAbort.signal);
+            } finally {
+              if (retrySleepAbort === sleepAbort) retrySleepAbort = null;
+            }
+            if (!waited || turnCancelled || shouldExit || backendGone) {
+              outcome = { stopReason: 'cancelled' };
+              break;
+            }
+            nextPrompt = agyTransientNotFoundRetryPrompt({
+              originalPrompt: fullPrompt,
+              slashCommand,
+              turnHadActivity,
+            });
+            nextAttachments = slashCommand && !turnHadActivity ? attachments : [];
           }
         } finally {
           promptInFlight = false;
@@ -2092,7 +2176,7 @@ export async function runAcp(opts: {
         if (!slashCommand) todoDiscoverySent = true;
         const stopReason = outcome && typeof outcome === 'object' ? outcome.stopReason : undefined;
         if (stopReason === 'error') {
-          // B-629 / B-1060: surface the provider/agent error message when reported, falling back to a clear generic reason.
+          // B-629 / B-1060 / B-1066: surface the provider/agent error message when reported, falling back to a clear generic reason.
           const rawError = outcome && typeof outcome === 'object' && 'error' in outcome ? outcome.error : undefined;
           const detail = typeof rawError === 'string' && rawError.trim()
             ? rawError.trim()
@@ -2100,6 +2184,7 @@ export async function runAcp(opts: {
           throw new Error(detail);
         }
         const cancelled = stopReason === 'cancelled' || (turnCancelled && (!paired || !stopReason));
+        if (!cancelled && opts.agentName === 'agy') agySessionHasAnswered = true;
         sendEnvelopes(sessionManager.endTurn(cancelled ? 'cancelled' : 'completed'));
         if (!cancelled && stopReason && stopReason !== 'end_turn') {
           // `max_tokens` / `refusal`: the agent stopped short and said why.

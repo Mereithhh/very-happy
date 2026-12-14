@@ -3894,6 +3894,12 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec14h: {
+                title: 'Automatic recovery from transient Antigravity 404 errors',
+                summary: 'Antigravity sessions now recover automatically from transient upstream HTTP 404 interruptions and mark unrecovered streamed errors as failed turns.',
+                recovery: 'When Antigravity hits an upstream 404 mid-turn or on a follow-up turn, the CLI automatically resumes with a continuation prompt (up to 2 retries) without repeating already-completed tool calls or leaking raw warning lines into the reply.',
+                status: 'Terminal Antigravity streamed error notices (such as exhausted 404 retries or 429 quota limits) now end the turn as failed with clear recovery guidance instead of appearing as a completed answer.',
+            },
             dec14g: {
                 title: 'Preview profile and room changes',
                 summary: 'Check what others will see before you save. Chats now show quieter progress as replies arrive.',

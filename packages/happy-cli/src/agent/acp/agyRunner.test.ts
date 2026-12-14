@@ -6,13 +6,18 @@ import {
     AGY_AUTH_METHOD_API_KEY,
     AGY_LIVE_PERMISSION_CAPABILITY,
     AGY_LOGIN_COMMAND,
+    AGY_TRANSIENT_404_CONTINUE_PROMPT,
     agyAutoApproves,
     agyFailureHint,
     agySetupMessage,
     agySpawnRefusal,
+    agyTransientNotFoundRetryPrompt,
+    classifyAgyStreamedError,
     clearStaleAgyApiKeyAuthCache,
     resolveAgyAuthStateCachePath,
+    shouldRetryAgyTransientNotFound,
     snapshotAgyAuthStateCacheForApiKey,
+    waitForRetryBackoff,
 } from './agyRunner';
 
 describe('agyRunner', () => {
@@ -95,5 +100,81 @@ describe('agyRunner', () => {
         } finally {
             rmSync(home, { recursive: true, force: true });
         }
+    });
+
+    it('classifies bare agy transient 404 chunks separately from permanent errors and normal prose (B-1066)', () => {
+        expect(classifyAgyStreamedError('⚠ NOT_FOUND (code 404): Requested entity was not found.')).toEqual({
+            transientNotFound: true,
+            detail: 'NOT_FOUND (code 404): Requested entity was not found.',
+            raw: '⚠ NOT_FOUND (code 404): Requested entity was not found.',
+        });
+        expect(classifyAgyStreamedError('⚠ NOT_FOUND (code 404): Requested entity was not found.\nError ID: abc-123\n')).toMatchObject({
+            transientNotFound: true,
+            detail: 'NOT_FOUND (code 404): Requested entity was not found.\nError ID: abc-123',
+        });
+
+        expect(classifyAgyStreamedError('⚠ NOT_FOUND (code 404): models/bad-model is not found')).toMatchObject({
+            transientNotFound: false,
+            detail: 'NOT_FOUND (code 404): models/bad-model is not found',
+        });
+        expect(classifyAgyStreamedError('⚠ RESOURCE_EXHAUSTED (code 429): Quota exceeded.')).toMatchObject({
+            transientNotFound: false,
+            detail: 'RESOURCE_EXHAUSTED (code 429): Quota exceeded.',
+        });
+        expect(classifyAgyStreamedError('⚠ Agent execution terminated due to error.')).toMatchObject({
+            transientNotFound: false,
+            detail: 'Agent execution terminated due to error.',
+        });
+
+        expect(classifyAgyStreamedError('⚠ Warning: do not run rm -rf')).toBeNull();
+        expect(classifyAgyStreamedError('Here is the error: ⚠ NOT_FOUND (code 404): Requested entity was not found.')).toBeNull();
+        expect(classifyAgyStreamedError('All good!')).toBeNull();
+    });
+
+    it('guards automatic retry by session/model confidence, custom API account, and abort state (B-1066)', () => {
+        const base = {
+            attempt: 0,
+            cancelled: false,
+            exiting: false,
+            backendGone: false,
+            hasCustomApiAccount: false,
+            sessionHasAnswered: false,
+            turnHadActivity: false,
+            modelAdvertised: true,
+        };
+        // Machine login with advertised model retries up to maxRetries
+        expect(shouldRetryAgyTransientNotFound(base)).toBe(true);
+        expect(shouldRetryAgyTransientNotFound({ ...base, attempt: 1 })).toBe(true);
+        expect(shouldRetryAgyTransientNotFound({ ...base, attempt: 2 })).toBe(false);
+
+        // Custom API account fails fast before first confirmed response, but retries once proven working
+        expect(shouldRetryAgyTransientNotFound({ ...base, hasCustomApiAccount: true })).toBe(false);
+        expect(shouldRetryAgyTransientNotFound({ ...base, hasCustomApiAccount: true, sessionHasAnswered: true })).toBe(true);
+        expect(shouldRetryAgyTransientNotFound({ ...base, hasCustomApiAccount: true, turnHadActivity: true })).toBe(true);
+
+        // Cancelled / exiting / dead backend never retries
+        expect(shouldRetryAgyTransientNotFound({ ...base, cancelled: true })).toBe(false);
+        expect(shouldRetryAgyTransientNotFound({ ...base, exiting: true })).toBe(false);
+        expect(shouldRetryAgyTransientNotFound({ ...base, backendGone: true })).toBe(false);
+    });
+
+    it('uses continuation prompt for retries except unstarted slash commands, and supports abortable backoff (B-1066)', async () => {
+        expect(agyTransientNotFoundRetryPrompt({ originalPrompt: 'check slack', slashCommand: false, turnHadActivity: true }))
+            .toBe(AGY_TRANSIENT_404_CONTINUE_PROMPT);
+        expect(agyTransientNotFoundRetryPrompt({ originalPrompt: 'check slack', slashCommand: false, turnHadActivity: false }))
+            .toBe(AGY_TRANSIENT_404_CONTINUE_PROMPT);
+        expect(agyTransientNotFoundRetryPrompt({ originalPrompt: '/compact', slashCommand: true, turnHadActivity: false }))
+            .toBe('/compact');
+        expect(agyTransientNotFoundRetryPrompt({ originalPrompt: '/compact', slashCommand: true, turnHadActivity: true }))
+            .toBe(AGY_TRANSIENT_404_CONTINUE_PROMPT);
+
+        const ac = new AbortController();
+        const waiting = waitForRetryBackoff(5_000, ac.signal);
+        ac.abort();
+        await expect(waiting).resolves.toBe(false);
+        await expect(waitForRetryBackoff(1)).resolves.toBe(true);
+
+        expect(agyFailureHint('NOT_FOUND (code 404): Requested entity was not found.', false)).toContain('continue');
+        expect(agyFailureHint('NOT_FOUND (code 404): Requested entity was not found.', true)).toContain('Base URL');
     });
 });

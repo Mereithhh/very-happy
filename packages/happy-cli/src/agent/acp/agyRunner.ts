@@ -470,6 +470,114 @@ export function agyAutoApproves(mode: string | null | undefined): boolean {
 }
 
 /**
+ * B-1066: Antigravity (`agy acp`) does not retry transient Google ESF HTTP 404
+ * responses (`NOT_FOUND (code 404): Requested entity was not found.`), and
+ * streams terminal turn errors as plain `agent_message_chunk` text followed by
+ * `stopReason: "end_turn"` instead of a JSON-RPC error.
+ */
+export const AGY_TRANSIENT_404_MAX_RETRIES = 2;
+export const AGY_TRANSIENT_404_BACKOFF_MS = [1000, 2500] as const;
+export const AGY_TRANSIENT_404_CONTINUE_PROMPT = 'Continue from where you left off and complete the request above. Do not repeat tool calls that already completed.';
+
+export interface AgyStreamedError {
+    /** True only for bare transient `NOT_FOUND (code 404): Requested entity was not found.` */
+    transientNotFound: boolean;
+    /** Error detail with the leading `⚠ ` marker removed. */
+    detail: string;
+    /** Original chunk text so the backend can flush it verbatim if normal output follows. */
+    raw: string;
+}
+
+const AGY_TRANSIENT_NOT_FOUND_RE = /^⚠\s*NOT_FOUND\s*\(code\s*404\):\s*Requested entity was not found\.?(?:\s*\n+\s*Error ID:\s*\S+)?$/;
+const AGY_STRUCTURED_STREAMED_ERROR_RE = /^⚠\s*[A-Z][A-Z0-9_]+\s*\(code\s*(?:4\d\d|5\d\d)\):\s*\S[\s\S]*$/;
+const AGY_GENERIC_TERMINATED_ERROR_RE = /^⚠\s*Agent execution terminated due to error\.?(?:\s*\n+\s*Error ID:\s*\S+)?$/;
+
+/**
+ * Recognize a terminal `agy acp` error chunk emitted via `agent_message_chunk`.
+ * Returns null for ordinary model output (including prose mentioning `⚠`).
+ */
+export function classifyAgyStreamedError(text: string): AgyStreamedError | null {
+    const trimmed = text.trim();
+    if (!trimmed.startsWith('⚠')) return null;
+    if (trimmed.length > 500 || trimmed.split('\n').length > 3) return null;
+
+    if (AGY_TRANSIENT_NOT_FOUND_RE.test(trimmed)) {
+        return {
+            transientNotFound: true,
+            detail: trimmed.replace(/^⚠\s*/, ''),
+            raw: text,
+        };
+    }
+
+    if (AGY_STRUCTURED_STREAMED_ERROR_RE.test(trimmed) || AGY_GENERIC_TERMINATED_ERROR_RE.test(trimmed)) {
+        return {
+            transientNotFound: false,
+            detail: trimmed.replace(/^⚠\s*/, ''),
+            raw: text,
+        };
+    }
+
+    return null;
+}
+
+export function shouldRetryAgyTransientNotFound(input: {
+    attempt: number;
+    maxRetries?: number;
+    cancelled: boolean;
+    exiting: boolean;
+    backendGone: boolean;
+    hasCustomApiAccount: boolean;
+    sessionHasAnswered: boolean;
+    turnHadActivity: boolean;
+    modelAdvertised: boolean;
+}): boolean {
+    const maxRetries = input.maxRetries ?? AGY_TRANSIENT_404_MAX_RETRIES;
+    if (input.cancelled || input.exiting || input.backendGone) return false;
+    if (input.attempt >= maxRetries) return false;
+    if (input.sessionHasAnswered || input.turnHadActivity) return true;
+    // Machine OAuth login hits transient first-call ESF 404s on advertised models;
+    // custom `agy-api` accounts fail fast before a first successful answer so bad
+    // Base URLs / unknown model names surface immediately.
+    return !input.hasCustomApiAccount && input.modelAdvertised;
+}
+
+/**
+ * Prompt sent on automatic recovery after a transient `agy` 404.
+ * `agy` already persisted the user's input (and any completed tool steps) into
+ * its conversation DB before the failed request, so resuming with a concise
+ * continuation avoids duplicating the original prompt or re-running side-effecting
+ * tools. Only an unstarted slash command is replayed verbatim.
+ */
+export function agyTransientNotFoundRetryPrompt(input: {
+    originalPrompt: string;
+    slashCommand: boolean;
+    turnHadActivity: boolean;
+}): string {
+    if (input.slashCommand && !input.turnHadActivity) {
+        return input.originalPrompt;
+    }
+    return AGY_TRANSIENT_404_CONTINUE_PROMPT;
+}
+
+/** Abortable delay helper for transient `agy` 404 retry backoff. Returns false when aborted. */
+export function waitForRetryBackoff(ms: number, signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted) return Promise.resolve(false);
+    if (ms <= 0) return Promise.resolve(true);
+    return new Promise<boolean>((resolve) => {
+        const onAbort = () => {
+            clearTimeout(timer);
+            resolve(false);
+        };
+        const timer = setTimeout(() => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve(true);
+        }, ms);
+        timer.unref?.();
+        signal?.addEventListener('abort', onAbort, { once: true });
+    });
+}
+
+/**
  * Human-readable fix for a known `agy` failure, or null to let the generic
  * ACP failure message stand.
  */
@@ -486,6 +594,11 @@ export function agyFailureHint(detail: string | undefined | null, hasApiAccount 
         return hasApiAccount
             ? `The API endpoint rejected the key (401/403). Check the Antigravity API account under Settings → Models & accounts.`
             : `Antigravity authentication was rejected (401/403). Re-authenticate with \`${AGY_LOGIN_COMMAND}\` or check ${GEMINI_API_KEY_ENV} on this machine.`;
+    }
+    if (/NOT_FOUND\s*\(code\s*404\):\s*Requested entity was not found/i.test(detail)) {
+        return hasApiAccount
+            ? `The custom Antigravity API endpoint returned 404 (Requested entity was not found). Check the account Base URL and model name under Settings → Models & accounts, or send "continue" if this was a transient upstream error.`
+            : `Google Antigravity returned a transient 404 (Requested entity was not found) after automatic retries. Send "continue" in this session to resume.`;
     }
     return null;
 }

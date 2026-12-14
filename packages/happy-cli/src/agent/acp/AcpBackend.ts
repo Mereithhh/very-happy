@@ -44,16 +44,26 @@ import { agentExitError, isAgentExitError, type AgentExitError } from './acpAgen
 import {
   AGY_AUTH_METHOD_API_KEY,
   GEMINI_API_KEY_ENV,
+  classifyAgyStreamedError,
   clearStaleAgyApiKeyAuthCache,
   resolveAgyAuthStateCachePath,
   snapshotAgyAuthStateCacheForApiKey,
+  type AgyStreamedError,
 } from './agyRunner';
 import packageJson from '../../../package.json';
 
 export { isAgentExitError, type AgentExitError };
 
 /** B-629: what `sendPrompt` resolves with once the agent ended the turn (ACP `PromptResponse`). */
-export type AcpPromptOutcome = { stopReason?: string };
+export type AcpPromptOutcome = {
+  stopReason?: string;
+  /** B-1066: surfaced when `agy acp` streams a terminal `⚠ ...` error chunk instead of a JSON-RPC error. */
+  error?: string;
+  /** B-1066: true only for bare transient `NOT_FOUND (code 404): Requested entity was not found.` */
+  transientNotFound?: boolean;
+  /** B-1066: true when this prompt attempt produced model output, thinking, or tool activity. */
+  hadActivity?: boolean;
+};
 
 /**
  * Retry configuration for ACP operations
@@ -1214,11 +1224,40 @@ export class AcpBackend implements AgentBackend {
 
     // Dispatch to appropriate handler based on update type
     if (sessionUpdateType === 'agent_message_chunk') {
+      if (this.options.agentName === 'agy' && this.waitingForResponse) {
+        const content = (update as SessionUpdate).content;
+        const text = content && typeof content === 'object' && 'text' in content && typeof (content as { text?: unknown }).text === 'string'
+          ? (content as { text: string }).text
+          : null;
+        if (text !== null) {
+          if (this.pendingAgyStreamedError) {
+            this.flushPendingAgyStreamedErrorAsText(ctx);
+          } else if (!this.agySegmentHasText) {
+            const streamedError = classifyAgyStreamedError(text);
+            if (streamedError) {
+              this.pendingAgyStreamedError = streamedError;
+              logger.debug('[AcpBackend] Held potential agy streamed error chunk:', {
+                transientNotFound: streamedError.transientNotFound,
+              });
+              return;
+            }
+          }
+          if (text.trim().length > 0) {
+            this.agySegmentHasText = true;
+            this.promptHadActivity = true;
+          }
+        }
+      }
       handleAgentMessageChunk(update as SessionUpdate, ctx);
       return;
     }
 
     if (sessionUpdateType === 'tool_call_update') {
+      if (this.options.agentName === 'agy' && this.waitingForResponse) {
+        this.flushPendingAgyStreamedErrorAsText(ctx);
+        this.agySegmentHasText = false;
+        this.promptHadActivity = true;
+      }
       const result = handleToolCallUpdate(update as SessionUpdate, ctx);
       if (result.toolCallCountSincePrompt !== undefined) {
         this.toolCallCountSincePrompt = result.toolCallCountSincePrompt;
@@ -1227,11 +1266,21 @@ export class AcpBackend implements AgentBackend {
     }
 
     if (sessionUpdateType === 'agent_thought_chunk') {
+      if (this.options.agentName === 'agy' && this.waitingForResponse) {
+        this.flushPendingAgyStreamedErrorAsText(ctx);
+        this.agySegmentHasText = false;
+        this.promptHadActivity = true;
+      }
       handleAgentThoughtChunk(update as SessionUpdate, ctx);
       return;
     }
 
     if (sessionUpdateType === 'tool_call') {
+      if (this.options.agentName === 'agy' && this.waitingForResponse) {
+        this.flushPendingAgyStreamedErrorAsText(ctx);
+        this.agySegmentHasText = false;
+        this.promptHadActivity = true;
+      }
       handleToolCall(update as SessionUpdate, ctx);
       return;
     }
@@ -1317,10 +1366,30 @@ export class AcpBackend implements AgentBackend {
   // Promise resolver for waitForIdle - set when waiting for response to complete
   private idleResolver: (() => void) | null = null;
   private waitingForResponse = false;
+  // B-1066: hold a candidate terminal `⚠ ...` error chunk from `agy acp` until
+  // `connection.prompt()` resolves so transient 404s never leak into drafts or
+  // persisted replies, while normal multi-chunk text still flushes verbatim.
+  private pendingAgyStreamedError: AgyStreamedError | null = null;
+  private agySegmentHasText = false;
+  private promptHadActivity = false;
 
   private supportsImagePrompt = false;
 
   get supportsImageAttachments(): boolean { return this.supportsImagePrompt; }
+
+  private takePendingAgyStreamedError(): AgyStreamedError | null {
+    const held = this.pendingAgyStreamedError;
+    this.pendingAgyStreamedError = null;
+    return held;
+  }
+
+  private flushPendingAgyStreamedErrorAsText(ctx: HandlerContext): void {
+    const held = this.takePendingAgyStreamedError();
+    if (!held) return;
+    this.agySegmentHasText = true;
+    this.promptHadActivity = true;
+    handleAgentMessageChunk({ sessionUpdate: 'agent_message_chunk', content: { text: held.raw } }, ctx);
+  }
 
   /**
    * B-629: the turn is over when ACP's `prompt` answers (the agent sends every update before
@@ -1334,6 +1403,9 @@ export class AcpBackend implements AgentBackend {
     // Reset tool call counter and set flag
     this.toolCallCountSincePrompt = 0;
     this.recentPromptHadChangeTitle = promptHasChangeTitle;
+    this.pendingAgyStreamedError = null;
+    this.agySegmentHasText = false;
+    this.promptHadActivity = false;
 
     if (promptHasChangeTitle) {
       logger.debug('[AcpBackend] Prompt contains change_title instruction - will auto-approve first "other" tool call if it matches pattern');
@@ -1385,9 +1457,23 @@ export class AcpBackend implements AgentBackend {
         this.emit({ type: 'token-count', ...response.usage });
       }
       const stopReason = typeof response.stopReason === 'string' ? response.stopReason : undefined;
+      const streamedError = this.takePendingAgyStreamedError();
+      const hadActivity = this.promptHadActivity;
       logger.debug(`[AcpBackend] Prompt answered (stopReason=${stopReason ?? 'none'})`);
       this.finishTurn();
-      return stopReason ? { stopReason } : {};
+      if (streamedError && (!stopReason || stopReason === 'end_turn')) {
+        logger.debug(`[AcpBackend] agy ended prompt with streamed error (transientNotFound=${streamedError.transientNotFound}, hadActivity=${hadActivity})`);
+        return {
+          stopReason: 'error',
+          error: streamedError.detail,
+          transientNotFound: streamedError.transientNotFound,
+          hadActivity,
+        };
+      }
+      return {
+        ...(stopReason ? { stopReason } : {}),
+        ...(hadActivity ? { hadActivity } : {}),
+      };
 
     } catch (error) {
       logger.debug('[AcpBackend] Error sending prompt:', errorLogMetadata(error));
@@ -1430,6 +1516,9 @@ export class AcpBackend implements AgentBackend {
    */
   private finishTurn(announceIdle = true): void {
     this.waitingForResponse = false;
+    this.pendingAgyStreamedError = null;
+    this.agySegmentHasText = false;
+    this.promptHadActivity = false;
     if (this.idleTimeout) {
       clearTimeout(this.idleTimeout);
       this.idleTimeout = null;
@@ -1659,6 +1748,9 @@ export class AcpBackend implements AgentBackend {
     this.listeners = [];
     this.connection = null;
     this.acpSessionId = null;
+    this.pendingAgyStreamedError = null;
+    this.agySegmentHasText = false;
+    this.promptHadActivity = false;
     this.activeToolCalls.clear();
     // Clear all tool call timeouts
     for (const timeout of this.toolCallTimeouts.values()) {
