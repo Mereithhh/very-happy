@@ -1,3 +1,4 @@
+import { supportsAgentRoles } from '@/utils/agentAvailability';
 import { isMainAgentEngine } from '@slopus/happy-wire';
 import { MainEngineFields } from '@/screens/mainAgent/MainEngineFields';
 import { launchOnMachine, mainEngineLabels, mainLaunchProblem, type MainAgentLaunch } from '@/assistant/mainAgentLaunch';
@@ -39,7 +40,7 @@ import { MainAgentProactiveSettings } from './MainAgentProactiveSettings';
 import { mainAgentAdvancedVisible } from './mainAgentSettingsModel';
 
 export function MainAgentSettings() {
-    const { lang } = useTranslation();
+    const { lang, t } = useTranslation();
     const copy = mainAgentCopy(lang);
     const { credentials } = useAuth();
     useMainAgentPointerSync();
@@ -112,8 +113,9 @@ export function MainAgentSettings() {
         if (machineId === currentMachineId || actions.spawning) return;
         setDestination({ machineId, ...launchOnMachine(machineId, savedLaunch, currentLaunch.engine) });
     };
+    const needsRoleUpgrade = !!currentSessionId && !!target && !supportsAgentRoles(target.metadata);
     const confirmDestination = async () => {
-        if (!destination || !target?.active || actions.spawning || mainLaunchProblem(target, destination, zh)) return;
+        if (!destination || !target?.active || needsRoleUpgrade || actions.spawning || mainLaunchProblem(target, destination, zh)) return;
         const { machineId, ...next } = destination;
         const label = machineLabel(target);
         if (currentSessionId && !(await Modal.confirm(copy.settingsMoveConfirm(label)))) return;
@@ -130,10 +132,11 @@ export function MainAgentSettings() {
                     {machines.map((m) => {
                         const supported = mainAgentSupported(m);
                         const current = m.id === currentMachineId;
+                        const cannotMove = !current && !!currentSessionId && !supportsAgentRoles(m.metadata);
                         const reason = !supported
                             ? copy.upgradeBody(machineLabel(m), m.metadata?.happyCliVersion ?? copy.unknownVersion)
-                            : !m.active ? copy.statusOffline : undefined;
-                        const disabled = !current && (!supported || !m.active || actions.spawning);
+                            : !m.active ? copy.statusOffline : cannotMove ? t('newSessionModal.updateMachineCli') : undefined;
+                        const disabled = !current && (!supported || cannotMove || !m.active || actions.spawning);
                         return (
                             <Item
                                 key={m.id}
@@ -153,7 +156,7 @@ export function MainAgentSettings() {
                             <div className="ma-destination-actions">
                                 <Button variant="ghost" disabled={actions.spawning} onClick={() => setDestination(null)}>{zh ? '取消' : 'Cancel'}</Button>
                                 <Button variant="primary" loading={actions.spawning}
-                                    disabled={!target.active || !!mainLaunchProblem(target, destination, zh)}
+                                    disabled={!target.active || needsRoleUpgrade || !!mainLaunchProblem(target, destination, zh)}
                                     onClick={confirmDestination}>
                                     {currentSessionId ? (zh ? '迁移主对话' : 'Move main chat') : (zh ? '启用主 Agent' : 'Enable main agent')}
                                 </Button>

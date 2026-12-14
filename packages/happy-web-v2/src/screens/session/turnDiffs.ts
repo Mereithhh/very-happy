@@ -239,6 +239,10 @@ export function toolFileEdits(rawTool: ToolCall): FileEdit[] {
     if (!completedWrite(rawTool)) return [];
     const tool = normalizePiToolCall(rawTool);
     const input = record(tool.input) ?? {};
+    if (input.agyTool === 'write_file' || input.agyTool === 'edit_file') {
+        const edits = acpBlockEdits(input, tool.result).filter(e => e.path.trim() && e.renders.length);
+        if (edits.length) return edits;
+    }
     switch (tool.name) {
         case 'Edit': {
             const path = asString(input.file_path);
@@ -374,6 +378,7 @@ export function writtenPathsOf(rawTool: ToolCall): string[] {
     if (!completedWrite(rawTool)) return [];
     const tool = normalizePiToolCall(rawTool);
     const input = record(tool.input) ?? {};
+    if (input.agyTool === 'write_file' || input.agyTool === 'edit_file') return toolFileEdits(rawTool).map(e => e.path);
     switch (tool.name) {
         case 'Edit':
         case 'MultiEdit':

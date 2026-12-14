@@ -184,7 +184,7 @@ export interface PendingSessionDeps {
      * follow-latest resolves to "nothing" and the thread runs Codex's own
      * default instead of the model the draft showed.
      */
-    hasModelFacts?(sessionId: string, agent: PendingAgent): boolean;
+    hasModelFacts?(sessionId: string, agent: PendingAgent, hasFiles: boolean): boolean;
     /** Upper bound for that wait; the message goes out regardless after it. */
     modelFactsWaitMs?: number;
     /** QA26 P2-2: the wait ran out — the first message went with the machine's own default model. */
@@ -569,9 +569,10 @@ export function createPendingSessionStore(deps: PendingSessionDeps) {
                 return;
             }
             const hasModelFacts = deps.hasModelFacts;
-            if (hasModelFacts && !hasModelFacts(realId, start.agent)) {
+            const hasFiles = outboxFileItemIds(start.outbox).length > 0;
+            if (hasModelFacts && !hasModelFacts(realId, start.agent, hasFiles)) {
                 patch(pendingId, { waitingForModels: true });
-                const arrived = await waitFor(() => hasModelFacts(realId, start.agent), deps.modelFactsWaitMs ?? 0);
+                const arrived = await waitFor(() => hasModelFacts(realId, start.agent, hasFiles), deps.modelFactsWaitMs ?? 0);
                 const waited = patch(pendingId, { waitingForModels: undefined });
                 if (!arrived && waited) deps.notifyModelFactsTimeout?.(waited);
             }

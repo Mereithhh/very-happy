@@ -6,7 +6,7 @@ import { takeQueuedPrompt } from '@/screens/session/queuedMessages';
 import { toolFileEdits, writtenPathsOf } from '@/screens/session/turnDiffs';
 import { parseTestRun } from '@/screens/session/turnTests';
 import { getAvailableModels } from '@/components/modelModeOptions';
-import { pendingAttachmentKinds } from './attachmentCapabilities';
+import { pendingAttachmentKinds, pendingAttachmentsReady } from './attachmentCapabilities';
 import { buildCommandItems } from './suggestionCommandItems';
 import { launchOnMachine } from '@/assistant/mainAgentLaunch';
 import { launchIssue } from '@/utils/agentAvailability';
@@ -36,6 +36,10 @@ describe('ACP tool results in the conversation', () => {
             expect(writtenPathsOf(tool)).toEqual(['a.ts']);
             expect(toolFileEdits(tool)).toEqual([{ path: 'a.ts', added: 1, removed: 1, renders: [{ oldText: 'one', newText: 'two' }] }]);
         }
+    });
+    it('prefers the final Antigravity patch over an apparent full-file write', () => {
+        const tool = complete({ agyTool: 'write_file', file_path: 'a.ts', content: 'two' }, { text: '', diffs: [patch] });
+        expect(toolFileEdits({ ...tool, name: 'Write' })).toMatchObject([{ added: 1, removed: 1, renders: [{ oldText: 'one', newText: 'two' }] }]);
     });
     it('counts a successful dsh edit with no patch as a changed path only', () => {
         const args = { acpKind: 'edit', rawInput: { file_path: '/work/file' } };
@@ -82,6 +86,9 @@ describe('changing machines and sessions', () => {
     });
     it('limits native commands and pending attachments to the chosen agent', () => {
         expect(buildCommandItems(['/custom'], [], { advertisedOnly: true }).map(i => i.command)).toEqual(['custom']);
+        expect(pendingAttachmentsReady('dsh', { attachmentKinds: [] })).toBe(false);
+        expect(pendingAttachmentsReady('dsh', { attachmentKinds: [], agentRuntime: {} })).toBe(true);
+        expect(pendingAttachmentsReady('agy', { attachmentKinds: ['*/*'] })).toBe(true);
         expect(pendingAttachmentKinds('dsh')).toContain('image/png');
         expect(pendingAttachmentKinds('dsh')).not.toContain('*/*');
         expect(pendingAttachmentKinds('agy')).toContain('*/*');

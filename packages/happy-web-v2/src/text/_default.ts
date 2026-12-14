@@ -1681,6 +1681,7 @@ export const en = {
         notInstalled: 'not installed',
         updateMachineCli: 'Update Very Happy CLI on this machine',
         checkMachine: 'Waiting for machine',
+        resetAccount: 'Account unavailable. Use the machine default',
         needsKey: 'Add a DeepSeek account to get started',
         attachmentsAfterStart: 'Image support depends on the model. If unavailable, your images and text stay in the draft.',
         nodeTooOld: 'Node too old',

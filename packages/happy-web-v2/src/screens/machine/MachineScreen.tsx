@@ -339,7 +339,7 @@ export function MachineScreen() {
                     onChange={(agent) => { if (agent !== defaultAgent) setChosen({ id: machine.id, agent }); }} />
                 </div>
                 {launchProblem ? <span role="status">{launchProblem}</span>
-                  : machineHasAgentAccounts(profiles, defaultAgent) && (
+                  : (accountChoice !== undefined || machineHasAgentAccounts(profiles, defaultAgent)) && (
                     <div className="machine-launch-field">
                       <SpawnAccountPicker machine={machine} machineName={name} agent={defaultAgent}
                         value={accountChoice} labelId="machine-account-label" variant="dialog"

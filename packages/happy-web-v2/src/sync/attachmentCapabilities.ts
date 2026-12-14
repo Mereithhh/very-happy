@@ -1,3 +1,12 @@
+/** ACP initially advertises an empty list. The runtime snapshot and the
+ * definitive capabilities are published together after session/new. */
+export function pendingAttachmentsReady(agent: string, metadata?: {
+    attachmentKinds?: string[]; agentRuntime?: unknown;
+} | null): boolean {
+    if (agent !== 'dsh' && agent !== 'agy') return true;
+    return !!metadata?.agentRuntime || !!metadata?.attachmentKinds?.length;
+}
+
 /** Old Claude wrappers support images; other runners must advertise consumption. */
 export function supportsSessionAttachments(metadata: {
     flavor?: string | null;

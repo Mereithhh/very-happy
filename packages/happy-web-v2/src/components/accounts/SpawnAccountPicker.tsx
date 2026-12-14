@@ -98,6 +98,9 @@ export function SpawnAccountPicker({ machine, machineName, agent, value, onChang
     if (!state || !machineHasAgentAccounts(state, agent)) {
         return <>
             <label className={labelClass} id={labelId}>{t('accounts.draftAccount')}</label>
+            {value !== undefined && <button type="button" className="acc-inline-link" onClick={() => onChange(undefined)}>
+                {t('newSessionModal.resetAccount')}
+            </button>}
             <span className="acc-old-cli" aria-labelledby={labelId} data-testid="spawn-account-old-cli">{t('accounts.machineLogin')} · {t('accounts.upgradeCliShort')}</span>
         </>;
     }

@@ -1864,6 +1864,7 @@ export const zhHans: TranslationStructure = {
         notInstalled: '未安装',
         updateMachineCli: '请升级机器上的 Very Happy CLI',
         checkMachine: '等待机器上报',
+        resetAccount: '无法核实所选账号，改用机器默认账号',
         needsKey: '添加 DeepSeek 账号后即可使用',
         attachmentsAfterStart: '图片能否发送取决于模型。若不支持，图片和文字都会留在草稿中。',
         nodeTooOld: 'Node 版本太低',

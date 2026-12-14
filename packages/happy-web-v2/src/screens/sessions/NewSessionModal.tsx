@@ -97,6 +97,7 @@ export function NewSessionModal({
   const agentDefaultOverrides = useSetting('agentDefaultOverrides');
   const reviewFirst = useLocalSetting('newSessionReviewFirst');
 
+  const pinnedMachine = useRef(Boolean(initialLocation?.machineId));
   const [machineId, setMachineId] = useState(initialLocation?.machineId ?? '');
   const [directory, setDirectory] = useState(initialLocation?.path ?? list[0]?.path ?? '');
   const [editingId, setEditingId] = useState<string | null>(initialLocation ? null : list[0]?.id ?? null);
@@ -126,10 +127,10 @@ export function NewSessionModal({
   //
   // Machine: re-derive on every change of the online set. Passing `machineId` as
   // preferred makes it idempotent once a live machine is selected (no setState
-  // loop) and re-picks when the chosen machine drops off.
+  // loop). A directory or an explicit machine selection stays on that machine.
   const onlineIds = useMemo(() => online.map((m) => m.id), [online]);
   useEffect(() => {
-    if (initialLocation && machineId === initialLocation.machineId) return;
+    if (pinnedMachine.current) return;
     // Prefer a compatible machine only when there is no live selection.
     // Never silently switch a user's agent, account, or pinned directory.
     const compatible = online.filter(m => resolveAgentAvailability(m.metadata, agent).available);
@@ -227,6 +228,7 @@ export function NewSessionModal({
   const matchesEditing = editingId != null && list.find((p) => p.id === editingId)?.path === trimmed;
 
   function selectPreset(p: PathPreset) {
+    if (machineId) pinnedMachine.current = true;
     setDirectory(p.path);
     setEditingId(p.id);
   }
@@ -332,7 +334,7 @@ export function NewSessionModal({
               labelledBy="ns-machine-label"
               size="md"
               value={machineId}
-              onChange={setMachineId}
+              onChange={id => { pinnedMachine.current = true; setMachineId(id); }}
               options={machineOptions}
               leading={machineId ? <span className={`vh-dot ns-machine-dot vh-dot--${onlineIds.includes(machineId) ? 'connected' : 'offline'}`} aria-hidden="true" /> : undefined}
             />
@@ -380,6 +382,7 @@ export function NewSessionModal({
                 className="ns-input"
                 value={directory}
                 onChange={(e) => {
+                  if (machineId) pinnedMachine.current = true;
                   setDirectory(e.target.value);
                   setEditingId(null); // typing a fresh path → save adds a new preset
                 }}
@@ -453,7 +456,7 @@ export function NewSessionModal({
             {/* B-850c: the account it starts on (Q3: an unusable one blocks 创建). */}
             {issue && <div className="ns-agent-help" role="status" data-testid="ns-machine-issue">{sessionAgentLabel(agent, agent)} · {issue}</div>}
             <SpawnAccountPicker machine={selectedMachine} machineName={selectedMachine ? machineDisplayName(selectedMachine) : ''} agent={agent}
-              value={accountChoice} onChange={setAccountChoice} labelId="ns-account-label" variant="dialog" project={projectAccounts}
+              value={accountChoice} onChange={next => { pinnedMachine.current = true; setAccountChoice(next); }} labelId="ns-account-label" variant="dialog" project={projectAccounts}
               machineNameOf={(id) => { const m = online.find((x) => x.id === id); return m ? machineDisplayName(m) : id.slice(0, 8); }}
               onFix={() => { onClose(); navigate(accountSettingsHref(machineId)); }}
               {...(projectId ? { onSetProjectAccount: () => { onClose(); navigate(projectSettingsPath(projectId, 'accounts')); } } : {})} />

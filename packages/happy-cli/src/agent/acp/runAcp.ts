@@ -1218,8 +1218,9 @@ export async function runAcp(opts: {
       session.sendSessionEvent({ type: 'message', message: `The new model does not support thinking level "${requested}"; using its current thinking level.` });
     };
     if (thoughtSelector) {
+      // An empty string can be an advertised provider-default choice.
       const resolved = thoughtSelector.options.find((option) => option.code === requested)?.code;
-      if (!resolved) {
+      if (resolved === undefined) {
         if (modelChanged) { discardStaleEffort(); return; }
         throw new Error(`Unsupported thinking level: ${requested}`);
       }
@@ -1792,7 +1793,7 @@ export async function runAcp(opts: {
   const rememberNativeEffort = () => {
     const key = currentModelCode();
     const code = thoughtSelector?.currentCode;
-    if (key && code && !nativeEfforts.has(key)) nativeEfforts.set(key, code);
+    if (key && code !== undefined && !nativeEfforts.has(key)) nativeEfforts.set(key, code);
   };
   const afterSessionStarted = async (requestedModel: string | null | undefined, startupOpts?: { preserveLoadedConfig?: boolean }) => {
     const preserveLoadedConfig = startupOpts?.preserveLoadedConfig === true;

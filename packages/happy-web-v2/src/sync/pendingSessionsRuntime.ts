@@ -30,7 +30,7 @@ import {
 } from './pendingSessions';
 import { hasComposer, mergeRestoredDraft, restoreFilesToComposer, restoreToComposer } from '@/screens/session/composerRestore';
 import { parkAttachments, stashedAttachmentKeys, takeStashedAttachments } from '@/screens/session/useAttachments';
-import type { AttachmentSendError } from './attachmentCapabilities';
+import { pendingAttachmentsReady, type AttachmentSendError } from './attachmentCapabilities';
 import { holdPendingAttachments, releasePendingAttachments, sendPendingItem, sweepPendingAttachments, takePendingAttachments } from './pendingAttachments';
 import { recordRecentMachinePath } from '@/app/recentMachinePath';
 import { newSessionTimingCancel, newSessionTimingRpcReturned, newSessionTimingRpcSent } from '@/app/newSessionTiming';
@@ -211,7 +211,11 @@ export const pendingSessions = createPendingSessionStore({
     now: () => Date.now(),
     newId: () => randomUUID().replace(/-/g, '').slice(0, 16),
     sessionWaitMs: SESSION_WAIT_MS,
-    hasModelFacts: (id, agent) => !MACHINE_CONFIG_AGENTS.includes(normalizeAgentKey(agent)) || !!storage.getState().sessions[id]?.metadata?.models?.length,
+    hasModelFacts: (id, agent, hasFiles) => {
+        const metadata = storage.getState().sessions[id]?.metadata;
+        if (hasFiles && !pendingAttachmentsReady(agent, metadata)) return false;
+        return !MACHINE_CONFIG_AGENTS.includes(normalizeAgentKey(agent)) || !!metadata?.models?.length;
+    },
     modelFactsWaitMs: MODEL_FACTS_WAIT_MS,
     notifyModelFactsTimeout(record) {
         const meta = storage.getState().machines[record.machineId]?.metadata;

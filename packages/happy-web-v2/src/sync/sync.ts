@@ -1569,7 +1569,10 @@ class Sync {
     async encryptQueuedPrompt(sessionId: string, text: string, modeMeta: MessageModeMeta): Promise<string | null> {
         const encryption = this.encryption.getSessionEncryption(sessionId);
         if (!encryption) return null;
-        return encryption.encryptRawRecord(buildOutboundUserRecord({ text, sentFrom: resolveSentFrom(), appendSystemPrompt: systemPrompt, modeMeta }));
+        // Auto-dispatch bypasses sendMessage. The wrapper owns live permission
+        // state, so a stored turn must not switch it back at delivery time.
+        const queued = queuedDeliveryMeta(modeMeta, {});
+        return encryption.encryptRawRecord(buildOutboundUserRecord({ text, sentFrom: resolveSentFrom(), appendSystemPrompt: systemPrompt, modeMeta: queued }));
     }
 
     /** B-509: decrypt a queued prompt record for display / editing. */
