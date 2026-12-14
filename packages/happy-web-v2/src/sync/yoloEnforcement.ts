@@ -37,6 +37,7 @@ export type YoloEnforcementInput = {
 export type YoloEnforcementAction = 'rpc' | 'allow' | 'skip';
 
 const NEVER_AUTO_APPROVE = new Set(['AskUserQuestion', 'ExitPlanMode']);
+const AGY_LIVE_PERMISSION_CAPABILITY = 'agy-live-permission-v1';
 
 export function resolveIntentSource(input: {
     published: string | null | undefined;
@@ -55,8 +56,16 @@ export function isClaudeRemoteSession(input: Pick<YoloEnforcementInput, 'flavor'
     return input.controlledByUser === false;
 }
 
+function isAgyLiveRemoteSession(input: Pick<YoloEnforcementInput, 'flavor' | 'controlledByUser' | 'capabilities'>): boolean {
+    return input.flavor === 'agy'
+        && input.controlledByUser === false
+        && (input.capabilities ?? []).includes(AGY_LIVE_PERMISSION_CAPABILITY);
+}
+
 export function decideYoloEnforcement(input: YoloEnforcementInput): YoloEnforcementAction {
-    if (!isClaudeRemoteSession(input)) return 'skip';
+    const isClaude = isClaudeRemoteSession(input);
+    const isAgy = isAgyLiveRemoteSession(input);
+    if (!isClaude && !isAgy) return 'skip';
     if (input.presence !== 'online') return 'skip';
     if (input.busy) return 'skip';
     if (input.displayed !== 'bypassPermissions' && input.displayed !== 'yolo') return 'skip';
@@ -65,6 +74,7 @@ export function decideYoloEnforcement(input: YoloEnforcementInput): YoloEnforcem
     const kind = input.request.kind;
     if (kind != null && kind !== 'tool') return 'skip';
     if (NEVER_AUTO_APPROVE.has(input.request.tool)) return 'skip';
+    if (isAgy) return 'rpc';
     const caps = input.capabilities ?? [];
     if (caps.includes('claude-live-permission-v1') || caps.includes('claude-live-permission-v2')) return 'rpc';
     return 'allow';
@@ -82,11 +92,14 @@ export function shouldAlignToBypass(input: {
     hasPendingRequests: boolean;
     busy: boolean;
 }): boolean {
-    if (!isClaudeRemoteSession(input)) return false;
+    const isClaude = isClaudeRemoteSession(input);
+    const isAgy = isAgyLiveRemoteSession(input);
+    if (!isClaude && !isAgy) return false;
     if (input.presence !== 'online' || input.busy) return false;
     if (input.displayed !== 'bypassPermissions' && input.displayed !== 'yolo') return false;
     if (input.intentSource !== 'local' && input.intentSource !== 'override') return false;
     if (input.published === 'bypassPermissions') return false;
+    if (isAgy) return true;
     const caps = input.capabilities ?? [];
     if (caps.includes('claude-live-permission-v2')) return true;
     return caps.includes('claude-live-permission-v1') && input.hasPendingRequests;

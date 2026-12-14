@@ -4044,6 +4044,12 @@ export const zhHans: TranslationStructure = {
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
             },
+            dec14i: {
+                title: 'Antigravity 恢复会话保持自动执行权限',
+                summary: 'Antigravity 会话首轮启动失败后再恢复时不再降级回逐次询问，新建草稿输入框也不再显示「未确认」。',
+                resume: 'daemon 现在会记住启动时请求的权限模式，会话尚未上报确认就异常退出时，后续恢复仍沿用自动执行，不再静默回退到默认询问。',
+                align: '网页端已为支持活切权限的 Antigravity 会话接入自动执行对齐；新建对话草稿在尚未创建会话前不再展示「未确认」提示。',
+            },
             dec14h: {
                 title: 'Antigravity 上游瞬态 404 自动续跑与失败态识别',
                 summary: 'Antigravity 会话遇到 Google 上游偶发 404 中断时自动续跑恢复，未恢复的流式报错不再误显示为正常完成。',

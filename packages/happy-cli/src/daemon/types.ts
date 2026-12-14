@@ -46,6 +46,12 @@ export interface TrackedSession {
    * keep their room MCP tools (`org_room_post`, `org_room_status`, `org_room_handoff`).
    */
   orgEnv?: Record<string, string>;
+  /**
+   * Spawn-time `--permission-mode` requested for this session, kept as a
+   * fallback for resume/restart when the wrapper exited before publishing
+   * `metadata.permissionMode` (e.g. `agy` failing during initial NewSession).
+   */
+  requestedPermissionMode?: string;
 }
 
 /**

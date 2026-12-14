@@ -47,6 +47,11 @@ describe('decideYoloEnforcement (B-262 A3)', () => {
         expect(decideYoloEnforcement({ ...base, variant: 'assistant', intentSource: 'override' })).toBe('skip');
         expect(decideYoloEnforcement({ ...base, variant: 'assistant', intentSource: 'local' })).toBe('allow');
     });
+    it('supports agy live-permission sessions via set-permission-mode RPC and skips agy without capability', () => {
+        expect(decideYoloEnforcement({ ...base, flavor: 'agy', capabilities: ['agy-live-permission-v1'], request: { tool: 'execute', kind: 'tool' } })).toBe('rpc');
+        expect(decideYoloEnforcement({ ...base, flavor: 'agy', capabilities: [], request: { tool: 'execute', kind: 'tool' } })).toBe('skip');
+        expect(decideYoloEnforcement({ ...base, flavor: 'agy', capabilities: ['agy-live-permission-v1'], intentSource: 'codeDefault' })).toBe('skip');
+    });
     it('skips non-claude flavors, mirrors, local-mode and unknown-control sessions', () => {
         expect(decideYoloEnforcement({ ...base, flavor: 'codex' })).toBe('skip');
         expect(decideYoloEnforcement({ ...base, flavor: 'gemini' })).toBe('skip');
@@ -86,6 +91,11 @@ describe('shouldAlignToBypass (A6, upgrade-only)', () => {
         expect(shouldAlignToBypass({ ...align, capabilities: ['claude-live-permission-v1'] })).toBe(false);
         expect(shouldAlignToBypass({ ...align, capabilities: ['claude-live-permission-v1'], hasPendingRequests: true })).toBe(true);
         expect(shouldAlignToBypass({ ...align, capabilities: [] , hasPendingRequests: true })).toBe(false);
+    });
+    it('aligns agy sessions advertising agy-live-permission-v1 when user intent is bypass', () => {
+        expect(shouldAlignToBypass({ ...align, flavor: 'agy', capabilities: ['agy-live-permission-v1'], published: undefined, intentSource: 'override' })).toBe(true);
+        expect(shouldAlignToBypass({ ...align, flavor: 'agy', capabilities: ['agy-live-permission-v1'], published: 'bypassPermissions', intentSource: 'local' })).toBe(false);
+        expect(shouldAlignToBypass({ ...align, flavor: 'agy', capabilities: [], published: undefined, intentSource: 'override' })).toBe(false);
     });
     it('never downgrades and never acts on a code-default guess or while busy', () => {
         expect(shouldAlignToBypass({ ...align, displayed: 'plan' })).toBe(false);

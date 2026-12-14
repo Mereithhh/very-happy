@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-14-agy-permission-resume-align',
+    date: '2026-12-14',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.269',
+    titleKey: 'changelog.releases.dec14i.title',
+    summaryKey: 'changelog.releases.dec14i.summary',
+    itemKeys: ['changelog.releases.dec14i.resume', 'changelog.releases.dec14i.align'],
+  },
+  {
     id: '2026-12-14-agy-transient-404-recovery',
     date: '2026-12-14',
     buildVersion: __APP_VERSION__,

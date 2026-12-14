@@ -34,12 +34,19 @@ describe('B-696 automation wake keeps the published permission mode', () => {
         expect(sanitizeSpawnPermissionMode(publishedRelaunchPermissionMode({ flavor: 'codex', permissionMode: 'dontAsk' }))).toBeNull();
     });
 
+    it('falls back to spawn-time requestedPermissionMode when metadata never published one (e.g. agy NewSession failure)', () => {
+        expect(publishedRelaunchPermissionMode({ flavor: 'agy' }, 'bypassPermissions')).toBe('bypassPermissions');
+        expect(publishedRelaunchPermissionMode({ flavor: 'agy', permissionMode: 'default' }, 'bypassPermissions')).toBe('default');
+        expect(publishedRelaunchPermissionMode({ flavor: 'claude' }, 'yolo')).toBe('bypassPermissions');
+        expect(publishedRelaunchPermissionMode({ flavor: 'agy' }, null)).toBeUndefined();
+    });
+
     it('wiring: the automation wake asks for it, explicit modes still win, the result reaches argv', () => {
         const run = readFileSync(join(__dirname, 'run.ts'), 'utf8');
         const wake = run.slice(run.indexOf('wakeHibernated: async (id) => {'), run.indexOf('joinProject: (sessionId, projectId)'));
         expect(wake).toContain('await resumeSession(id, { keepPublishedPermissionMode: true });');
         const impl = run.slice(run.indexOf('const resumeSessionImpl = async'), run.indexOf('const restartCounts: Record<RestartBudget'));
-        expect(impl).toMatch(/const requestedMode = options\?\.permissionMode\s+\?\? \(options\?\.keepPublishedPermissionMode \? publishedRelaunchPermissionMode\(metadata\) : undefined\);/);
+        expect(impl).toMatch(/const requestedMode = options\?\.permissionMode\s+\?\? \(options\?\.keepPublishedPermissionMode \? publishedRelaunchPermissionMode\(metadata, tracked\.requestedPermissionMode\) : undefined\);/);
         expect(impl).toContain('const permissionMode = sanitizeSpawnPermissionMode(requestedMode);');
         expect(impl).toContain("if (permissionMode) launch.args.push('--permission-mode', permissionMode);");
     });

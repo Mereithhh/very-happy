@@ -3894,6 +3894,12 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec14i: {
+                title: 'Antigravity keeps auto-run permissions across resume',
+                summary: 'Resumed Antigravity sessions no longer drop back to ask-every-time after a startup failure, and new drafts no longer show an unconfirmed permission warning.',
+                resume: 'The daemon now remembers the requested spawn permission mode until a session publishes its own, so resuming an Antigravity session after an initial startup error preserves auto-run instead of falling back to default.',
+                align: 'Web auto-alignment now switches live Antigravity sessions to auto-run when your chosen or default mode is auto-run, and hides the unconfirmed subtitle on new chat drafts before a session starts.',
+            },
             dec14h: {
                 title: 'Automatic recovery from transient Antigravity 404 errors',
                 summary: 'Antigravity sessions now recover automatically from transient upstream HTTP 404 interruptions and mark unrecovered streamed errors as failed turns.',

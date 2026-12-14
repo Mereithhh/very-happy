@@ -768,7 +768,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
             busy: permissionModeBusy,
         })
         : 'confirmed';
-    const permissionSubtitle = (() => {
+    const permissionSubtitle = !session ? undefined : (() => {
         switch (permissionDisplayState) {
             case 'confirmed': return undefined;
             case 'pending': return t('session.chat.permissionModeState.pending');
