@@ -646,15 +646,17 @@ export function sharesChanged(): void {
 }
 
 export async function activeGranteeIds(sessionId: string): Promise<string[]> {
+    // Time-limited room invitations and org revocations must be checked even on another server.
     const cached = granteeCache.get(sessionId);
-    if (cached && Date.now() - cached.at < GRANTEE_CACHE_TTL_MS) return cached.ids;
+    const direct = cached && Date.now() - cached.at < GRANTEE_CACHE_TTL_MS ? cached.ids : null;
     const [grants, projectIds, orgIds] = await Promise.all([
-        db.sessionGrant.findMany({ where: { sessionId, status: 'active', ...unexpiredGrant() }, select: { granteeAccountId: true } }),
-        projectGranteeIds(sessionId),
+        direct ? [] : db.sessionGrant.findMany({ where: { sessionId, status: 'active', ...unexpiredGrant() }, select: { granteeAccountId: true } }),
+        direct ? [] : projectGranteeIds(sessionId),
         orgSessionGranteeIds(sessionId).catch(() => [] as string[]),
     ]);
-    const ids = [...new Set([...grants.map((grant) => grant.granteeAccountId), ...projectIds, ...orgIds])];
-    granteeCache.set(sessionId, { ids, at: Date.now() });
+    const base = direct ?? [...grants.map(grant => grant.granteeAccountId), ...projectIds];
+    if (!direct) granteeCache.set(sessionId, { ids: base, at: Date.now() });
+    const ids = [...new Set([...base, ...orgIds])];
     return ids;
 }
 

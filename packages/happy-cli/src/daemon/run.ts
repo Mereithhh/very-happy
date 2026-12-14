@@ -3065,7 +3065,10 @@ export async function startDaemon(): Promise<void> {
 
     // B-1034 / B-1046: OrgRoom @mention dispatch worker — wakes on `org-room-dispatch` WS event + 15s fallback poll.
     orgRoomWorker = createOrgRoomWorker({
-      binding: id => [...pidToTrackedSession.values()].find(s => s.happySessionId === id && s.spawnedBy === 'org-room')?.orgEnv?.VH_ORG_BINDING,
+      stop: id => {
+        if ([...pidToTrackedSession.values()].some(s => s.happySessionId === id && (s.spawnedBy === 'org-room' || !!s.orgEnv?.VH_ORG_AGENT_ID))) stopSession(id);
+      },
+      binding: id => [...pidToTrackedSession.values()].find(s => s.happySessionId === id && (s.spawnedBy === 'org-room' || !!s.orgEnv?.VH_ORG_AGENT_ID))?.orgEnv?.VH_ORG_BINDING,
       machineId,
       token: credentials.token,
       spawn: spawnSession,

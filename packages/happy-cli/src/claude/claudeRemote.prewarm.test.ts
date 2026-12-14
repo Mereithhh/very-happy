@@ -131,6 +131,25 @@ describe('claudeRemote prewarm (B-515)', () => {
         expect(unhandled).toEqual([]);
     });
 
+    it('locks a delegated question at SDK creation and on prewarm adoption', async () => {
+        vi.stubEnv('VH_ORG_READONLY', '1');
+        try {
+            const { lease } = makeLease();
+            await run(lease, Promise.resolve({ message: 'go', mode: { ...WEB, permissionMode: 'bypassPermissions' } })).promise;
+            const options = vi.mocked(query).mock.calls[0][0].options!;
+            expect(options).toMatchObject({
+                tools: ['Read', 'Glob', 'Grep'], mcpServers: {}, strictMcpConfig: true,
+                permissionMode: 'plan', allowDangerouslySkipPermissions: false,
+            });
+            expect(events).toContain('setPermissionMode#0:plan');
+            const gate = options.hooks!.PreToolUse![0].hooks[0] as (item: unknown) => Promise<unknown>;
+            const deny = { hookSpecificOutput: { permissionDecision: 'deny' } };
+            expect(await gate({ tool_name: 'Write' })).toMatchObject(deny);
+            expect(await gate({ tool_name: 'Read', tool_input: { file_path: '..' } })).toMatchObject(deny);
+            expect(await gate({ tool_name: 'Read', tool_input: { file_path: 'package.json' } })).toEqual({});
+        } finally { vi.unstubAllEnvs(); }
+    });
+
     it('enforces the exact permission mode (awaited) before pushing the prompt', async () => {
         const { lease } = makeLease();
         const { promise } = run(lease, Promise.resolve({ message: 'go', mode: { ...WEB, permissionMode: 'bypassPermissions' } }));

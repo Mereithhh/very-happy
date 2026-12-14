@@ -1,3 +1,4 @@
+import { roomReader } from '@/app/orgs/roomAccess';
 import { createHash } from 'node:crypto';
 import {
     CONTEXT_DOC_MAX_BYTES,
@@ -492,17 +493,7 @@ export async function getEffectiveContext(
             include: { org: { select: { slug: true } } },
         });
         if (found) {
-            // B-1046: Enforce strict team-room isolation (matching roomStore.resolveRoomAccess)
-            const isTeamScoped = found.visibility === 'team' || found.teamId != null;
-            const isExplicitParticipant = !!(await db.orgRoomParticipant.findUnique({
-                where: { roomId_accountId: { roomId: found.id, accountId } },
-                select: { id: true },
-            }));
-            const inOwningTeam = Boolean(
-                found.teamId && found.visibility !== 'private' && activeTeamIds.includes(found.teamId),
-            );
-            const canSee = (!isTeamScoped && found.visibility === 'org') || inOwningTeam || isExplicitParticipant;
-            if (canSee) {
+            if (await roomReader(found, accountId)) {
                 const desc = found.description ? truncateUtf8(found.description, EFFECTIVE_CONTEXT_ROOM_BYTES).text : null;
                 room = { roomId: found.id, orgSlug: found.org.slug, name: found.name, description: desc };
             }

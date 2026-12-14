@@ -801,6 +801,7 @@ export function orgRoutes(app: Fastify) {
 
     app.post('/v1/orgs/:orgId/handoffs/:handoffId/escalate', {
         ...auth,
-        schema: { params: z.object({ orgId: z.string().min(1).max(128), handoffId: z.string().min(1).max(128) }) },
-    }, async (request, reply) => handle(reply, () => escalateHandoffToRoom(request.userId, request.params.orgId, request.params.handoffId)));
+        schema: { params: z.object({ orgId: z.string().min(1).max(128), handoffId: z.string().min(1).max(128) }),
+            body: z.object({ includeSummary: z.boolean().optional() }).optional() },
+    }, async (request, reply) => handle(reply, () => escalateHandoffToRoom(request.userId, request.params.orgId, request.params.handoffId, request.body?.includeSummary)));
 }

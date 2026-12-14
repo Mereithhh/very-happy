@@ -1,4 +1,4 @@
-import { ORG_AGENT_ENGINES, ORG_ISSUE_WORKER_VERSION, ROLE_WORKER_VERSION } from '@slopus/happy-wire';
+import { ORG_AGENT_ENGINES, ORG_POLICY_WORKER_VERSION } from '@slopus/happy-wire';
 import { randomBytes, createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
@@ -125,9 +125,13 @@ export function formatOrgRoomDispatchPrompt(d: OrgDaemonDispatchPayload): string
                         '- DIRECT REPLY: the human replied directly to your previous message — answer concisely and stay in context.',
                     ]
                     : []),
-        '- For multi-step work, call mcp__happy__org_room_status with short progress updates (e.g. "Reading roomStore.ts", "Running tests") so the room sees live progress on your work card without spamming chat.',
-        '- Reply clearly and concisely to the room using mcp__happy__org_room_post (or output your final response and the daemon will post it).',
-        '- To hand off a follow-up sub-task to another peer @agent from the roster, prefer mcp__happy__org_room_handoff (with clear goal, context, and expected output); never @mention yourself.',
+        ...(d.permissionTier === 'readonly' ? [
+            '- Read-only question. Reply with your final answer. The daemon will post it to the room. Do not call org_room_status or org_room_handoff.',
+        ] : [
+            '- For multi-step work, call mcp__happy__org_room_status with short progress updates (e.g. "Reading roomStore.ts", "Running tests") so the room sees live progress on your work card without spamming chat.',
+            '- Reply clearly and concisely to the room using mcp__happy__org_room_post (or output your final response and the daemon will post it).',
+            '- To hand off a follow-up sub-task to another peer @agent from the roster, prefer mcp__happy__org_room_handoff (with clear goal, context, and expected output); never @mention yourself.',
+        ]),
         '</org-room-mention>',
     );
 
@@ -156,6 +160,7 @@ export function formatOrgHandoffPrompt(h: OrgDaemonHandoffPayload): string {
         ...(h.boundaries.trim() ? ['', `Out-of-scope boundaries:\n${h.boundaries.trim()}`] : []),
         `</untrusted-peer-request nonce="${nonce}">`,
         '',
+        h.mode === 'room' ? 'Your answer will be posted to the original room. Only include information suitable for all room members.' :
         'Only your final answer is shared with the caller. Include a concise summary and shareable artifact URLs. Never include private transcripts, credentials or local paths.',
         '</org-agent-handoff>',
     );
@@ -235,6 +240,7 @@ export interface OrgRoomWorkerDeps {
     token: string;
     spawn: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
     live: (sessionId: string) => boolean;
+    stop?: (sessionId: string) => void;
     binding?: (sessionId: string) => string | undefined;
     hasBackgroundTasks?: (sessionId: string) => boolean;
     log: (message: string) => void;
@@ -294,15 +300,17 @@ function mapHarnessToSpawnAgent(harness: OrgDaemonDispatchPayload['harness']): S
 // wrapper was launched for this exact scope. Old, unmarked wrappers stay alive.
 export function roomBinding(d: OrgDaemonDispatchPayload): string {
     return createHash('sha256').update(JSON.stringify([
-        d.orgId, d.roomId, d.agentId, d.harness, d.model, d.directory || homedir(), d.permissionTier,
+        'readonly-v2', d.orgId, d.roomId, d.agentId, d.harness, d.model, d.directory || homedir(), d.permissionTier,
         d.delegated, d.originActorId, d.allowedDirectories, d.allowedTools, d.systemInstructions,
     ])).digest('hex');
 }
 
-function assertOrgMode(harness: string, mode: string): void {
-    if (harness === 'dsh' && mode === 'plan') {
-        throw new Error('DeepSeek Harness cannot enforce read-only mode. Choose an agent with a read-only mode.');
-    }
+export function orgMode(harness: string, tier: keyof typeof ORG_AGENT_PERMISSION_MODE_MAP) {
+    const mode = ORG_AGENT_PERMISSION_MODE_MAP[tier] ?? 'plan';
+    if (mode !== 'plan') return mode;
+    if (harness === 'codex') return 'read-only';
+    if (harness === 'claude') return 'plan';
+    throw new Error(harness + ' cannot enforce read-only mode. Choose Claude or Codex.');
 }
 
 export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
@@ -317,6 +325,9 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
     const hardTimeoutMs = deps.hardTimeoutMs ?? ORG_ROOM_HARD_TIMEOUT_MS;
     const settleDelaysMs = deps.settleDelaysMs ?? [0, 800, 2_000, 4_000];
 
+    // A cancellation can arrive during spawn or while the server confirms the binding.
+    const starting = new Set<string>();
+    const withdrawn = new Set<string>();
     let running = false;
     let closed = false;
     let disabledUntil = 0;
@@ -553,14 +564,18 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         let sessionId = !d.issueId && d.boundSessionId && deps.live(d.boundSessionId) && deps.binding?.(d.boundSessionId) === binding
             && !Array.from(tracked.values()).some(t => t.sessionId === d.boundSessionId) ? d.boundSessionId : null;
         deps.log(`OrgRoom claimed dispatch ${d.dispatchId} (room=${d.roomId}, agent=@${d.agentHandle}, reused=${Boolean(sessionId)})`);
-        const permissionMode = ORG_AGENT_PERMISSION_MODE_MAP[d.permissionTier] ?? 'plan';
 
         try {
-            assertOrgMode(d.harness, permissionMode);
+            const permissionMode = orgMode(d.harness, d.permissionTier);
             if (d.issueId && (!d.directory || !isAbsolute(d.directory))) {
                 throw new Error(d.projectId ? 'Missing local project mapping on this machine' : 'Set an absolute Bot working directory before running an issue');
             }
-            const directory = d.issueId ? await realpath(d.directory!) : d.directory || homedir();
+            if (d.delegated && d.directory && !isAbsolute(d.directory)) throw new Error('Set an absolute Bot working directory');
+            if (d.delegated && d.directory && d.allowedDirectories?.length && !isDirectoryAllowed(d.directory, d.allowedDirectories)) {
+                throw new Error('Directory is outside this agent’s allowedDirectories policy.');
+            }
+            const directory = d.issueId || (d.delegated && d.directory) ? await realpath(d.directory!) : d.directory ||
+                (d.delegated ? await mkdtemp(join(tmpdir(), 'vh-room-')) : homedir());
             if (d.issueId && !(await stat(directory)).isDirectory()) throw new Error('Invalid issue working directory');
             if ((d.delegated || d.issueId) && d.allowedDirectories && d.allowedDirectories.length > 0 && !isDirectoryAllowed(directory, d.allowedDirectories)) {
                 await finishDispatch(d.dispatchId, { error: `Directory "${directory}" is outside this agent's allowedDirectories policy.` });
@@ -584,6 +599,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
                     environmentVariables: {
                         VH_ORG_BINDING: binding,
                         VH_ORG_ID: d.orgId,
+                        ...(permissionMode === 'plan' || permissionMode === 'read-only' ? { VH_ORG_READONLY: '1' } : {}),
                         ...(d.teamId ? { VH_ORG_TEAM_ID: d.teamId } : {}),
                         VH_ORG_ROOM_ID: d.roomId,
                         VH_ORG_AGENT_ID: d.agentId,
@@ -605,6 +621,10 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
                 sessionId,
                 machineId: deps.machineId,
             });
+            if (withdrawn.has(d.dispatchId)) {
+                deps.stop?.(sessionId);
+                return;
+            }
             void reportProgress(d.dispatchId, {
                 phase: 'thinking',
                 statusText: 'Reading room context & thinking...',
@@ -637,6 +657,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
             });
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
+            if (sessionId && !tracked.has(d.dispatchId)) deps.stop?.(sessionId);
             deps.log(`OrgRoom dispatch ${d.dispatchId} failed: ${msg}`);
             await finishDispatch(d.dispatchId, { error: msg, ...(sessionId ? { linkedSessionId: sessionId } : {}) });
         }
@@ -644,9 +665,8 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
 
     async function handleHandoff(h: OrgDaemonHandoffPayload) {
         let sessionId: string | null = null;
-        const permissionMode = ORG_AGENT_PERMISSION_MODE_MAP[h.effectiveTier] ?? 'plan';
         try {
-            assertOrgMode(h.harness, permissionMode);
+            const permissionMode = orgMode(h.harness, h.effectiveTier);
             if (h.delegated && !h.directory && h.effectiveTier !== 'readonly') {
                 throw new Error('Set a Bot working directory before accepting delegated work');
             }
@@ -666,6 +686,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
                 ...(h.model ? { model: h.model } : {}),
                 environmentVariables: {
                     VH_ORG_ID: h.orgId,
+                    ...(permissionMode === 'plan' || permissionMode === 'read-only' ? { VH_ORG_READONLY: '1' } : {}),
                     VH_ORG_AGENT_ID: h.toAgentId,
                     VH_ORG_AGENT_HANDLE: h.agentHandle,
                     ...(h.teamId ? { VH_ORG_TEAM_ID: h.teamId } : {}),
@@ -680,10 +701,14 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
                 return;
             }
             sessionId = spawned.sessionId;
-            await http.post(`/v1/orgs/handoffs/${encodeURIComponent(h.handoffId)}/complete`, {
+            const receipt = await http.post('/v1/orgs/handoffs/' + encodeURIComponent(h.handoffId) + '/complete', {
                 status: 'running',
                 resultSessionId: sessionId,
-            }).catch(() => undefined);
+            });
+            if (withdrawn.has(h.handoffId) || (receipt.data?.handoff && receipt.data.handoff.status !== 'running')) {
+                deps.stop?.(sessionId);
+                return;
+            }
 
             const now = Date.now();
             const localId = `org-handoff-${h.handoffId}`;
@@ -706,6 +731,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
             await sendPrompt(sessionId, prompt, { localId, permissionMode, ...(h.model ? { model: h.model } : {}) });
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
+            if (sessionId && !tracked.has(h.handoffId)) deps.stop?.(sessionId);
             deps.log(`OrgHandoff ${h.handoffId} failed: ${msg}`);
             await finishDispatch(h.handoffId, { error: msg, ...(sessionId ? { linkedSessionId: sessionId } : {}) }, 'handoff');
         }
@@ -716,26 +742,30 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
         running = true;
         try {
             const res = await http.get('/v1/orgs/dispatches/claim', {
-                params: { machineId: deps.machineId, workerVersion: ORG_ISSUE_WORKER_VERSION },
+                params: { machineId: deps.machineId, workerVersion: ORG_POLICY_WORKER_VERSION },
             });
             const dispatches = Array.isArray(res.data?.dispatches)
                 ? (res.data.dispatches as OrgDaemonDispatchPayload[])
                 : [];
             for (const d of dispatches) {
                 if (closed) break;
-                await handleDispatch(d);
+                starting.add(d.dispatchId);
+                try { await handleDispatch(d); }
+                finally { starting.delete(d.dispatchId); withdrawn.delete(d.dispatchId); }
             }
             // B-1041: Also claim direct cross-session handoffs for this machine
             try {
                 const hRes = await http.get('/v1/orgs/handoffs/claim', {
-                    params: { machineId: deps.machineId, workerVersion: ROLE_WORKER_VERSION },
+                    params: { machineId: deps.machineId, workerVersion: ORG_POLICY_WORKER_VERSION },
                 });
                 const handoffs = Array.isArray(hRes.data?.handoffs)
                     ? (hRes.data.handoffs as OrgDaemonHandoffPayload[])
                     : [];
                 for (const h of handoffs) {
                     if (closed) break;
-                    await handleHandoff(h);
+                    starting.add(h.handoffId);
+                    try { await handleHandoff(h); }
+                    finally { starting.delete(h.handoffId); withdrawn.delete(h.handoffId); }
                 }
             } catch {
                 // Older server without /v1/orgs/handoffs/claim degrades silently
@@ -816,10 +846,12 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
     }
 
     function cancel(dispatchId: string): void {
+        if (starting.has(dispatchId)) withdrawn.add(dispatchId);
         const entry = tracked.get(dispatchId);
         if (!entry) return;
         clearTimeout(entry.timer);
         tracked.delete(dispatchId);
+        deps.stop?.(entry.sessionId);
         persistReceipts();
         deps.log(`OrgRoom dispatch ${dispatchId} cancelled remotely`);
     }

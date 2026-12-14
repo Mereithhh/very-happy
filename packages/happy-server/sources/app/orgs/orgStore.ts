@@ -1,3 +1,5 @@
+import { revokeWork } from './workPolicy';
+import { roomAudience, roomReader, roomVisible } from './roomAccess';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
     CONTEXT_INDEX_SLUG,
@@ -171,11 +173,15 @@ export async function listUserOrgs(accountId: string): Promise<OrgSummaryView[]>
                 room: { orgId: { in: orgIds }, archivedAt: null },
             },
             select: {
-                lastReadSeq: true,
-                room: { select: { orgId: true, lastMessageSeq: true } },
+                lastReadSeq: true, guestUntil: true,
+                room: { select: { id: true, orgId: true, teamId: true, kind: true, visibility: true, lastMessageSeq: true } },
             },
         });
+        const teamIds = new Set((await db.orgTeamMember.findMany({
+            where: { accountId, orgId: { in: orgIds }, status: 'active', team: { archivedAt: null } }, select: { teamId: true },
+        })).map(t => t.teamId));
         for (const p of myParts) {
+            if (!roomVisible(p.room, !!p.room.teamId && teamIds.has(p.room.teamId), p)) continue;
             const diff = Math.max(0, p.room.lastMessageSeq - p.lastReadSeq);
             if (diff > 0) {
                 unreadByOrg.set(p.room.orgId, (unreadByOrg.get(p.room.orgId) ?? 0) + diff);
@@ -598,13 +604,20 @@ export async function updateOrgMember(accountId: string, orgId: string, targetAc
         requireOrg(owners > 1, 'cannot_remove_last_owner', 409);
     }
     const nextStatus = input.status ?? target.status;
-    await db.organizationMember.update({
-        where: { id: target.id },
-        data: {
-            ...(input.role ? { role: input.role } : {}),
-            ...(input.kind ? { kind: input.kind } : {}),
-            ...(input.status ? { status: input.status, removedAt: nextStatus === 'active' ? null : new Date() } : {}),
-        },
+    await inTx(async tx => {
+        await tx.organizationMember.update({
+            where: { id: target.id },
+            data: {
+                ...(input.role ? { role: input.role } : {}),
+                ...(input.kind ? { kind: input.kind } : {}),
+                ...(input.status ? { status: input.status, removedAt: nextStatus === 'active' ? null : new Date() } : {}),
+            },
+        });
+        if (nextStatus !== 'active') {
+            await revokeWork(tx, orgId, targetAccountId);
+            await tx.orgRoomParticipant.deleteMany({ where: { accountId: targetAccountId, room: { orgId } } });
+            await tx.orgTeamMember.deleteMany({ where: { accountId: targetAccountId, orgId } });
+        }
     });
     const list = await listOrgMembers(accountId, orgId, true);
     const found = list.find(m => m.accountId === targetAccountId);
@@ -811,42 +824,27 @@ export async function resolveOrgSessionAccess(
         };
     }
 
-    // Check if session is a bound room session or linked in a room message visible to viewer
-    const myTeams = db.orgTeamMember?.findMany
-        ? await db.orgTeamMember.findMany({
-            where: { orgId: { in: orgIds }, accountId: viewerAccountId, status: 'active' },
-            select: { teamId: true },
-        })
-        : [];
-    const myTeamSet = new Set(myTeams.map(t => t.teamId));
-
-    const canSeeRoom = async (roomId: string, room: { visibility: string; teamId: string | null }): Promise<boolean> => {
-        if (room.visibility === 'org' && !room.teamId) return true;
-        if (room.teamId && room.visibility !== 'private' && myTeamSet.has(room.teamId)) return true;
-        return !!(await db.orgRoomParticipant.findUnique({
-            where: { roomId_accountId: { roomId, accountId: viewerAccountId } },
-            select: { id: true },
-        }));
-    };
-
-    const participant = await db.orgRoomParticipant.findFirst({
-        where: { boundSessionId: sessionId, room: { orgId: { in: orgIds }, archivedAt: null } },
-        select: { roomId: true, room: { select: { orgId: true, visibility: true, teamId: true } }, agent: { select: { ownerAccountId: true } } },
+    // A room invitation covers chat only. Check every link so a second, valid share
+    // still works when the viewer loses access to the first room.
+    const activeRoom = { orgId: { in: orgIds }, archivedAt: null };
+    const roomSelect = { id: true, kind: true, orgId: true, visibility: true, teamId: true } as const;
+    const bound = await db.orgRoomParticipant.findMany({
+        where: { boundSessionId: sessionId, room: activeRoom },
+        select: { room: { select: roomSelect }, agent: { select: { ownerAccountId: true } } },
     });
-    if (participant) {
-        if (await canSeeRoom(participant.roomId, participant.room) && participant.agent?.ownerAccountId) {
-            return { kind: 'org', ownerId: participant.agent.ownerAccountId, role: 'viewer', orgId: participant.room.orgId };
+    for (const { room, agent } of bound) {
+        if (agent && await roomReader(room, viewerAccountId, db, false)) {
+            return { kind: 'org', ownerId: agent.ownerAccountId, role: 'viewer', orgId: room.orgId };
         }
     }
-
-    const msg = await db.orgRoomMessage.findFirst({
-        where: { linkedSessionId: sessionId, room: { orgId: { in: orgIds }, archivedAt: null } },
-        select: { roomId: true, room: { select: { orgId: true, visibility: true, teamId: true } } },
+    const links = await db.orgRoomMessage.findMany({
+        where: { linkedSessionId: sessionId, deletedAt: null, room: activeRoom },
+        distinct: ['roomId'], select: { roomId: true, room: { select: roomSelect } },
     });
-    if (msg) {
-        if (await canSeeRoom(msg.roomId, msg.room)) {
+    for (const { room } of links) {
+        if (await roomReader(room, viewerAccountId, db, false)) {
             const sess = await db.session.findUnique({ where: { id: sessionId }, select: { accountId: true } });
-            if (sess) return { kind: 'org', ownerId: sess.accountId, role: 'viewer', orgId: msg.room.orgId };
+            if (sess) return { kind: 'org', ownerId: sess.accountId, role: 'viewer', orgId: room.orgId };
         }
     }
     return null;
@@ -878,41 +876,23 @@ export async function orgSessionGranteeIds(sessionId: string): Promise<string[]>
     }
 
     // 2. Bound OrgRoom agent sessions (respecting strict team & private room isolation)
+    const roomIds = new Set<string>();
     if (db.orgRoomParticipant?.findMany) {
         const boundParts = await db.orgRoomParticipant.findMany({
             where: { boundSessionId: sessionId, room: { archivedAt: null } },
-            select: { roomId: true, room: { select: { orgId: true, visibility: true, teamId: true } } },
+            select: { roomId: true },
         });
-        for (const p of boundParts) {
-            if (p.room.visibility === 'private') {
-                const humans = await db.orgRoomParticipant.findMany({
-                    where: { roomId: p.roomId, kind: 'human', accountId: { not: null } },
-                    select: { accountId: true },
-                });
-                for (const h of humans) if (h.accountId) recipientIds.add(h.accountId);
-            } else if (p.room.visibility === 'team' || p.room.teamId != null) {
-                const [teamMembers, humans] = await Promise.all([
-                    p.room.teamId && db.orgTeamMember?.findMany
-                        ? db.orgTeamMember.findMany({
-                            where: { teamId: p.room.teamId, orgId: p.room.orgId, status: 'active' },
-                            select: { accountId: true },
-                        })
-                        : Promise.resolve([]),
-                    db.orgRoomParticipant.findMany({
-                        where: { roomId: p.roomId, kind: 'human', accountId: { not: null } },
-                        select: { accountId: true },
-                    }),
-                ]);
-                for (const tm of teamMembers) recipientIds.add(tm.accountId);
-                for (const h of humans) if (h.accountId) recipientIds.add(h.accountId);
-            } else {
-                const members = await db.organizationMember.findMany({
-                    where: { orgId: p.room.orgId, status: 'active' },
-                    select: { accountId: true },
-                });
-                for (const m of members) recipientIds.add(m.accountId);
-            }
-        }
+        for (const p of boundParts) roomIds.add(p.roomId);
+    }
+    if (db.orgRoomMessage?.findMany) {
+        const links = await db.orgRoomMessage.findMany({
+            where: { linkedSessionId: sessionId, deletedAt: null, room: { archivedAt: null } },
+            distinct: ['roomId'], select: { roomId: true },
+        });
+        for (const link of links) roomIds.add(link.roomId);
+    }
+    for (const id of roomIds) {
+        for (const uid of await roomAudience(id, false)) recipientIds.add(uid);
     }
 
     if (ownerAccountId) recipientIds.delete(ownerAccountId);

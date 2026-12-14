@@ -1,3 +1,5 @@
+import { resolveCodexExecutionPolicy } from '@/codex/executionPolicy';
+import { orgMode } from './worker';
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
@@ -143,7 +145,7 @@ describe('B-1034 daemon orgRooms worker', () => {
             directory: '/repo/app',
             agent: 'claude',
             model: 'claude-sonnet-4-6',
-            environmentVariables: expect.objectContaining({ VH_ORG_ROOM_ID: 'room-1', VH_ORG_AGENT_ID: 'ag-1', VH_ORG_AGENT_HANDLE: 'infra-bot' }),
+            environmentVariables: expect.objectContaining({ VH_ORG_ROOM_ID: 'room-1', VH_ORG_READONLY: '1', VH_ORG_AGENT_ID: 'ag-1', VH_ORG_AGENT_HANDLE: 'infra-bot' }),
         }));
         expect(calls.find((c) => c.url === '/v1/orgs/dispatches/disp-1/progress')).toEqual({
             url: '/v1/orgs/dispatches/disp-1/progress',
@@ -661,5 +663,38 @@ describe('B-1034 daemon orgRooms worker', () => {
         });
         expect(prompt).toContain('trigger-reason="proactive"');
         expect(prompt).toContain('[NO_REPLY]');
+    });
+});
+
+describe('organization execution policy', () => {
+    it('never sends a prompt if access is revoked while a session binds', async () => {
+        const stop = vi.fn();
+        const sendPrompt = vi.fn();
+        const worker = createOrgRoomWorker({
+            machineId: 'm-1', token: 'test', live: () => false, receiptFile: null,
+            spawn: async () => ({ type: 'success', sessionId: 'new' }), stop, sendPrompt, log: () => {},
+            http: {
+                get: async () => ({ data: { dispatches: [sampleDispatch()] } }),
+                post: async (url: string) => {
+                    if (url.endsWith('/bind')) worker.cancel('disp-1');
+                    return { data: {} };
+                },
+            } as any,
+        });
+        try {
+            await vi.waitFor(() => expect(stop).toHaveBeenCalledWith('new'));
+            expect(sendPrompt).not.toHaveBeenCalled();
+        } finally { worker.stop(); }
+    });
+
+    it('uses the native read-only mode or refuses an unsupported engine', () => {
+        expect(orgMode('codex', 'readonly')).toBe('read-only');
+        expect(resolveCodexExecutionPolicy(orgMode('codex', 'readonly'), false).sandbox).toBe('read-only');
+        expect(resolveCodexExecutionPolicy('yolo', true, undefined, { sandbox_mode: 'read-only' }).sandbox).toBe('read-only');
+        expect(orgMode('claude', 'readonly')).toBe('plan');
+        for (const engine of ['gemini', 'dsh', 'agy', 'unknown']) {
+            expect(() => orgMode(engine, 'readonly')).toThrow('cannot enforce');
+        }
+        expect(orgMode('codex', 'owner_gated')).toBe('default');
     });
 });

@@ -136,9 +136,9 @@ describe('B-1070 collaboration (pglite)', () => {
             event.payload.handoffId === h.id && event.payload.status === 'pending_approval');
         expect(pending?.[0].userId).toBe(bob.id);
         expect(pending?.[0].payload).not.toHaveProperty('intent');
-        expect(await teamStore.claimOrgAgentHandoffs(bob.id, 'mach-bob')).toHaveLength(0);
+        expect(await teamStore.claimOrgAgentHandoffs(bob.id, 'mach-bob', 4)).toHaveLength(0);
         await teamStore.decideOrgAgentHandoffApproval(bob.id, orgId, h.id, { decision: 'approve_once' });
-        expect(await teamStore.claimOrgAgentHandoffs(bob.id, 'mach-bob')).toMatchObject([{ handoffId: h.id, delegated: true }]);
+        expect(await teamStore.claimOrgAgentHandoffs(bob.id, 'mach-bob', 4)).toMatchObject([{ handoffId: h.id, delegated: true }]);
         return h.id;
     }
 
@@ -255,7 +255,7 @@ describe('B-1070 collaboration (pglite)', () => {
         await teamStore.decideOrgAgentHandoffApproval(bob.id, orgId, h.id, { decision: 'approve_once' });
         await roomStore.updateOrgAgent(bob.id, orgId, feBotId, { paused: true });
         try {
-            expect(await teamStore.claimOrgAgentHandoffs(bob.id, 'mach-bob')).toEqual([]);
+            expect(await teamStore.claimOrgAgentHandoffs(bob.id, 'mach-bob', 4)).toEqual([]);
             expect(await db.orgAgentHandoff.findUniqueOrThrow({ where: { id: h.id } })).toMatchObject({ status: 'cancelled' });
         } finally {
             await roomStore.updateOrgAgent(bob.id, orgId, feBotId, { paused: false });
@@ -289,9 +289,9 @@ describe('B-1070 collaboration (pglite)', () => {
         await expect(decide(bob.id)).rejects.toMatchObject({ status: 409 });
         expect(await dispatches()).toBe(1);
         expect(await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 2)).toHaveLength(0);
-        const [job] = await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 3);
+        const [job] = await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 4);
         expect(job).toMatchObject({ roomId: issue.linkedRoomId, directory: '/repo/csv', expectedBranch: 'csv-test', issueId: issue.id });
-        expect(await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 3)).toHaveLength(0);
+        expect(await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 4)).toHaveLength(0);
         const current = () => db.orgTeamIssue.findUniqueOrThrow({ where: { id: issue.id } });
         expect((await current()).status).toBe('in_progress');
         const pr = 'https://github.com/example/csv/pull/7';
@@ -304,7 +304,7 @@ describe('B-1070 collaboration (pglite)', () => {
         const revision = await redo();
         await expect(redo()).rejects.toMatchObject({ status: 409 });
         await teamStore.decideIssueExecution(bob.id, orgId, issue.id, revision.executionRequestId!, 'approve');
-        const [retry] = await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 3);
+        const [retry] = await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 4);
         expect(retry.triggerMessage.body).toContain('补上跨日测试');
         expect(await dispatches()).toBe(2);
         await roomStore.completeOrgRoomDispatch(bob.id, retry.dispatchId, { replyBody: '已补测试 ' + pr });
@@ -314,13 +314,26 @@ describe('B-1070 collaboration (pglite)', () => {
         expect(await db.projectLogEntry.count({ where: { projectId } })).toBe(1);
     });
 
+    it('rejects a stale approval after freeze and a queued auto job after policy tightens', async () => {
+        const waiting = await propose();
+        await teamStore.updateOrgSecuritySettings(alice.id, orgId, { freezeExternalHandoffs: true });
+        await teamStore.updateOrgSecuritySettings(alice.id, orgId, { freezeExternalHandoffs: false });
+        await expect(teamStore.decideIssueExecution(bob.id, orgId, waiting.id, waiting.executionRequestId!, 'approve'))
+            .rejects.toMatchObject({ status: 409 });
+        await roomStore.updateOrgAgent(bob.id, orgId, feBotId, { acceptMode: 'auto' });
+        const auto = await propose();
+        await roomStore.updateOrgAgent(bob.id, orgId, feBotId, { acceptMode: 'owner_approve_first' });
+        expect(await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 4)).toEqual([]);
+        expect((await teamStore.getOrgTeamIssueDetail(alice.id, orgId, auto.id)).issue.status).toBe('open');
+    });
+
     it('honors a freeze after consent but before pickup and keeps the Bot configuration owner-only', async () => {
         await expect(roomStore.updateOrgAgent(alice.id, orgId, feBotId, { directory: '/changed' })).rejects.toMatchObject({ status: 403 });
         const issue = await propose();
         await teamStore.decideIssueExecution(bob.id, orgId, issue.id, issue.executionRequestId!, 'approve');
         await teamStore.updateOrgSecuritySettings(alice.id, orgId, { freezeExternalHandoffs: true });
         try {
-            expect(await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 3)).toEqual([]);
+            expect(await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 4)).toEqual([]);
             expect((await teamStore.getOrgTeamIssueDetail(bob.id, orgId, issue.id)).issue).toMatchObject({
                 status: 'open', executionRequestId: null, executionStatus: null,
             });
@@ -336,17 +349,17 @@ describe('B-1070 collaboration (pglite)', () => {
         await teamStore.updateOrgTeamIssue(alice.id, orgId, issue.id, { status: 'cancelled' });
         await expect(teamStore.updateOrgTeamIssue(alice.id, orgId, issue.id, { assigneeAgentId: feBotId })).rejects.toMatchObject({ status: 409 });
         await expect(roomStore.retryOrgRoomDispatch(bob.id, dispatch.roomId, dispatch.id)).rejects.toMatchObject({ status: 409 });
-        expect(await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 3)).toEqual([]);
+        expect(await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 4)).toEqual([]);
     });
 
     it('isolates retry receipts and keeps unrelated thread replies out of review', async () => {
         const issue = await propose();
         await teamStore.decideIssueExecution(bob.id, orgId, issue.id, issue.executionRequestId!, 'approve');
-        const [first] = await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 3);
+        const [first] = await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 4);
         await roomStore.completeOrgRoomDispatch(bob.id, first.dispatchId, { error: 'missing mapping' });
         const retry = await roomStore.retryOrgRoomDispatch(bob.id, first.roomId, first.dispatchId);
         expect(retry.id).not.toBe(first.dispatchId);
-        const [second] = await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 3);
+        const [second] = await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 4);
         await roomStore.completeOrgRoomDispatch(bob.id, first.dispatchId, { replyBody: 'stale' });
         await roomStore.bindOrgRoomDispatchSession(bob.id, second.dispatchId, target, 'mach-bob');
         const other = await roomStore.postOrgRoomMessage(alice.id, first.roomId, { body: '还有问题吗？' });
@@ -455,4 +468,142 @@ describe('B-1070 collaboration (pglite)', () => {
             await app.close();
         }
     }, 25_000);
+
+    it('keeps a private escalation private even for unrelated organization admins', async () => {
+        await orgStore.updateOrgMember(alice.id, orgId, carol.id, { role: 'admin' });
+        try {
+            const h = await teamStore.createOrgAgentHandoff(alice.id, orgId, {
+                toAgentId: feBotId, intent: 'Internal forecast', verifiedFacts: 'Private details',
+            });
+            const { roomId } = await teamStore.escalateHandoffToRoom(alice.id, orgId, h.id);
+            const detail = await roomStore.getOrgRoomDetail(bob.id, roomId);
+            expect(JSON.stringify(detail)).not.toMatch(/Internal forecast|Private details/);
+            expect((await roomStore.listOrgRooms(carol.id, orgId)).some(r => r.id === roomId)).toBe(false);
+            await expect(roomStore.getOrgRoomDetail(carol.id, roomId)).rejects.toMatchObject({ status: 403 });
+            await teamStore.decideOrgAgentHandoffApproval(bob.id, orgId, h.id, { decision: 'reject' });
+        } finally {
+            await orgStore.updateOrgMember(alice.id, orgId, carol.id, { role: 'member' });
+        }
+    });
+
+    it('routes one explicit question through approval, then posts a single answer without linking execution history', async () => {
+        const room = await roomStore.createOrgRoom(alice.id, orgId, {
+            name: 'Approval in room', teamId: infraTeamId, agentIds: [feBotId],
+        });
+        const msg = await roomStore.postOrgRoomMessage(alice.id, room.id, { body: '@exporter What changed?' });
+        expect(msg.dispatches).toEqual([]);
+        const incoming = await teamStore.listOrgAgentHandoffs(bob.id, orgId, { role: 'incoming', status: 'pending_approval' });
+        const h = incoming.find(row => row.linkedRoomId === room.id)!;
+        expect(h).toMatchObject({ effectiveTier: 'readonly', mode: 'room', intent: msg.message.body });
+        await expect(teamStore.decideOrgAgentHandoffApproval(carol.id, orgId, h.id, { decision: 'approve_once' }))
+            .rejects.toMatchObject({ status: 403 });
+        await teamStore.decideOrgAgentHandoffApproval(bob.id, orgId, h.id, { decision: 'approve_once' });
+        await expect(teamStore.decideOrgAgentHandoffApproval(bob.id, orgId, h.id, { decision: 'approve_once' }))
+            .rejects.toMatchObject({ status: 409 });
+        expect(await teamStore.claimOrgAgentHandoffs(bob.id, 'mach-bob', 3)).toEqual([]);
+        expect(await teamStore.claimOrgAgentHandoffs(bob.id, 'mach-bob', 4)).toMatchObject([{ handoffId: h.id }]);
+        const reply = () => teamStore.completeOrgAgentHandoff(bob.id, h.id, { status: 'completed', resultSummary: 'Answered', resultSessionId: target });
+        await reply();
+        await reply();
+        const answers = (await roomStore.getOrgRoomDetail(alice.id, room.id)).messages.filter(m => m.senderKind === 'agent');
+        expect(answers).toMatchObject([{ replyToMessageId: msg.message.id, body: 'Answered', linkedSessionId: null }]);
+    });
+
+    it('ends pending room requests visibly and once when intake freezes', async () => {
+        const room = await roomStore.createOrgRoom(alice.id, orgId, {
+            name: 'Withdrawn', teamId: infraTeamId, agentIds: [feBotId],
+        });
+        const msg = await roomStore.postOrgRoomMessage(alice.id, room.id, { body: '@exporter Explain the status' });
+        try {
+            await teamStore.updateOrgSecuritySettings(alice.id, orgId, { freezeExternalHandoffs: true });
+            await teamStore.updateOrgSecuritySettings(alice.id, orgId, { freezeExternalHandoffs: true });
+            const detail = await roomStore.getOrgRoomDetail(alice.id, room.id);
+            expect(detail.messages.filter(m => m.replyToMessageId === msg.message.id && m.body.includes('已取消'))).toHaveLength(1);
+        } finally {
+            await teamStore.updateOrgSecuritySettings(alice.id, orgId, { freezeExternalHandoffs: false });
+        }
+    });
+
+    it('never routes provider mentions to a namesake unless explicitly selected', async () => {
+        for (const name of ['GitHub', 'GitLab']) {
+            const handle = name.toLowerCase();
+            const agent = await roomStore.createOrgAgent(alice.id, orgId, { handle, displayName: name, machineIds: ['mach-alice'] });
+            const room = await roomStore.createOrgRoom(alice.id, orgId, { name: 'Test ' + name, agentIds: [agent.id] });
+            const body = '@' + name + ' status';
+            await expect(roomStore.postOrgRoomMessage(alice.id, room.id, { body })).rejects.toMatchObject({ code: 'choose_code_provider_or_member' });
+            expect(await db.orgRoomDispatch.count({ where: { roomId: room.id } })).toBe(0);
+            const explicit = await roomStore.postOrgRoomMessage(alice.id, room.id, {
+                body, mentionTargets: [{ kind: 'agent', id: agent.id, displayName: name, handle }],
+            });
+            expect(explicit.dispatches).toMatchObject([{ agentId: agent.id }]);
+            await roomStore.cancelOrgRoomDispatch(alice.id, room.id, explicit.dispatches[0].id);
+        }
+    });
+
+    it('allows only explicit time-limited guests without granting team access', async () => {
+        const room = await roomStore.createOrgRoom(alice.id, orgId, { name: 'Guest room', teamId: infraTeamId });
+        await expect(roomStore.addOrgRoomParticipant(bob.id, room.id, { kind: 'human', accountId: carol.id }))
+            .rejects.toMatchObject({ status: 403 });
+        await roomStore.addOrgRoomParticipant(alice.id, room.id, { kind: 'human', accountId: carol.id });
+        await roomStore.markOrgRoomRead(carol.id, room.id);
+        await expect(roomStore.addOrgRoomParticipant(carol.id, room.id, { kind: 'agent', agentId: feBotId }))
+            .rejects.toMatchObject({ status: 403 });
+        await expect(roomStore.cancelOrgRoomDispatch(carol.id, room.id, 'inaccessible')).rejects.toMatchObject({ status: 403 });
+        await expect(roomStore.pinOrgRoomMessage(carol.id, room.id, null)).rejects.toMatchObject({ status: 403 });
+        await expect(teamStore.listOrgTeamIssues(carol.id, orgId, { teamId: infraTeamId })).rejects.toMatchObject({ status: 403 });
+        const { activeGranteeIds, resolveSessionAccess } = await import('@/app/session/sessionShares');
+        const session = await db.session.create({ data: { accountId: alice.id, metadata: 'enc', tag: 'members-only' } });
+        const posted = await roomStore.postOrgRoomMessage(alice.id, room.id, { body: 'Details', linkedSessionId: session.id });
+        expect(await resolveSessionAccess(carol.id, session.id)).toBeNull();
+        expect(await activeGranteeIds(session.id)).not.toContain(carol.id);
+        expect(await resolveSessionAccess(bob.id, session.id)).toMatchObject({ role: 'viewer' });
+        expect(await activeGranteeIds(session.id)).toContain(bob.id);
+        await db.orgRoomMessage.update({ where: { id: posted.message.id }, data: { deletedAt: new Date() } });
+        expect(await activeGranteeIds(session.id)).not.toContain(bob.id);
+        await db.orgRoomParticipant.updateMany({ where: { roomId: room.id, accountId: carol.id }, data: { guestUntil: new Date(0) } });
+        await expect(roomStore.getOrgRoomDetail(carol.id, room.id)).rejects.toMatchObject({ status: 403 });
+    });
+
+    it('cancels external work permanently on freeze and revokes both read receipts and live recipients on transfer', async () => {
+        const { activeGranteeIds, resolveSessionAccess } = await import('@/app/session/sessionShares');
+        const { dispatchDeviceEventPush } = await import('@/app/push/pushDispatch');
+        const sender = await db.orgAgent.findFirstOrThrow({ where: { orgId, handle: 'sender' } });
+        await roomStore.updateOrgAgent(alice.id, orgId, sender.id, { acceptMode: 'auto' });
+        const room = await roomStore.createOrgRoom(alice.id, orgId, { name: 'Transfer', teamId: infraTeamId, agentIds: [sender.id] });
+        const read = await roomStore.createOrgRoom(alice.id, orgId, { name: 'Only read', teamId: infraTeamId });
+        await roomStore.markOrgRoomRead(bob.id, read.id);
+        const ask = () => roomStore.postOrgRoomMessage(bob.id, room.id, { body: '@sender update?' });
+        const frozen = await ask();
+        expect(frozen.dispatches).toHaveLength(1);
+        await teamStore.updateOrgSecuritySettings(alice.id, orgId, { freezeExternalHandoffs: true });
+        await teamStore.updateOrgSecuritySettings(alice.id, orgId, { freezeExternalHandoffs: false });
+        expect(await roomStore.claimOrgRoomDispatches(alice.id, 'mach-alice', 4)).toEqual([]);
+        await ask();
+        expect(await roomStore.claimOrgRoomDispatches(alice.id, 'mach-alice', 3)).toEqual([]);
+        const [job] = await roomStore.claimOrgRoomDispatches(alice.id, 'mach-alice', 4);
+        const session = await db.session.create({ data: { accountId: alice.id, metadata: 'enc', tag: 'transfer' } });
+        await roomStore.bindOrgRoomDispatchSession(alice.id, job.dispatchId, session.id, 'mach-alice');
+        await roomStore.completeOrgRoomDispatch(alice.id, job.dispatchId, { replyBody: 'Earlier' });
+        expect(await activeGranteeIds(session.id)).toContain(bob.id);
+        expect(await resolveSessionAccess(bob.id, session.id)).toMatchObject({ role: 'viewer' });
+        const direct = await teamStore.createOrgAgentHandoff(bob.id, orgId, { teamId: infraTeamId, toAgentId: sender.id, intent });
+        await teamStore.claimOrgAgentHandoffs(alice.id, 'mach-alice', 4);
+        await ask();
+        await teamStore.removeOrgTeamMember(alice.id, orgId, infraTeamId, bob.id);
+        expect(await roomStore.claimOrgRoomDispatches(alice.id, 'mach-alice', 4)).toEqual([]);
+        await expect(roomStore.getOrgRoomDetail(bob.id, read.id)).rejects.toMatchObject({ status: 403 });
+        await expect(ask()).rejects.toMatchObject({ status: 403 });
+        expect(await resolveSessionAccess(bob.id, session.id)).toBeNull();
+        expect(await activeGranteeIds(session.id)).not.toContain(bob.id);
+        const late = await teamStore.completeOrgAgentHandoff(alice.id, direct.id, { status: 'completed', resultSummary: 'Confidential' });
+        expect(late).toMatchObject({ status: 'cancelled', resultSummary: null });
+        await roomStore.addOrgRoomParticipant(alice.id, read.id, { kind: 'human', accountId: bob.id });
+        await orgStore.updateOrgMember(alice.id, orgId, bob.id, { status: 'suspended' });
+        emitEphemeral.mockClear();
+        vi.mocked(dispatchDeviceEventPush).mockClear();
+        await roomStore.postOrgRoomMessage(alice.id, read.id, { body: 'After suspension' });
+        await expect(roomStore.getOrgRoomDetail(bob.id, read.id)).rejects.toMatchObject({ status: 403 });
+        expect(emitEphemeral.mock.calls.some(([e]) => e.userId === bob.id)).toBe(false);
+        expect(dispatchDeviceEventPush).not.toHaveBeenCalledWith(expect.objectContaining({ userId: bob.id }));
+    });
 });

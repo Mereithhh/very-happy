@@ -208,7 +208,7 @@ describe('B-1041 org teams, issues closed loop, cross-session handoffs, privacy 
         expect(approved.status).toBe('claimed');
         expect(approved.executionOwnerId).toBe(alice.id);
         await teamStore.decideIssueExecution(alice.id, orgId, issue1.id, approved.executionRequestId!, 'approve');
-        const [job] = await roomStore.claimOrgRoomDispatches(alice.id, 'mach-alice', 3);
+        const [job] = await roomStore.claimOrgRoomDispatches(alice.id, 'mach-alice', 4);
         await roomStore.completeOrgRoomDispatch(alice.id, job.dispatchId, { replyBody: 'Memory limit fixed.' });
         expect(approved.assigneeAgentId).toBe(infraBotId);
         expect(approved.linkedRoomId).toBeTruthy();
@@ -293,7 +293,7 @@ describe('B-1041 org teams, issues closed loop, cross-session handoffs, privacy 
         const approved = await teamStore.decideOrgAgentHandoffApproval(alice.id, orgId, h1.id, { decision: 'trust_team' });
         expect(approved.status).toBe('queued');
 
-        const claimed = await teamStore.claimOrgAgentHandoffs(alice.id, 'mach-alice');
+        const claimed = await teamStore.claimOrgAgentHandoffs(alice.id, 'mach-alice', 4);
         expect(claimed.length).toBe(1);
         expect(claimed[0].delegated).toBe(true);
         expect(claimed[0].effectiveTier).toBe('readonly');

@@ -308,7 +308,10 @@ export async function runCodex(opts: {
     // instead of restarting the thread at medium under an xhigh label. The
     // thread itself keeps its model across a resume.
     const profileName = opts.nativeArgs?.profile ?? (reconnectSeeded ? response?.metadata?.agentRuntime?.profile : undefined);
-    const profileConfig = opts.profileConfig ?? (profileName ? codexProfile(profileName) : undefined);
+    const orgReadOnly = process.env.VH_ORG_READONLY === '1';
+    const profileConfig = orgReadOnly
+        ? { sandbox_mode: 'read-only', approval_policy: 'never', mcp_servers: {}, web_search: 'disabled' }
+        : opts.profileConfig ?? (profileName ? codexProfile(profileName) : undefined);
     const resumedEffort = reconnectSeeded && response ? restoredEffort(response.metadata, { useReportedLevel: true }) : undefined;
     // B-977: so is its 「上下文」 — Codex does not persist it with the thread.
     const resumedContextMode = reconnectSeeded && response ? readCodexContextMode(response.metadata?.codexContextMode) : null;
@@ -1476,7 +1479,7 @@ export async function runCodex(opts: {
     // codex would otherwise fail to start the MCP server, the change_title tool would
     // not be visible to the model, and the model would improvise with shell echoes.
     const bridgeEntrypoint = join(projectPath(), 'bin', 'very-happy-mcp.mjs');
-    const mcpServers = {
+    const mcpServers = orgReadOnly ? {} : {
         [HAPPY_MCP_SERVER_NAME]: {
             command: process.execPath,
             args: ['--no-warnings', '--no-deprecation', bridgeEntrypoint, '--url', happyServer.url]

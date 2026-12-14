@@ -646,6 +646,8 @@ export interface OrgDaemonRosterEntry {
 }
 
 export const ORG_ISSUE_WORKER_VERSION = 3;
+/** Workers enforcing per-engine read-only mode and acting on cancellation. */
+export const ORG_POLICY_WORKER_VERSION = 4;
 
 export interface OrgDaemonDispatchPayload {
     issueId?: string;

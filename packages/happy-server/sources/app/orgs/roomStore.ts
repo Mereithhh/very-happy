@@ -1,4 +1,6 @@
-import { ORG_ISSUE_WORKER_VERSION, ROLE_WORKER_VERSION } from '@slopus/happy-wire';
+import { ORG_POLICY_WORKER_VERSION } from '@slopus/happy-wire';
+import { mayRun, externalIntakeFrozen, cancelRoomWork } from './workPolicy';
+import { roomAudience, roomReader, roomVisible, guestExpiry } from './roomAccess';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -52,7 +54,7 @@ import { dispatchDeviceEventPush } from '@/app/push/pushDispatch';
 import { getLocalFilesDir, isLocalStorage, putLocalFile, s3bucket, s3client } from '@/storage/files';
 import { getCoordinationRedis } from '@/app/release/redisCoordination';
 import { OrgError, requireOrg } from './errors';
-import { admitTeamAgent } from './teamStore';
+import { admitTeamAgent, notifyHandoffStatus } from './teamStore';
 import { isOrgAdminRole, requireActiveOrgMember } from './orgStore';
 
 const ROOM_PUSH_THROTTLE_MS = 30_000;
@@ -218,13 +220,14 @@ async function notifyRoomPush(opts: {
 }): Promise<void> {
     try {
         const url = `/org/${encodeURIComponent(opts.orgSlug)}/rooms/${encodeURIComponent(opts.roomId)}`;
+        const allowed = await roomAudience(opts.roomId);
         const snippet = opts.preview.replace(/\s+/g, ' ').trim().slice(0, 140);
         const notified = new Set<string>();
         if (opts.excludeAccountId) notified.add(opts.excludeAccountId);
 
         // High-priority push for directly @mentioned humans (short 5s throttle)
         for (const uid of opts.mentionedHumanIds ?? []) {
-            if (!uid || notified.has(uid)) continue;
+            if (!uid || !allowed.has(uid) || notified.has(uid)) continue;
             notified.add(uid);
             if (!(await allowRoomPush(uid, opts.roomId, ROOM_MENTION_PUSH_THROTTLE_MS))) continue;
             void dispatchDeviceEventPush({
@@ -237,7 +240,7 @@ async function notifyRoomPush(opts: {
 
         // High-priority push for mentioned agent owners
         for (const m of opts.mentionedOwners ?? []) {
-            if (notified.has(m.ownerAccountId)) continue;
+            if (!allowed.has(m.ownerAccountId) || notified.has(m.ownerAccountId)) continue;
             notified.add(m.ownerAccountId);
             if (!(await allowRoomPush(m.ownerAccountId, opts.roomId, ROOM_MENTION_PUSH_THROTTLE_MS))) continue;
             void dispatchDeviceEventPush({
@@ -255,7 +258,7 @@ async function notifyRoomPush(opts: {
         });
         for (const h of humans) {
             const uid = h.accountId;
-            if (!uid || notified.has(uid)) continue;
+            if (!uid || !allowed.has(uid) || notified.has(uid)) continue;
             notified.add(uid);
             const throttle = opts.mentionAll ? ROOM_MENTION_PUSH_THROTTLE_MS : ROOM_PUSH_THROTTLE_MS;
             if (!(await allowRoomPush(uid, opts.roomId, throttle))) continue;
@@ -327,42 +330,20 @@ function slugifyRoomName(name: string): string {
 
 async function getActiveOrgTeamIds(accountId: string, orgId: string): Promise<Set<string>> {
     const rows = await db.orgTeamMember.findMany({
-        where: { orgId, accountId, status: 'active' },
+        where: { orgId, accountId, status: 'active', team: { archivedAt: null } },
         select: { teamId: true },
     });
     return new Set(rows.map(r => r.teamId));
 }
 
-async function resolveRoomAccess(accountId: string, roomId: string) {
+async function resolveRoomAccess(accountId: string, roomId: string, allowGuests = true) {
     const room = await db.orgRoom.findUnique({
         where: { id: roomId },
         include: { org: { select: { id: true, slug: true, name: true } } },
     });
     requireOrg(room && !room.archivedAt, 'room_not_found', 404);
     const member = await requireActiveOrgMember(accountId, room.orgId);
-    if (room.visibility === 'private' && !isOrgAdminRole(member.role)) {
-        const participant = await db.orgRoomParticipant.findUnique({
-            where: { roomId_accountId: { roomId: room.id, accountId } },
-            select: { id: true },
-        });
-        requireOrg(participant, 'room_access_denied', 403);
-    } else if (room.visibility === 'team' || (room.teamId != null && room.visibility !== 'private')) {
-        // B-1044: Strict Team Room isolation — non-members of the owning team cannot access unless explicitly invited as a participant.
-        const [teamMember, participant] = await Promise.all([
-            room.teamId
-                ? db.orgTeamMember.findUnique({
-                    where: { teamId_accountId: { teamId: room.teamId, accountId } },
-                    select: { status: true },
-                })
-                : Promise.resolve(null),
-            db.orgRoomParticipant.findUnique({
-                where: { roomId_accountId: { roomId: room.id, accountId } },
-                select: { id: true },
-            }),
-        ]);
-        const allowed = (teamMember?.status === 'active') || Boolean(participant);
-        requireOrg(allowed, 'room_access_denied', 403);
-    }
+    requireOrg(await roomReader(room, accountId, db, allowGuests), 'room_access_denied', 403);
     return { room, member };
 }
 
@@ -375,57 +356,7 @@ async function broadcastRoomEvent(
     meta?: { orgSlug?: string; roomName?: string; teamId?: string | null },
 ) {
     try {
-        let recipients: string[];
-        if (visibility === 'private') {
-            const rows = await db.orgRoomParticipant.findMany({
-                where: { roomId, kind: 'human', accountId: { not: null } },
-                select: { accountId: true },
-            });
-            recipients = rows.map(r => r.accountId!).filter(Boolean);
-        } else {
-            // B-1044: Always resolve room.teamId so team-scoped rooms NEVER leak WS broadcasts to non-team org members.
-            let teamId = meta?.teamId;
-            if (teamId === undefined) {
-                const roomRow = await db.orgRoom.findUnique({ where: { id: roomId }, select: { teamId: true, visibility: true } });
-                teamId = roomRow?.teamId ?? null;
-                if (roomRow?.visibility === 'private') {
-                    const pRows = await db.orgRoomParticipant.findMany({
-                        where: { roomId, kind: 'human', accountId: { not: null } },
-                        select: { accountId: true },
-                    });
-                    recipients = pRows.map(r => r.accountId!).filter(Boolean);
-                    teamId = undefined;
-                }
-            }
-            if (teamId !== undefined) {
-                if (visibility === 'team' || teamId != null) {
-                    const [teamMembers, participants] = await Promise.all([
-                        teamId
-                            ? db.orgTeamMember.findMany({
-                                where: { teamId, orgId, status: 'active' },
-                                select: { accountId: true },
-                            })
-                            : Promise.resolve([]),
-                        db.orgRoomParticipant.findMany({
-                            where: { roomId, kind: 'human', accountId: { not: null } },
-                            select: { accountId: true },
-                        }),
-                    ]);
-                    recipients = [...new Set([
-                        ...teamMembers.map(r => r.accountId),
-                        ...participants.map(r => r.accountId!).filter(Boolean),
-                    ])];
-                } else {
-                    const rows = await db.organizationMember.findMany({
-                        where: { orgId, status: 'active' },
-                        select: { accountId: true },
-                    });
-                    recipients = rows.map(r => r.accountId);
-                }
-            } else {
-                recipients = recipients!;
-            }
-        }
+        const recipients = await roomAudience(roomId);
         const timestamp = Date.now();
         for (const userId of recipients) {
             eventRouter.emitEphemeral({
@@ -803,7 +734,8 @@ export async function createOrgRoom(accountId: string, orgId: string, input: Org
             const m = await tx.organizationMember.findUnique({ where: { orgId_accountId: { orgId, accountId: uid } } });
             if (!m || m.status !== 'active') continue;
             await tx.orgRoomParticipant.create({
-                data: { roomId: created.id, kind: 'human', accountId: uid, addedByAccountId: accountId },
+                data: { roomId: created.id, kind: 'human', accountId: uid, addedByAccountId: accountId,
+                    guestUntil: await guestExpiry(tx, created, accountId, uid) },
             });
             if (uid !== accountId) addedHumanIds.push(uid);
         }
@@ -841,7 +773,7 @@ export async function createOrgRoom(accountId: string, orgId: string, input: Org
 }
 
 export async function listOrgRooms(accountId: string, orgId: string): Promise<OrgRoomSummaryView[]> {
-    const member = await requireActiveOrgMember(accountId, orgId);
+    await requireActiveOrgMember(accountId, orgId);
     const [rooms, myTeamIds] = await Promise.all([
         db.orgRoom.findMany({
             where: { orgId, archivedAt: null },
@@ -867,17 +799,8 @@ export async function listOrgRooms(accountId: string, orgId: string): Promise<Or
         getActiveOrgTeamIds(accountId, orgId),
     ]);
 
-    const visible = rooms.filter(r => {
-        const isParticipant = r.participants.some(p => p.kind === 'human' && p.accountId === accountId);
-        if (r.visibility === 'private') {
-            return isParticipant || isOrgAdminRole(member.role);
-        }
-        // B-1044: Strict Team Room isolation — rooms tied to a team are ONLY visible to active members of that team or explicit participants.
-        if (r.visibility === 'team' || r.teamId != null) {
-            return isParticipant || (r.teamId != null && myTeamIds.has(r.teamId));
-        }
-        return true;
-    });
+    const visible = rooms.filter(r => roomVisible(r, !!r.teamId && myTeamIds.has(r.teamId),
+        r.participants.find(p => p.kind === 'human' && p.accountId === accountId)));
 
     // Hydrate last message sender names in batch
     const lastAcctIds = [...new Set(visible.map(r => r.messages[0]?.senderAccountId).filter((v): v is string => !!v))];
@@ -1119,7 +1042,7 @@ export async function getOrgRoomDetail(accountId: string, roomId: string, limit 
         requireOrg(anchor, 'message_not_found', 404);
         afterSeq = Math.max(0, anchor.seq - 1 - Math.floor(Math.min(200, Math.max(1, limit)) / 2));
     }
-    const [participantsRaw, messagesRaw, dispatchesRaw] = await Promise.all([
+    const [recordedParticipants, messagesRaw, dispatchesRaw] = await Promise.all([
         db.orgRoomParticipant.findMany({
             where: { roomId: room.id },
             include: { agent: true },
@@ -1151,6 +1074,8 @@ export async function getOrgRoomDetail(accountId: string, roomId: string, limit 
     ]);
 
     const orderedMessages = afterSeq !== undefined ? messagesRaw : [...messagesRaw].reverse();
+    const audience = await roomAudience(room.id);
+    const participantsRaw = recordedParticipants.filter(p => p.kind === 'agent' || p.accountId && audience.has(p.accountId));
     const humanIds = participantsRaw.filter(p => p.kind === 'human' && p.accountId).map(p => p.accountId!);
     const agentRows = participantsRaw.filter(p => p.kind === 'agent' && p.agent).map(p => p.agent!);
     const [accounts, identMap, enrichedAgents, messages, pinnedRaw, issueLinks] = await Promise.all([
@@ -1282,13 +1207,14 @@ export async function getOrgRoomDetail(accountId: string, roomId: string, limit 
 }
 
 export async function addOrgRoomParticipant(accountId: string, roomId: string, input: OrgRoomParticipantAdd): Promise<void> {
-    const { room } = await resolveRoomAccess(accountId, roomId);
+    const { room } = await resolveRoomAccess(accountId, roomId, false);
     if (input.kind === 'human') {
         await requireActiveOrgMember(input.accountId, room.orgId);
+        const guestUntil = await guestExpiry(db, room, accountId, input.accountId);
         await db.orgRoomParticipant.upsert({
             where: { roomId_accountId: { roomId: room.id, accountId: input.accountId } },
-            create: { roomId: room.id, kind: 'human', accountId: input.accountId, addedByAccountId: accountId },
-            update: {},
+            create: { roomId: room.id, kind: 'human', accountId: input.accountId, addedByAccountId: accountId, guestUntil },
+            update: guestUntil ? { guestUntil, addedByAccountId: accountId } : {},
         });
     } else {
         const agent = await db.orgAgent.findFirst({ where: { id: input.agentId, orgId: room.orgId, enabled: true } });
@@ -1307,7 +1233,7 @@ export async function addOrgRoomParticipantsBatch(
     roomId: string,
     input: OrgRoomParticipantsBatchAdd,
 ): Promise<{ addedHumans: number; addedAgents: number; systemMessage: OrgRoomMessageView | null }> {
-    const { room } = await resolveRoomAccess(accountId, roomId);
+    const { room } = await resolveRoomAccess(accountId, roomId, false);
     const reqAccountIds = [...new Set(input.accountIds ?? [])];
     const reqAgentIds = [...new Set(input.agentIds ?? [])];
     if (reqAccountIds.length === 0 && reqAgentIds.length === 0) {
@@ -1329,11 +1255,12 @@ export async function addOrgRoomParticipantsBatch(
             : Promise.resolve([]),
         db.orgRoomParticipant.findMany({
             where: { roomId: room.id },
-            select: { kind: true, accountId: true, agentId: true },
+            select: { kind: true, accountId: true, agentId: true, guestUntil: true },
         }),
     ]);
 
-    const existingHumanIds = new Set(existingParts.filter(p => p.kind === 'human' && p.accountId).map(p => p.accountId!));
+    const audience = await roomAudience(room.id);
+    const existingHumanIds = new Set(existingParts.filter(p => p.kind === 'human' && p.accountId && audience.has(p.accountId)).map(p => p.accountId!));
     const existingAgentIds = new Set(existingParts.filter(p => p.kind === 'agent' && p.agentId).map(p => p.agentId!));
     const newHumanIds = validMembers.map(m => m.accountId).filter(id => !existingHumanIds.has(id));
     const newAgents = validAgents.filter(a => !existingAgentIds.has(a.id));
@@ -1359,10 +1286,11 @@ export async function addOrgRoomParticipantsBatch(
 
     const sysMsg = await inTx(async (tx) => {
         for (const uid of newHumanIds) {
+            const guestUntil = await guestExpiry(tx, room, accountId, uid);
             await tx.orgRoomParticipant.upsert({
                 where: { roomId_accountId: { roomId: room.id, accountId: uid } },
-                create: { roomId: room.id, kind: 'human', accountId: uid, addedByAccountId: accountId, lastReadSeq: room.lastMessageSeq },
-                update: {},
+                create: { roomId: room.id, kind: 'human', accountId: uid, addedByAccountId: accountId, lastReadSeq: room.lastMessageSeq, guestUntil },
+                update: { guestUntil, addedByAccountId: accountId },
             });
         }
         for (const ag of newAgents) {
@@ -1415,7 +1343,7 @@ export async function updateOrgRoom(
     avatarColor: string | null;
     botReplyMode: OrgRoomBotReplyMode;
 }> {
-    const { room, member } = await resolveRoomAccess(accountId, roomId);
+    const { room, member } = await resolveRoomAccess(accountId, roomId, false);
     const isTeamLead = room.teamId
         ? Boolean(await db.orgTeamMember.findFirst({
             where: { teamId: room.teamId, accountId, status: 'active', role: 'lead' },
@@ -1546,6 +1474,7 @@ export async function removeOrgRoomParticipant(accountId: string, roomId: string
     const { room, member } = await resolveRoomAccess(accountId, roomId);
     const p = await db.orgRoomParticipant.findFirst({ where: { id: participantId, roomId: room.id }, include: { agent: true } });
     requireOrg(p, 'participant_not_found', 404);
+    if (p.accountId !== accountId) requireOrg(await roomReader(room, accountId, db, false), 'room_access_denied', 403);
     const allowed = isOrgAdminRole(member.role) ||
         p.accountId === accountId ||
         p.addedByAccountId === accountId ||
@@ -1565,9 +1494,21 @@ async function nextRoomSeq(tx: Tx, roomId: string): Promise<number> {
     return updated.lastMessageSeq;
 }
 
-function externalIntakeFrozen(settings: unknown) {
-    const org = settings as { security?: { freezeExternalHandoffs?: boolean }; freezeExternalHandoffs?: boolean } | null;
-    return org?.security?.freezeExternalHandoffs === true || org?.freezeExternalHandoffs === true;
+// The terminal status and its room reply are committed together. Never attach a private execution session.
+export async function roomAnswer(tx: Tx, h: { linkedRoomId: string | null; roomMessageId: string | null;
+    toAgentId: string; toOwnerAccountId: string; toAgent: { handle: string } }, answer?: string | null, note?: string) {
+    if (!h.linkedRoomId || !h.roomMessageId) return;
+    const room = await tx.orgRoom.findFirst({ where: { id: h.linkedRoomId, archivedAt: null }, include: { org: { select: { slug: true } } } });
+    if (!room) return;
+    const msg = await tx.orgRoomMessage.create({ data: {
+        roomId: room.id, seq: await nextRoomSeq(tx, room.id), senderKind: answer ? 'agent' : 'system',
+        senderAgentId: answer ? h.toAgentId : null, senderAccountId: answer ? h.toOwnerAccountId : null,
+        replyToMessageId: h.roomMessageId, mentions: [], body: answer || '@' + h.toAgent.handle + ' ' + note,
+    } });
+    afterTx(tx, () => {
+        void hydrateMessages([msg]).then(([item]) => broadcastRoomEvent(room.orgId, room.id, room.visibility, 'message', item,
+            { orgSlug: room.org.slug, roomName: room.name })).catch(() => {});
+    });
 }
 
 async function enqueueMentionDispatchesTx(
@@ -1608,7 +1549,8 @@ async function enqueueMentionDispatchesTx(
             select: { teamId: true },
         }),
     ]);
-    const targets = agents.filter(a => a.id !== senderAgentId);
+    const targets = agents.filter(a => a.id !== senderAgentId &&
+        (!senderAgentId || (a.handle !== 'github' && a.handle !== 'gitlab')));
     if (targets.length === 0) return { dispatches: [], systemNote: null };
 
     const freezeExternalHandoffs = externalIntakeFrozen(orgRow?.settings);
@@ -1626,6 +1568,8 @@ async function enqueueMentionDispatchesTx(
     const oneMinAgo = new Date(Date.now() - 60_000);
     const recentCount = await tx.orgRoomDispatch.count({
         where: { roomId: room.id, createdAt: { gte: oneMinAgo } },
+    }) + await tx.orgAgentHandoff.count({
+        where: { linkedRoomId: room.id, roomMessageId: { not: null }, createdAt: { gte: oneMinAgo } },
     });
     if (recentCount >= ORG_ROOM_MAX_DISPATCHES_PER_MINUTE) {
         return {
@@ -1648,6 +1592,7 @@ async function enqueueMentionDispatchesTx(
         displayName: string;
     }> = [];
     const skippedPrivate: string[] = [];
+    const waiting: string[] = [];
     const skippedPolicy: string[] = [];
     for (const agent of targets) {
         // B-1046: Enforce unified invocation policy so room @mentions cannot bypass freeze/callerScope/paused/approval/acceptMode.
@@ -1655,6 +1600,17 @@ async function enqueueMentionDispatchesTx(
         if (opts?.issueAgentId === agent.id) requireOrg(agent.approvalStatus === 'approved', 'agent_pending_approval', 409);
         const agentTeamIds = agent.teamMemberships.map(tm => tm.teamId);
         const sharedTeamIds = agentTeamIds.filter(id => callerTeamSet.has(id));
+        const owner = await tx.organizationMember.findFirst({ where: { orgId: room.orgId, accountId: agent.ownerAccountId, status: 'active' } });
+        const ownerInTeam = !room.teamId || (agentTeamIds.includes(room.teamId) && await tx.orgTeamMember.findFirst({
+            where: { teamId: room.teamId, accountId: agent.ownerAccountId, status: 'active' },
+        }));
+        const privateMember = room.visibility !== 'private' || await tx.orgRoomParticipant.findFirst({
+            where: { roomId: room.id, accountId: agent.ownerAccountId },
+        });
+        if (!owner || !ownerInTeam || !privateMember || (room.teamId && !sharedTeamIds.includes(room.teamId))) {
+            skippedPolicy.push('@' + agent.handle + ' (room_access_denied)');
+            continue;
+        }
         const isUnconfiguredOrgWideLegacy = !agent.policyConfigured
             && agentTeamIds.length === 0
             && !room.teamId
@@ -1689,7 +1645,40 @@ async function enqueueMentionDispatchesTx(
                     return { dispatches: [], systemNote: null, pendingOwnerId: agent.ownerAccountId };
                 }
             } else {
-                skippedPolicy.push('@' + agent.handle + ' (owner_approval_required)');
+                // Only a human's explicit question creates consent work. Never forward the room history.
+                if (opts?.proactive || senderAgentId) continue;
+                const channel = await tx.orgRoom.findUniqueOrThrow({ where: { id: room.id } });
+                const trigger = await tx.orgRoomMessage.findUniqueOrThrow({ where: { id: triggerMessageId } });
+                const participant = await tx.orgRoomParticipant.findUnique({
+                    where: { roomId_agentId: { roomId: room.id, agentId: agent.id } },
+                });
+                if (trigger.body.length > 2000 || channel.linkedIssueId || !await roomReader(channel, agent.ownerAccountId, tx)
+                    || (!participant && channel.visibility !== 'org') || (room.teamId && !sharedTeamIds.includes(room.teamId))) {
+                    skippedPolicy.push('@' + agent.handle + ' (ask_privately)');
+                    continue;
+                }
+                if (!participant) await tx.orgRoomParticipant.create({
+                    data: { roomId: room.id, kind: 'agent', agentId: agent.id, addedByAccountId },
+                });
+                const h = await tx.orgAgentHandoff.create({
+                    data: {
+                        orgId: room.orgId, teamId: room.teamId ?? sharedTeamIds[0] ?? null, linkedRoomId: room.id,
+                        roomMessageId: triggerMessageId, fromAccountId: addedByAccountId, originActorId: addedByAccountId,
+                        toAgentId: agent.id, toOwnerAccountId: agent.ownerAccountId, mode: 'room', status: 'pending_approval',
+                        callerTier: 'readonly', effectiveTier: 'readonly', intent: redactOrgSecrets(trigger.body).text,
+                        boundaries: 'Reply will be visible in the original room. Only include information suitable for that audience.',
+                    }, include: { toAgent: true, org: { select: { slug: true } } },
+                });
+                afterTx(tx, () => {
+                    notifyHandoffStatus(h, 'pending_approval');
+                    void dispatchDeviceEventPush({
+                        userId: agent.ownerAccountId, title: '@' + agent.handle + ' · 群聊提问待批准',
+                        body: '请在待办中查看并决定是否回复。',
+                        data: { kind: 'org_handoff', orgSlug: h.org.slug, handoffId: h.id,
+                            url: '/org/' + encodeURIComponent(h.org.slug) + '?tab=todos&handoffId=' + h.id },
+                    }).catch(() => {});
+                });
+                waiting.push('@' + agent.handle);
                 continue;
             }
         }
@@ -1726,7 +1715,7 @@ async function enqueueMentionDispatchesTx(
                 orgId: room.orgId,
                 agentId: agent.id,
                 ownerAccountId: agent.ownerAccountId,
-                triggerMessageId,
+                triggerMessageId, originActorId: addedByAccountId, approvedBy: opts?.approvedBy,
                 targetMachineId: routing.machineId,
                 sessionId: routing.reusedBound ? participant.boundSessionId : null,
                 status: routing.status,
@@ -1746,6 +1735,7 @@ async function enqueueMentionDispatchesTx(
         });
     }
     const notes: string[] = [];
+    if (waiting.length) notes.push(waiting.join('、') + ' 已请求主人批准。批准后只将本条问题交给 Bot，回答会发回本群。');
     if (!opts?.proactive && skippedPrivate.length > 0) {
         notes.push(`${skippedPrivate.join(', ')} not in this room yet — add the agent in Room Info to summon it.`);
     }
@@ -1825,14 +1815,22 @@ export async function postOrgRoomMessage(
     input: OrgRoomMessagePost,
 ): Promise<{ message: OrgRoomMessageView; dispatches: OrgRoomDispatchView[] }> {
     const { room } = await resolveRoomAccess(accountId, roomId);
+    if (input.linkedSessionId) {
+        const owned = await db.session.findFirst({ where: { id: input.linkedSessionId, accountId }, select: { id: true } });
+        requireOrg(owned, 'session_not_found', 404);
+    }
     const textMentions = parseRoomMentions(input.body);
     const inputTargets = input.mentionTargets ?? [];
+    for (const handle of textMentions.filter(name => name === 'github' || name === 'gitlab')) {
+        requireOrg(inputTargets.some(t => t.id && (t.kind === 'agent' && t.handle?.toLowerCase() === handle || t.kind === 'human' && t.displayName.toLowerCase() === handle)),
+            'choose_code_provider_or_member', 400);
+    }
 
     // Resolve structured mention targets (agents + humans + @all / @所有人)
     const mentionAll = inputTargets.some(t => t.kind === 'all') ||
         /(?:^|[\s(（[【])@(?:all|所有人)(?=$|[\s.,!?;:，。！？、：；)）\]】])/i.test(input.body);
 
-    const candidateAgentHandles = new Set<string>(textMentions);
+    const candidateAgentHandles = new Set<string>(textMentions.filter(name => name !== 'github' && name !== 'gitlab'));
     const candidateAgentIds = new Set<string>();
     const candidateHumanIds = new Set<string>();
     for (const t of inputTargets) {
@@ -1844,8 +1842,8 @@ export async function postOrgRoomMessage(
         }
     }
 
-    const isTeamScopedRoom = room.visibility === 'team' || room.teamId != null;
-    const [matchedAgents, activeMembers, roomTeamMembers, existingRoomHumans] = await Promise.all([
+    const isTeamScopedRoom = room.visibility !== 'org' || room.teamId != null;
+    const [matchedAgents, activeMembers] = await Promise.all([
         (candidateAgentHandles.size > 0 || candidateAgentIds.size > 0)
             ? db.orgAgent.findMany({
                 where: {
@@ -1865,27 +1863,10 @@ export async function postOrgRoomMessage(
                 select: { accountId: true },
             })
             : Promise.resolve([]),
-        (isTeamScopedRoom && room.teamId && (candidateHumanIds.size > 0 || textMentions.length > 0))
-            ? db.orgTeamMember.findMany({
-                where: { orgId: room.orgId, teamId: room.teamId, status: 'active' },
-                select: { accountId: true },
-            })
-            : Promise.resolve([]),
-        (isTeamScopedRoom && (candidateHumanIds.size > 0 || textMentions.length > 0))
-            ? db.orgRoomParticipant.findMany({
-                where: { roomId: room.id, kind: 'human', accountId: { not: null } },
-                select: { accountId: true },
-            })
-            : Promise.resolve([]),
     ]);
 
-    // B-1046: In team-scoped rooms, never resolve or auto-join non-team org members via @mention.
-    const activeMemberIdSet = isTeamScopedRoom
-        ? new Set([
-            ...roomTeamMembers.map(m => m.accountId),
-            ...existingRoomHumans.map(p => p.accountId!).filter(Boolean),
-        ])
-        : new Set(activeMembers.map(m => m.accountId));
+    // Only resolve the current audience, including live guest grants.
+    const activeMemberIdSet = isTeamScopedRoom ? await roomAudience(roomId) : new Set(activeMembers.map(m => m.accountId));
     const resolvedHumanIds = new Set<string>([...candidateHumanIds].filter(id => activeMemberIdSet.has(id)));
 
     // Also match typed @username against org members
@@ -1899,7 +1880,7 @@ export async function postOrgRoomMessage(
     const humanAcctMap = new Map(humanAccounts.map(a => [a.id, a]));
 
     if (textMentions.length > 0) {
-        const mentionSet = new Set(textMentions);
+        const mentionSet = new Set(textMentions.filter(name => name !== 'github' && name !== 'gitlab'));
         for (const a of humanAccounts) {
             const uname = a.username?.toLowerCase();
             const handle = humanIdentMap.get(a.id)?.handle?.toLowerCase();
@@ -1925,7 +1906,7 @@ export async function postOrgRoomMessage(
     }
 
     const dispatchHandles = [...new Set([
-        ...textMentions,
+        ...textMentions.filter(name => name !== 'github' && name !== 'gitlab'),
         ...matchedAgents.map(a => a.handle.toLowerCase()),
     ])];
 
@@ -2143,7 +2124,7 @@ export async function retryOrgRoomDispatch(
     roomId: string,
     dispatchId: string,
 ): Promise<OrgRoomDispatchView> {
-    const { room } = await resolveRoomAccess(accountId, roomId);
+    const { room } = await resolveRoomAccess(accountId, roomId, false);
     const existing = await db.orgRoomDispatch.findFirst({
         where: { id: dispatchId, roomId: room.id },
         include: { agent: true },
@@ -2176,7 +2157,7 @@ export async function retryOrgRoomDispatch(
             // A fresh id prevents a late receipt for the old attempt from completing the retry.
             const next = await tx.orgRoomDispatch.create({ data: {
                 roomId, orgId: room.orgId, agentId: existing.agentId, ownerAccountId: existing.ownerAccountId,
-                triggerMessageId: existing.triggerMessageId, chainDepth: existing.chainDepth,
+                triggerMessageId: existing.triggerMessageId, approvedBy: existing.approvedBy, originActorId: existing.originActorId, chainDepth: existing.chainDepth,
                 targetMachineId: routing.machineId, status: routing.status,
             } });
             const changed = await tx.orgTeamIssue.updateMany({
@@ -2186,6 +2167,7 @@ export async function retryOrgRoomDispatch(
             requireOrg(changed.count === 1, 'dispatch_not_retryable', 409);
             return next;
         }
+        requireOrg(existing.error !== 'handoff_policy_changed' && await mayRun(tx, existing), 'dispatch_not_retryable', 409);
         return tx.orgRoomDispatch.update({
             where: { id: existing.id, status: existing.status },
             data: {
@@ -2227,6 +2209,7 @@ export async function retryOrgRoomDispatch(
 // ---- Daemon Dispatch Endpoints (WS-woken + lightweight preflight fallback) ----
 
 export async function claimOrgRoomDispatches(accountId: string, machineId: string, workerVersion = 1): Promise<OrgDaemonDispatchPayload[]> {
+    if (workerVersion < ORG_POLICY_WORKER_VERSION) return [];
     // Fast single-query read-only preflight so idle 15 s daemon polls cost ~0 DB load.
     const [preflight] = await db.$queryRaw<Array<{ has_work: boolean }>>`
         SELECT EXISTS (
@@ -2243,8 +2226,6 @@ export async function claimOrgRoomDispatches(accountId: string, machineId: strin
         const candidates = await tx.orgRoomDispatch.findMany({
             // Filter before LIMIT so work pinned to another machine cannot starve this worker.
             where: {
-                ...(workerVersion < ROLE_WORKER_VERSION ? { agent: { harness: { not: 'dsh' } } } : {}),
-                ...(workerVersion < ORG_ISSUE_WORKER_VERSION ? { room: { linkedIssueId: null } } : {}),
                 ownerAccountId: accountId, status: { in: ['queued', 'offline_queued'] },
                 OR: [
                     { targetMachineId: machineId },
@@ -2272,6 +2253,10 @@ export async function claimOrgRoomDispatches(accountId: string, machineId: strin
                     (d.agent.offlinePolicy === 'queue' ? preferred[0] === machineId : preferred.includes(machineId))
                 ));
             if (!eligible) continue;
+            if (!await mayRun(tx, d)) {
+                await cancelRoomWork(tx, d);
+                continue;
+            }
             const res = await tx.orgRoomDispatch.updateMany({
                 where: { id: d.id, status: { in: ['queued', 'offline_queued'] } },
                 data: { status: 'claimed', targetMachineId: machineId, claimedAt: new Date() },
@@ -2479,8 +2464,8 @@ export async function claimOrgRoomDispatches(accountId: string, machineId: strin
             })),
             roomRoster,
             chainDepth: d.chainDepth,
-            delegated: Boolean(issue) || trigger.senderAccountId !== d.ownerAccountId,
-            originActorId: trigger.senderAccountId ?? null,
+            delegated: Boolean(issue) || (d.originActorId ?? trigger.senderAccountId) !== d.ownerAccountId,
+            originActorId: d.originActorId ?? trigger.senderAccountId ?? null,
             systemInstructions: d.agent.systemInstructions ?? '',
             allowedDirectories: parseMachineIds(d.agent.allowedDirectories),
             allowedTools: parseMachineIds(d.agent.allowedTools),
@@ -2506,6 +2491,7 @@ export async function bindOrgRoomDispatchSession(
     requireOrg(session, 'session_not_found', 404);
 
     await inTx(async (tx) => {
+        requireOrg(await mayRun(tx, dispatch), 'handoff_policy_changed', 409);
         const bound = await tx.orgRoomDispatch.updateMany({
             where: { id: dispatch.id, targetMachineId: machineId, status: { in: ['claimed', 'running'] } },
             data: { status: 'running', sessionId },
@@ -2562,11 +2548,14 @@ export async function reportOrgRoomDispatchProgress(
     const dispatch = await db.orgRoomDispatch.findUnique({
         where: { id: dispatchId },
         include: {
-            room: { select: { id: true, orgId: true, name: true, visibility: true, org: { select: { slug: true } } } },
+            room: { select: { id: true, orgId: true, teamId: true, name: true, visibility: true, org: { select: { slug: true } } } },
             agent: { select: { handle: true, displayName: true } },
         },
     });
     requireOrg(dispatch && dispatch.ownerAccountId === accountId, 'dispatch_not_found', 404);
+    if (['claimed', 'running', 'awaiting_input', 'queued'].includes(dispatch.status)) {
+        requireOrg(await mayRun(db, dispatch), 'handoff_policy_changed', 409);
+    }
     if (dispatch.status === 'completed' || dispatch.status === 'failed' || dispatch.status === 'cancelled') {
         return {
             dispatch: attachDispatchMeta({
@@ -2592,12 +2581,15 @@ export async function reportOrgRoomDispatchProgress(
 
     const nextPhase: OrgRoomDispatchPhase = input.phase ?? 'thinking';
     const nextStatus: OrgRoomDispatchStatus =
-        nextPhase === 'awaiting_input'
+        nextPhase === 'spawning' ? dispatch.status as OrgRoomDispatchStatus : nextPhase === 'awaiting_input'
             ? 'awaiting_input'
             : (dispatch.status === 'claimed' || dispatch.status === 'queued' || dispatch.status === 'awaiting_input'
                 ? 'running'
                 : dispatch.status as OrgRoomDispatchStatus);
     const nextSessionId = input.sessionId ?? dispatch.sessionId;
+    if (input.sessionId && input.sessionId !== dispatch.sessionId) requireOrg(await db.session.findFirst({
+        where: { id: input.sessionId, accountId }, select: { id: true },
+    }), 'session_not_found', 404);
 
     if (nextStatus !== dispatch.status || nextSessionId !== dispatch.sessionId) {
         await inTx(async tx => {
@@ -2693,7 +2685,7 @@ export async function cancelOrgRoomDispatch(
     dispatchId: string,
     reason?: string,
 ): Promise<OrgRoomDispatchView> {
-    const { room } = await resolveRoomAccess(accountId, roomId);
+    const { room } = await resolveRoomAccess(accountId, roomId, false);
     const existing = await db.orgRoomDispatch.findFirst({
         where: { id: dispatchId, roomId: room.id },
         include: { agent: true },
@@ -2717,14 +2709,23 @@ export async function cancelOrgRoomDispatch(
         });
         return tx.orgRoomDispatch.findUniqueOrThrow({ where: { id: existing.id } });
     });
+    return publishRoomCancellation(updated, existing.agent, room, errText);
+}
+
+export async function publishRoomCancellation(
+    updated: import('@prisma/client').OrgRoomDispatch,
+    agent: { handle: string; displayName: string },
+    room: { id: string; orgId: string; name: string; visibility: string; org: { slug: string } },
+    errText: string,
+) {
     recordDispatchMeta(updated.id, { phase: 'cancelled', statusText: errText });
     const view = attachDispatchMeta({
         id: updated.id,
         roomId: updated.roomId,
         orgId: updated.orgId,
         agentId: updated.agentId,
-        agentHandle: existing.agent.handle,
-        agentDisplayName: existing.agent.displayName,
+        agentHandle: agent.handle,
+        agentDisplayName: agent.displayName,
         ownerAccountId: updated.ownerAccountId,
         triggerMessageId: updated.triggerMessageId,
         targetMachineId: updated.targetMachineId,
@@ -2753,7 +2754,7 @@ export async function completeOrgRoomDispatch(
     const dispatch = await db.orgRoomDispatch.findUnique({
         where: { id: dispatchId },
         include: {
-            room: { select: { id: true, orgId: true, name: true, visibility: true, org: { select: { slug: true } } } },
+            room: { select: { id: true, orgId: true, teamId: true, name: true, visibility: true, org: { select: { slug: true } } } },
             agent: { select: { id: true, handle: true, displayName: true } },
         },
     });
@@ -2769,6 +2770,13 @@ export async function completeOrgRoomDispatch(
         return { message: hydrated, alreadyCompleted: true };
     }
 
+    if (!await mayRun(db, dispatch)) {
+        await inTx(tx => cancelRoomWork(tx, dispatch));
+        return { message: null, alreadyCompleted: true };
+    }
+    if (input.linkedSessionId && input.replyBody?.trim()) requireOrg(await db.session.findFirst({
+        where: { id: input.linkedSessionId, accountId }, select: { id: true },
+    }), 'session_not_found', 404);
     if (input.error) {
         const safeError = redactOrgSecrets(input.error).text.slice(0, 500);
         const failed = await inTx(async tx => {
@@ -2910,7 +2918,7 @@ export async function completeOrgRoomDispatch(
             mentions,
             dispatch.chainDepth,
             dispatch.agentId,
-            accountId,
+            dispatch.originActorId ?? accountId,
         );
         let sysMsg = null;
         let finalSeq = seq;
@@ -3062,6 +3070,8 @@ export async function postOrgRoomMessageFromSession(
         return { message: res.message };
     }
 
+    requireOrg(activeDispatch ? await mayRun(db, activeDispatch) : await roomReader(participant.room, accountId),
+        'room_access_denied', 403);
     // Proactive or thread-targeted agent post into its bound room (depth 1), with outbound secret redaction
     const safePostBody = redactOrgSecrets(input.body).text;
     const mentions = parseRoomMentions(safePostBody);
@@ -3089,7 +3099,7 @@ export async function postOrgRoomMessageFromSession(
             mentions,
             activeDispatch ? activeDispatch.chainDepth : 1,
             participant.agentId,
-            accountId,
+            activeDispatch?.originActorId ?? accountId,
         );
         let sysMsg = null;
         let finalSeq = seq;
@@ -3294,7 +3304,7 @@ export async function pinOrgRoomMessage(
     roomId: string,
     messageId: string | null,
 ): Promise<{ pinnedMessage: OrgRoomMessageView | null }> {
-    const { room } = await resolveRoomAccess(accountId, roomId);
+    const { room } = await resolveRoomAccess(accountId, roomId, false);
     let pinnedMessage: OrgRoomMessageView | null = null;
     if (messageId) {
         const msg = await db.orgRoomMessage.findFirst({
@@ -3354,7 +3364,7 @@ export async function saveOrgRoomMessageToContext(
     messageId: string,
     input: { slug?: string; note?: string } = {},
 ): Promise<{ slug: string; title: string; version: number }> {
-    const { room, member } = await resolveRoomAccess(accountId, roomId);
+    const { room, member } = await resolveRoomAccess(accountId, roomId, false);
     const slug = (input.slug ?? 'room-notes').trim().toLowerCase();
     requireOrg(CONTEXT_SLUG_PATTERN.test(slug), 'invalid_slug', 400);
 
@@ -3364,7 +3374,7 @@ export async function saveOrgRoomMessageToContext(
     // - Private non-team rooms save to caller's 'personal' context so private room messages never leak org-wide
     let targetScope: 'org' | 'team' | 'personal';
     let targetScopeId: string;
-    if (room.visibility === 'private' && !room.teamId) {
+    if (room.visibility === 'private') {
         targetScope = 'personal';
         targetScopeId = accountId;
     } else if (room.teamId) {
