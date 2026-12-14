@@ -24,7 +24,6 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
-| B-1070 | 组织协作默认开箱即用、按需展开进阶功能、Bot 进度与结果直达、Issue 执行审批、跨部门撤权与代码查询 | feat | Owner 12-15 | doing | [spec](../specs/2026-12-org-collaboration.md) |
 | B-1063 | **新建会话默认展开配置并支持直接设默认，桌面工作台标签页分空间独立开关**：① 新建会话草稿页 `DraftTarget` 默认展开 `调整会话设置`（Agent、机器、目录含常用目录收藏、账号），并与完整新建弹窗共用 `newSessionDefaults` 支持一键将当前 Agent、机器+目录、机器默认账号设为新建默认，输入框 `ModeMenu` 权限选择器同步补齐「设为新会话默认…」；② 桌面 `WorkbenchTabBar` 新增本机偏好 `workbenchTabsPersonal`（默认 `false`）与 `workbenchTabsOrg`（默认 `true`），个人空间默认保持单会话清爽视图、组织空间默认开启多群聊/Issue/共享会话并排标签栏，可在「设置 → 外观」或标签栏 `⋯` 菜单按空间独立开关 | ux | Owner 12-14 | done | Web only；更新说明 `dec14e` |
 | B-1035 | **Antigravity CLI（`agy`）默认 `gemini-4-neon` + `high` 思考、运行中 Steer 插队与 `/spawn-session` 超时防孤儿**：① `AGENT_CODE_DEFAULTS.agy`、CLI `afterSessionStarted`、`spawnDefaults` 与 Web composer 默认选中 `gemini-4-neon` + `high` 思考（不覆盖显式账号、恢复会话或模型目录）；② 新增 `agy-steer-v1`（`AGY_STEER_CAPABILITY`），`MessageQueue2.pushSteer` + `runAcp` 取消在飞 ACP 轮次并优先执行插队消息，Web `steerSupport` 开放「调整方向」；③ `daemonPostTimeoutMs` 为 `/spawn-session` 等生命周期路由放宽到 45s（`SPAWN_WEBHOOK_TIMEOUT_MS` 25s），且 `/spawn-session` 在调用方断连后自动停止新拉起的孤儿会话 | bug | Owner 12-11（实测反馈） | done | wire + CLI 0.2.252 + Web 更新说明 `dec11` |
 | B-1033 | **ACP / Pi 轮次结束上报 `turn-end.durationMs`**：`AcpSessionManager` 在正常 prompt 轮次用单调时钟（`performance.now()`）计时，在 `completed`/`failed`/`cancelled` 的 `turn-end` 上报非负整数毫秒耗时（含工具执行与权限等待，不含轮间空闲）；重复 `startTurn()` 不重置计时、重复 `endTurn()` 幂等清状态；`runAcp.ts` 的合成异步轮次传 `trackDuration: false` 省略 `durationMs`；同步更新 `sessionProtocol.ts` 字段口径注释 | feat | 用户反馈 12-09（远端用量统计） | done | wire 注释 + CLI 0.2.250 + Web 更新说明 `dec09` |
@@ -146,6 +145,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1070 | 组织协作默认开箱即用、按需展开进阶功能、Bot 进度与结果直达、Issue 执行审批、跨部门撤权与代码查询 | feat | Owner 12-15 | done | [#1142](https://github.com/Mereithhh/very-happy/pull/1142) · [spec](../specs/2026-12-org-collaboration.md) |
 | B-1069 | 会话视图降噪：① 移除快捷新建会话顶部 24 小时项目归属确认条（`QuickSessionProjectBanner`），仅保留目录命中项目但未加入时的推荐条（`ProjectSuggestionBanner`）；② 每轮底部的文件改动汇总条（`TurnDiffRollup`：「改了 N 个文件 · 准备提交 / 审阅全部」）默认隐藏，新增本机偏好 `showTurnDiffSummary`（默认 `false`）并在「设置 → 外观」提供开关 | ux | Owner 12-15 | done | Web · 更新说明 `dec15a` |
 | B-1068 | 修复回复里的文件链接点击后新开空白/重复 Very Happy 标签页而不打开文件预览（支持 `file.ext:line` / `file.ext:line-end`、`sandbox:` 与 IDE `vscode://file/` 等路径链接，拦截空链接不再带 `target="_blank"`，同步支持 `.md` 预览内相对文件链接与 Markdown 产物链接清洗） | bug | 用户反馈 12-14 | done | Web · 更新说明 `dec15` |
 | B-1067 | 修复用户消息气泡因右键菜单多包一层 `<div>` 导致 `.msg-bubble-wrap > .msg-bubble` 失效、气泡缩成自身宽度 90% 异常换行及未发送变淡失效 | bug | Owner 12-14 | done | Web · `MessageActions` 直接以 `asChild` 挂到 `.msg-bubble`，不再插入匿名 `<div>`，同步消除 agent 消息空 `<div>` |
