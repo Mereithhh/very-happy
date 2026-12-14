@@ -145,6 +145,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1066 | `agy` 上游瞬态 HTTP 404（`NOT_FOUND (code 404): Requested entity was not found.`）拦截、受限退避自动续跑与流式错误失败态识别 | bug | Owner 12-14 | done | CLI 0.2.268 + Web 更新说明 `dec14h`；拦截 `agy acp` `⚠ ...` 流式错误不误报 `completed`、不泄进正文，受限续跑避免重复已执行工具 |
 | B-1065 | 个人资料与群聊信息编辑、分场景加载和会话交互动效 | ux | Owner 12-14 | done | Web · 草稿与重试、成员操作确认、启动与消息加载、流式与发送反馈、工具详情、侧栏、命令面板和复制 |
 | B-1064 | 四种执行器的状态、工具详情、插话、机器选择和主对话迁移 | ux | Owner 12-14 | done | Web / server `76c4e8e57` + CLI 0.2.267 · [设计](../specs/2026-12-runner-display.md) |
 | B-1062 | 修复 `agy` 自定义 API Key 会话污染全局 `acp-auth-state.json` 致后续「本机登录」会话启动报 `-32000` 及 `AcpBackend.withRetry` 吞 JSON-RPC 错误码重试 3 次的问题 | bug | Owner 12-14 | done | CLI 0.2.266 + Web 更新说明 `dec14d`；隔离实测自愈 `gemini-api-key` 残留并还原本地 OAuth 状态 |

@@ -2028,6 +2028,184 @@ it('keeps the session usable after cancelling an in-flight turn', async () => {
     }
   });
 
+  it('B-1066: auto-resumes agy mid-turn transient 404 with continuation prompt without repeating original prompt or tools', async () => {
+    let callCount = 0;
+    mocks.backendState.startSessionMessages = [
+      {
+        type: 'event',
+        name: 'config_options_update',
+        payload: {
+          configOptions: [
+            { id: 'permission-mode', category: 'mode', name: 'Mode', type: 'select', currentValue: 'default', options: ['auto', 'plan', 'default'].map((value) => ({ value, name: value })) },
+            { id: 'model', category: 'model', name: 'Model', type: 'select', currentValue: 'gemini-4-neon', options: [{ value: 'gemini-4-neon', name: 'Gemini 4 Neon' }] },
+          ],
+        },
+      },
+    ];
+    mocks.setSendPromptScript(async (emit) => {
+      callCount += 1;
+      if (callCount === 1) {
+        emit({ type: 'tool-call', toolName: 'Read', args: { file_path: '/skills/messaging/SKILL.md' }, callId: 'read-1' });
+        emit({ type: 'tool-result', toolName: 'Read', result: { text: 'ok' }, callId: 'read-1' });
+        return {
+          stopReason: 'error',
+          error: 'NOT_FOUND (code 404): Requested entity was not found.',
+          transientNotFound: true,
+          hadActivity: true,
+        };
+      }
+      emit({ type: 'model-output', textDelta: 'Slack OpenAI replied at 16:15.' });
+      return { stopReason: 'end_turn', hadActivity: true };
+    });
+
+    const runPromise = runAcp({
+      credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32) } },
+      agentName: 'agy',
+      command: 'agy',
+      args: ['acp', '--process-per-session'],
+      permissionMode: 'bypassPermissions',
+      agyRetryBackoffMs: [0, 0],
+    });
+    try {
+      await vi.waitFor(() => expect(mocks.getUserMessageHandler()).toBeTypeOf('function'));
+      mocks.getUserMessageHandler()!({ role: 'user', content: { type: 'text', text: 'slack 的 openai 回复了吗' } });
+      await vi.waitFor(() => expect(mocks.mockSession.sendSessionProtocolMessage.mock.calls.some(([m]) => m.ev.t === 'turn-end')).toBe(true));
+
+      expect(mocks.backendState.prompts).toHaveLength(2);
+      expect(mocks.backendState.prompts[0].prompt).toContain('slack 的 openai 回复了吗');
+      expect(mocks.backendState.prompts[1].prompt).toContain('Continue from where you left off');
+      expect(mocks.backendState.prompts[1].prompt).not.toContain('slack 的 openai 回复了吗');
+
+      const envelopes = mocks.mockSession.sendSessionProtocolMessage.mock.calls.map(([m]) => m.ev);
+      expect(envelopes.filter((ev) => ev.t === 'turn-start')).toHaveLength(1);
+      expect(envelopes.filter((ev) => ev.t === 'turn-end')).toEqual([expect.objectContaining({ t: 'turn-end', status: 'completed' })]);
+      expect(envelopes.filter((ev) => ev.t === 'tool-call-start')).toHaveLength(1);
+      expect(envelopes.some((ev) => ev.t === 'text' && ev.text.includes('Slack OpenAI replied at 16:15.'))).toBe(true);
+      expect(mocks.mockSession.sendSessionEvent).toHaveBeenCalledWith({
+        type: 'message',
+        message: 'agy hit a transient upstream 404 (attempt 1/2); resuming automatically...',
+      });
+    } finally {
+      await mocks.getKillHandler()!();
+      await runPromise;
+    }
+  });
+
+  it('B-1066: marks agy turn failed with actionable hint when transient 404 retries are exhausted, and cancels cleanly if aborted during backoff', async () => {
+    mocks.backendState.startSessionMessages = [
+      {
+        type: 'event',
+        name: 'config_options_update',
+        payload: {
+          configOptions: [
+            { id: 'permission-mode', category: 'mode', name: 'Mode', type: 'select', currentValue: 'default', options: ['auto', 'plan', 'default'].map((value) => ({ value, name: value })) },
+            { id: 'model', category: 'model', name: 'Model', type: 'select', currentValue: 'gemini-4-neon', options: [{ value: 'gemini-4-neon', name: 'Gemini 4 Neon' }] },
+          ],
+        },
+      },
+    ];
+    mocks.setSendPromptScript(async () => ({
+      stopReason: 'error',
+      error: 'NOT_FOUND (code 404): Requested entity was not found.',
+      transientNotFound: true,
+      hadActivity: false,
+    }));
+
+    const runPromise = runAcp({
+      credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32) } },
+      agentName: 'agy',
+      command: 'agy',
+      args: ['acp', '--process-per-session'],
+      permissionMode: 'bypassPermissions',
+      agyRetryBackoffMs: [0, 0],
+    });
+    try {
+      await vi.waitFor(() => expect(mocks.getUserMessageHandler()).toBeTypeOf('function'));
+      mocks.getUserMessageHandler()!({ role: 'user', content: { type: 'text', text: 'turn 1' } });
+      await vi.waitFor(() => expect(mocks.mockSession.sendSessionProtocolMessage.mock.calls.some(([m]) => m.ev.t === 'turn-end')).toBe(true));
+
+      // Initial attempt + 2 automatic retries = 3 total attempts before failing.
+      expect(mocks.backendState.prompts).toHaveLength(3);
+      const turnEnds = mocks.mockSession.sendSessionProtocolMessage.mock.calls
+        .map(([m]) => m.ev)
+        .filter((ev) => ev.t === 'turn-end');
+      expect(turnEnds).toEqual([
+        expect.objectContaining({
+          t: 'turn-end',
+          status: 'failed',
+          error: expect.stringContaining('transient 404'),
+        }),
+      ]);
+
+      // Permanent streamed error (transientNotFound: false) does not retry and fails immediately.
+      mocks.backendState.prompts.length = 0;
+      mocks.mockSession.sendSessionProtocolMessage.mockClear();
+      mocks.setSendPromptScript(async () => ({
+        stopReason: 'error',
+        error: 'RESOURCE_EXHAUSTED (code 429): Quota exceeded.',
+        transientNotFound: false,
+        hadActivity: false,
+      }));
+      mocks.getUserMessageHandler()!({ role: 'user', content: { type: 'text', text: 'turn 2' } });
+      await vi.waitFor(() => expect(mocks.mockSession.sendSessionProtocolMessage.mock.calls.some(([m]) => m.ev.t === 'turn-end')).toBe(true));
+      expect(mocks.backendState.prompts).toHaveLength(1);
+      expect(mocks.mockSession.sendSessionProtocolMessage.mock.calls.map(([m]) => m.ev).filter((ev) => ev.t === 'turn-end')).toEqual([
+        expect.objectContaining({ t: 'turn-end', status: 'failed', error: 'RESOURCE_EXHAUSTED (code 429): Quota exceeded.' }),
+      ]);
+    } finally {
+      await mocks.getKillHandler()!();
+      await runPromise;
+    }
+  });
+
+  it('B-1066: cancels agy transient 404 retry cleanly when aborted during backoff', async () => {
+    mocks.backendState.startSessionMessages = [
+      {
+        type: 'event',
+        name: 'config_options_update',
+        payload: {
+          configOptions: [
+            { id: 'permission-mode', category: 'mode', name: 'Mode', type: 'select', currentValue: 'default', options: ['auto', 'plan', 'default'].map((value) => ({ value, name: value })) },
+            { id: 'model', category: 'model', name: 'Model', type: 'select', currentValue: 'gemini-4-neon', options: [{ value: 'gemini-4-neon', name: 'Gemini 4 Neon' }] },
+          ],
+        },
+      },
+    ];
+    mocks.setSendPromptScript(async () => ({
+      stopReason: 'error',
+      error: 'NOT_FOUND (code 404): Requested entity was not found.',
+      transientNotFound: true,
+      hadActivity: true,
+    }));
+    const runPromise2 = runAcp({
+      credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32) } },
+      agentName: 'agy',
+      command: 'agy',
+      args: ['acp', '--process-per-session'],
+      permissionMode: 'bypassPermissions',
+      agyRetryBackoffMs: [10_000],
+    });
+    try {
+      await vi.waitFor(() => expect(mocks.getUserMessageHandler()).toBeTypeOf('function'));
+      mocks.getUserMessageHandler()!({ role: 'user', content: { type: 'text', text: 'abort me during backoff' } });
+      await vi.waitFor(() => expect(mocks.mockSession.sendSessionEvent).toHaveBeenCalledWith({
+        type: 'message',
+        message: 'agy hit a transient upstream 404 (attempt 1/2); resuming automatically...',
+      }));
+      await mocks.sessionHandlers.get('abort')!({});
+      await vi.waitFor(() => expect(mocks.mockSession.sendSessionProtocolMessage.mock.calls.some(([m]) => m.ev.t === 'turn-end')).toBe(true));
+
+      expect(mocks.backendState.prompts).toHaveLength(1);
+      expect(mocks.backendState.cancelCalls).toEqual([]);
+      expect(mocks.mockSession.sendSessionProtocolMessage.mock.calls.map(([m]) => m.ev).filter((ev) => ev.t === 'turn-end')).toEqual([
+        expect.objectContaining({ t: 'turn-end', status: 'cancelled' }),
+      ]);
+    } finally {
+      await mocks.getKillHandler()!();
+      await runPromise2;
+    }
+  });
+
 });
 
 describe('extractConfigSelector (B-351)', () => {

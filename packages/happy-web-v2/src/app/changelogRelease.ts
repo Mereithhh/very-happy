@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-14-agy-transient-404-recovery',
+    date: '2026-12-14',
+    buildVersion: __APP_VERSION__,
+    cliVersion: '0.2.268',
+    titleKey: 'changelog.releases.dec14h.title',
+    summaryKey: 'changelog.releases.dec14h.summary',
+    itemKeys: ['changelog.releases.dec14h.recovery', 'changelog.releases.dec14h.status'],
+  },
+  {
     id: '2026-12-14-profile-room-motion',
     date: '2026-12-14',
     buildVersion: __APP_VERSION__,

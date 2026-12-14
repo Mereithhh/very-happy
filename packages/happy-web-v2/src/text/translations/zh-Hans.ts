@@ -4044,6 +4044,12 @@ export const zhHans: TranslationStructure = {
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
             },
+            dec14h: {
+                title: 'Antigravity 上游瞬态 404 自动续跑与失败态识别',
+                summary: 'Antigravity 会话遇到 Google 上游偶发 404 中断时自动续跑恢复，未恢复的流式报错不再误显示为正常完成。',
+                recovery: '回合中途或续聊首轮命中上游瞬态 404（Requested entity was not found）时，CLI 会短退避自动续跑最多 2 次，不重复已完成的工具调用，也不把原始告警行混入回复正文。',
+                status: '重试耗尽的 404 或 429 额度等 Antigravity 流式终止错误会明确标记为本轮失败并附带恢复提示，不再按正常结束处理。',
+            },
             dec14g: {
                 title: '个人资料和群聊信息支持预览修改',
                 summary: '改头像、状态或群公告时，先看效果再保存。聊天开始出字后，等待动效也会安静下来。',
