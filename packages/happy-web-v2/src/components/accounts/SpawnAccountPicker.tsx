@@ -98,7 +98,7 @@ export function SpawnAccountPicker({ machine, machineName, agent, value, onChang
     if (!state || !machineHasAgentAccounts(state, agent)) {
         return <>
             <label className={labelClass} id={labelId}>{t('accounts.draftAccount')}</label>
-            {value !== undefined && <button type="button" className="acc-inline-link" onClick={() => onChange(undefined)}>
+            {value !== undefined && <button type="button" className="acc-inline-link vh-hit" onClick={() => onChange(undefined)}>
                 {t('newSessionModal.resetAccount')}
             </button>}
             <span className="acc-old-cli" aria-labelledby={labelId} data-testid="spawn-account-old-cli">{t('accounts.machineLogin')} · {t('accounts.upgradeCliShort')}</span>
@@ -130,7 +130,7 @@ export function SpawnAccountPicker({ machine, machineName, agent, value, onChang
         <Combobox label={t('accounts.draftAccount')} labelledBy={labelId} value={key} onChange={(next) => onChange(keyToChoice(next))} options={options}
             searchable={false} {...(variant === 'dialog' ? { size: 'md' as const } : {})} />
         {missingKey && <p className="acc-choice-hint ps-draft-note" role="status" data-testid="dsh-login-setup">
-            <button type="button" className="acc-inline-link" onClick={onFix}>{t('newSessionModal.needsKey')}</button>
+            <button type="button" className="acc-inline-link vh-hit" onClick={onFix}>{t('newSessionModal.needsKey')}</button>
         </p>}
         <SpawnAccountBlock resolution={resolution} machineName={machineName} onFix={onFix} />
         {value === undefined && (() => {

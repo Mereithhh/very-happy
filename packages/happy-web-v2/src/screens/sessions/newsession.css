@@ -278,6 +278,12 @@
      directory chips ~24, 「连接新机器」 32 and the bookmark button 40×43. The
      chip ✕ keeps its glyph and takes .vh-hit; the chip's right padding keeps
      that 44px ring inside the chip. */
+  .ns-agent-help a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--hit);
+    min-width: var(--hit);
+  }
   .ns-agent,
   .ns-preset,
   .ns-connect-link {
