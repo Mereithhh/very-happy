@@ -4,6 +4,9 @@
  * method id, failure hints, and tool-kind mapping.
  */
 
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join } from 'node:path';
 import type { AgyPermissionMode } from '@slopus/happy-wire';
 import { AGENT_SEARCH_LOCATIONS } from '@/utils/agentSearchLocations';
 
@@ -15,6 +18,96 @@ export const GEMINI_BASE_URL_ENV = 'GOOGLE_GEMINI_BASE_URL';
 
 /** ACP auth method id advertised by `agy acp` when authenticating with GEMINI_API_KEY. */
 export const AGY_AUTH_METHOD_API_KEY = 'gemini-api-key';
+
+function readFlagValue(args: readonly string[], names: readonly string[]): string | null {
+    for (let i = 0; i < args.length; i++) {
+        const arg = args[i];
+        if (!arg) continue;
+        for (const name of names) {
+            if (arg === name) {
+                const next = args[i + 1];
+                if (typeof next === 'string' && next.trim()) return next.trim();
+            } else if (arg.startsWith(`${name}=`)) {
+                const value = arg.slice(name.length + 1).trim();
+                if (value) return value;
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * Resolve `<appDataDir>/cache/acp-auth-state.json` used by `agy acp` to persist
+ * the last `authenticate` method across worker processes.
+ */
+export function resolveAgyAuthStateCachePath(
+    env: NodeJS.ProcessEnv = process.env,
+    args: readonly string[] = [],
+    fallbackHome: string = homedir(),
+): string {
+    const home = env.HOME?.trim() || env.USERPROFILE?.trim() || fallbackHome;
+    const rawGeminiDir = readFlagValue(args, ['--gemini-dir', '--gemini_dir']) ?? '.gemini';
+    const geminiDir = isAbsolute(rawGeminiDir) ? rawGeminiDir : join(home, rawGeminiDir);
+    const rawAppDataDir = readFlagValue(args, ['--app-data-dir', '--app_data_dir']) ?? 'antigravity-cli';
+    const appDataDir = isAbsolute(rawAppDataDir) ? rawAppDataDir : join(geminiDir, rawAppDataDir);
+    return join(appDataDir, 'cache', 'acp-auth-state.json');
+}
+
+function readCachedAgyAuthMethodId(cachePath: string): { raw: string; methodId: string | null } | null {
+    try {
+        if (!existsSync(cachePath)) return null;
+        const raw = readFileSync(cachePath, 'utf8');
+        const parsed = JSON.parse(raw) as { methodId?: unknown } | null;
+        return {
+            raw,
+            methodId: typeof parsed?.methodId === 'string' ? parsed.methodId : null,
+        };
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * B-1062: `agy acp` persists `{"methodId":"gemini-api-key"}` in its global
+ * `cache/acp-auth-state.json` after an API-key session authenticates. A later
+ * machine-login session (no `GEMINI_API_KEY`) then fails silent sign-in with
+ * `-32000 Authentication required` instead of using the machine's OAuth token.
+ * Remove the cache file only when it pins `gemini-api-key`; keep OAuth/ADC choices untouched.
+ */
+export function clearStaleAgyApiKeyAuthCache(cachePath: string): boolean {
+    const cached = readCachedAgyAuthMethodId(cachePath);
+    if (!cached || cached.methodId !== AGY_AUTH_METHOD_API_KEY) return false;
+    try {
+        unlinkSync(cachePath);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * B-1062: Snapshot a non-API-key `acp-auth-state.json` before an `agy-api`
+ * session calls `authenticate({ methodId: "gemini-api-key" })`, and return an
+ * idempotent cleanup that restores the prior machine auth state (or clears the
+ * `gemini-api-key` pin if none existed) once the worker has booted.
+ */
+export function snapshotAgyAuthStateCacheForApiKey(cachePath: string): () => void {
+    const prior = readCachedAgyAuthMethodId(cachePath);
+    const preserveRaw = prior && prior.methodId !== AGY_AUTH_METHOD_API_KEY ? prior.raw : null;
+    let restored = false;
+    return () => {
+        if (restored) return;
+        restored = true;
+        if (preserveRaw !== null) {
+            try {
+                mkdirSync(dirname(cachePath), { recursive: true });
+                writeFileSync(cachePath, preserveRaw, { mode: 0o600 });
+            } catch { /* best-effort cache restore */ }
+            return;
+        }
+        clearStaleAgyApiKeyAuthCache(cachePath);
+    };
+}
 
 /**
  * Capability advertised by `agy` sessions: the wrapper handles live

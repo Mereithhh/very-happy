@@ -10,6 +10,11 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { sanitizeAgentSessionId } from './acpSessionResume';
+import {
+    clearStaleAgyApiKeyAuthCache,
+    resolveAgyAuthStateCachePath,
+    snapshotAgyAuthStateCacheForApiKey,
+} from './agyRunner';
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 
@@ -58,6 +63,12 @@ export async function forkAgySession(
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const spawnFn = options.spawnFn ?? ((cmd, cmdArgs, opts) => spawn(cmd, [...cmdArgs], opts));
     const env = envWithLocalBin(options.env ?? process.env);
+    const hasApiKey = Boolean(env.GEMINI_API_KEY?.trim());
+    const authCachePath = resolveAgyAuthStateCachePath(env, args);
+    if (!hasApiKey) {
+        clearStaleAgyApiKeyAuthCache(authCachePath);
+    }
+    const restoreAuthCache = hasApiKey ? snapshotAgyAuthStateCacheForApiKey(authCachePath) : null;
 
     return await new Promise<{ newAgySessionId: string }>((resolve, reject) => {
         let settled = false;
@@ -69,6 +80,7 @@ export async function forkAgySession(
             if (settled) return;
             settled = true;
             clearTimeout(timer);
+            restoreAuthCache?.();
             if (child) killChildQuietly(child);
             if (outcome.ok) resolve({ newAgySessionId: outcome.id });
             else reject(outcome.error);

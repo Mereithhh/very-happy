@@ -4027,6 +4027,12 @@ export const zhHans: TranslationStructure = {
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
             },
+            dec14d: {
+                title: 'Antigravity 本机登录与自定义 API 账号互不干扰',
+                summary: '用过自定义 API Key 会话后切回本机 Google 登录不再启动失败，未登录时也会直接给出明确的登录指引。',
+                isolation: '使用自定义 API 账号启动或分支 Antigravity 会话后会自动还原机器原本的登录状态，选「本机登录」时也会自动清理历史残留的 API Key 认证缓存。',
+                errors: 'ACP 启动期遇到未登录或凭证被拒（-32000）时不再无效重试，并在会话内直接提示登录命令或账号检查步骤。',
+            },
             dec14c: {
                 title: '选你常用的执行器来做主 Agent',
                 summary: '升级机器上的 CLI 后，Codex、Claude Code、Antigravity 和 DeepSeek Harness 都能接手主 Agent 和协作任务。',

@@ -3877,6 +3877,12 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec14d: {
+                title: 'Reliable Antigravity machine-login after API-key sessions',
+                summary: 'Isolate per-session API-key auth from your machine Google login and surface clear sign-in guidance when authentication fails.',
+                isolation: 'Starting or forking an Antigravity session with a custom API account no longer leaves the CLI locked to API-key mode, and machine-login sessions automatically heal stale API-key auth cache files.',
+                errors: 'ACP startup authentication rejections (-32000) now fail immediately without pointless retries and show actionable sign-in or account recovery steps in chat.',
+            },
             dec14c: {
                 title: 'Choose your main agent',
                 summary: 'Update the CLI on your machine to use Codex, Claude Code, Antigravity or DeepSeek Harness for your main agent and shared work.',
