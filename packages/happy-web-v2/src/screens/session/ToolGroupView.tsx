@@ -16,6 +16,7 @@ import { ArtifactToolRow } from '../artifacts/ArtifactToolRow';
 import { artifactCardReceipt } from '../artifacts/artifactReceipt';
 import { useAgentArtifactsStore } from '@/sync/agentArtifacts';
 import { StatusDot, Spinner } from '@/ui';
+import { CollapsePanel } from '@/ui/CollapsePanel';
 import { ToolView } from './ToolView';
 import { toolLabel, toolDetail, toolDetailIsProse } from './toolInfo';
 import { toolFilePathOf } from './toolFilePath';
@@ -227,9 +228,9 @@ function ToolRow({
                 {isStalled && <span className="tg-tool-stalled">{t('session.chat.toolInterrupted')}</span>}
             </div>
             {subagentLine}
-            <div id={bodyId} className="vh-disclosure-panel" hidden={!open}>
-                {open && <ToolView message={message} abortedAt={abortedAt} />}
-            </div>
+            <CollapsePanel id={bodyId} className="tg-flow-inner" open={open}>
+                <ToolView message={message} abortedAt={abortedAt} />
+            </CollapsePanel>
         </div>
     );
 }
@@ -327,8 +328,9 @@ function ToolGroupViewImpl({
                         </span>
                     ) : null}
                 </button>
-                <div id={rowsId} className="tg-rows vh-disclosure-panel" hidden={!expanded}>
-                    {expanded && <>
+                <CollapsePanel id={rowsId} className="tg-rows tg-flow-inner" open={expanded}>
+                    {/* Unmount pinned cards immediately on close to avoid duplicate actions. */}
+                    {(expanded || !pinnedArtifacts.length) && <>
                         {tools.map((m) => (
                             <RecoverableBoundary key={m.id} region="tool-row" resetKey={m} compact>
                             <ToolRow
@@ -341,7 +343,7 @@ function ToolGroupViewImpl({
                             </RecoverableBoundary>
                         ))}
                     </>}
-                </div>
+                </CollapsePanel>
                 {!expanded && pinnedArtifacts.map((a) => (
                     <ArtifactToolRow key={a.id} receipt={a.receipt} title={messageTimestamp(a.createdAt, lang)} />
                 ))}

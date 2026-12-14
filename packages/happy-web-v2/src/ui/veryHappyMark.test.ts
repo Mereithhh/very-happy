@@ -1,4 +1,4 @@
-/** B-724: the logo geometry is the single source for the React mark, splash, static assets and the B-720 mask. */
+/** B-724: the logo geometry is the single source for the React mark, static assets and the B-720 mask. */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -47,8 +47,7 @@ describe('very happy mark geometry', () => {
     expect(small).toContain(`d="${pixelPath(MARK_PIXELS_16)}"`);
   });
 
-  it('splash and generated assets carry the current geometry (re-run scripts/brand/build-logo-assets.ts)', () => {
-    expect(read('./startupArtwork.html')).toContain(`d="${markPath()}"`);
+  it('generated assets carry the current geometry (re-run scripts/brand/build-logo-assets.ts)', () => {
     expect(read('../../public/logo/very-happy-mark.svg')).toContain(`d="${markPath()}"`);
     expect(read('../../public/logo/very-happy-mark-16.svg')).toContain(`d="${pixelPath(MARK_PIXELS_16)}"`);
     expect(read('../../public/logo/very-happy-mark-32.svg')).toContain(`d="${pixelPath(MARK_PIXELS_32)}"`);

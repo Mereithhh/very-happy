@@ -169,7 +169,7 @@
 }
 /* Tool bodies stay within the available conversation width. */
 .tg-row > .tv,
-.tg-row > .vh-disclosure-panel > .tv,
+.tg-flow-inner > .tv,
 .tg-content > .tv {
   min-width: 0;
   max-width: 100%;
@@ -229,3 +229,13 @@
 .tg-subagent-meta > .vh-pill::before,
 .tg-subagent-meta > .vh-pill + span::before { content: none; }
 .tg-subagent-meta > .vh-pill { font-size: var(--chat-fs-secondary); }
+
+/* Include the row gap in the animated height, even on the last frame. */
+:is(.tg-row, .tg-content) > .vh-collapse { margin-top: calc(-2 * var(--chat-space)); }
+.tg-flow-inner { padding-top: calc(2 * var(--chat-space)); }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.tg-row, .tg-content) > .vh-collapse {
+    transition: grid-template-rows 160ms cubic-bezier(.24,.54,.28,1), opacity 100ms ease;
+  }
+  :is(.tg-row, .tg-content) > .vh-collapse.is-open { transition-duration: var(--dur-base), var(--dur-snap); }
+}

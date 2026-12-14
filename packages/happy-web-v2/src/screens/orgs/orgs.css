@@ -1928,114 +1928,6 @@ html[data-keyboard-open] .org-room-standalone { height: var(--vv-h, var(--app-h)
   gap: 4px;
 }
 
-.org-drawer-room-card {
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: var(--bg-2);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.org-drawer-room-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.org-drawer-room-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-14);
-  font-weight: 600;
-  color: var(--text);
-}
-
-.org-drawer-room-desc {
-  font-size: var(--fs-12);
-  line-height: 1.45;
-  color: var(--text-dim);
-}
-
-.org-drawer-quick-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 4px;
-}
-
-.org-drawer-edit {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.org-drawer-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.org-drawer-member-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
-  border-radius: 8px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .org-drawer-member-row:hover {
-    background: var(--fill-hover);
-  }
-}
-
-.org-drawer-member-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.org-drawer-member-name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-14);
-  font-weight: 600;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.org-drawer-member-sub {
-  font-size: var(--fs-12);
-  color: var(--text-faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.org-drawer-member-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.org-drawer-empty {
-  font-size: var(--fs-12);
-  line-height: 1.45;
-  color: var(--text-faint);
-  padding: 8px 4px;
-}
-
-.org-drawer-footer {
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-}
-
 /* Feishu Dual-Pane Batch Member & Agent Picker Modal + New Room Modal */
 .org-modal-backdrop {
   position: fixed;
@@ -2273,6 +2165,7 @@ html[data-keyboard-open] .org-room-standalone { height: var(--vv-h, var(--app-h)
   color: var(--text-faint);
 }
 
+.org-invite-error { color:var(--danger); font-size:var(--fs-13); padding:10px 16px; }
 .org-picker-footer {
   padding: 12px 16px;
   border-top: 1px solid var(--line);
@@ -2412,72 +2305,6 @@ html[data-keyboard-open] .org-room-standalone { height: var(--vv-h, var(--app-h)
   color: var(--accent-2);
   font-size: var(--fs-12);
   font-weight: 600;
-}
-
-/* B-1038: Pin & Mute Toggle Rows inside RoomInfoDrawer */
-.org-drawer-toggle-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.org-drawer-toggle-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 8px;
-  border: 0;
-  border-radius: var(--r-btn);
-  background: var(--bg-2);
-  color: var(--text);
-  font-size: var(--fs-12);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .org-drawer-toggle-row:hover {
-    background: var(--fill-hover);
-  }
-}
-
-.org-drawer-toggle-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text);
-}
-
-.org-switch {
-  position: relative;
-  width: 30px;
-  height: 17px;
-  border-radius: 999px;
-  background: var(--line-2);
-  flex-shrink: 0;
-  transition: background 140ms ease;
-}
-
-.org-switch::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: var(--bg-0);
-  transition: transform 140ms ease;
-}
-
-.org-switch.is-on {
-  background: var(--accent-2);
-}
-
-.org-switch.is-on::after {
-  transform: translateX(13px);
 }
 
 /* B-1038: Already-in-room disabled items in RoomMemberPickerModal */
@@ -2969,20 +2796,6 @@ html[data-keyboard-open] .org-room-standalone { height: var(--vv-h, var(--app-h)
 .org-thread-composer-actions {
   display: flex;
   justify-content: flex-end;
-}
-
-.org-drawer-member-hit {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  text-align: left;
-  color: inherit;
-  cursor: pointer;
 }
 
 /* B-1039: Unified Human & Agent Profile Card Modal */
@@ -4246,8 +4059,7 @@ html[data-keyboard-open] .org-room-standalone { height: var(--vv-h, var(--app-h)
 }
 
 .org-desc,
-.org-issue-desc,
-.org-drawer-room-desc {
+.org-issue-desc {
   max-width: 65ch;
   line-height: 1.6;
 }
@@ -4315,120 +4127,6 @@ html[data-keyboard-open] .org-room-standalone { height: var(--vv-h, var(--app-h)
   .org-im-room-identity-btn:hover {
     background: var(--fill-hover);
   }
-}
-
-.org-drawer-room-hero {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-.org-drawer-avatar-btn {
-  position: relative;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-.org-drawer-avatar-btn:disabled {
-  cursor: default;
-}
-.org-drawer-avatar-badge {
-  position: absolute;
-  right: -4px;
-  bottom: -4px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--bg-1);
-  border: 1px solid var(--line-2);
-  color: var(--text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.org-drawer-room-meta {
-  min-width: 0;
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.org-drawer-room-badges {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.org-drawer-room-stat {
-  font-size: var(--fs-12);
-  color: var(--text-dim);
-  font-variant-numeric: tabular-nums;
-}
-
-.org-avatar-editor {
-  margin: 8px 0;
-  padding: 12px;
-  border-radius: var(--r-md);
-  background: var(--bg-0);
-  border: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.org-avatar-editor-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: var(--fs-12);
-  font-weight: 600;
-  color: var(--text-dim);
-}
-.org-avatar-emoji-grid {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 4px;
-}
-.org-avatar-emoji-btn {
-  height: 32px;
-  border-radius: var(--r-sm);
-  border: 1px solid transparent;
-  background: var(--bg-1);
-  font-size: 16px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-@media (hover: hover) and (pointer: fine) {
-  .org-avatar-emoji-btn:hover {
-    background: var(--fill-hover);
-  }
-}
-.org-avatar-emoji-btn.is-selected {
-  border-color: var(--accent);
-  background: var(--accent-dim);
-}
-.org-avatar-color-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.org-avatar-color-dot {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 1px solid var(--line-2);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.org-avatar-color-dot.is-selected {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 
 /* ============================================================================
@@ -4936,3 +4634,19 @@ html[data-keyboard-open] .org-room-standalone { height: var(--vv-h, var(--app-h)
 .org-welcome-foot { flex-wrap: wrap; }
 @media (hover: hover) { .org-welcome-actions button:hover { background: var(--fill-hover); } }
 @media (pointer: coarse) { .org-welcome button { min-height: 44px; min-width: 44px; } }
+
+.org-picker-modal { height: min(620px, calc(var(--app-h) - 32px)); outline: none; }
+.org-picker-modal .org-row-title { font-weight: 600; }
+.org-picker-modal .org-picker-search-input:focus-visible { outline: none; }
+.org-picker-left, .org-picker-right { min-width: 0; }
+@media (max-width: 720px) {
+  .org-picker-body { grid-template-rows: minmax(0, 1fr) minmax(0, min(128px, 30%)); }
+  .org-picker-left { max-height: none; }
+  .org-picker-modal .org-picker-search-input { font-size: 16px; }
+  .org-picker-header, .org-picker-footer { padding: var(--sp-2) var(--sp-3); }
+}
+@media (pointer: coarse) {
+  .org-picker-modal .org-picker-search { padding-block: 0; }
+  .org-picker-modal .org-picker-search-input { min-height: 44px; }
+  .org-picker-modal button { min-height: 44px; min-width: 44px; }
+}

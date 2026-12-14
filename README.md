@@ -82,6 +82,7 @@ It is neither a browser repaint of one vendor's CLI nor a bare remote shell. Ver
   <tr>
     <td colspan="2" valign="top">
       <h3>07 · Organizations, Mixed Human×Agent Rooms &amp; 3-Layer Global Context</h3>
+      Preview your profile, photo and time zone before saving. In room info, edit the announcement and avatar together, search members and confirm removals by name.
       Choose the room name to copy a link for people with access or to open chat in a new browser tab. Notifications and quotes open the original message. New arrivals stay unread until you return to the bottom.
       Search rooms or filter by unread messages and mentions on the left. Drag the divider to resize, collapse the list to focus, or tap Back on phones to switch rooms.
       Switch spaces in the sidebar. Close or restore tabs independently in each space without stopping running sessions. Turn a room message into an issue by choosing the receiving team. Only approved team Bots can claim its issues.<br/>

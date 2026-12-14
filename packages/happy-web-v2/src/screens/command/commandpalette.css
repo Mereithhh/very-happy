@@ -24,14 +24,19 @@
   border-radius: var(--r-md);
   box-shadow: var(--shadow-modal);
   overflow: hidden;
-  animation: cp-pop var(--dur-snap) var(--ease-out);
+  animation: cp-pop 140ms var(--ease-out);
 }
 @keyframes cp-pop {
-  from { opacity: 0; transform: translateY(-6px); }
+  from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
 }
+@keyframes cp-fade { from { opacity: 0; } to { opacity: 1; } }
+.cp-backdrop { animation: cp-fade var(--motion-fast); }
+.cp-backdrop[inert] { animation: cp-dismiss 100ms ease-in forwards; pointer-events: none; }
+.cp-backdrop[inert] .cp-panel { animation: none; }
+@keyframes cp-dismiss { to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .cp-panel { animation: none; }
+  .cp-panel, .cp-backdrop, .cp-backdrop[inert] { animation: none; }
 }
 
 .cp-search {

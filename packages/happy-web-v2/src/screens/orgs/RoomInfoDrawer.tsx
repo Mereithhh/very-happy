@@ -1,11 +1,46 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useHref } from 'react-router-dom';
-import { ExternalLink, AtSign, BellOff, Bot, Camera, Check, Copy, ImagePlus, Layers, Lock, LogOut, Pencil, Pin, RotateCcw, Search, Sparkles, UserPlus, Users, X } from 'lucide-react';
-import type { OrgRoomBotReplyMode, OrgRoomDetailView, OrgRoomParticipantView } from '@slopus/happy-wire';
-import { apiOrgs, OrgApiError } from '@/sync/apiOrgs';
+import {
+    ArrowLeft,
+    AtSign,
+    BellOff,
+    Bot,
+    Camera,
+    Check,
+    ChevronRight,
+    ExternalLink,
+    Lock,
+    LogOut,
+    Pencil,
+    Pin,
+    RotateCcw,
+    Search,
+    UserMinus,
+    UserPlus,
+    Users,
+    X,
+} from 'lucide-react';
+import type {
+    OrgRoomBotReplyMode,
+    OrgRoomDetailView,
+    OrgRoomParticipantView,
+    OrgRoomUpdate,
+} from '@slopus/happy-wire';
+import { apiOrgs } from '@/sync/apiOrgs';
 import { useRoomPrefsStore } from '@/sync/roomPrefsStore';
-import { Button, Input, toast } from '@/ui';
+import { Button } from '@/ui/Button';
+import { Input } from '@/ui/Input';
+import { Segmented } from '@/ui/Segmented';
+import {
+    AvatarUpload,
+    CopyValue,
+    EditSheet,
+    blockDestructiveEnter,
+    type PendingImage,
+} from '@/ui/IdentityControls';
+import { UserAvatar } from '@/ui/UserAvatar';
 import { ROOM_AVATAR_COLORS, ROOM_AVATAR_EMOJIS, RoomAvatar } from './RoomAvatar';
+import './roomInfo.css';
 
 interface RoomInfoDrawerProps {
     zh: boolean;
@@ -31,22 +66,198 @@ interface RoomInfoDrawerProps {
     onRemoveParticipant: (participantId: string) => Promise<void>;
 }
 
-function initialsOf(name: string): string {
-    const clean = name.trim();
-    if (!clean) return '?';
-    const parts = clean.split(/\s+/);
-    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-    return clean.slice(0, 2).toUpperCase();
+type Room = OrgRoomDetailView['room'];
+
+function RoomEditor({
+    room,
+    zh,
+    close,
+    save,
+}: {
+    room: Room;
+    zh: boolean;
+    close: () => void;
+    save: RoomInfoDrawerProps['onUpdateRoom'];
+}) {
+    const [base] = useState(room);
+    const [name, setName] = useState(base.name);
+    const [description, setDescription] = useState(base.description ?? '');
+    const [image, setImage] = useState<PendingImage | null>(null);
+    const [url, setUrl] = useState(base.avatarUrl ?? null);
+    const [emoji, setEmoji] = useState(base.avatarEmoji ?? null);
+    const [color, setColor] = useState(base.avatarColor ?? null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const uploaded = useRef<{ image: PendingImage; url: string } | null>(null);
+    const patch: OrgRoomUpdate = {};
+    if (name.trim() !== base.name) patch.name = name.trim();
+    if (description.trim() !== (base.description ?? '')) patch.description = description.trim() || null;
+    if (color !== (base.avatarColor ?? null)) patch.avatarColor = color;
+    if (emoji !== (base.avatarEmoji ?? null)) patch.avatarEmoji = emoji;
+    if (url !== (base.avatarUrl ?? null)) patch.avatarUrl = url;
+    const dirty = !!image || !!Object.keys(patch).length;
+    const submit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (busy || !dirty || !name.trim()) return;
+        setBusy(true);
+        setError('');
+        try {
+            if (image) {
+                if (uploaded.current?.image !== image) {
+                    const res = await apiOrgs.uploadRoomImage(room.id, image.data, image.name);
+                    uploaded.current = { image, url: res.url };
+                }
+                patch.avatarUrl = uploaded.current.url;
+                patch.avatarEmoji = null;
+            }
+            await save(patch);
+            close();
+        } catch {
+            setError(
+                zh
+                    ? '保存失败，修改已保留。请检查权限或网络后重试。'
+                    : 'Could not save. Check access or connection and try again.',
+            );
+        } finally {
+            setBusy(false);
+        }
+    };
+    const clearImage = () => {
+        setImage(null);
+        setUrl(null);
+    };
+    return (
+        <EditSheet title={zh ? '编辑群资料' : 'Edit room'} zh={zh} busy={busy} dirty={dirty} onClose={close}>
+            <form onSubmit={submit} data-room-avatar-editor>
+                <div className="id-content">
+                    <div className="id-portrait">
+                        <RoomAvatar
+                            room={{
+                                ...room,
+                                avatarUrl: image?.data || url,
+                                avatarEmoji: emoji,
+                                avatarColor: color,
+                            }}
+                            size="lg"
+                        />
+                        <AvatarUpload zh={zh} disabled={busy} onPick={setImage} />
+                        <button
+                            className="id-ghost"
+                            type="button"
+                            disabled={busy}
+                            title={zh ? '恢复默认头像' : 'Default icon'}
+                            aria-label={zh ? '恢复默认头像' : 'Default icon'}
+                            onClick={() => {
+                                clearImage();
+                                setEmoji(null);
+                                setColor(null);
+                            }}
+                        >
+                            <RotateCcw size={16} />
+                        </button>
+                    </div>
+                    <div className="ri-options">
+                        {ROOM_AVATAR_EMOJIS.map((icon) => (
+                            <button
+                                type="button"
+                                key={icon}
+                                disabled={busy}
+                                className="id-ghost"
+                                aria-pressed={!image && !url && emoji === icon}
+                                onClick={() => {
+                                    clearImage();
+                                    setEmoji(icon);
+                                }}
+                            >
+                                {icon}
+                            </button>
+                        ))}
+                    </div>
+                    {image || url ? (
+                        <div className="id-hint">
+                            {zh
+                                ? '已选图片。选择上方表情可切换为图标并设置底色。'
+                                : 'Select an emoji to replace the photo with a colored icon.'}
+                        </div>
+                    ) : (
+                        <div className="id-colors">
+                            {ROOM_AVATAR_COLORS.map((c) => {
+                                const active = (color ?? 'default') === c.key;
+                                return (
+                                    <button
+                                        type="button"
+                                        key={c.key}
+                                        disabled={busy}
+                                        title={zh ? c.labelZh : c.labelEn}
+                                        aria-label={zh ? c.labelZh : c.labelEn}
+                                        aria-pressed={active}
+                                        onClick={() => setColor(c.key === 'default' ? null : c.key)}
+                                    >
+                                        <span style={{ color: c.fg }}>{active && <Check size={15} />}</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
+                    <Input
+                        label={zh ? '群名称' : 'Room name'}
+                        value={name}
+                        disabled={busy}
+                        maxLength={80}
+                        onChange={(e) => setName(e.target.value)}
+                        error={name.trim() ? '' : zh ? '请输入群名称。' : 'Enter a room name.'}
+                    />
+                    <label className="id-bio">
+                        <span>
+                            {zh ? '群公告' : 'Announcement'}
+                            <small>{description.length} / 400</small>
+                        </span>
+                        <textarea
+                            rows={3}
+                            disabled={busy}
+                            value={description}
+                            maxLength={400}
+                            onChange={(e) => setDescription(e.target.value)}
+                        />
+                    </label>
+                    {error && (
+                        <div role="alert" className="id-error">
+                            {error}
+                        </div>
+                    )}
+                </div>
+                <div className="id-actions">
+                    <Button type="button" variant="ghost" onClick={close} disabled={busy}>
+                        {zh ? '取消' : 'Cancel'}
+                    </Button>
+                    <Button type="submit" variant="primary" loading={busy} disabled={!dirty || !name.trim()}>
+                        {zh ? '保存群资料' : 'Save changes'}
+                    </Button>
+                </div>
+            </form>
+        </EditSheet>
+    );
 }
 
-/**
- * B-1037: Feishu-style right-side docked Group Info Drawer.
- * Keeps message stream full-height while exposing batch invite, room settings,
- * clickable @Ta mention triggers, online Agent pool, and member management.
- */
+function MemberAvatar({ p }: { p: OrgRoomParticipantView }) {
+    return p.kind === 'agent' ? (
+        <span className="ri-agent">
+            <Bot size={18} />
+            {p.online && <i />}
+        </span>
+    ) : (
+        <UserAvatar
+            name={p.displayName}
+            size="md"
+            color={p.profileMeta?.avatarColor}
+            avatarUrl={p.profileMeta?.avatarUrl}
+        />
+    );
+}
+
 export function RoomInfoDrawer({
     zh,
-    roomDetail,
+    roomDetail: { room, participants },
     myAccountId,
     isAdmin,
     canEditReplyMode,
@@ -60,537 +271,380 @@ export function RoomInfoDrawer({
     onInspectParticipant,
     onRemoveParticipant,
 }: RoomInfoDrawerProps) {
-    const roomHref = useHref(path);
-    const [manualLink, setManualLink] = useState('');
-    const copyRoomLink = async () => {
-        const link = new URL(roomHref, window.location.origin).href;
-        try {
-            await navigator.clipboard.writeText(link);
-            setManualLink('');
-            toast.success(zh ? '已复制群聊链接，仅有访问权限的成员可打开' : 'Room link copied. Only people with access can open it.');
-        } catch {
-            setManualLink(link);
-        }
-    };
-    const [search, setSearch] = useState('');
-    const [editing, setEditing] = useState(false);
-    const [avatarEditorOpen, setAvatarEditorOpen] = useState(false);
-    const [uploadingAvatar, setUploadingAvatar] = useState(false);
-    const [editName, setEditName] = useState(roomDetail.room.name);
-    const [editDesc, setEditDesc] = useState(roomDetail.room.description ?? '');
-    const [saving, setSaving] = useState(false);
-    const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-    const roomId = roomDetail.room.id;
-    const isPinned = useRoomPrefsStore((s) => s.pinnedRoomIds.includes(roomId));
-    const isMuted = useRoomPrefsStore((s) => s.mutedRoomIds.includes(roomId));
+    const href = useHref(path);
+    const pin = useRoomPrefsStore((s) => s.pinnedRoomIds.includes(room.id));
+    const mute = useRoomPrefsStore((s) => s.mutedRoomIds.includes(room.id));
     const togglePin = useRoomPrefsStore((s) => s.togglePin);
     const toggleMute = useRoomPrefsStore((s) => s.toggleMute);
-
-    const handleUploadAvatarFile = async (file: File) => {
-        if (!file.type.startsWith('image/')) {
-            toast.error(zh ? '请选择图片文件（PNG/JPG/WebP/GIF）' : 'Please select an image file');
-            return;
-        }
-        if (file.size > 4 * 1024 * 1024) {
-            toast.error(zh ? '群头像图片不能超过 4MB' : 'Avatar image must be under 4MB');
-            return;
-        }
-        setUploadingAvatar(true);
-        try {
-            const dataBase64 = await new Promise<string>((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = () => resolve(String(reader.result ?? ''));
-                reader.onerror = () => reject(new Error('read_failed'));
-                reader.readAsDataURL(file);
-            });
-            const uploaded = await apiOrgs.uploadRoomImage(roomId, dataBase64, file.name);
-            await onUpdateRoom({ avatarUrl: uploaded.url, avatarEmoji: null });
-            setAvatarEditorOpen(false);
-        } catch (err) {
-            toast.error(err instanceof OrgApiError ? err.code : (zh ? '上传群头像失败' : 'Failed to upload avatar'));
-        } finally {
-            setUploadingAvatar(false);
-            if (fileInputRef.current) fileInputRef.current.value = '';
-        }
-    };
-
-    const handlePickEmoji = async (emoji: string) => {
-        setSaving(true);
-        try {
-            await onUpdateRoom({
-                avatarEmoji: emoji,
-                avatarUrl: null,
-                avatarColor: roomDetail.room.avatarColor || 'teal',
-            });
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const handlePickColor = async (colorKey: string) => {
-        setSaving(true);
-        try {
-            await onUpdateRoom({
-                avatarColor: colorKey === 'default' ? null : colorKey,
-                ...(roomDetail.room.avatarUrl ? { avatarUrl: null } : {}),
-            });
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const handleResetAvatar = async () => {
-        setSaving(true);
-        try {
-            await onUpdateRoom({ avatarUrl: null, avatarEmoji: null, avatarColor: null });
-            setAvatarEditorOpen(false);
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const agents = useMemo(
-        () => roomDetail.participants.filter((p) => p.kind === 'agent'),
-        [roomDetail.participants],
+    const [edit, setEdit] = useState(false);
+    const [members, setMembers] = useState(false);
+    const [search, setSearch] = useState('');
+    const [remove, setRemove] = useState<string | null>(null);
+    const [failed, setFailed] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [mode, setMode] = useState<OrgRoomBotReplyMode | null>(null);
+    const [modeError, setModeError] = useState(false);
+    const humans = participants.filter((p) => p.kind === 'human');
+    const agents = participants.filter((p) => p.kind === 'agent');
+    const me = humans.find((p) => myAccountId && p.accountId === myAccountId);
+    const target = participants.find((p) => p.id === remove);
+    const leaving = target !== undefined && target === me;
+    const q = search.trim().toLowerCase().replace(/^@/, '');
+    const results = [...humans, ...agents].filter((p) =>
+        [p.displayName, p.handle, p.harness].some((v) => v?.toLowerCase().includes(q)),
     );
-    const humans = useMemo(
-        () => roomDetail.participants.filter((p) => p.kind === 'human'),
-        [roomDetail.participants],
-    );
-    const myParticipant = useMemo(
-        () => humans.find((p) => p.accountId === myAccountId) ?? null,
-        [humans, myAccountId],
-    );
-
-    const q = search.trim().toLowerCase();
-    const filteredHumans = useMemo(() => {
-        if (!q) return humans;
-        return humans.filter((p) =>
-            p.displayName.toLowerCase().includes(q) ||
-            (p.handle ?? '').toLowerCase().includes(q),
-        );
-    }, [humans, q]);
-
-    const handleSave = async () => {
-        if (!editName.trim() || saving) return;
-        setSaving(true);
+    const askRemove = (p: OrgRoomParticipantView) => {
+        setFailed(false);
+        setRemove(p.id);
+    };
+    const confirmRemove = async () => {
+        if (!target || (!isAdmin && !leaving) || busy) return;
+        setBusy(true);
         try {
-            await onUpdateRoom({
-                name: editName.trim(),
-                description: editDesc.trim() || null,
-            });
-            setEditing(false);
+            await onRemoveParticipant(target.id);
+            setRemove(null);
+            if (leaving) onClose();
+        } catch {
+            setFailed(true);
         } finally {
-            setSaving(false);
+            setBusy(false);
         }
     };
-
-    const visibilityLabel = roomDetail.room.visibility === 'private'
-        ? (zh ? '私密群聊' : 'Private room')
-        : (roomDetail.room.visibility === 'team' || roomDetail.room.teamId)
-            ? (zh ? '仅团队可见' : 'Team only')
-            : (zh ? '全组织公开' : 'Org-wide');
-
+    const updateMode = async (next: OrgRoomBotReplyMode) => {
+        if (!canEditReplyMode || mode) return;
+        setMode(next);
+        setModeError(false);
+        try {
+            await onUpdateRoom({ botReplyMode: next });
+        } catch {
+            setModeError(true);
+        } finally {
+            setMode(null);
+        }
+    };
+    const current = mode ?? room.botReplyMode ?? 'smart';
+    const visibility =
+        room.visibility === 'private'
+            ? zh
+                ? '私密群聊'
+                : 'Private'
+            : room.visibility === 'team' || room.teamId
+              ? zh
+                  ? '仅团队可见'
+                  : 'Team only'
+              : zh
+                ? '组织公开'
+                : 'Org-wide';
+    const count = zh
+        ? humans.length + ' 人 · ' + agents.length + ' 个 Agent'
+        : humans.length + ' people · ' + agents.length + ' agents';
     return (
-        <aside className="org-room-drawer" data-room-info-drawer aria-label={zh ? '群聊信息' : 'Room info'}>
-            <div className="org-room-drawer-head">
-                <span className="org-room-drawer-title">{zh ? '群聊信息' : 'Group info'}</span>
-                <button type="button" className="org-icon-btn" aria-label={zh ? '关闭' : 'Close'} onClick={onClose}>
-                    <X size={15} />
-                </button>
-            </div>
-
-            <div className="org-room-drawer-scroll">
-                {/* Room Identity, Avatar & Edit */}
-                <div className="org-drawer-section">
-                    <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp,image/gif"
-                        style={{ display: 'none' }}
-                        onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) void handleUploadAvatarFile(file);
+        <aside className="org-room-drawer ri" data-room-info-drawer aria-label={zh ? '群聊信息' : 'Room info'}>
+            <header className="ri-head">
+                {members && (
+                    <button
+                        className="id-ghost"
+                        aria-label={zh ? '返回群聊信息' : 'Back'}
+                        onClick={() => {
+                            setMembers(false);
+                            setSearch('');
                         }}
-                    />
-                    {editing ? (
-                        <div className="org-drawer-edit">
-                            <Input
-                                value={editName}
-                                onChange={(e) => setEditName(e.target.value)}
-                                placeholder={zh ? '群名称' : 'Room name'}
-                            />
-                            <Input
-                                value={editDesc}
-                                onChange={(e) => setEditDesc(e.target.value)}
-                                placeholder={zh ? '群公告 / 目标（选填）' : 'Room topic / rules (optional)'}
-                            />
-                            <div className="org-actions">
-                                <Button size="sm" disabled={saving || !editName.trim()} onClick={() => void handleSave()}>
-                                    <Check size={12} /> {zh ? '保存' : 'Save'}
-                                </Button>
-                                <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>
-                                    {zh ? '取消' : 'Cancel'}
-                                </Button>
-                            </div>
-                        </div>
-                    ) : (
-                        <div className="org-drawer-room-card">
-                            <div className="org-drawer-room-hero">
-                                <button
-                                    type="button"
-                                    className="org-drawer-avatar-btn"
-                                    data-room-avatar-edit-btn
-                                    disabled={!isAdmin}
-                                    title={isAdmin ? (zh ? '点击更换群头像' : 'Change group avatar') : roomDetail.room.name}
-                                    onClick={() => isAdmin && setAvatarEditorOpen((v) => !v)}
-                                >
-                                    <RoomAvatar room={roomDetail.room} size="lg" />
-                                    {isAdmin && (
-                                        <span className="org-drawer-avatar-badge" aria-hidden>
-                                            <Camera size={11} />
-                                        </span>
-                                    )}
-                                </button>
-                                <div className="org-drawer-room-meta">
-                                    <div className="org-drawer-room-top">
-                                        <span className="org-drawer-room-name">{roomDetail.room.name}</span>
-                                        {isAdmin && (
-                                            <button
-                                                type="button"
-                                                className="org-icon-btn"
-                                                title={zh ? '编辑群名称与公告' : 'Edit room info'}
-                                                onClick={() => {
-                                                    setEditName(roomDetail.room.name);
-                                                    setEditDesc(roomDetail.room.description ?? '');
-                                                    setEditing(true);
-                                                }}
-                                            >
-                                                <Pencil size={13} />
-                                            </button>
-                                        )}
-                                    </div>
-                                    <div className="org-drawer-room-badges">
-                                        <span className="org-badge org-badge--subtle">
-                                            {roomDetail.room.visibility === 'private' ? <Lock size={10} /> : (roomDetail.room.visibility === 'team' || roomDetail.room.teamId) ? <Layers size={10} /> : null}
-                                            {visibilityLabel}
-                                        </span>
-                                        <span className="org-drawer-room-stat">
-                                            {zh ? `${humans.length} 人 · ${agents.length} Bot` : `${humans.length} members · ${agents.length} bots`}
-                                        </span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {isAdmin && avatarEditorOpen && (
-                                <div className="org-avatar-editor" data-room-avatar-editor>
-                                    <div className="org-avatar-editor-head">
-                                        <span>{zh ? '更换群头像' : 'Customize group avatar'}</span>
-                                        <div className="org-actions">
-                                            <Button
-                                                size="sm"
-                                                variant="secondary"
-                                                disabled={uploadingAvatar}
-                                                onClick={() => fileInputRef.current?.click()}
-                                            >
-                                                <ImagePlus size={12} /> {uploadingAvatar ? (zh ? '上传中…' : 'Uploading…') : (zh ? '上传图片' : 'Upload')}
-                                            </Button>
-                                            {(roomDetail.room.avatarUrl || roomDetail.room.avatarEmoji || roomDetail.room.avatarColor) && (
-                                                <Button size="sm" variant="ghost" disabled={saving} onClick={() => void handleResetAvatar()}>
-                                                    <RotateCcw size={12} /> {zh ? '默认' : 'Reset'}
-                                                </Button>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <div className="org-avatar-emoji-grid">
-                                        {ROOM_AVATAR_EMOJIS.map((em) => (
-                                            <button
-                                                key={em}
-                                                type="button"
-                                                className={`org-avatar-emoji-btn${roomDetail.room.avatarEmoji === em && !roomDetail.room.avatarUrl ? ' is-selected' : ''}`}
-                                                disabled={saving}
-                                                onClick={() => void handlePickEmoji(em)}
-                                            >
-                                                {em}
-                                            </button>
-                                        ))}
-                                    </div>
-                                    <div className="org-avatar-color-row">
-                                        {ROOM_AVATAR_COLORS.map((c) => {
-                                            const active = (roomDetail.room.avatarColor ?? 'default') === c.key;
-                                            return (
-                                                <button
-                                                    key={c.key}
-                                                    type="button"
-                                                    className={`org-avatar-color-dot${active ? ' is-selected' : ''}`}
-                                                    style={{ background: c.bg, color: c.fg }}
-                                                    title={zh ? c.labelZh : c.labelEn}
-                                                    disabled={saving}
-                                                    onClick={() => void handlePickColor(c.key)}
-                                                >
-                                                    {active && <Check size={11} />}
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            )}
-
-                            <div className="org-drawer-room-desc">
-                                {roomDetail.room.description || (zh ? '暂无群公告' : 'No room topic set')}
-                            </div>
-                            <div className="org-drawer-quick-actions">
-                                <Button size="sm" variant="secondary" data-drawer-batch-invite onClick={onOpenBatchInvite}>
-                                    <UserPlus size={13} /> {zh ? '批量拉人' : 'Add members'}
-                                </Button>
-                                {isAdmin && (
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        onClick={() => setAvatarEditorOpen((v) => !v)}
+                    >
+                        <ArrowLeft size={17} />
+                    </button>
+                )}
+                <h2>{members ? (zh ? '群成员' : 'Members') : zh ? '群聊信息' : 'Room info'}</h2>
+                <button type="button" className="id-ghost" aria-label={zh ? '关闭' : 'Close'} onClick={onClose}>
+                    <X size={18} />
+                </button>
+            </header>
+            {members ? (
+                <div className="ri-members">
+                    <div className="ri-search">
+                        <Input
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            leftIcon={<Search size={15} />}
+                            placeholder={zh ? '搜索成员或 Agent' : 'Find members or agents'}
+                            aria-label={zh ? '搜索成员或 Agent' : 'Find members or agents'}
+                            rightSlot={
+                                search ? (
+                                    <button
+                                        className="id-ghost"
+                                        onClick={() => setSearch('')}
+                                        aria-label={zh ? '清除搜索' : 'Clear'}
                                     >
-                                        <Camera size={13} /> {zh ? '群头像' : 'Avatar'}
-                                    </Button>
-                                )}
-                                {onOpenSearch && (
-                                    <Button size="sm" variant="ghost" data-drawer-open-search onClick={onOpenSearch}>
-                                        <Search size={13} /> {zh ? '搜索消息' : 'Search'}
-                                    </Button>
-                                )}
-                                <Button size="sm" variant="ghost" data-copy-room-link onClick={() => void copyRoomLink()}>
-                                    <Copy size={13} /> {zh ? '复制群聊链接' : 'Copy room link'}
-                                </Button>
-                                {!standalone && (
-                                    <Link className="org-drawer-popout" to={`${path}/standalone`} target="_blank" rel="noopener">
-                                        <ExternalLink size={13} /> {zh ? '在新标签页打开群聊' : 'Open room in new tab'}
-                                    </Link>
-                                )}
-                            </div>
-                            {manualLink && (
-                                <label className="org-field">
-                                    <span role="status">{zh ? '无法写入剪贴板，选中链接后手动复制。' : 'Clipboard unavailable. Select and copy this room link.'}</span>
-                                    <Input readOnly value={manualLink} onFocus={(e) => e.currentTarget.select()} />
-                                </label>
-                            )}
-                        </div>
-                    )}
-                </div>
-
-                {/* B-1038: Feishu-style Pin & Mute toggles */}
-                <div className="org-drawer-section">
-                    <div className="org-drawer-toggle-list">
+                                        <X size={14} />
+                                    </button>
+                                ) : null
+                            }
+                        />
                         <button
                             type="button"
-                            className={`org-drawer-toggle-row ${isPinned ? 'is-on' : ''}`}
-                            data-drawer-toggle-pin
-                            aria-pressed={isPinned}
-                            onClick={() => togglePin(roomId)}
+                            className="id-ghost"
+                            onClick={onOpenBatchInvite}
+                            aria-label={zh ? '添加成员' : 'Invite'}
                         >
-                            <span className="org-drawer-toggle-label">
-                                <Pin size={13} />
-                                <span>{zh ? '置顶群聊' : 'Pin room'}</span>
-                            </span>
-                            <span className={`org-switch ${isPinned ? 'is-on' : ''}`} aria-hidden />
-                        </button>
-                        <button
-                            type="button"
-                            className={`org-drawer-toggle-row ${isMuted ? 'is-on' : ''}`}
-                            data-drawer-toggle-mute
-                            aria-pressed={isMuted}
-                            onClick={() => toggleMute(roomId)}
-                        >
-                            <span className="org-drawer-toggle-label">
-                                <BellOff size={13} />
-                                <span>{zh ? '消息免打扰' : 'Mute notifications'}</span>
-                            </span>
-                            <span className={`org-switch ${isMuted ? 'is-on' : ''}`} aria-hidden />
+                            <UserPlus size={17} />
                         </button>
                     </div>
-                </div>
-
-                {/* B-1047: Room Bot Proactivity Mode */}
-                <div className="org-drawer-section" data-drawer-bot-reply-mode>
-                    <div className="org-drawer-section-head">
-                        <span><Sparkles size={12} /> {zh ? '群内 Bot 主动响应' : 'Bot proactivity'}</span>
-                    </div>
-                    <div className="org-vis-segmented org-reply-modes" role="radiogroup" aria-label={zh ? 'Bot 响应方式' : 'Bot replies'}>
-                        {([
-                            ['smart', zh ? '智能响应' : 'Smart'],
-                            ['mention_only', zh ? '仅 @ 时' : '@ only'],
-                            ['always', zh ? '全员积极' : 'Always'],
-                        ] as const).map(([mode, label]) => {
-                            const currentMode: OrgRoomBotReplyMode = roomDetail.room.botReplyMode ?? 'smart';
-                            const active = currentMode === mode;
-                            return (
+                    <small>
+                        {q ? (zh ? '找到 ' + results.length + ' 个结果' : results.length + ' results') : count}
+                    </small>
+                    <div className="ri-scroll">
+                        {results.map((p) => (
+                            <div key={p.id} className="ri-member">
                                 <button
-                                    key={mode}
+                                    className="id-ghost ri-person"
                                     type="button"
-                                    role="radio"
-                                    aria-checked={active}
-                                    disabled={!canEditReplyMode || saving}
-                                    className={`org-vis-seg-btn ${active ? 'is-on' : ''}`}
-                                    data-bot-reply-mode-opt={mode}
-                                    onClick={async () => {
-                                        if (!canEditReplyMode || active || saving) return;
-                                        setSaving(true);
-                                        try {
-                                            await onUpdateRoom({ botReplyMode: mode });
-                                        } finally {
-                                            setSaving(false);
-                                        }
-                                    }}
+                                    onClick={() => onInspectParticipant?.(p)}
+                                    disabled={!onInspectParticipant}
                                 >
-                                    {label}
+                                    <MemberAvatar p={p} />
+                                    <span>
+                                        <strong>
+                                            {p.displayName}
+                                            {p === me && (zh ? '（我）' : ' (you)')}
+                                        </strong>
+                                        <small>
+                                            {[p.handle ? '@' + p.handle : '', p.harness]
+                                                .filter(Boolean)
+                                                .join(' · ')}
+                                        </small>
+                                    </span>
                                 </button>
-                            );
-                        })}
-                    </div>
-                    <p className="org-faint" style={{ margin: '6px 0 0', fontSize: 12, lineHeight: 1.45 }}>
-                        {(roomDetail.room.botReplyMode ?? 'smart') === 'smart'
-                            ? (zh ? '无需每次 @：单 Bot 群、回复 Bot 消息或相关问题自动响应，纯闲聊保持安静。' : 'Auto-replies in 1-bot rooms, direct replies, or relevant questions; stays quiet on side chatter.')
-                            : roomDetail.room.botReplyMode === 'mention_only'
-                                ? (zh ? '仅在消息中明确 @Bot 时才触发回复。' : 'Bots only respond when explicitly @mentioned.')
-                                : (zh ? '每条人工消息都会通知群内 Bot 评估是否介入。' : 'Every human message notifies room bots to evaluate and reply.')}
-                    </p>
-                </div>
-
-                {/* Agents in room */}
-                <div className="org-drawer-section">
-                    <div className="org-drawer-section-head">
-                        <span><Bot size={12} /> {zh ? `群内 Agent (${agents.length})` : `Agents (${agents.length})`}</span>
-                        <button type="button" className="org-link-btn" onClick={onOpenBatchInvite}>
-                            + {zh ? '添加' : 'Add'}
-                        </button>
-                    </div>
-                    {agents.length === 0 ? (
-                        <div className="org-drawer-empty">
-                            {zh ? '暂未拉入 Agent；公开群也可直接在输入框 @ 组织 Agent 唤醒' : 'No agents added yet — mention any org agent in a public room to summon it'}
-                        </div>
-                    ) : (
-                        <div className="org-drawer-list">
-                            {agents.map((p) => (
-                                <div key={p.id} className="org-drawer-member-row">
+                                {p !== me && (
                                     <button
                                         type="button"
-                                        className="org-drawer-member-hit"
-                                        onClick={() => onInspectParticipant?.(p)}
+                                        className="id-ghost"
+                                        aria-label={'@' + p.displayName}
+                                        title={'@' + p.displayName}
+                                        onClick={() => onMentionParticipant(p)}
                                     >
-                                        <span className="org-avatar org-avatar--sm org-avatar--bot"><Bot size={13} /></span>
-                                        <span className="org-drawer-member-info">
-                                            <span className="org-drawer-member-name">
-                                                <span>@{p.handle}</span>
-                                                <span className={`org-dot ${p.online ? 'org-dot--live' : ''}`} />
-                                            </span>
-                                            <span className="org-drawer-member-sub">
-                                                {p.displayName}{p.harness ? ` · ${p.harness}` : ''}
-                                            </span>
-                                        </span>
+                                        <AtSign size={16} />
                                     </button>
-                                    <div className="org-drawer-member-actions">
-                                        <button
-                                            type="button"
-                                            className="org-icon-btn"
-                                            title={zh ? `在输入框 @${p.handle}` : `Mention @${p.handle}`}
-                                            onClick={() => onMentionParticipant(p)}
-                                        >
-                                            <AtSign size={13} />
-                                        </button>
-                                        {isAdmin && (
-                                            <button
-                                                type="button"
-                                                className="org-icon-btn org-icon-btn--danger"
-                                                title={zh ? '移出群聊' : 'Remove'}
-                                                onClick={() => void onRemoveParticipant(p.id)}
-                                            >
-                                                <X size={13} />
-                                            </button>
-                                        )}
-                                    </div>
-                                </div>
+                                )}
+                                {isAdmin && myAccountId && p !== me && (
+                                    <button
+                                        type="button"
+                                        className="id-ghost ri-danger"
+                                        aria-label={(zh ? '移出 ' : 'Remove ') + p.displayName}
+                                        title={zh ? '移出群聊' : 'Remove from room'}
+                                        onClick={() => askRemove(p)}
+                                    >
+                                        <UserMinus size={16} />
+                                    </button>
+                                )}
+                            </div>
+                        ))}
+                        {!results.length && (
+                            <div className="ri-none">
+                                <Search size={22} />
+                                <strong>{zh ? '没有匹配的成员' : 'No matches'}</strong>
+                                <Button onClick={() => setSearch('')}>{zh ? '清除搜索' : 'Clear search'}</Button>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            ) : (
+                <div className="ri-scroll">
+                    <div className="ri-hero">
+                        <button
+                            type="button"
+                            data-room-avatar-edit-btn
+                            disabled={!isAdmin}
+                            className="ri-image"
+                            aria-label={zh ? '编辑群头像' : 'Edit avatar'}
+                            onClick={() => setEdit(true)}
+                        >
+                            <RoomAvatar room={room} size="lg" />
+                            {isAdmin && <Camera size={15} />}
+                        </button>
+                        <div>
+                            <h3>{room.name}</h3>
+                            <small>
+                                {room.visibility === 'private' ? <Lock size={12} /> : <Users size={12} />}
+                                {visibility}
+                            </small>
+                        </div>
+                        {isAdmin && (
+                            <button
+                                className="id-ghost"
+                                aria-label={zh ? '编辑群资料' : 'Edit room'}
+                                onClick={() => setEdit(true)}
+                            >
+                                <Pencil size={16} />
+                            </button>
+                        )}
+                    </div>
+                    {(room.description || isAdmin) && (
+                        <button
+                            className="ri-description"
+                            type="button"
+                            disabled={!isAdmin}
+                            onClick={() => setEdit(true)}
+                        >
+                            <small>{zh ? '群公告' : 'Announcement'}</small>
+                            <span>{room.description || (zh ? '添加公告' : 'Add an announcement')}</span>
+                        </button>
+                    )}
+                    <div className="ri-actions">
+                        <button className="id-ghost" data-drawer-batch-invite onClick={onOpenBatchInvite}>
+                            <UserPlus size={17} />
+                            {zh ? '添加成员' : 'Invite'}
+                        </button>
+                        {onOpenSearch && (
+                            <button className="id-ghost" data-drawer-open-search onClick={onOpenSearch}>
+                                <Search size={17} />
+                                {zh ? '查找消息' : 'Search'}
+                            </button>
+                        )}
+                        <div data-copy-room-link>
+                            <CopyValue
+                                label={
+                                    zh
+                                        ? '复制群聊链接，仅限已有权限的成员访问'
+                                        : 'Copy room link for members with access'
+                                }
+                                value={new URL(href, window.location.href).href}
+                                zh={zh}
+                            >
+                                {zh ? '复制链接' : 'Copy link'}
+                            </CopyValue>
+                        </div>
+                    </div>
+                    <button className="ri-roster" type="button" onClick={() => setMembers(true)}>
+                        <span>
+                            <strong>{zh ? '群成员' : 'Members'}</strong>
+                            <small>{count}</small>
+                        </span>
+                        <span className="ri-stack">
+                            {[...humans, ...agents].slice(0, 4).map((p) => (
+                                <MemberAvatar p={p} key={p.id} />
                             ))}
-                        </div>
-                    )}
-                </div>
-
-                {/* Human Members in room */}
-                <div className="org-drawer-section">
-                    <div className="org-drawer-section-head">
-                        <span><Users size={12} /> {zh ? `群成员 (${humans.length})` : `Members (${humans.length})`}</span>
-                    </div>
-                    {humans.length >= 4 && (
-                        <div className="org-picker-search org-picker-search--sm">
-                            <Search size={13} className="org-picker-search-icon" />
-                            <input
-                                type="text"
-                                className="org-picker-search-input"
-                                value={search}
-                                placeholder={zh ? '筛选群成员...' : 'Filter members...'}
-                                onChange={(e) => setSearch(e.target.value)}
-                            />
-                        </div>
-                    )}
-                    <div className="org-drawer-list">
-                        {filteredHumans.map((p) => {
-                            const isMe = p.accountId === myAccountId;
-                            const canRemove = isAdmin && !isMe;
-                            return (
-                                <div key={p.id} className="org-drawer-member-row">
-                                    <button
-                                        type="button"
-                                        className="org-drawer-member-hit"
-                                        onClick={() => onInspectParticipant?.(p)}
-                                    >
-                                        <span className="org-avatar org-avatar--sm">{initialsOf(p.displayName)}</span>
-                                        <span className="org-drawer-member-info">
-                                            <span className="org-drawer-member-name">
-                                                <span>{p.displayName}</span>
-                                                {isMe && <span className="org-badge">{zh ? '我' : 'You'}</span>}
-                                            </span>
-                                            {p.handle && <span className="org-drawer-member-sub">@{p.handle}</span>}
-                                        </span>
-                                    </button>
-                                    <div className="org-drawer-member-actions">
-                                        {!isMe && (
-                                            <button
-                                                type="button"
-                                                className="org-icon-btn"
-                                                title={zh ? `@${p.displayName}` : `Mention ${p.displayName}`}
-                                                onClick={() => onMentionParticipant(p)}
-                                            >
-                                                <AtSign size={13} />
-                                            </button>
-                                        )}
-                                        {canRemove && (
-                                            <button
-                                                type="button"
-                                                className="org-icon-btn org-icon-btn--danger"
-                                                title={zh ? '移出群聊' : 'Remove'}
-                                                onClick={() => void onRemoveParticipant(p.id)}
-                                            >
-                                                <X size={13} />
-                                            </button>
-                                        )}
-                                    </div>
-                                </div>
-                            );
-                        })}
-                    </div>
-                </div>
-
-                {/* Leave room */}
-                {myParticipant && humans.length > 1 && (
-                    <div className="org-drawer-section org-drawer-footer">
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => void onRemoveParticipant(myParticipant.id)}
+                        </span>
+                        <ChevronRight size={16} />
+                    </button>
+                    <section className="ri-section">
+                        <small>{zh ? '仅本机生效' : 'On this device'}</small>
+                        <button
+                            type="button"
+                            className="ri-toggle"
+                            data-drawer-toggle-pin
+                            aria-pressed={pin}
+                            onClick={() => togglePin(room.id)}
                         >
-                            <LogOut size={13} /> {zh ? '退出群聊' : 'Leave room'}
+                            <Pin size={16} />
+                            {zh ? '置顶群聊' : 'Pin room'}
+                            <i />
+                        </button>
+                        <button
+                            type="button"
+                            className="ri-toggle"
+                            data-drawer-toggle-mute
+                            aria-pressed={mute}
+                            onClick={() => toggleMute(room.id)}
+                        >
+                            <BellOff size={16} />
+                            {zh ? '消息免打扰' : 'Mute notifications'}
+                            <i />
+                        </button>
+                    </section>
+                    <section className="ri-section" data-drawer-bot-reply-mode>
+                        <strong>{zh ? 'Agent 回复方式' : 'Agent replies'}</strong>
+                        <Segmented<OrgRoomBotReplyMode>
+                            value={current}
+                            onChange={(next) => void updateMode(next)}
+                            label={zh ? 'Agent 回复方式' : 'Agent replies'}
+                            disabled={!canEditReplyMode || !!mode}
+                            options={[
+                                { value: 'smart', label: zh ? '智能' : 'Smart' },
+                                { value: 'mention_only', label: zh ? '仅 @ 时' : '@ only' },
+                                { value: 'always', label: zh ? '每条消息' : 'Always' },
+                            ]}
+                        />
+                        <small aria-live="polite">
+                            {current === 'smart'
+                                ? zh
+                                    ? '单 Agent 群、直接回复或相关问题会触发响应。'
+                                    : 'Responds in single-agent rooms, direct replies and relevant discussions.'
+                                : current === 'mention_only'
+                                  ? zh
+                                      ? '只有明确 @Agent 的消息才会触发回复。'
+                                      : 'Only responds to explicit mentions.'
+                                  : zh
+                                    ? '每条成员消息都会通知所有 Agent 判断是否回复。'
+                                    : 'Agents evaluate every human message before responding.'}
+                        </small>
+                        {modeError && (
+                            <div role="alert" className="id-error">
+                                {zh ? '设置未更新，请重新选择。' : 'Not saved. Please try again.'}
+                            </div>
+                        )}
+                    </section>
+                    <div className="ri-tail">
+                        {!standalone && (
+                            <Link className="id-ghost" to={path + '/standalone'} target="_blank" rel="noopener">
+                                <ExternalLink size={15} />
+                                {zh ? '在新标签页打开' : 'Open in new tab'}
+                            </Link>
+                        )}
+                        {me && humans.length > 1 && (
+                            <button className="id-ghost ri-danger" onClick={() => askRemove(me)}>
+                                <LogOut size={15} />
+                                {zh ? '退出群聊' : 'Leave room'}
+                            </button>
+                        )}
+                    </div>
+                </div>
+            )}
+            {isAdmin && edit && <RoomEditor zh={zh} room={room} close={() => setEdit(false)} save={onUpdateRoom} />}
+            {target && (isAdmin || leaving) && (
+                <EditSheet
+                    zh={zh}
+                    busy={busy}
+                    dirty={false}
+                    onClose={() => setRemove(null)}
+                    title={leaving ? (zh ? '退出群聊？' : 'Leave room?') : zh ? '移出群聊？' : 'Remove from room?'}
+                >
+                    <div className="id-content">
+                        <div className="ri-target">
+                            <MemberAvatar p={target} />
+                            <strong>{target.displayName}</strong>
+                            {target.handle && <small>@{target.handle}</small>}
+                        </div>
+                        <div className="ri-confirm">
+                            {leaving
+                                ? zh
+                                    ? '你将退出「' + room.name + '」。'
+                                    : 'You will leave ' + room.name + '.'
+                                : zh
+                                  ? '将「' + target.displayName + '」移出「' + room.name + '」。此操作仅影响本群。'
+                                  : 'Remove ' + target.displayName + ' from ' + room.name + ' only.'}
+                        </div>
+                        {failed && (
+                            <div className="id-error" role="alert">
+                                {zh
+                                    ? '未能完成，请检查权限或网络后重试。'
+                                    : 'Check your access or connection and try again.'}
+                            </div>
+                        )}
+                    </div>
+                    <div className="id-actions">
+                        <Button disabled={busy} onClick={() => setRemove(null)}>
+                            {zh ? '取消' : 'Cancel'}
+                        </Button>
+                        <Button
+                            variant="danger"
+                            onKeyDown={blockDestructiveEnter}
+                            loading={busy}
+                            onClick={() => void confirmRemove()}
+                        >
+                            {leaving ? (zh ? '退出群聊' : 'Leave room') : zh ? '确认移出' : 'Remove'}
                         </Button>
                     </div>
-                )}
-            </div>
+                </EditSheet>
+            )}
         </aside>
     );
 }

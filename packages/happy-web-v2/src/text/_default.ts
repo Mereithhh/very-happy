@@ -3894,6 +3894,13 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec14g: {
+                title: 'Preview profile and room changes',
+                summary: 'Check what others will see before you save. Chats now show quieter progress as replies arrive.',
+                profile: 'Preview your photo, status and local time together. If saving fails, retry without retyping your changes.',
+                rooms: 'Edit the room photo and announcement together. Select only the people in your search results and confirm names before removing members.',
+                motion: 'A smiling terminal greets you at startup. The waiting indicator settles as text appears, and tool details expand smoothly.',
+            },
             dec14f: {
                 title: 'Keep your agent when switching machines',
                 summary: 'See which machines support your agent and choose an account before moving the main conversation.',

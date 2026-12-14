@@ -65,11 +65,14 @@ export function CopyButton({
             type="button"
             className={`vh-copy${className ? ` ${className}` : ''}`}
             onClick={onCopy}
-            aria-label={name}
-            title={name}
+            data-copied={copied || undefined}
+            aria-label={copied ? t('common.copied') : name}
+            title={copied ? t('common.copied') : name}
         >
             {copied ? <Check size={size} /> : <Icon size={size} />}
-            {showLabel && <span>{copied ? t('common.copied') : name}</span>}
+            {showLabel && <span className="vh-copy-label" aria-hidden>
+                <span>{name}</span><span>{t('common.copied')}</span>
+            </span>}
         </button>
     );
 }

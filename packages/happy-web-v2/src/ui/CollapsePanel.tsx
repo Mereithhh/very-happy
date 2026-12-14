@@ -76,6 +76,7 @@ export function CollapsePanel({ open, id, className, children }: {
             id={id}
             className={`vh-collapse${expanded ? ' is-open' : ''}`}
             hidden={!mounted}
+            inert={!open}
         >
             <div className="vh-collapse-inner">
                 {mounted && <div className={className}>{children}</div>}
