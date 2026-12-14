@@ -17,6 +17,7 @@ it('uses private lookups only on demand and clears sensitive results across view
     document.body.append(host);
     const root = createRoot(host);
     const request = vi.fn().mockResolvedValueOnce(Response.json({ title: 'Private ticket', state: 'opened' }))
+        .mockResolvedValueOnce(Response.json({ approved_by: [], approvals_left: 2 }))
         .mockResolvedValueOnce(new Response(null, { status: 404 }));
     vi.stubGlobal('fetch', request);
     function Panel({ viewer, text = '@GitLab g/a!42' }: { viewer: string; text?: string }) {
@@ -31,18 +32,22 @@ it('uses private lookups only on demand and clears sensitive results across view
         host.querySelector<HTMLInputElement>('[type=password]')!.value = 'fixture';
         await click('查询');
         expect(host.textContent).toContain('Private ticket');
+        expect(host.textContent).toContain('还需批准 2');
+        expect(request.mock.calls[1][0]).toMatch(/\/approvals$/);
+        expect(request.mock.calls[1][1].headers['PRIVATE-TOKEN']).toBe('fixture');
         expect(JSON.stringify(localStorage)).not.toContain('fixture');
         await act(async () => root.render(<Panel viewer="beta" />));
         expect(host.textContent).not.toContain('Private ticket');
         await click('查询');
-        expect(request.mock.calls[1][1].headers['PRIVATE-TOKEN']).toBeUndefined();
+        expect(request.mock.calls[2][1].headers['PRIVATE-TOKEN']).toBeUndefined();
+        expect(host.textContent).not.toContain('还需批准 2');
         expect(host.textContent).toContain('无法读取');
         await act(async () => host.querySelector<HTMLInputElement>('[type=checkbox]')!.click());
         expect(host.textContent).toContain('查询已关闭');
         expect(host.querySelector('[type=password]')).toBeNull();
         await act(async () => root.render(<Panel viewer="beta" text="https://gitlab.com/g/a/-/issues/42" />));
         expect(host.querySelector('[data-code-lookup]')).toBeNull();
-        expect(request).toHaveBeenCalledTimes(2);
+        expect(request).toHaveBeenCalledTimes(3);
     } finally {
         await act(async () => root.unmount());
         vi.unstubAllGlobals();

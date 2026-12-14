@@ -20,25 +20,40 @@ describe('private platform lookups', () => {
         vi.stubEnv('VITE_VH_GITLAB_ORIGIN', 'https://lab.example.invalid');
         vi.resetModules();
         const local = await import('./reference');
-        const fetch = vi.fn(async () => Response.json({ title: 'Delivery', state: 'opened', head_pipeline: { status: 'running' } }));
+        const fetch = vi.fn().mockResolvedValueOnce(Response.json({ title: 'Delivery', state: 'opened', head_pipeline: { status: 'running' } }))
+            .mockResolvedValueOnce(Response.json({ approved_by: [{ user: { id: 1 } }], approvals_left: 1 }));
         vi.stubGlobal('fetch', fetch);
         const ref = local.codeQuery('@gitlab demo/group/repo!41')!.reference!;
         const result = await local.loadPreview(ref, 'sample-only', new AbortController().signal);
-        expect(result).toMatchObject({ title: 'Delivery', ci: 'running' });
+        expect(result).toMatchObject({ title: 'Delivery', ci: 'running', reviews: { approved: 1, remaining: 1 } });
+        expect(fetch.mock.calls[1][0]).toBe('https://lab.example.invalid/api/v4/projects/demo%2Fgroup%2Frepo/merge_requests/41/approvals');
         expect(fetch).toHaveBeenCalledWith('https://lab.example.invalid/api/v4/projects/demo%2Fgroup%2Frepo/merge_requests/41',
             expect.objectContaining({ method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error',
                 headers: expect.objectContaining({ 'PRIVATE-TOKEN': 'sample-only' }) }));
         await expect(local.loadPreview({ ...ref, origin: 'https://unrelated.example.invalid' }, 'sample-only', new AbortController().signal)).rejects.toThrow('host');
-        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(fetch).toHaveBeenCalledTimes(2);
     });
     it('resolves pull requests and reports CI only if the checks API confirms it', async () => {
         const fetch = vi.fn().mockResolvedValueOnce(Response.json({ pull_request: {} }))
             .mockResolvedValueOnce(Response.json({ title: 'Date fix', merged: true, state: 'closed', head: { sha: 'a'.repeat(40) } }))
-            .mockResolvedValueOnce(Response.json({ total_count: 1, check_runs: [{ status: 'completed', conclusion: 'success' }] }));
+            .mockResolvedValueOnce(Response.json({ total_count: 1, check_runs: [{ status: 'completed', conclusion: 'success' }] }))
+            .mockResolvedValueOnce(Response.json([
+                { user: { id: 1 }, state: 'CHANGES_REQUESTED' }, { user: { id: 1 }, state: 'APPROVED' },
+                { user: { id: 2 }, state: 'APPROVED' }, { user: { id: 2 }, state: 'DISMISSED' },
+                { user: { id: 3 }, state: 'CHANGES_REQUESTED' }, { user: { id: 3 }, state: 'COMMENTED' },
+            ]));
         vi.stubGlobal('fetch', fetch);
         const result = await loadPreview(codeQuery('@github a/b#1')!.reference!, '', new AbortController().signal);
-        expect(result).toMatchObject({ title: 'Date fix', state: 'merged', ci: 'passed' });
+        expect(result).toMatchObject({ title: 'Date fix', state: 'merged', ci: 'passed', reviews: { approved: 1, changes: 1 } });
+        expect(fetch.mock.calls[3][0]).toBe('https://api.github.com/repos/a/b/pulls/1/reviews?per_page=100');
         expect(fetch.mock.calls.every(([, options]) => !options.headers.Authorization && !options.headers['PRIVATE-TOKEN'])).toBe(true);
+    });
+    it('does not label inaccessible or truncated review history as approved', async () => {
+        for (const response of [new Response(null, { status: 403 }), Response.json(Array(100).fill({ user: { id: 1 }, state: 'APPROVED' }))]) {
+            vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ title: 'Open', state: 'open' })).mockResolvedValueOnce(response));
+            const result = await loadPreview(codeQuery('https://github.com/a/b/pull/2')!.reference!, '', new AbortController().signal);
+            expect(result).toMatchObject({ state: 'open', reviews: 'unknown' });
+        }
     });
     it('bounds file previews and hides whether an inaccessible resource exists', async () => {
         const fetch = vi.fn().mockResolvedValueOnce(Response.json({ encoding: 'base64', content: btoa('header\nvisible') }))

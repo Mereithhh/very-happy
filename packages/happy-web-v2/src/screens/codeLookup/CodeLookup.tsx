@@ -173,6 +173,13 @@ export function useCodeLookup(text: string, zh: boolean, account: string | null 
                     <strong>{preview.title}</strong>
                     <div>{status(preview.state, zh)}{preview.ci && ' · CI ' + status(preview.ci, zh)}
                         {' · '}{zh ? '查于 ' : 'Checked '}{new Date(active.at).toLocaleTimeString(zh ? 'zh-CN' : 'en-GB', { timeZone: 'Asia/Singapore' })} SGT</div>
+                    {preview.reviews && <div>{preview.reviews === 'unknown'
+                        ? (zh ? '评审信息不可用' : 'Reviews unavailable')
+                        : <>
+                            {zh ? '赞同 ' : 'Approvals '}{preview.reviews.approved}
+                            {preview.reviews.changes !== undefined && (zh ? ' · 要求修改 ' : ' · Changes requested ') + preview.reviews.changes}
+                            {preview.reviews.remaining !== undefined && (zh ? ' · 还需批准 ' : ' · Approvals needed ') + preview.reviews.remaining}
+                        </>}</div>}
                     {preview.text && <pre>{preview.text}</pre>}
                 </div>}
                 {auth && <Input key={identity} ref={password} type="password" autoComplete="off" spellCheck={false}

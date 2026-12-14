@@ -5,7 +5,8 @@ export type Reference = {
     url: string; ref?: string; path?: string; line?: number;
 };
 export type Query = { platform: Platform; reference?: Reference; unsupported?: boolean };
-export type Preview = { title: string; state: string; ci?: string; text?: string; updated?: string };
+type Reviews = { approved: number; changes?: number; remaining?: number } | 'unknown';
+export type Preview = { reviews?: Reviews; title: string; state: string; ci?: string; text?: string; updated?: string };
 
 function gitLabOrigin() {
     const configured = import.meta.env.VITE_VH_GITLAB_ORIGIN?.trim();
@@ -73,6 +74,29 @@ type Data = Record<string, unknown>;
 const str = (s: unknown) => typeof s === 'string' ? s : '';
 const object = (s: unknown): Data => typeof s === 'object' && s ? s as Data : {};
 
+// Show individual decisions, never infer merge eligibility from votes or CI.
+function reviewCounts(github: boolean, payload: Data): Reviews {
+    if (!github) {
+        const left = payload.approvals_left;
+        if (!Array.isArray(payload.approved_by)) return 'unknown';
+        return { approved: payload.approved_by.length,
+            ...(typeof left === 'number' && Number.isInteger(left) && left >= 0 ? { remaining: left } : {}) };
+    }
+    // GitHub orders reviews chronologically. Never use a potentially incomplete page.
+    if (!Array.isArray(payload) || payload.length >= 100) return 'unknown';
+    const votes = new Map<number, string>();
+    for (const row of payload) {
+        const state = str(object(row).state);
+        if (state === 'COMMENTED' || state === 'PENDING') continue;
+        const id = object(object(row).user).id;
+        if (typeof id !== 'number' || !['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(state)) return 'unknown';
+        votes.set(id, state);
+    }
+    const latest = [...votes.values()];
+    return { approved: latest.filter(v => v === 'APPROVED').length,
+        changes: latest.filter(v => v === 'CHANGES_REQUESTED').length };
+}
+
 export async function loadPreview(r: Reference, token: string, signal: AbortSignal): Promise<Preview> {
     const github = r.platform === 'GitHub';
     if ((github && r.origin !== hub) || (!github && (!r.origin || ![lab, 'https://gitlab.com'].includes(r.origin)))) throw Error('host');
@@ -100,7 +124,8 @@ export async function loadPreview(r: Reference, token: string, signal: AbortSign
         return { title: r.path, state: r.id, text };
     }
     let data = await get((r.kind === 'issue' ? '/issues/' : github ? '/pulls/' : '/merge_requests/') + r.id);
-    if (github && r.kind === 'issue' && data.pull_request) data = await get('/pulls/' + r.id);
+    const issueIsPull = github && r.kind === 'issue' && !!data.pull_request;
+    if (issueIsPull) data = await get('/pulls/' + r.id);
     let ci = str(object(data.head_pipeline).status);
     const sha = str(object(data.head).sha);
     if (github && /^[0-9a-f]{40}$/i.test(sha)) {
@@ -112,8 +137,17 @@ export async function loadPreview(r: Reference, token: string, signal: AbortSign
                 : checks.total_count === runs.length && runs.every(run => ['success','neutral','skipped'].includes(str(run.conclusion))) ? 'passed' : 'unknown';
         } catch { ci = 'unknown'; }
     }
+    let reviews: Reviews | undefined;
+    if (r.kind === 'pull' || r.kind === 'merge' || issueIsPull) {
+        try {
+            const path = github ? '/pulls/' + r.id + '/reviews?per_page=100' : '/merge_requests/' + r.id + '/approvals';
+            reviews = reviewCounts(github, await get(path));
+        } catch { reviews = 'unknown'; }
+    }
     const title = str(data.title);
     if (!title || !str(data.state)) throw Error('network');
-    return { title: title.slice(0,240), state: data.merged || data.merged_at ? 'merged' : data.draft ? 'draft' : str(data.state),
+    const state = str(data.state);
+    return { title: title.slice(0, 240), reviews, state: data.merged || data.merged_at ? 'merged'
+        : data.draft && ['open', 'opened'].includes(state) ? 'draft' : state,
         updated: str(data.updated_at), ci: ci || undefined };
 }
