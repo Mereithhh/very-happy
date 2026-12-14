@@ -16,8 +16,19 @@ describe('safeUrlTransform', () => {
         expect(safeUrlTransform('./weird:name')).toBe('./weird:name');
     });
 
+    it('allows local file href shapes (bare filename:line, sandbox:, editor file URIs) for LocalPathLink', () => {
+        expect(safeUrlTransform('review.md:42')).toBe('review.md:42');
+        expect(safeUrlTransform('app.py:42:7')).toBe('app.py:42:7');
+        expect(safeUrlTransform('eval.py:10-20')).toBe('eval.py:10-20');
+        expect(safeUrlTransform('.env:3')).toBe('.env:3');
+        expect(safeUrlTransform('sandbox:/mnt/a.py#L12')).toBe('sandbox:/mnt/a.py#L12');
+        expect(safeUrlTransform('vscode://file/repo/a.ts:10')).toBe('vscode://file/repo/a.ts:10');
+        expect(safeUrlTransform('cursor://file/repo/a.ts:10')).toBe('cursor://file/repo/a.ts:10');
+    });
+
     it('blocks javascript: and data:', () => {
         expect(safeUrlTransform('javascript:alert(1)')).toBe('');
+        expect(safeUrlTransform('javascript:1')).toBe('');
         expect(safeUrlTransform(' JavaScript:alert(1)')).toBe('');
         expect(safeUrlTransform('data:text/html;base64,PHNjcmlwdD4=')).toBe('');
     });
@@ -27,8 +38,10 @@ describe('safeUrlTransform', () => {
         // (Without this assertion the javascript:/data: cases above would pass
         // even if safeUrlTransform were deleted entirely.)
         expect(safeUrlTransform('tel:+15551234')).toBe('');
+        expect(safeUrlTransform('tel:15551234')).toBe('');
         expect(safeUrlTransform('xmpp:a@b.c')).toBe('');
         expect(safeUrlTransform('intent://x#Intent;end')).toBe('');
+        expect(safeUrlTransform('vscode://settings/foo')).toBe('');
     });
 });
 
