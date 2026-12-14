@@ -277,7 +277,7 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
                                     <span className="hof-row-text">
                                         <span className="hof-row-title">@{b.handle} · {b.displayName}</span>
                                         <span className="hof-row-meta">
-                                            {[b.ownerAccountId === accountId ? (zh ? '我的 Bot' : 'My bot') : b.ownerDisplayName, ...(b.capabilities ?? []), b.online ? (zh ? '在线' : 'Online') : (zh ? '离线' : 'Offline'), b.requiresApprovalForMe ? (zh ? '需主人审批' : 'Needs approval') : (zh ? '直通' : 'Direct')].filter(Boolean).join(' · ')}
+                                            {[b.ownerAccountId === accountId ? (zh ? '我的 Bot' : 'My bot') : b.ownerDisplayName, ...(b.capabilities ?? []), b.upgradeRequired ? (zh ? '机器在线，需主人升级 CLI' : 'Online, owner must update CLI') : b.online ? (zh ? '在线' : 'Online') : (zh ? '离线' : 'Offline'), b.requiresApprovalForMe ? (zh ? '需主人审批' : 'Needs approval') : (zh ? '直通' : 'Direct')].filter(Boolean).join(' · ')}
                                         </span>
                                     </span>
                                 </button>

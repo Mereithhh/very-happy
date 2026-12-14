@@ -165,6 +165,80 @@ describe('B-1070 collaboration (pglite)', () => {
         expect(await resolveSessionAccess(bob.id, target)).toBeTruthy();
     });
 
+    it('distinguishes an online old worker from a ready worker without leaking machine identity', async () => {
+        const find = async () => (await teamStore.discoverOrgAgents(alice.id, { orgId })).find(a => a.id === feBotId);
+        const version = (lastHappyClient: string | null) => db.machine.update({ where: { id: 'mach-bob' }, data: { lastHappyClient } });
+        try {
+            await version('cli-daemon/0.2.269');
+            expect(await find()).toMatchObject({ online: false, upgradeRequired: true });
+            expect(await find()).not.toHaveProperty('lastHappyClient');
+            await version('cli-daemon/0.2.270');
+            expect((await find())?.online).toBe(true);
+        } finally { await version(null); }
+    });
+
+    it('downgrades a pre-upgrade question at pickup even if its old row is writable', async () => {
+        const h = await teamStore.createOrgAgentHandoff(alice.id, orgId, { toAgentId: feBotId, intent, mode: 'ask' });
+        await db.orgAgentHandoff.update({ where: { id: h.id }, data: { effectiveTier: 'owner_gated' } });
+        await teamStore.decideOrgAgentHandoffApproval(bob.id, orgId, h.id, { decision: 'approve_once' });
+        const [picked] = await teamStore.claimOrgAgentHandoffs(bob.id, 'mach-bob', 4);
+        await teamStore.completeOrgAgentHandoff(bob.id, h.id, { status: 'completed', resultSummary });
+        expect(picked).toMatchObject({ handoffId: h.id, effectiveTier: 'readonly' });
+        expect((await db.orgAgentHandoff.findUniqueOrThrow({ where: { id: h.id } })).effectiveTier).toBe('readonly');
+    });
+
+    it('respects one shared concurrency budget for a room and a direct request', async () => {
+        const bot = await roomStore.createOrgAgent(bob.id, orgId, { handle: 'serial', displayName: 'Serial', maxConcurrency: 1,
+            directory: '/repo/serial', machineIds: ['mach-bob'], teamIds: [infraTeamId], callerScope: 'team_members',
+            acceptMode: 'auto', policyConfigured: true, permissionTier: 'readonly' });
+        try {
+            const room = await roomStore.createOrgRoom(alice.id, orgId, { name: 'Shared limit', teamId: infraTeamId, agentIds: [bot.id] });
+            const question = await roomStore.postOrgRoomMessage(alice.id, room.id, { body: '@serial status' });
+            const h = await teamStore.createOrgAgentHandoff(alice.id, orgId, { toAgentId: bot.id, teamId: infraTeamId, intent });
+            expect(await roomStore.claimOrgRoomDispatches(bob.id, 'mach-bob', 4)).toMatchObject([{ dispatchId: question.dispatches[0].id }]);
+            expect(await teamStore.claimOrgAgentHandoffs(bob.id, 'mach-bob', 4)).toEqual([]);
+            await roomStore.completeOrgRoomDispatch(bob.id, question.dispatches[0].id, { replyBody: 'ok' });
+            expect(await teamStore.claimOrgAgentHandoffs(bob.id, 'mach-bob', 4)).toMatchObject([{ handoffId: h.id }]);
+            await teamStore.completeOrgAgentHandoff(bob.id, h.id, { status: 'completed', resultSummary });
+        } finally { await roomStore.deleteOrgAgent(bob.id, orgId, bot.id); }
+    });
+
+    it('releases stale reservations and scans past busy jobs without starting duplicate work', async () => {
+        const old = await request();
+        const at = new Date(Date.now() - 36 * 60_000);
+        await db.orgAgentHandoff.update({ where: { id: old }, data: { updatedAt: at } });
+        await teamStore.claimOrgAgentHandoffs(bob.id, 'mach-bob', 4);
+        expect(await db.orgAgentHandoff.findUniqueOrThrow({ where: { id: old } }))
+            .toMatchObject({ status: 'cancelled', error: 'worker_timeout' });
+        const busy = await roomStore.createOrgAgent(bob.id, orgId, { handle: 'busy', displayName: 'Busy', maxConcurrency: 1,
+            machineIds: ['mach-bob'], teamIds: [infraTeamId], callerScope: 'team_members', acceptMode: 'auto', policyConfigured: true });
+        try {
+            const first = await teamStore.createOrgAgentHandoff(alice.id, orgId, { toAgentId: busy.id, intent });
+            const { id: _id, ...record } = await db.orgAgentHandoff.findUniqueOrThrow({ where: { id: first.id } });
+            await db.orgAgentHandoff.createMany({ data: Array.from({ length: 25 }, () => ({ ...record, artifacts: [] })) });
+            const other = await teamStore.createOrgAgentHandoff(alice.id, orgId, { toAgentId: feBotId, intent });
+            await teamStore.decideOrgAgentHandoffApproval(bob.id, orgId, other.id, { decision: 'approve_once' });
+            const accepted = await teamStore.claimOrgAgentHandoffs(bob.id, 'mach-bob', 4);
+            expect(accepted.map(h => h.toAgentId)).toEqual([busy.id, feBotId]);
+            await teamStore.completeOrgAgentHandoff(bob.id, other.id, { status: 'completed', resultSummary });
+        } finally { await roomStore.deleteOrgAgent(bob.id, orgId, busy.id); }
+    });
+
+    it('stops an active job on pause, never revives it on resume, and invalidates pending team consent', async () => {
+        const id = await request();
+        await roomStore.updateOrgAgent(bob.id, orgId, feBotId, { paused: true });
+        await roomStore.updateOrgAgent(bob.id, orgId, feBotId, { paused: false });
+        const late = await teamStore.completeOrgAgentHandoff(bob.id, id, { status: 'completed', resultSummary });
+        expect(late.status).toBe('cancelled');
+        expect(emitEphemeral).toHaveBeenCalledWith(expect.objectContaining({
+            payload: expect.objectContaining({ type: 'org-room-dispatch-cancel', dispatchId: id }),
+        }));
+        const q = await teamStore.createOrgAgentHandoff(alice.id, orgId, { toAgentId: feBotId, intent, teamId: infraTeamId });
+        await teamStore.removeOrgTeamAgent(bob.id, orgId, infraTeamId, feBotId);
+        await teamStore.addOrgTeamAgent(alice.id, orgId, infraTeamId, feBotId);
+        expect((await db.orgAgentHandoff.findUniqueOrThrow({ where: { id: q.id } })).status).toBe('cancelled');
+    });
+
     it('shares only the chosen project with its team and keeps the source session private', async () => {
         const { listProjects } = await import('@/app/projects/store');
         const { resolveSessionAccess } = await import('@/app/session/sessionShares');
@@ -532,6 +606,11 @@ describe('B-1070 collaboration (pglite)', () => {
             const body = '@' + name + ' status';
             await expect(roomStore.postOrgRoomMessage(alice.id, room.id, { body })).rejects.toMatchObject({ code: 'choose_code_provider_or_member' });
             expect(await db.orgRoomDispatch.count({ where: { roomId: room.id } })).toBe(0);
+            for (const query of ['@' + name + ' demo/hidden#1', body + ' @' + name + ' demo/hidden#1']) {
+                await expect(roomStore.postOrgRoomMessage(alice.id, room.id, {
+                    body: query, mentionTargets: [{ kind: 'agent', id: agent.id, displayName: name, handle }],
+                })).rejects.toMatchObject({ code: 'choose_code_provider_or_member' });
+            }
             const explicit = await roomStore.postOrgRoomMessage(alice.id, room.id, {
                 body, mentionTargets: [{ kind: 'agent', id: agent.id, displayName: name, handle }],
             });

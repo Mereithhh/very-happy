@@ -1,5 +1,5 @@
 import { ORG_POLICY_WORKER_VERSION } from '@slopus/happy-wire';
-import { mayRun, externalIntakeFrozen, cancelRoomWork } from './workPolicy';
+import { mayRun, externalIntakeFrozen, cancelRoomWork, canClaimWork, revokeWork, needsWorkerUpgrade, releaseAbandonedClaims } from './workPolicy';
 import { roomAudience, roomReader, roomVisible, guestExpiry } from './roomAccess';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -464,7 +464,7 @@ async function enrichAgents(rows: Array<{
         identitiesOf(ownerIds),
         db.machine.findMany({
             where: { accountId: { in: ownerIds }, active: true },
-            select: { id: true, accountId: true },
+            select: { id: true, accountId: true, lastHappyClient: true },
         }),
         db.orgTeamAgent.findMany({
             where: { agentId: { in: agentIds }, approvalStatus: 'approved' },
@@ -474,6 +474,7 @@ async function enrichAgents(rows: Array<{
     const acctMap = new Map(accounts.map(a => [a.id, a]));
     const onlineByOwner = new Map<string, Set<string>>();
     for (const m of activeMachines) {
+        if (needsWorkerUpgrade(m.lastHappyClient)) continue;
         let set = onlineByOwner.get(m.accountId);
         if (!set) { set = new Set(); onlineByOwner.set(m.accountId, set); }
         set.add(m.id);
@@ -632,34 +633,44 @@ export async function updateOrgAgent(accountId: string, orgId: string, agentId: 
 
     const instructionsChanged = input.systemInstructions !== undefined && input.systemInstructions !== agent.systemInstructions;
 
-    const updated = await db.orgAgent.update({
-        where: { id: agent.id },
-        data: {
-            ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
-            ...(input.description !== undefined ? { description: input.description } : {}),
-            ...(input.harness !== undefined ? { harness: input.harness } : {}),
-            ...(input.model !== undefined ? { model: input.model } : {}),
-            ...(input.directory !== undefined ? { directory: input.directory } : {}),
-            ...(input.machineIds !== undefined ? { machineIds: [...new Set(input.machineIds)] } : {}),
-            ...(input.offlinePolicy !== undefined ? { offlinePolicy: input.offlinePolicy } : {}),
-            ...(input.permissionTier !== undefined && !holdElevation ? { permissionTier: input.permissionTier } : {}),
-            ...(holdElevation ? { approvalStatus: 'pending', pendingConfig: { permissionTier: 'autonomous' } as any } : {}),
-            ...(input.systemInstructions !== undefined ? { systemInstructions: input.systemInstructions } : {}),
-            ...(instructionsChanged ? { instructionsVersion: { increment: 1 } } : {}),
-            ...(input.mountedContextSlugs !== undefined ? { mountedContextSlugs: input.mountedContextSlugs as any } : {}),
-            ...(input.allowedTools !== undefined ? { allowedTools: input.allowedTools as any } : {}),
-            ...(input.allowedDirectories !== undefined ? { allowedDirectories: input.allowedDirectories as any } : {}),
-            ...(input.worktreePolicy !== undefined ? { worktreePolicy: input.worktreePolicy } : {}),
-            ...(input.callerScope !== undefined ? { callerScope: input.callerScope } : {}),
-            ...(input.allowedCallerIds !== undefined ? { allowedCallerIds: input.allowedCallerIds as any } : {}),
-            ...(input.acceptMode !== undefined ? { acceptMode: input.acceptMode } : {}),
-            ...(input.trustedTeamIds !== undefined ? { trustedTeamIds: input.trustedTeamIds as any } : {}),
-            ...(input.capabilities !== undefined ? { capabilities: input.capabilities } : {}),
-            ...(input.maxConcurrency !== undefined ? { maxConcurrency: input.maxConcurrency } : {}),
-            ...(input.paused !== undefined ? { paused: input.paused } : {}),
-            ...(input.policyConfigured !== undefined ? { policyConfigured: input.policyConfigured } : {}),
-            ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
-        },
+    const updated = await inTx(async tx => {
+        const current = await tx.orgAgent.findUniqueOrThrow({ where: { id: agentId } });
+        const next = await tx.orgAgent.update({
+            where: { id: agent.id },
+            data: {
+                ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+                ...(input.description !== undefined ? { description: input.description } : {}),
+                ...(input.harness !== undefined ? { harness: input.harness } : {}),
+                ...(input.model !== undefined ? { model: input.model } : {}),
+                ...(input.directory !== undefined ? { directory: input.directory } : {}),
+                ...(input.machineIds !== undefined ? { machineIds: [...new Set(input.machineIds)] } : {}),
+                ...(input.offlinePolicy !== undefined ? { offlinePolicy: input.offlinePolicy } : {}),
+                ...(input.permissionTier !== undefined && !holdElevation ? { permissionTier: input.permissionTier } : {}),
+                ...(holdElevation ? { approvalStatus: 'pending', pendingConfig: { permissionTier: 'autonomous' } as any } : {}),
+                ...(input.systemInstructions !== undefined ? { systemInstructions: input.systemInstructions } : {}),
+                ...(instructionsChanged ? { instructionsVersion: { increment: 1 } } : {}),
+                ...(input.mountedContextSlugs !== undefined ? { mountedContextSlugs: input.mountedContextSlugs as any } : {}),
+                ...(input.allowedTools !== undefined ? { allowedTools: input.allowedTools as any } : {}),
+                ...(input.allowedDirectories !== undefined ? { allowedDirectories: input.allowedDirectories as any } : {}),
+                ...(input.worktreePolicy !== undefined ? { worktreePolicy: input.worktreePolicy } : {}),
+                ...(input.callerScope !== undefined ? { callerScope: input.callerScope } : {}),
+                ...(input.allowedCallerIds !== undefined ? { allowedCallerIds: input.allowedCallerIds as any } : {}),
+                ...(input.acceptMode !== undefined ? { acceptMode: input.acceptMode } : {}),
+                ...(input.trustedTeamIds !== undefined ? { trustedTeamIds: input.trustedTeamIds as any } : {}),
+                ...(input.capabilities !== undefined ? { capabilities: input.capabilities } : {}),
+                ...(input.maxConcurrency !== undefined ? { maxConcurrency: input.maxConcurrency } : {}),
+                ...(input.paused !== undefined ? { paused: input.paused } : {}),
+                ...(input.policyConfigured !== undefined ? { policyConfigured: input.policyConfigured } : {}),
+                ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+            },
+        });
+        const accessKeys = ['permissionTier', 'approvalStatus', 'harness', 'directory', 'machineIds', 'allowedDirectories',
+            'worktreePolicy', 'allowedTools', 'mountedContextSlugs', 'callerScope', 'allowedCallerIds', 'acceptMode',
+            'trustedTeamIds', 'policyConfigured', 'systemInstructions'] as const;
+        if (next.paused || !next.enabled || accessKeys.some(k => JSON.stringify(next[k]) !== JSON.stringify(current[k]))) {
+            await revokeWork(tx, orgId, undefined, undefined, agentId);
+        }
+        return next;
     });
     return (await enrichAgents([updated], accountId))[0];
 }
@@ -669,7 +680,10 @@ export async function deleteOrgAgent(accountId: string, orgId: string, agentId: 
     const agent = await db.orgAgent.findFirst({ where: { id: agentId, orgId } });
     requireOrg(agent, 'agent_not_found', 404);
     requireOrg(agent.ownerAccountId === accountId || isOrgAdminRole(member.role), 'forbidden', 403);
-    await db.orgAgent.delete({ where: { id: agent.id } });
+    await inTx(async tx => {
+        await revokeWork(tx, orgId, undefined, undefined, agent.id);
+        await tx.orgAgent.delete({ where: { id: agent.id } });
+    });
 }
 
 // ---- Org Rooms (Mixed Human×Agent Chat) ----
@@ -1700,12 +1714,12 @@ async function enqueueMentionDispatchesTx(
 
         const activeMachines = await tx.machine.findMany({
             where: { accountId: agent.ownerAccountId, active: true },
-            select: { id: true },
+            select: { id: true, lastHappyClient: true },
         });
         const routing = selectOrgAgentMachine({
             preferredMachineIds: parseMachineIds(agent.machineIds),
             offlinePolicy: agent.offlinePolicy as OrgAgentOfflinePolicy,
-            onlineMachineIds: new Set(activeMachines.map(m => m.id)),
+            onlineMachineIds: new Set(activeMachines.filter(m => !needsWorkerUpgrade(m.lastHappyClient)).map(m => m.id)),
             boundMachineId: participant.boundMachineId,
         });
 
@@ -1822,7 +1836,10 @@ export async function postOrgRoomMessage(
     const textMentions = parseRoomMentions(input.body);
     const inputTargets = input.mentionTargets ?? [];
     for (const handle of textMentions.filter(name => name === 'github' || name === 'gitlab')) {
-        requireOrg(inputTargets.some(t => t.id && (t.kind === 'agent' && t.handle?.toLowerCase() === handle || t.kind === 'human' && t.displayName.toLowerCase() === handle)),
+        // One explicit namesake selection cannot authorize a second provider query.
+        requireOrg((input.body.match(/@git(?:hub|lab)\b/gi) ?? []).length === 1 &&
+            !/@git(?:hub|lab)\s+[\w.-]+(?:\/[\w.-]+)+[#!]\d+\b/i.test(input.body) &&
+            inputTargets.some(t => t.id && (t.kind === 'agent' && t.handle?.toLowerCase() === handle || t.kind === 'human' && t.displayName.toLowerCase() === handle)),
             'choose_code_provider_or_member', 400);
     }
 
@@ -2142,12 +2159,12 @@ export async function retryOrgRoomDispatch(
     });
     const activeMachines = await db.machine.findMany({
         where: { accountId: existing.agent.ownerAccountId, active: true },
-        select: { id: true },
+        select: { id: true, lastHappyClient: true },
     });
     const routing = selectOrgAgentMachine({
         preferredMachineIds: parseMachineIds(existing.agent.machineIds),
         offlinePolicy: existing.agent.offlinePolicy as OrgAgentOfflinePolicy,
-        onlineMachineIds: new Set(activeMachines.map(m => m.id)),
+        onlineMachineIds: new Set(activeMachines.filter(m => !needsWorkerUpgrade(m.lastHappyClient)).map(m => m.id)),
         boundMachineId: participant?.boundMachineId ?? null,
     });
 
@@ -2215,7 +2232,8 @@ export async function claimOrgRoomDispatches(accountId: string, machineId: strin
         SELECT EXISTS (
             SELECT 1 FROM "OrgRoomDispatch"
             WHERE "ownerAccountId" = ${accountId}
-              AND "status" IN ('queued', 'offline_queued')
+              AND ("status" IN ('queued', 'offline_queued') OR ("status" IN ('claimed', 'running', 'awaiting_input')
+                AND "updatedAt" < CURRENT_TIMESTAMP - INTERVAL '35 minutes'))
         ) AS has_work`;
     if (!preflight?.has_work) return [];
 
@@ -2223,7 +2241,8 @@ export async function claimOrgRoomDispatches(accountId: string, machineId: strin
     requireOrg(machine, 'machine_not_found', 404);
 
     const claimed = await inTx(async (tx) => {
-        const candidates = await tx.orgRoomDispatch.findMany({
+        await releaseAbandonedClaims(tx, accountId);
+        const page = (cursor?: string) => tx.orgRoomDispatch.findMany({
             // Filter before LIMIT so work pinned to another machine cannot starve this worker.
             where: {
                 ownerAccountId: accountId, status: { in: ['queued', 'offline_queued'] },
@@ -2240,77 +2259,85 @@ export async function claimOrgRoomDispatches(accountId: string, machineId: strin
                 agent: true,
                 room: { include: { org: { select: { slug: true, settings: true } } } },
             },
-            orderBy: { createdAt: 'asc' },
-            take: 10,
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            take: 25,
+            ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         });
-        const accepted: typeof candidates = [];
-        for (const d of candidates) {
-            const preferred = parseMachineIds(d.agent.machineIds);
-            const eligible =
-                d.targetMachineId === machineId ||
-                (d.status === 'offline_queued' && (
-                    preferred.length === 0 ||
-                    (d.agent.offlinePolicy === 'queue' ? preferred[0] === machineId : preferred.includes(machineId))
-                ));
-            if (!eligible) continue;
-            if (!await mayRun(tx, d)) {
-                await cancelRoomWork(tx, d);
-                continue;
-            }
-            const res = await tx.orgRoomDispatch.updateMany({
-                where: { id: d.id, status: { in: ['queued', 'offline_queued'] } },
-                data: { status: 'claimed', targetMachineId: machineId, claimedAt: new Date() },
-            });
-            if (res.count !== 1) continue;
-            if (d.room.linkedIssueId) {
-                const issue = await tx.orgTeamIssue.findFirst({
-                    where: { id: d.room.linkedIssueId, orgId: d.orgId, linkedRoomId: d.roomId, archivedAt: null },
-                    select: { status: true, executionDispatchId: true, executionRequestId: true, teamId: true },
+        const accepted: Awaited<ReturnType<typeof page>> = [];
+        let cursor: string | undefined;
+        do {
+            const candidates = await page(cursor);
+            for (const d of candidates) {
+                if (accepted.length === 10) return accepted;
+                const preferred = parseMachineIds(d.agent.machineIds);
+                const eligible =
+                    d.targetMachineId === machineId ||
+                    (d.status === 'offline_queued' && (
+                        preferred.length === 0 ||
+                        (d.agent.offlinePolicy === 'queue' ? preferred[0] === machineId : preferred.includes(machineId))
+                    ));
+                if (!eligible) continue;
+                if (!await mayRun(tx, d)) {
+                    await cancelRoomWork(tx, d);
+                    continue;
+                }
+                if (!await canClaimWork(tx, d.agent, machineId, d.agent.permissionTier !== 'readonly', d.room.linkedIssueId)) continue;
+                const res = await tx.orgRoomDispatch.updateMany({
+                    where: { id: d.id, status: { in: ['queued', 'offline_queued'] } },
+                    data: { status: 'claimed', targetMachineId: machineId, claimedAt: new Date() },
                 });
-                const isExecution = issue?.executionDispatchId === d.id;
-                const trigger = await tx.orgRoomMessage.findFirst({
-                    where: { id: d.triggerMessageId, roomId: d.roomId, deletedAt: null }, select: { senderAccountId: true },
-                });
-                const caller = trigger?.senderAccountId;
-                const actors = [...new Set([accountId, ...(caller ? [caller] : [])])];
-                const active = await tx.organizationMember.count({
-                    where: { orgId: d.orgId, accountId: { in: actors }, status: 'active' },
-                });
-                const currentTeam = issue && await tx.orgTeamMember.count({
-                    where: { teamId: issue.teamId, accountId: { in: actors }, status: 'active' },
-                });
-                const owner = issue && await tx.orgTeamMember.findFirst({
-                    where: { teamId: issue.teamId, accountId, status: 'active', team: { archivedAt: null } },
-                });
-                const member = issue && await tx.orgTeamAgent.findFirst({
-                    where: { teamId: issue.teamId, agentId: d.agentId, approvalStatus: 'approved' },
-                });
-                const externalDenied = caller !== accountId && (externalIntakeFrozen(d.room.org.settings)
-                    || d.agent.callerScope === 'owner_only'
-                    || d.agent.callerScope === 'allowlist' && (!caller || !parseMachineIds(d.agent.allowedCallerIds).includes(caller)));
-                if (!issue || !caller || active !== actors.length || currentTeam !== actors.length || externalDenied
-                    || !owner || !member || issue.executionRequestId || ['done', 'cancelled'].includes(issue.status)
-                    || !d.agent.enabled || d.agent.paused || d.agent.approvalStatus !== 'approved') {
-                    await tx.orgRoomDispatch.update({ where: { id: d.id }, data: {
-                        status: 'cancelled', error: 'issue_execution_unavailable', finishedAt: new Date(),
-                    } });
-                    if (isExecution) await tx.orgTeamIssue.updateMany({
-                        where: { id: d.room.linkedIssueId, status: 'claimed', executionDispatchId: d.id },
-                        data: { status: 'open', executionDispatchId: null, claimStatus: 'none', assigneeAgentId: null },
+                if (res.count !== 1) continue;
+                if (d.room.linkedIssueId) {
+                    const issue = await tx.orgTeamIssue.findFirst({
+                        where: { id: d.room.linkedIssueId, orgId: d.orgId, linkedRoomId: d.roomId, archivedAt: null },
+                        select: { status: true, executionDispatchId: true, executionRequestId: true, teamId: true },
                     });
-                    continue;
+                    const isExecution = issue?.executionDispatchId === d.id;
+                    const trigger = await tx.orgRoomMessage.findFirst({
+                        where: { id: d.triggerMessageId, roomId: d.roomId, deletedAt: null }, select: { senderAccountId: true },
+                    });
+                    const caller = trigger?.senderAccountId;
+                    const actors = [...new Set([accountId, ...(caller ? [caller] : [])])];
+                    const active = await tx.organizationMember.count({
+                        where: { orgId: d.orgId, accountId: { in: actors }, status: 'active' },
+                    });
+                    const currentTeam = issue && await tx.orgTeamMember.count({
+                        where: { teamId: issue.teamId, accountId: { in: actors }, status: 'active' },
+                    });
+                    const owner = issue && await tx.orgTeamMember.findFirst({
+                        where: { teamId: issue.teamId, accountId, status: 'active', team: { archivedAt: null } },
+                    });
+                    const member = issue && await tx.orgTeamAgent.findFirst({
+                        where: { teamId: issue.teamId, agentId: d.agentId, approvalStatus: 'approved' },
+                    });
+                    const externalDenied = caller !== accountId && (externalIntakeFrozen(d.room.org.settings)
+                        || d.agent.callerScope === 'owner_only'
+                        || d.agent.callerScope === 'allowlist' && (!caller || !parseMachineIds(d.agent.allowedCallerIds).includes(caller)));
+                    if (!issue || !caller || active !== actors.length || currentTeam !== actors.length || externalDenied
+                        || !owner || !member || issue.executionRequestId || ['done', 'cancelled'].includes(issue.status)
+                        || !d.agent.enabled || d.agent.paused || d.agent.approvalStatus !== 'approved') {
+                        await tx.orgRoomDispatch.update({ where: { id: d.id }, data: {
+                            status: 'cancelled', error: 'issue_execution_unavailable', finishedAt: new Date(),
+                        } });
+                        if (isExecution) await tx.orgTeamIssue.updateMany({
+                            where: { id: d.room.linkedIssueId, status: 'claimed', executionDispatchId: d.id },
+                            data: { status: 'open', executionDispatchId: null, claimStatus: 'none', assigneeAgentId: null },
+                        });
+                        continue;
+                    }
+                    const changed = await tx.orgTeamIssue.updateMany({
+                        where: { id: d.room.linkedIssueId, executionDispatchId: d.id, status: 'claimed' },
+                        data: { status: 'in_progress' },
+                    });
+                    if (isExecution && !changed.count) {
+                        await tx.orgRoomDispatch.update({ where: { id: d.id }, data: { status: 'cancelled', finishedAt: new Date() } });
+                        continue;
+                    }
                 }
-                const changed = await tx.orgTeamIssue.updateMany({
-                    where: { id: d.room.linkedIssueId, executionDispatchId: d.id, status: 'claimed' },
-                    data: { status: 'in_progress' },
-                });
-                if (isExecution && !changed.count) {
-                    await tx.orgRoomDispatch.update({ where: { id: d.id }, data: { status: 'cancelled', finishedAt: new Date() } });
-                    continue;
-                }
+                accepted.push(d);
             }
-            accepted.push(d);
-        }
+            cursor = candidates.length === 25 ? candidates[candidates.length - 1].id : undefined;
+        } while (cursor);
         return accepted;
     });
 

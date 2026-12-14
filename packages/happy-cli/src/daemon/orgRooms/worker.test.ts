@@ -223,6 +223,37 @@ describe('B-1034 daemon orgRooms worker', () => {
         ])).toBeNull();
     });
 
+    it('requires a completed primary turn for watchdog and process-exit recovery', () => {
+        const wrap = (ev: unknown) => ({ role: 'session', content: { role: 'agent', turn: 't', ev } });
+        const records = [wrap({ t: 'text', text: 'partial' })];
+        expect(extractLatestTurnReplyFromRecords(records, true)).toBeNull();
+        records.push(wrap({ t: 'turn-end', status: 'completed' }));
+        expect(extractLatestTurnReplyFromRecords(records, true)).toBe('partial');
+    });
+
+    it('bounds large replies before the room callback and stops a timed-out execution', async () => {
+        const stop = vi.fn();
+        const post = vi.fn(async () => ({ data: {} }));
+        const worker = createOrgRoomWorker({
+            machineId: 'm-1', token: 'test', live: () => true, receiptFile: null, stop,
+            spawn: async ({ directory }) => ({ type: 'success', sessionId: directory }),
+            sendPrompt: vi.fn(), readLatestReply: async () => 'a'.repeat(40000), log: () => {},
+            settleDelaysMs: [0], hardTimeoutMs: 700, dispatchTimeoutMs: 100,
+            http: {
+                get: async () => ({ data: { dispatches: [sampleDispatch({ directory: '/one' }),
+                    sampleDispatch({ directory: '/two', dispatchId: 'second' })] } }), post,
+            } as any,
+        });
+        try {
+            await vi.waitFor(() => expect(worker.hasSession('/two')).toBe(true));
+            worker.onTurnEvent('/one', 'turn_ended');
+            worker.report('/two', 'blocked');
+            await vi.waitFor(() => expect(post).toHaveBeenCalledWith('/v1/orgs/dispatches/disp-1/complete',
+                expect.objectContaining({ replyBody: 'a'.repeat(32768) })));
+            await vi.waitFor(() => expect(stop).toHaveBeenCalledWith('/two'), { timeout: 2500 });
+        } finally { worker.stop(); }
+    });
+
     it('invalidates a warm room session whenever its identity or policy changes', () => {
         const initial = roomBinding(sampleDispatch());
         for (const changed of [{ harness: 'dsh' as const }, { roomId: 'r' }, { orgId: 'o' }, { directory: '/tmp' },
@@ -334,7 +365,7 @@ describe('B-1034 daemon orgRooms worker', () => {
                                 allowedDirectories: [allowed],
                                 allowedTools: ['context_list'],
                                 worktreePolicy: 'auto',
-                                effectiveTier: 'readonly',
+                                effectiveTier: 'owner_gated', // legacy server returning an unattenuated question
                                 systemInstructions: 'Be concise.',
                                 mode: 'ask',
                                 intent: 'Check ingress',
@@ -385,7 +416,9 @@ describe('B-1034 daemon orgRooms worker', () => {
         expect(spawn).toHaveBeenCalledTimes(1);
         expect(spawn).toHaveBeenCalledWith(expect.objectContaining({
             directory: allowed,
+            permissionMode: 'plan',
             environmentVariables: expect.objectContaining({
+                VH_ORG_READONLY: '1',
                 VH_ORG_DELEGATED: '1',
                 VH_ORG_ALLOWED_TOOLS: 'context_list',
                 VH_ORG_ORIGIN_ACTOR: 'bob',
@@ -685,6 +718,28 @@ describe('organization execution policy', () => {
             await vi.waitFor(() => expect(stop).toHaveBeenCalledWith('new'));
             expect(sendPrompt).not.toHaveBeenCalled();
         } finally { worker.stop(); }
+    });
+
+    it('rejects a second writer in a nested checkout on the same worker', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'vh-write-'));
+        const nested = join(root, 'sub');
+        mkdirSync(nested);
+        const spawn = vi.fn(async () => ({ type: 'success' as const, sessionId: 'only' }));
+        const post = vi.fn(async () => ({ data: {} }));
+        const worker = createOrgRoomWorker({
+            machineId: 'm-1', token: 'test', live: () => false, receiptFile: null,
+            spawn, sendPrompt: vi.fn(), log: () => {},
+            http: {
+                get: async () => ({ data: { dispatches: [root, nested].map((directory, i) =>
+                    sampleDispatch({ directory, dispatchId: 'job-' + i, permissionTier: 'owner_gated' })) } }),
+                post,
+            } as any,
+        });
+        try {
+            await vi.waitFor(() => expect(post).toHaveBeenCalledWith('/v1/orgs/dispatches/job-1/complete',
+                expect.objectContaining({ error: expect.stringContaining('Another organization job') })));
+            expect(spawn).toHaveBeenCalledTimes(1);
+        } finally { worker.stop(); rmSync(root, { recursive: true, force: true }); }
     });
 
     it('uses the native read-only mode or refuses an unsupported engine', () => {

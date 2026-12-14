@@ -217,6 +217,13 @@ describe('B-1034 orgRoutes + contextRoutes HTTP contract (pglite)', () => {
         expect(retryRes.statusCode).toBe(200);
         expect(retryRes.json().dispatch.status).toBe('queued');
         expect(retryRes.json().dispatch.error).toBeNull();
+        // Finish the retry before another writer uses this same machine and checkout.
+        const retryClaim = await app.inject({ method: 'GET',
+            url: '/v1/orgs/dispatches/claim?workerVersion=4&machineId=' + machine.id, headers: asAdmin });
+        expect(retryClaim.json().dispatches).toMatchObject([{ dispatchId }]);
+        const finishedRetry = await app.inject({ method: 'POST',
+            url: '/v1/orgs/dispatches/' + dispatchId + '/complete', headers: asAdmin, payload: { replyBody: 'Done' } });
+        expect(finishedRetry.statusCode).toBe(200);
 
         // B-1037 IM features: batch invite, human @mention + hasUnreadMention, reactions, recall, room update
         const member2 = await db.account.create({ data: { publicKey: 'pk-org-im-m2', firstName: 'Carol', lastName: 'Lin' } });

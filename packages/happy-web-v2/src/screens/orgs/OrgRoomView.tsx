@@ -263,7 +263,8 @@ export function OrgRoomView({
     const { draft, sending, replyToMsg, pickedMentions, pendingImages, uploads } = useStore(composer);
     const uploadingImage = uploads > 0;
     const setDraft = (value: string) => composer.setState({ draft: value });
-    const explicitTarget = pickedMentions.some(t => t.id && /^(github|gitlab)$/i.test(t.kind === 'human' ? t.displayName : t.handle ?? '')
+    const explicitTarget = (draft.match(/@git(?:hub|lab)\b/gi) ?? []).length === 1 &&
+        !/@git(?:hub|lab)\s+[\w.-]+(?:\/[\w.-]+)+[#!]\d+\b/i.test(draft) && pickedMentions.some(t => t.id && /^(github|gitlab)$/i.test(t.kind === 'human' ? t.displayName : t.handle ?? '')
         && hasPickedMention(draft, t)) && !/https?:\/\//i.test(draft);
     const lookup = useCodeLookup(explicitTarget ? '' : draft, zh, myAccountId, selectedRoomId ?? '', () => {
         composer.setState({ draft: '', pickedMentions: [] });
@@ -1580,7 +1581,8 @@ export function OrgRoomView({
                                     <Button key={platform} variant="ghost" size="sm" onClick={() => {
                                         if (!mentionQuery) return;
                                         const next = insertMentionHandle(draft, mentionQuery.start, cursorPos, platform);
-                                        setDraft(next.nextText);
+                                        composer.setState({ draft: next.nextText, pickedMentions: pickedMentions.filter(t =>
+                                            !/^(github|gitlab)$/i.test(t.kind === 'human' ? t.displayName : t.handle ?? '')) });
                                         setCursorPos(next.nextCursor);
                                         composerRef.current?.focus();
                                     }}>@{platform} · {zh ? '仅自己查询' : 'Private lookup'}</Button>)}

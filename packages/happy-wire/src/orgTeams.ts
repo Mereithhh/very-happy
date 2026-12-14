@@ -491,6 +491,8 @@ export interface OrgDiscoverableAgentView {
     permissionTier: OrgAgentPermissionTier;
     capabilities: string[];
     online: boolean;
+    /** An online daemon is too old to claim organization work. */
+    upgradeRequired?: boolean;
     paused: boolean;
     ownerAccountId: string;
     ownerDisplayName: string;

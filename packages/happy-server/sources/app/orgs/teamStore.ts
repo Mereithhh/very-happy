@@ -1,4 +1,4 @@
-import { mayRun, revokeWork, cancelHandoff } from './workPolicy';
+import { mayRun, revokeWork, cancelHandoff, canClaimWork, needsWorkerUpgrade, releaseAbandonedClaims } from './workPolicy';
 import { roomReader } from './roomAccess';
 import { ORG_POLICY_WORKER_VERSION } from '@slopus/happy-wire';
 import { randomBytes } from 'node:crypto';
@@ -100,15 +100,23 @@ async function lookupNames(accountIds: string[]): Promise<Map<string, { displayN
     return map;
 }
 
-async function onlineMachinesByOwner(ownerIds: string[]): Promise<Map<string, Set<string>>> {
+async function onlineMachinesByOwner(ownerIds: string[], outdated?: Map<string, Set<string>>): Promise<Map<string, Set<string>>> {
     const unique = [...new Set(ownerIds.filter(Boolean))];
     if (unique.length === 0) return new Map();
     const rows = await db.machine.findMany({
         where: { accountId: { in: unique }, active: true },
-        select: { accountId: true, id: true },
+        select: { accountId: true, id: true, lastHappyClient: true },
     });
     const map = new Map<string, Set<string>>();
     for (const m of rows) {
+        if (needsWorkerUpgrade(m.lastHappyClient)) {
+            if (outdated) {
+                const set = outdated.get(m.accountId) ?? new Set<string>();
+                set.add(m.id);
+                outdated.set(m.accountId, set);
+            }
+            continue;
+        }
         let set = map.get(m.accountId);
         if (!set) {
             set = new Set();
@@ -618,11 +626,14 @@ export async function decideOrgTeamAgentApproval(
 ): Promise<void> {
     await requireTeamLeadOrOrgAdmin(accountId, orgId, teamId);
     const nextStatus = decision === 'approve' ? 'approved' : 'rejected';
-    const res = await db.orgTeamAgent.updateMany({
-        where: { teamId, orgId, agentId },
-        data: { approvalStatus: nextStatus, approvedByAccountId: accountId },
+    await inTx(async tx => {
+        const res = await tx.orgTeamAgent.updateMany({
+            where: { teamId, orgId, agentId },
+            data: { approvalStatus: nextStatus, approvedByAccountId: accountId },
+        });
+        requireOrg(res.count > 0, 'team_agent_not_found', 404);
+        if (decision === 'reject') await revokeWork(tx, orgId, undefined, teamId, agentId);
     });
-    requireOrg(res.count > 0, 'team_agent_not_found', 404);
     await recordOrgAudit({
         orgId,
         teamId,
@@ -639,7 +650,10 @@ export async function removeOrgTeamAgent(accountId: string, orgId: string, teamI
     if (!agent || agent.ownerAccountId !== accountId) {
         await requireTeamLeadOrOrgAdmin(accountId, orgId, teamId);
     }
-    await db.orgTeamAgent.deleteMany({ where: { teamId, orgId, agentId } });
+    await inTx(async tx => {
+        const removed = await tx.orgTeamAgent.deleteMany({ where: { teamId, orgId, agentId } });
+        if (removed.count) await revokeWork(tx, orgId, undefined, teamId, agentId);
+    });
 }
 
 export async function decideOrgAgentPendingConfig(
@@ -1668,9 +1682,10 @@ export async function discoverOrgAgents(
     const myTeamSet = new Set(myTeams.map((t) => t.teamId));
     if (opts.teamId && !myTeamSet.has(opts.teamId)) return [];
     const ownerIds = agents.map(a => a.ownerAccountId);
+    const outdated = new Map<string, Set<string>>();
     const [names, onlineMap, owners, ownerTeams] = await Promise.all([
         lookupNames(agents.map((a) => a.ownerAccountId)),
-        onlineMachinesByOwner(ownerIds),
+        onlineMachinesByOwner(ownerIds, outdated),
         db.organizationMember.findMany({ where: { orgId: { in: orgIds }, accountId: { in: ownerIds }, status: 'active' }, select: { accountId: true, orgId: true } }),
         db.orgTeamMember.findMany({ where: { orgId: { in: orgIds }, accountId: { in: ownerIds }, status: 'active', team: { archivedAt: null } },
             select: { accountId: true, teamId: true } }),
@@ -1719,8 +1734,15 @@ export async function discoverOrgAgents(
             onlineMachineIds: onlineMap.get(a.ownerAccountId) ?? new Set(),
         });
 
+        const legacy = outdated.get(a.ownerAccountId);
+        const upgradeRequired = routing.status !== 'queued' && legacy && selectOrgAgentMachine({
+            preferredMachineIds: asStringArray(a.machineIds),
+            offlinePolicy: a.offlinePolicy as OrgAgentOfflinePolicy,
+            onlineMachineIds: legacy,
+        }).status === 'queued';
         out.push({
             id: a.id,
+            ...(upgradeRequired ? { upgradeRequired: true } : {}),
             orgId: a.orgId,
             orgSlug: orgInfo.slug,
             teamIds: sharedTeamIds,
@@ -1759,7 +1781,7 @@ async function hydrateHandoffs(viewer: string, rows: Array<any>): Promise<OrgAge
         fromSessionId: viewer === r.fromAccountId ? r.fromSessionId : null,
         originActorId: r.originActorId,
         callerTier: r.callerTier as OrgAgentPermissionTier,
-        effectiveTier: r.effectiveTier as OrgAgentPermissionTier,
+        effectiveTier: r.mode === 'ask' ? 'readonly' : r.effectiveTier as OrgAgentPermissionTier,
         toAgentId: r.toAgentId,
         toAgentHandle: r.toAgent?.handle ?? '',
         toAgentDisplayName: r.toAgent?.displayName ?? '',
@@ -2095,7 +2117,8 @@ export async function claimOrgAgentHandoffs(accountId: string, machineId: string
         SELECT EXISTS (
             SELECT 1 FROM "OrgAgentHandoff"
             WHERE "toOwnerAccountId" = ${accountId}
-              AND "status" = 'queued'
+              AND ("status" = 'queued' OR ("status" IN ('claimed', 'running', 'awaiting_input')
+                AND "updatedAt" < CURRENT_TIMESTAMP - INTERVAL '35 minutes'))
         ) AS has_work`;
     if (!preflight?.has_work) return [];
 
@@ -2103,7 +2126,8 @@ export async function claimOrgAgentHandoffs(accountId: string, machineId: string
     requireOrg(machine, 'machine_not_found', 404);
 
     const claimed = await inTx(async (tx) => {
-        const candidates = await tx.orgAgentHandoff.findMany({
+        await releaseAbandonedClaims(tx, accountId);
+        const page = (cursor?: string) => tx.orgAgentHandoff.findMany({
             where: {
                 toOwnerAccountId: accountId, status: 'queued',
                 OR: [
@@ -2116,33 +2140,42 @@ export async function claimOrgAgentHandoffs(accountId: string, machineId: string
                 org: { select: { slug: true, settings: true } },
                 team: { select: { name: true } },
             },
-            orderBy: { createdAt: 'asc' },
-            take: 5,
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            take: 25,
+            ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         });
-        const accepted: typeof candidates = [];
-        for (const h of candidates) {
-            const preferred = asStringArray(h.toAgent.machineIds);
-            const eligible = h.targetMachineId === machineId || (!h.targetMachineId && preferred.length === 0)
-                || (h.toAgent.offlinePolicy !== 'queue' && preferred.includes(machineId));
-            if (!eligible) continue;
-            const agent = h.toAgent;
-            if (!(await mayRun(tx, h)) || (preferred.length && !preferred.includes(machineId))) {
-                await cancelHandoff(tx, h);
-                continue;
+        const accepted: Awaited<ReturnType<typeof page>> = [];
+        let cursor: string | undefined;
+        do {
+            const candidates = await page(cursor);
+            for (const h of candidates) {
+                if (accepted.length === 5) return accepted;
+                const preferred = asStringArray(h.toAgent.machineIds);
+                const eligible = h.targetMachineId === machineId || (!h.targetMachineId && preferred.length === 0)
+                    || (h.toAgent.offlinePolicy !== 'queue' && preferred.includes(machineId));
+                if (!eligible) continue;
+                const agent = h.toAgent;
+                if (!(await mayRun(tx, h)) || (preferred.length && !preferred.includes(machineId))) {
+                    await cancelHandoff(tx, h);
+                    continue;
+                }
+                const effectiveTier = h.mode === 'ask' ? 'readonly' : attenuatePermissionTier(h.effectiveTier as OrgAgentPermissionTier, agent.permissionTier as OrgAgentPermissionTier);
+                if (!await canClaimWork(tx, agent, machineId, effectiveTier !== 'readonly')) continue;
+                const res = await tx.orgAgentHandoff.updateMany({
+                    where: { id: h.id, status: 'queued' },
+                    data: {
+                        status: 'running', targetMachineId: machineId,
+                        effectiveTier,
+                    },
+                });
+                if (res.count === 1) {
+                    if (h.roomMessageId) await (await import('./roomStore')).roomAnswer(tx, h, null, '已接单。');
+                    accepted.push({ ...h, effectiveTier });
+                    afterTx(tx, () => notifyHandoffStatus(h, 'running'));
+                }
             }
-            const res = await tx.orgAgentHandoff.updateMany({
-                where: { id: h.id, status: 'queued' },
-                data: {
-                    status: 'running', targetMachineId: machineId,
-                    effectiveTier: attenuatePermissionTier(h.effectiveTier as OrgAgentPermissionTier, agent.permissionTier as OrgAgentPermissionTier),
-                },
-            });
-            if (res.count === 1) {
-                if (h.roomMessageId) await (await import('./roomStore')).roomAnswer(tx, h, null, '已接单。');
-                accepted.push({ ...h, effectiveTier: attenuatePermissionTier(h.effectiveTier as OrgAgentPermissionTier, agent.permissionTier as OrgAgentPermissionTier) });
-                afterTx(tx, () => notifyHandoffStatus(h, 'running'));
-            }
-        }
+            cursor = candidates.length === 25 ? candidates[candidates.length - 1].id : undefined;
+        } while (cursor);
         return accepted;
     });
 

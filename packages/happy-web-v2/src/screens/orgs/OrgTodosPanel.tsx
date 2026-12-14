@@ -512,11 +512,12 @@ export function OrgTodosPanel({
                             options={discoverable.map((a) => ({
                                 description: [a.ownerDisplayName, a.description, ...(a.capabilities ?? [])].filter(Boolean).join(' · '),
                                 value: a.handle,
-                                label: `@${a.handle} (${a.displayName}${a.online ? '' : (zh ? ' · 离线' : ' · offline')})`,
+                                label: `@${a.handle} (${a.displayName}${a.upgradeRequired ? (zh ? ' · 需升级执行端' : ' · update CLI') : a.online ? '' : (zh ? ' · 离线' : ' · offline')})`,
                             }))}
                         />
                         {selectedBot && <div className="org-result">
                             {[selectedBot.ownerAccountId === myAccountId ? (zh ? '我的 Bot' : 'My bot') : selectedBot.ownerDisplayName,
+                                selectedBot.upgradeRequired && (zh ? '机器在线，主人升级 CLI 后才能接单' : 'Machine online. The owner needs to update the CLI before pickup.'),
                                 selectedBot.requiresApprovalForMe ? (zh ? '需主人审批' : 'Owner consent required') : (zh ? '可直接排队' : 'Can queue directly'),
                                 selectedBot.description, ...(selectedBot.capabilities ?? [])].filter(Boolean).join(' · ')}
                         </div>}

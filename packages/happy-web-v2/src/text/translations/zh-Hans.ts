@@ -4047,6 +4047,7 @@ export const zhHans: TranslationStructure = {
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
             },
             dec15b: {
+                code: '在聊天里用 @GitHub 或 @GitLab 私下查看代码和评审。执行机升级至 CLI 0.2.270 或更高版本后，可接收组织任务和只读提问。',
                 title: '按需开启组织协作',
                 summary: '加入组织后，从分享和问答开始。',
                 levels: '分享项目或会话，按能力找同事的 Bot，也能调试自己的 Bot。需要群聊和团队任务时，在「待办 → 更多功能」开启。',

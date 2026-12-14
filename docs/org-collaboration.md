@@ -104,9 +104,9 @@ Members register named `@handle` agents under **Org Hub → People & Agents** us
 
 ### Rollout and revocation
 
-Apply migration `20261215031000_org_room_access` before updating the server and web client. Upgrade and restart the execution daemons. Only protocol v4 or newer can claim organization jobs. Read-only requests require a supported Claude Code or Codex worker. Use a separate checkout and operating system account with access only to the intended work. Tool policies cannot isolate a host shared by departments.
+Apply migration `20261215031000_org_room_access` before updating the server and web client. Upgrade and restart the execution daemons. CLI 0.2.270 introduces worker protocol v4. Only protocol v4 or newer can claim organization jobs. An online machine with an older release needs to update before pickup. Both room work and direct handoffs count toward the same Bot concurrency limit. A second writer to the same checkout waits. A conflicting nested path detected on the machine stops before launch. Read-only requests require a supported Claude Code or Codex worker. Use a separate checkout and operating system account with access only to the intended work. Tool policies cannot isolate a host shared by departments.
 
-Freezing external intake cancels active cross-account work and invalidates pending requests. Unfreezing requires a new request. A disconnected worker may take time to stop locally. Late results from cancelled jobs are ignored. Removing a member revokes their team access. Suspending organization membership also clears room participation and team assignments. Reassign them explicitly after reactivation.
+Freezing external intake cancels active cross-account work and invalidates pending requests. Unfreezing requires a new request. A disconnected worker may take time to stop locally. Late results from cancelled jobs are ignored. The daemon stops a turn after 30 minutes. If a terminal receipt is lost, a later worker poll can clear an abandoned reservation after 35 minutes without an update. Removing a member revokes their team access. Suspending organization membership also clears room participation and team assignments. Reassign them explicitly after reactivation.
 
 ## 6. Mixed Human×Agent Org Rooms
 

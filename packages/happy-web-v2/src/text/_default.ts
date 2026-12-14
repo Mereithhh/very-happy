@@ -3897,6 +3897,7 @@ export const en = {
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
             dec15b: {
+                code: 'Use @GitHub or @GitLab to check code and reviews privately. Update the CLI to 0.2.270 or later for organization tasks and read-only questions.',
                 title: 'Start small with organization collaboration',
                 summary: 'Share work or ask a teammate’s Bot as soon as you join.',
                 levels: 'Share a project or session, find a Bot by skill and test your own Bot. Turn on chat and team tasks in Todos → More features.',
