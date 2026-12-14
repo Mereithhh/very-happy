@@ -3898,9 +3898,9 @@ export const en = {
             },
             dec15b: {
                 title: 'Start small with organization collaboration',
-                summary: 'Choose how much of the workspace to show.',
-                levels: 'Share a project or session, find a Bot by skill and test its context. Enable rooms or team tasks when needed.',
-                handoff: 'Private source sessions and Todos show the handoff summary and links. The other session stays private.',
+                summary: 'Share work or ask a teammate’s Bot as soon as you join.',
+                levels: 'Share a project or session, find a Bot by skill and test your own Bot. Turn on chat and team tasks in Todos → More features.',
+                handoff: 'Questions start read-only. Add context or delegate when needed. Open the reply notification to see the request and its result.',
                 work: 'Issues distinguish owner consent, worker pickup and human review.',
             },
             dec15a: {

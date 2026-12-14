@@ -771,12 +771,17 @@ export function orgRoutes(app: Fastify) {
         ...auth,
         schema: {
             params: orgIdParam,
-            querystring: z.object({ role: z.enum(['incoming', 'outgoing', 'all']).optional(), status: z.string().max(32).optional() }).optional(),
+            querystring: z.object({
+                role: z.enum(['incoming', 'outgoing', 'all']).optional(),
+                status: z.string().max(32).optional(),
+                handoffId: z.string().trim().min(1).max(128).optional(),
+            }).optional(),
         },
     }, async (request, reply) => handle(reply, async () => ({
         handoffs: await listOrgAgentHandoffs(request.userId, request.params.orgId, {
             role: request.query?.role,
             status: request.query?.status,
+            handoffId: request.query?.handoffId,
         }),
     })));
 

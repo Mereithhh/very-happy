@@ -4,18 +4,19 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { OrgTeamSummaryView } from '@slopus/happy-wire';
+import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { CollaborationControls } from './CollaborationControls';
 import { OrgTodosPanel } from './OrgTodosPanel';
 
 const api = vi.hoisted(() => ({
     decideIssueExecution: vi.fn(), reviewTeamIssue: vi.fn(), listTeamIssues: vi.fn(), listHandoffs: vi.fn(), discoverAgents: vi.fn(), decideHandoffApproval: vi.fn(),
-    refresh: () => {},
+    createHandoff: vi.fn(), refresh: (_handoffId?: string) => {},
 }));
 vi.mock('@/sync/apiOrgs', () => ({
     apiOrgs: api,
     subscribeOrgRoomEvents: () => () => {},
-    subscribeOrgHandoffEvents: (fn: (event: {orgId: string}) => void) => {
-        api.refresh = () => fn({ orgId: 'org' });
+    subscribeOrgHandoffEvents: (fn: (event: {orgId: string; handoffId?: string}) => void) => {
+        api.refresh = handoffId => fn({ orgId: 'org', handoffId });
         return () => {};
     },
 }));
@@ -34,6 +35,7 @@ beforeEach(() => {
         { ...handoff, id: 'out', toOwnerAccountId: 'other' },
         { ...handoff, id: 'in', toOwnerAccountId: 'me' },
     ] });
+    api.decideHandoffApproval.mockResolvedValue({ handoff: { ...handoff, id: 'in', toOwnerAccountId: 'me', status: 'queued' } });
     api.discoverAgents.mockResolvedValue({ agents: [] });
     host = document.createElement('div');
     document.body.append(host);
@@ -41,9 +43,9 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
-async function mount() {
+async function mount(handoffId?: string, onOpenRequest?: (id?: string) => void, askRequest?: number) {
     await act(async () => root.render(<MemoryRouter><OrgTodosPanel orgId="org" orgSlug="demo" zh isAdmin myAccountId="me"
-        teams={[team]} agents={[]} onOpenTeam={detail} onRefreshOrg={async () => {}} /></MemoryRouter>));
+        handoffId={handoffId} onOpenRequest={onOpenRequest} askRequest={askRequest} teams={[team]} agents={[]} onOpenTeam={detail} onRefreshOrg={async () => {}} /></MemoryRouter>));
 }
 const button = (text: string) => Array.from(host.querySelectorAll('button')).find((el) => el.textContent?.includes(text))!;
 
@@ -128,6 +130,8 @@ it('keeps local shortcuts separate by account and org and restores the chosen le
     const level = () => host.querySelector('[data-org-level]')?.getAttribute('data-org-level');
     await render('alice', 'org');
     expect(level()).toBe('basic');
+    expect(button('加群聊')).toBeUndefined();
+    await act(async () => button('更多功能').click());
     await act(async () => button('加群聊').click());
     expect(level()).toBe('rooms');
     await act(async () => button('加团队任务').click());
@@ -150,7 +154,7 @@ it('opens the starter handoff form with a peer first and preserves incoming deci
         { handle: 'export', id: 'b-bot', ownerAccountId: 'b', displayName: 'B', capabilities: ['Timezone'], requiresApprovalForMe: true },
     ] });
     await act(async () => root.render(<MemoryRouter><OrgTodosPanel orgId="org" orgSlug="demo" zh isAdmin myAccountId="me"
-        initialAction="ask" teamEnabled={false} roomsEnabled={false} teams={[team]} agents={[]}
+        askRequest={1} teamEnabled={false} roomsEnabled={false} teams={[team]} agents={[]}
         onOpenTeam={detail} onRefreshOrg={async () => {}} /></MemoryRouter>));
     const form = host.querySelector('[data-todo-create-handoff-form]');
     expect(form?.textContent).toContain('@export');
@@ -158,4 +162,89 @@ it('opens the starter handoff form with a peer first and preserves incoming deci
     expect(form?.textContent).toContain('需主人审批');
     expect(host.querySelector('[data-todo-new-issue-btn]')).toBeNull();
     expect(host.querySelector('[data-todo-handoff="in"]')).toBeTruthy();
+});
+
+
+it('keeps first use simple and sends only the question unless other options are explicitly selected', async () => {
+    const open = vi.fn();
+    api.listTeamIssues.mockResolvedValue({ issues: [] });
+    api.listHandoffs.mockResolvedValue({ handoffs: [] });
+    api.createHandoff.mockResolvedValue({ handoff: { id: 'new', status: 'pending_approval' } });
+    api.discoverAgents.mockResolvedValue({ agents: [{ id: 'bot-id', handle: 'bot', ownerAccountId: 'other', displayName: 'Bot' }] });
+    await mount(undefined, open);
+    expect(button('等对方')).toBeUndefined();
+    expect(button('加群聊')).toBeUndefined();
+    await act(async () => button('请同事的 Bot 帮忙').click());
+    expect(host.querySelector('textarea')).toBeNull();
+    expect(button('发送问题').disabled).toBe(true);
+    await act(async () => button('补充背景').click());
+    await act(async () => host.querySelectorAll<HTMLButtonElement>('.bot-request-options .vh-segmented button')[1].click());
+    expect(button('发送问题')).toBeUndefined();
+    await act(async () => button('取消').click());
+    await act(async () => button('请同事的 Bot 帮忙').click());
+    expect(host.querySelector('textarea')).toBeNull();
+    const question = host.querySelector('[data-todo-create-handoff-form] input.vh-input')!;
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(question, '  UTC?  ');
+        question.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => button('发送问题').click());
+    expect(api.createHandoff).toHaveBeenCalledWith('org', { toHandle: 'bot', intent: 'UTC?', mode: 'ask', verifiedFacts: undefined });
+    expect(open).toHaveBeenCalledWith('new');
+});
+
+it('tracks the selected request across events, preserves the full badge and filters old servers on the client', async () => {
+    const open = vi.fn();
+    useWorkspaceStore.setState({ pendingAttentionByOrgId: { org: 5 } });
+    await mount('out', open);
+    expect(api.listHandoffs).toHaveBeenCalledWith('org', { role: 'all', handoffId: 'out' });
+    expect(api.listTeamIssues).not.toHaveBeenCalled();
+    expect(api.discoverAgents).not.toHaveBeenCalled();
+    expect(button('批准本次')).toBeUndefined();
+    expect(host.textContent).toContain('等待对方审批');
+    await act(async () => api.refresh('in'));
+    expect(api.listHandoffs).toHaveBeenCalledTimes(1);
+    for (const [status, label] of [['queued', '等待接单'], ['running', '执行中'], ['awaiting_input', '等待主人输入'], ['completed', 'UTC answer']]) {
+        api.listHandoffs.mockResolvedValueOnce({ handoffs: [
+            { ...handoff, id: 'other', status: 'completed', resultSummary: 'unrelated' },
+            { ...handoff, id: 'out', status, toOwnerAccountId: 'other', resultSummary: 'UTC answer' },
+        ] });
+        await act(async () => api.refresh('out'));
+        expect(host.textContent).toContain(label);
+        expect(host.textContent).not.toContain('unrelated');
+    }
+    expect(useWorkspaceStore.getState().pendingAttentionByOrgId.org).toBe(5);
+    await act(async () => button('返回待办').click());
+    expect(open).toHaveBeenCalledWith();
+});
+
+it('distinguishes an unavailable request from a connection problem and retries the same ID', async () => {
+    api.listHandoffs.mockRejectedValueOnce(new Error('offline'));
+    await mount('missing');
+    expect(host.textContent).not.toContain('找不到这次请求');
+    await act(async () => button('重试').click());
+    expect(api.listHandoffs).toHaveBeenLastCalledWith('org', { role: 'all', handoffId: 'missing' });
+    expect(host.textContent).toContain('找不到这次请求');
+    expect(host.textContent).not.toContain('question');
+    expect(button('批准本次')).toBeUndefined();
+});
+
+it('opens actionable work first and offers a direct link from a finished request', async () => {
+    const open = vi.fn();
+    api.listHandoffs.mockResolvedValue({ handoffs: [{ ...handoff, status: 'completed', id: 'finished' }] });
+    await mount(undefined, open);
+    expect(host.textContent).toContain('V-7');
+    await act(async () => button('已完结').click());
+    await act(async () => button('查看结果').click());
+    expect(open).toHaveBeenCalledWith('finished');
+});
+
+it('reopens a cancelled question from the guide without refreshing the rest of Todos', async () => {
+    await mount(undefined, undefined, 1);
+    expect(host.querySelector('[data-todo-create-handoff-form]')).toBeTruthy();
+    await act(async () => button('取消').click());
+    expect(host.querySelector('[data-todo-create-handoff-form]')).toBeNull();
+    await mount(undefined, undefined, 2);
+    expect(host.querySelector('[data-todo-create-handoff-form]')).toBeTruthy();
+    expect(api.listHandoffs).toHaveBeenCalledOnce();
 });

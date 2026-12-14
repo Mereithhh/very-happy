@@ -1,23 +1,35 @@
-import { useState } from 'react';
+import { ChevronDown, ChevronUp, BookOpen } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import type { EffectiveContextResponse, OrgAgentView, OrgTeamIssueView, OrgTeamSummaryView } from '@slopus/happy-wire';
 import { Modal } from '@/modal';
 import { apiOrgs } from '@/sync/apiOrgs';
 import { Button, Input, Segmented, SelectMenu } from '@/ui';
 import { useOrgLevel, type OrgLevel } from './orgLevel';
 
-export function CollaborationControls({ accountId, orgId, zh, guide }: {
-    accountId: string | null; orgId: string; zh: boolean; guide: () => void;
+export function CollaborationControls({ accountId, orgId, zh, guide, children }: {
+    accountId: string | null; orgId: string; zh: boolean; guide?: () => void; children?: ReactNode;
 }) {
     const { level, change } = useOrgLevel(accountId, orgId);
-    return <div className="org-level" data-org-level={level}>
-        <Segmented<OrgLevel> label={zh ? '显示协作入口' : 'Collaboration shortcuts'} value={level} onChange={change}
-            options={[
-                { value: 'basic', label: zh ? '基础' : 'Basic' },
-                { value: 'rooms', label: zh ? '加群聊' : '+ Chat' },
-                { value: 'team', label: zh ? '加团队任务' : '+ Issues' },
-            ]} />
-        <Button size="sm" variant="ghost" onClick={guide}>{zh ? '新人指南' : 'Guide'}</Button>
-        <span className="org-faint">{zh ? '仅调整本机入口，已有任务与审批保留。' : 'Local shortcuts only. Pending decisions stay visible.'}</span>
+    const [expanded, setExpanded] = useState(false);
+    return <div data-org-level={level}>
+        <div className="org-b1041-bar">
+            {children}
+            <div className="org-b1041-bar-actions">
+                {guide && <Button size="sm" variant="ghost" onClick={guide}><BookOpen size={14} />{zh ? '新人指南' : 'Guide'}</Button>}
+                <Button size="sm" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                    {zh ? '更多功能' : 'More features'}{expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </Button>
+            </div>
+        </div>
+        {expanded && <div className="org-level">
+            <Segmented<OrgLevel> label={zh ? '显示协作入口' : 'Collaboration shortcuts'} value={level} onChange={change}
+                options={[
+                    { value: 'basic', label: zh ? '基础' : 'Basic' },
+                    { value: 'rooms', label: zh ? '加群聊' : '+ Chat' },
+                    { value: 'team', label: zh ? '加团队任务' : '+ Issues' },
+                ]} />
+            <span className="org-faint">{zh ? '只改变这台设备上的入口，已有任务和审批都会保留。' : 'Changes shortcuts on this device. Existing tasks and approvals stay available.'}</span>
+        </div>}
     </div>;
 }
 
@@ -72,7 +84,7 @@ export function reviewNote(zh: boolean) {
 }
 
 export function BotDebug({ agent, teams, zh, track }: {
-    agent: OrgAgentView; teams: readonly OrgTeamSummaryView[]; zh: boolean; track: () => void;
+    agent: OrgAgentView; teams: readonly OrgTeamSummaryView[]; zh: boolean; track: (id: string) => void;
 }) {
     const [preview, setPreview] = useState<EffectiveContextResponse>();
     const [busy, setBusy] = useState(false);
@@ -93,9 +105,9 @@ export function BotDebug({ agent, teams, zh, track }: {
         if (!intent.trim() || busy) return;
         setBusy(true); setError('');
         try {
-            await apiOrgs.createHandoff(agent.orgId, { toAgentId: agent.id, teamId: team || undefined,
+            const { handoff } = await apiOrgs.createHandoff(agent.orgId, { toAgentId: agent.id, teamId: team || undefined,
                 intent: intent.trim(), mode: 'ask', callerTier: 'readonly' });
-            track();
+            track(handoff.id);
         } catch (err) { setError(String(err)); }
         finally { setBusy(false); }
     };
@@ -113,7 +125,7 @@ export function BotDebug({ agent, teams, zh, track }: {
                 ...preview.orgs.map(o => o.indexContent), ...(preview.teams ?? []).map(t => t.indexContent),
                 ...(preview.agent?.mountedDocs ?? []).map(d => d.title + '\n' + d.content),
             ].filter(Boolean).join('\n\n') || (zh ? '没有附加上下文' : 'No additional context')}</div>
-            <span className="org-faint">{zh ? '试问会在你的执行机上运行一次，只读，结果见组织待办。' : 'Run a read-only test on your machine. Results appear in Todos.'}</span>
+            <span className="org-faint">{zh ? '试问会在你的机器上只读运行一次，发送后可直接查看进度。' : 'Run a read-only test on your machine and follow the reply here.'}</span>
             <Input value={intent} maxLength={2000} onChange={e => setIntent(e.target.value)} placeholder={zh ? '例如，你能解答哪些导出问题？' : 'Ask a test question'} />
             <Button size="sm" disabled={busy || !intent.trim() || !agent.online || agent.paused || !agent.enabled || agent.approvalStatus !== 'approved'}
                 onClick={() => void test()}>{zh ? '只读试问' : 'Run test'}</Button>

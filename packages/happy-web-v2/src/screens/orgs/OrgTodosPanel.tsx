@@ -1,5 +1,6 @@
 import { Combobox } from '@/ui/Combobox';
-import { IssueExecution, SharedResult, reviewNote } from './CollaborationControls';
+import { BotRequestOptions, peersFirst, requestModeLabel } from './BotRequestOptions';
+import { CollaborationControls, IssueExecution, SharedResult, reviewNote } from './CollaborationControls';
 import { ScopedApproval } from './ScopedApproval';
 import { claimResult, defaultIssueTeam } from './orgWorkflow';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -36,7 +37,12 @@ import { ProviderLogo } from '@/ui/ProviderLogo';
 interface OrgTodosPanelProps {
     teamEnabled?: boolean;
     roomsEnabled?: boolean;
-    initialAction?: 'ask' | 'debug';
+    askRequest?: number;
+    handoffId?: string | null;
+    onOpenRequest?: (id?: string) => void;
+    onOpenPeople?: () => void;
+    onOpenShared?: () => void;
+    onGuide?: () => void;
     orgId: string;
     orgSlug: string;
     zh: boolean;
@@ -70,7 +76,7 @@ const HANDOFF_STATUS_LABELS: Record<string, { zh: string; en: string }> = {
     pending_approval: { zh: '待审批', en: 'Pending' },
     cancelled: { zh: '已取消', en: 'Cancelled' },
     awaiting_input: { zh: '等待主人输入', en: 'Waiting for owner' },
-    queued: { zh: '排队派发', en: 'Queued' },
+    queued: { zh: '等待接单', en: 'Queued' },
     running: { zh: '执行中', en: 'Running' },
     completed: { zh: '已完成', en: 'Done' },
     rejected: { zh: '已拒绝', en: 'Rejected' },
@@ -88,7 +94,12 @@ export function OrgTodosPanel({
     orgId,
     teamEnabled = true,
     roomsEnabled = true,
-    initialAction,
+    askRequest,
+    handoffId = null,
+    onOpenRequest,
+    onOpenPeople,
+    onOpenShared,
+    onGuide,
     orgSlug,
     zh,
     isAdmin,
@@ -103,7 +114,8 @@ export function OrgTodosPanel({
     const openSplitPeek = useWorkbenchTabsStore((s) => s.openSplitPeek);
 
     const [loading, setLoading] = useState(true);
-    const [view, setView] = useState<'action' | 'waiting' | 'active' | 'done'>(initialAction === 'debug' ? 'active' : 'action');
+    const focused = handoffId !== null;
+    const [chosenView, setView] = useState<'action' | 'waiting' | 'active' | 'done'>();
     const [issues, setIssues] = useState<OrgTeamIssueView[]>([]);
     const [handoffs, setHandoffs] = useState<OrgAgentHandoffView[]>([]);
     const [discoverable, setDiscoverable] = useState<OrgDiscoverableAgentView[]>([]);
@@ -118,7 +130,7 @@ export function OrgTodosPanel({
     const [creatingIssue, setCreatingIssue] = useState(false);
 
     // Quick Bot Handoff
-    const [showNewHandoff, setShowNewHandoff] = useState(initialAction === 'ask');
+    const [showNewHandoff, setShowNewHandoff] = useState(false);
     const [hoTarget, setHoTarget] = useState('');
     const [hoMode, setHoMode] = useState<OrgAgentHandoffMode>('ask');
     const [hoIntent, setHoIntent] = useState('');
@@ -128,6 +140,14 @@ export function OrgTodosPanel({
     useEffect(() => {
         if (!eligibleTeams.some((t) => t.id === issueTeamId)) setIssueTeamId(defaultIssueTeam(eligibleTeams));
     }, [eligibleTeams, issueTeamId]);
+
+    // The guide may be used again after Cancel. Reopen in place without losing a draft or reloading the list.
+    useEffect(() => {
+        if (askRequest && !focused) {
+            setShowNewIssue(false);
+            setShowNewHandoff(true);
+        }
+    }, [askRequest, focused]);
 
     const firstDiscovery = useRef(true);
     const [decidedBots, setDecidedBots] = useState<string[]>([]);
@@ -139,24 +159,27 @@ export function OrgTodosPanel({
         const current = ++sequence.current;
         setRefreshing(true);
         const [iss, ho, disc] = await Promise.allSettled([
-            apiOrgs.listTeamIssues(orgId),
-            apiOrgs.listHandoffs(orgId, { role: 'all' }),
-            apiOrgs.discoverAgents({ orgId }),
+            focused ? Promise.resolve({ issues: [] }) : apiOrgs.listTeamIssues(orgId),
+            handoffId === '' ? Promise.resolve({ handoffs: [] })
+                : apiOrgs.listHandoffs(orgId, { role: 'all', handoffId: handoffId ?? undefined }),
+            focused ? Promise.resolve({ agents: [] }) : apiOrgs.discoverAgents({ orgId }),
         ]);
         if (current !== sequence.current) return;
         if (iss.status === 'fulfilled') setIssues(iss.value.issues);
-        if (ho.status === 'fulfilled') setHandoffs(ho.value.handoffs);
+        // Older servers may ignore handoffId. Never substitute another request.
+        if (ho.status === 'fulfilled') setHandoffs(focused ? ho.value.handoffs.filter(h => h.id === handoffId) : ho.value.handoffs);
         if (disc.status === 'fulfilled') {
-            const choices = [...disc.value.agents].sort((a, b) => Number(a.ownerAccountId === myAccountId) - Number(b.ownerAccountId === myAccountId));
+            const choices = peersFirst(disc.value.agents, myAccountId);
             setDiscoverable(choices);
             const initial = firstDiscovery.current;
             firstDiscovery.current = false;
-            setHoTarget((target) => choices.some((a) => a.handle === target) ? target : initial ? choices[0]?.handle ?? '' : '');
+            setHoTarget(target => choices.some(a => a.handle === target) ? target
+                : initial ? choices[0]?.handle ?? '' : '');
         }
         setStale({ issues: iss.status === 'rejected', handoffs: ho.status === 'rejected', bots: disc.status === 'rejected' });
         setLoading(false);
         setRefreshing(false);
-    }, [orgId, myAccountId]);
+    }, [orgId, myAccountId, focused, handoffId]);
 
     useEffect(() => {
         void loadAll();
@@ -165,18 +188,30 @@ export function OrgTodosPanel({
 
     useEffect(() => {
         return subscribeOrgHandoffEvents((evt) => {
-            if (evt.orgId === orgId) void loadAll();
+            if (evt.orgId === orgId && (!focused || evt.handoffId === handoffId)) void loadAll();
         });
-    }, [orgId, loadAll]);
+    }, [orgId, loadAll, focused, handoffId]);
 
     useEffect(() => {
+        if (focused) return;
         let timer: ReturnType<typeof setTimeout> | undefined;
         const stop = subscribeOrgRoomEvents(evt => {
             if (evt.orgId !== orgId || timer || (evt.kind !== 'dispatch' && evt.kind !== 'message')) return;
             timer = setTimeout(() => { timer = undefined; void loadAll(); }, 500);
         });
         return () => { stop(); clearTimeout(timer); };
-    }, [orgId, loadAll]);
+    }, [orgId, loadAll, focused]);
+
+    // Socket events are transient. Catch up when the user returns or reconnects.
+    useEffect(() => {
+        const catchUp = () => { if (!document.hidden) void loadAll(); };
+        document.addEventListener('visibilitychange', catchUp);
+        window.addEventListener('online', catchUp);
+        return () => {
+            document.removeEventListener('visibilitychange', catchUp);
+            window.removeEventListener('online', catchUp);
+        };
+    }, [loadAll]);
 
     const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
 
@@ -187,7 +222,6 @@ export function OrgTodosPanel({
     const waitingHandoffs = handoffs.filter((h) => (h.status === 'pending_approval' || h.status === 'awaiting_input') && (!myAccountId || h.toOwnerAccountId !== myAccountId));
     const blockedHandoffs = handoffs.filter(h => h.status === 'awaiting_input' && h.toOwnerAccountId === myAccountId);
     const runningHandoffs = handoffs.filter((h) => h.status === 'queued' || h.status === 'running');
-    const activeHandoffs = view === 'waiting' ? waitingHandoffs : runningHandoffs;
     const doneHandoffs = useMemo(
         () => handoffs.filter((h) => h.status === 'completed' || h.status === 'cancelled' || h.status === 'rejected' || h.status === 'failed'),
         [handoffs],
@@ -202,35 +236,40 @@ export function OrgTodosPanel({
     const waitingIssues = decisions.filter(i => !mine(i));
     const decisionIds = new Set(decisions.map((i) => i.id));
     const runningIssues = openIssues.filter((i) => !decisionIds.has(i.id));
-    const activeIssues = view === 'waiting' ? waitingIssues : runningIssues;
     const doneIssues = useMemo(
         () => issues.filter((i) => i.status === 'done' || i.status === 'cancelled'),
         [issues],
     );
     const pendingBots = useMemo(
-        () => (isAdmin ? agents.filter((a) => a.approvalStatus === 'pending' && !decidedBots.includes(a.id)) : []),
-        [agents, isAdmin, decidedBots],
+        () => (!focused && isAdmin ? agents.filter((a) => a.approvalStatus === 'pending' && !decidedBots.includes(a.id)) : []),
+        [focused, agents, isAdmin, decidedBots],
     );
 
     const actionCount = pendingHandoffs.length + blockedHandoffs.length + attentionIssues.length + pendingBots.length;
     useEffect(() => {
-        if (loading || refreshing || stale.issues || stale.handoffs) return;
+        if (focused || loading || refreshing || stale.issues || stale.handoffs) return;
         useWorkspaceStore.setState(state => ({
             pendingAttentionByOrgId: { ...state.pendingAttentionByOrgId, [orgId]: actionCount },
         }));
-    }, [orgId, actionCount, loading, refreshing, stale.issues, stale.handoffs]);
+    }, [focused, orgId, actionCount, loading, refreshing, stale.issues, stale.handoffs]);
     const activeCount = runningIssues.length + runningHandoffs.length;
     const waitingCount = waitingIssues.length + waitingHandoffs.length;
     const doneCount = doneIssues.length + doneHandoffs.length;
+
+    const hasItems = actionCount + waitingCount + activeCount + doneCount > 0;
+    const view = (focused ? undefined : chosenView)
+        ?? (actionCount ? 'action' : waitingCount ? 'waiting' : activeCount ? 'active' : doneCount ? 'done' : 'action');
+    const activeHandoffs = view === 'waiting' ? waitingHandoffs : runningHandoffs;
+    const activeIssues = view === 'waiting' ? waitingIssues : runningIssues;
 
     const decideHandoff = async (h: OrgAgentHandoffView, decision: 'approve_once' | 'trust_team' | 'reject') => {
         if (h.status !== 'pending_approval' || (decision === 'trust_team' && !h.teamId)) return;
         if (deciding || stale.handoffs || !myAccountId || h.toOwnerAccountId !== myAccountId) return;
         setDeciding(h.id);
         try {
-            await apiOrgs.decideHandoffApproval(orgId, h.id, { decision });
-            setHandoffs((prev) => prev.filter((entry) => entry.id !== h.id));
-            toast.success(decision === 'reject' ? (zh ? '已拒绝交接' : 'Rejected') : (zh ? '已批准交接' : 'Approved'));
+            const { handoff } = await apiOrgs.decideHandoffApproval(orgId, h.id, { decision });
+            setHandoffs(prev => prev.map(entry => entry.id === h.id ? handoff : entry));
+            toast.success(decision === 'reject' ? (zh ? '已拒绝请求' : 'Rejected') : (zh ? '已批准请求' : 'Approved'));
             await loadAll();
             await onRefreshOrg();
         } catch (error) {
@@ -321,8 +360,16 @@ export function OrgTodosPanel({
         }
     };
 
+    const closeRequest = () => {
+        setShowNewHandoff(false);
+        setHoMode('ask');
+        setHoFacts('');
+        setHoIntent('');
+    };
+
+    const selectedBot = discoverable.find(a => a.handle === hoTarget);
     const handleCreateHandoff = async () => {
-        if (stale.bots || !discoverable.some((agent) => agent.handle === hoTarget)) return;
+        if (stale.bots || !selectedBot) return;
         if (!hoTarget || !hoIntent.trim() || sendingHo) return;
         setSendingHo(true);
         try {
@@ -333,14 +380,13 @@ export function OrgTodosPanel({
                 verifiedFacts: hoFacts.trim() || undefined,
             });
             setView(handoff.status === 'pending_approval' ? 'waiting' : 'active');
-            setHoIntent('');
-            setHoFacts('');
-            setShowNewHandoff(false);
-            toast.success(zh ? `已发起给 @${hoTarget} 的交接` : `Sent handoff to @${hoTarget}`);
+            closeRequest();
+            toast.success(zh ? `已发送给 @${hoTarget}` : `Sent to @${hoTarget}`);
+            if (onOpenRequest) return onOpenRequest(handoff.id);
             await loadAll();
             await onRefreshOrg();
         } catch (err) {
-            toast.error(err instanceof Error ? err.message : (zh ? '发起交接失败' : 'Failed to create handoff'));
+            toast.error(err instanceof Error ? err.message : (zh ? '发送失败' : 'Could not send request'));
         } finally {
             setSendingHo(false);
         }
@@ -359,36 +405,42 @@ export function OrgTodosPanel({
     }
 
     return (
-        <div className="org-b1041-panel" data-org-todos-panel>
-            {/* Header bar: segmented filter + quick create */}
-            <div className="org-b1041-bar">
-                <Segmented<'action' | 'waiting' | 'active' | 'done'>
-                    label={zh ? '组织待办视图' : 'Org todos view'}
-                    value={view}
-                    onChange={(v) => setView(v)}
-                    options={[
-                        { value: 'action', label: zh ? `等我处理 (${actionCount})` : `Needs Action (${actionCount})` },
-                        { value: 'waiting', label: zh ? `等对方 (${waitingCount})` : `Waiting (${waitingCount})` },
-                        { value: 'active', label: zh ? `进行中 (${activeCount})` : `Active (${activeCount})` },
-                        { value: 'done', label: zh ? `已完结 (${doneCount})` : `Done (${doneCount})` },
-                    ]}
-                />
-                <div className="org-b1041-bar-actions">
-                    {teamEnabled && eligibleTeams.length > 0 && (
-                        <Button size="sm" variant="primary" data-todo-new-issue-btn onClick={() => { setShowNewIssue((v) => !v); setShowNewHandoff(false); }}>
-                            <Plus size={13} /> {zh ? '新建团队 Issue' : 'New Issue'}
-                        </Button>
-                    )}
-                    <Button size="sm" variant="secondary" data-todo-new-handoff-btn onClick={() => { setShowNewHandoff((v) => !v); setShowNewIssue(false); }}>
-                        <Send size={13} /> {zh ? '发起 Bot 交接' : 'New Handoff'}
-                    </Button>
+        <div className="org-b1041-panel" data-org-todos-panel data-request-id={handoffId ?? undefined}
+            aria-live={focused ? 'polite' : undefined}>
+            {focused ? (
+                <div className="org-b1041-bar">
+                    <Button size="sm" variant="ghost" onClick={() => onOpenRequest?.()}>{zh ? '返回待办' : 'Back to Todos'}</Button>
+                    <strong>{zh ? '请求进度' : 'Request status'}</strong>
+                    <Button size="sm" variant="ghost" disabled={refreshing} onClick={() => void loadAll()}>{zh ? '刷新' : 'Refresh'}</Button>
                 </div>
-            </div>
-
+            ) : (
+                <CollaborationControls accountId={myAccountId} orgId={orgId} zh={zh} guide={onGuide}>
+                    <div className="org-b1041-bar-actions">
+                        <Button size="sm" variant="primary" data-todo-new-handoff-btn aria-expanded={showNewHandoff}
+                            onClick={() => { if (showNewHandoff) closeRequest(); else setShowNewHandoff(true); setShowNewIssue(false); }}>
+                            <Send size={13} /> {zh ? '请同事的 Bot 帮忙' : "Ask a teammate’s bot"}
+                        </Button>
+                        {isDesktop && onOpenShared && <Button size="sm" variant="secondary" onClick={onOpenShared}>
+                            {zh ? '共享会话与项目' : 'Shared sessions & projects'}
+                        </Button>}
+                        {isDesktop && onOpenPeople && <Button size="sm" variant="secondary" onClick={onOpenPeople}>
+                            {zh ? '成员与 Bot' : 'People & bots'}
+                        </Button>}
+                        {teamEnabled && eligibleTeams.length > 0 && (
+                            <Button size="sm" variant="secondary" data-todo-new-issue-btn onClick={() => { setShowNewIssue(v => !v); closeRequest(); }}>
+                                <Plus size={13} /> {zh ? '新建团队 Issue' : 'New Issue'}
+                            </Button>
+                        )}
+                    </div>
+                </CollaborationControls>
+            )}
+            {focused && !incomplete && !handoffs.length && (
+                <div className="org-result" role="status">{zh ? '找不到这次请求，可能已失效或你无权查看。' : 'This request is missing or you do not have access.'}</div>
+            )}
             {(incomplete || stale.bots) && (
                 <div className="org-attention-banner" role="status">
                     {zh ? '以下内容未能刷新，已有结果可能过期' : 'Could not refresh. Results may be out of date.'}
-                    {' · '}{[stale.issues && 'Issues', stale.handoffs && (zh ? '交接' : 'Handoffs'), stale.bots && 'Bots'].filter(Boolean).join(' / ')}
+                    {' · '}{[stale.issues && 'Issues', stale.handoffs && (zh ? 'Bot 请求' : 'Bot requests'), stale.bots && 'Bots'].filter(Boolean).join(' / ')}
                     <Button size="sm" disabled={refreshing} onClick={() => void loadAll()}>{zh ? '重试' : 'Retry'}</Button>
                 </div>
             )}
@@ -434,9 +486,13 @@ export function OrgTodosPanel({
             {/* Inline Quick Bot Handoff */}
             {showNewHandoff && (
                 <div className="org-b1041-card" data-todo-create-handoff-form>
-                    <div className="org-form-grid">
+                    {discoverable.length === 0 ? <div className="org-actions">
+                        {!stale.bots && <span className="org-faint">{zh ? '暂时没有可用的 Bot。' : 'No bots available yet.'}</span>}
+                        {onOpenPeople && <Button size="sm" onClick={onOpenPeople}>{zh ? '设置我的 Bot' : 'Set up my bot'}</Button>}
+                        {!stale.bots && <Button variant="ghost" size="sm" disabled={refreshing} onClick={() => void loadAll()}>{zh ? '刷新' : 'Refresh'}</Button>}
+                    </div> : <>
                         <Combobox searchable
-                            label={zh ? '目标 Bot' : 'Target Bot'}
+                            label={zh ? '找谁帮忙' : 'Choose a bot'}
                             value={hoTarget}
                             onChange={(v) => setHoTarget(v)}
                             placeholder={zh ? '按能力、名称或主人搜索' : 'Search by skill, name or owner'}
@@ -446,51 +502,48 @@ export function OrgTodosPanel({
                                 label: `@${a.handle} (${a.displayName}${a.online ? '' : (zh ? ' · 离线' : ' · offline')})`,
                             }))}
                         />
-                        <SelectMenu<OrgAgentHandoffMode>
-                            label={zh ? '交接模式' : 'Mode'}
-                            value={hoMode}
-                            onChange={(v) => setHoMode(v)}
-                            options={[
-                                { value: 'ask', label: zh ? '只读问询 (ask)' : 'Read-only Ask (ask)' },
-                                { value: 'delegate', label: zh ? '委派执行 (delegate)' : 'Delegate (delegate)' },
-                            ]}
-                        />
-                    </div>
-                    {discoverable.length === 0 ? <p className="org-faint">{zh ? '没有可交接的 Bot。由主人在「成员与 Bot」设置调用范围。' : 'No available bots. Owners can configure access under People & Bots.'}</p>
-                        : discoverable.filter(a => a.handle === hoTarget).map(a => <div key={a.id} className="org-result">
-                            {a.requiresApprovalForMe ? (zh ? '需主人审批' : 'Owner consent required') : (zh ? '可直接排队' : 'Can queue directly')}
-                            {' · '}{[a.description, ...(a.capabilities ?? [])].filter(Boolean).join(' · ')}
-                        </div>)}
-                    <Input
-                        value={hoIntent}
-                        onChange={(e) => setHoIntent(e.target.value)}
-                        placeholder={zh ? '交接目标与预期产出…' : 'Intent and expected outcome…'}
-                    />
-                    <textarea
-                        className="org-textarea"
-                        rows={2}
-                        value={hoFacts}
-                        onChange={(e) => setHoFacts(e.target.value)}
-                        placeholder={zh ? '补充已核实上下文（可选；个人全局上下文默认不透传）' : 'Verified facts (optional; personal context is stripped by default)'}
-                    />
+                        {selectedBot && <div className="org-result">
+                            {[selectedBot.ownerAccountId === myAccountId ? (zh ? '我的 Bot' : 'My bot') : selectedBot.ownerDisplayName,
+                                selectedBot.requiresApprovalForMe ? (zh ? '需主人审批' : 'Owner consent required') : (zh ? '可直接排队' : 'Can queue directly'),
+                                selectedBot.description, ...(selectedBot.capabilities ?? [])].filter(Boolean).join(' · ')}
+                        </div>}
+                        <Input value={hoIntent} maxLength={2000} onChange={e => setHoIntent(e.target.value)}
+                            label={hoMode === 'ask' ? (zh ? '想问什么？' : 'Your question') : (zh ? '需要完成什么？' : 'Task')}
+                            placeholder={hoMode === 'ask' ? (zh ? '例如，项目现在进展如何？' : 'How is the project going?')
+                                : (zh ? '写明目标和允许的改动范围' : 'Describe the goal and permitted changes')} />
+                        <BotRequestOptions zh={zh} mode={hoMode} onMode={setHoMode} facts={hoFacts} onFacts={setHoFacts} />
+                    </>}
                     <div className="org-actions" style={{ justifyContent: 'flex-end' }}>
-                        <Button size="sm" variant="ghost" onClick={() => setShowNewHandoff(false)}>{zh ? '取消' : 'Cancel'}</Button>
-                        <Button size="sm" variant="primary" disabled={stale.bots || !hoTarget || !hoIntent.trim() || sendingHo} onClick={() => void handleCreateHandoff()}>
-                            <Send size={12} /> {zh ? '发送交接' : 'Send Handoff'}
+                        <Button size="sm" variant="ghost" onClick={closeRequest}>{zh ? '取消' : 'Cancel'}</Button>
+                        <Button size="sm" variant="primary" disabled={stale.bots || !selectedBot || !hoIntent.trim() || sendingHo} onClick={() => void handleCreateHandoff()}>
+                            <Send size={12} /> {hoMode === 'ask' ? (zh ? '发送问题' : 'Send question') : (zh ? '委派任务' : 'Delegate task')}
                         </Button>
                     </div>
                 </div>
             )}
 
+            {!focused && hasItems && <div className="org-b1041-bar">
+                <Segmented<'action' | 'waiting' | 'active' | 'done'>
+                    label={zh ? '组织待办视图' : 'Org todos view'}
+                    value={view}
+                    onChange={(v) => setView(v)}
+                    options={[
+                        { value: 'action', label: zh ? `等我处理 (${actionCount})` : `Needs Action (${actionCount})` },
+                        { value: 'waiting', label: zh ? `等对方 (${waitingCount})` : `Waiting (${waitingCount})` },
+                        { value: 'active', label: zh ? `进行中 (${activeCount})` : `Active (${activeCount})` },
+                        { value: 'done', label: zh ? `已完结 (${doneCount})` : `Done (${doneCount})` },
+                    ]}
+                />
+            </div>}
+
             {/* VIEW 1: NEEDS ACTION (Unified Approvals + Decisions + Reviews) */}
             {view === 'action' && (
-                actionCount === 0 ? incomplete ? null : (
+                actionCount === 0 ? (focused || showNewIssue || showNewHandoff || incomplete) ? null : (
                     <EmptyState
                         icon={<CheckCircle2 size={24} />}
-                        title={zh ? '当前没有待你审批或拍板的组织事项' : 'All caught up'}
-                        description={zh
-                            ? '新的 Bot 交接审批、Issue 认领提案、待验收交付和 Bot 准入请求都会汇集在这里。'
-                            : 'Bot handoff approvals, Issue claim proposals, review gates, and Bot admission requests appear here.'}
+                        title={zh ? '暂无待处理事项' : 'All caught up'}
+                        description={zh ? '可以直接请同事的 Bot 帮忙，收到回复后这里会显示结果。'
+                            : 'Ask a teammate’s bot a question. Replies will appear here.'}
                     />
                 ) : (
                     <div className="org-stack">
@@ -507,7 +560,7 @@ export function OrgTodosPanel({
                                 <div className="org-card-head">
                                     <span className="org-wizard-title-row">
                                         <ArrowRightLeft size={14} />
-                                        <strong>{zh ? `Bot 交接待审批 (${pendingHandoffs.length})` : `Handoffs Awaiting Approval (${pendingHandoffs.length})`}</strong>
+                                        <strong>{zh ? `Bot 请求待审批 (${pendingHandoffs.length})` : `Bot requests awaiting approval (${pendingHandoffs.length})`}</strong>
                                     </span>
                                 </div>
                                 <div className="org-issue-list">
@@ -516,7 +569,7 @@ export function OrgTodosPanel({
                                             <div className="org-card-head">
                                                 <div className="org-wizard-title-row">
                                                     <strong>{h.fromName} → @{h.toAgentHandle}</strong>
-                                                    <span className="org-chip">{h.mode}</span>
+                                                    <span className="org-chip">{requestModeLabel(h.mode, zh)}</span>
                                                     <span className="org-status-pill is-warn">{zh ? '待审批' : 'Pending'}</span>
                                                 </div>
                                             </div>
@@ -635,7 +688,7 @@ export function OrgTodosPanel({
                     <EmptyState
                         icon={<Layers size={24} />}
                         title={view === 'waiting' ? (zh ? '没有等待对方处理的事项' : 'Nothing waiting on others') : zh ? '暂无进行中的组织事项' : 'No active org items'}
-                        description={zh ? '点击上方「新建团队 Issue」或「发起 Bot 交接」开始推进团队任务。' : 'Create a Team Issue or send a Bot Handoff to get started.'}
+                        description={zh ? '发出的请求会在这里更新进度。' : 'Follow progress on your requests here.'}
                     />
                 ) : (
                     <div className="org-stack">
@@ -684,7 +737,7 @@ export function OrgTodosPanel({
                         {activeHandoffs.length > 0 && (
                             <div className="org-b1041-card">
                                 <div className="org-card-head">
-                                    <strong>{zh ? `Bot 交接 (${activeHandoffs.length})` : `Bot Handoffs (${activeHandoffs.length})`}</strong>
+                                    <strong>{zh ? `Bot 请求 (${activeHandoffs.length})` : `Bot requests (${activeHandoffs.length})`}</strong>
                                 </div>
                                 <div className="org-issue-list">
                                     {activeHandoffs.map((h) => (
@@ -700,6 +753,9 @@ export function OrgTodosPanel({
                                                 {h.status === 'pending_approval' && <span className="org-faint">{zh ? '等待对方审批' : 'Awaiting recipient approval'}</span>}
                                             </div>
                                             <div className="org-inline-btns">
+                                                {!focused && onOpenRequest && <Button size="sm" variant="ghost" onClick={() => onOpenRequest(h.id)}>
+                                                    {zh ? '查看进度' : 'View progress'}
+                                                </Button>}
                                                 {h.toOwnerAccountId === myAccountId && h.resultSessionId && (
                                                     <Button size="sm" variant="secondary" onClick={() => openWatch(h.resultSessionId!, h.toAgentHandle)}>
                                                         <Columns2 size={12} /> {zh ? '旁观' : 'Watch'}
@@ -729,7 +785,7 @@ export function OrgTodosPanel({
                     <EmptyState
                         icon={<CheckCircle2 size={24} />}
                         title={zh ? '暂无已完结记录' : 'No completed items yet'}
-                        description={zh ? '验收通过的团队 Issue 与已完成的 Bot 交接都会自动归档在此。' : 'Approved Team Issues and completed Bot Handoffs appear here.'}
+                        description={zh ? '处理完的事项和 Bot 回复都会保存在这里。' : 'Finished work and bot replies appear here.'}
                     />
                 ) : (
                     <div className="org-stack">
@@ -759,8 +815,11 @@ export function OrgTodosPanel({
                                     <div className="org-faint">{h.intent}</div>
                                     {h.resultSummary?.trim() && <SharedResult text={h.resultSummary} />}
                                     {h.error && <div role="status" className="org-result">{h.error === 'empty_result'
-                                        ? (zh ? '未收到文字结果，可重新交接' : 'No text returned. Try a new handoff.') : h.error}</div>}
+                                        ? (zh ? '未收到文字结果，可重新提问' : 'No text returned. Try asking again.') : h.error}</div>}
                                 </div>
+                                {!focused && onOpenRequest && <Button size="sm" variant="ghost" onClick={() => onOpenRequest(h.id)}>
+                                    {zh ? '查看结果' : 'View result'}
+                                </Button>}
                                 {h.toOwnerAccountId === myAccountId && h.resultSessionId && (
                                     <Button size="sm" variant="ghost" onClick={() => openWatch(h.resultSessionId!, h.toAgentHandle)}>
                                         <ExternalLink size={12} /> {zh ? '回看' : 'Inspect'}

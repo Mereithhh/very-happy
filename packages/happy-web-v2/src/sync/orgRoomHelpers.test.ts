@@ -1,4 +1,4 @@
-import { noteRoomReceipt, roomMessageAlreadyRead } from './orgRoomHelpers';
+import { handoffNotice, orgHandoffPath, noteRoomReceipt, roomMessageAlreadyRead } from './orgRoomHelpers';
 import { describe, expect, it } from 'vitest';
 import type { OrgRoomDetailView, OrgRoomDispatchView, OrgRoomParticipantView } from '@slopus/happy-wire';
 import { computeMessageReadStatus, indexRoomDispatches, reconcileRoomSnapshot, reduceOrgRoomEvent, roomActivity, type OrgRoomRealtimeEvent } from './orgRoomHelpers';
@@ -235,4 +235,18 @@ it('late messages below an acknowledged sequence stay read for that account and 
     expect(roomMessageAlreadyRead('b', 'room', 11)).toBe(false);
     expect(roomMessageAlreadyRead('a', 'other', 11)).toBe(false);
     expect(roomMessageAlreadyRead('a', 'room', 13)).toBe(false);
+});
+
+describe('direct Bot request notifications', () => {
+    const evt = { type: 'org-handoff-event' as const, orgSlug: 'csv', orgId: 'org', handoffId: 'task/a&b',
+        status: 'completed', agentHandle: 'dates', intent: 'private question', resultSummary: 'private reply', resultSessionId: 'private session' };
+    it('links exactly one request without caching private contents', () => {
+        expect(handoffNotice(evt, true)).toBeNull();
+        const result = handoffNotice({ ...evt, notify: true }, true);
+        expect(result?.href).toBe('/org/csv?tab=todos&handoffId=task%2Fa%26b');
+        expect(result?.title).toContain('查看结果');
+        expect(JSON.stringify(result)).not.toContain('private');
+        expect(handoffNotice({ ...evt, status: 'pending_approval' }, false)?.href).toBe(orgHandoffPath('csv', evt.handoffId));
+        expect(handoffNotice({ ...evt, status: 'running', notify: true }, false)).toBeNull();
+    });
 });

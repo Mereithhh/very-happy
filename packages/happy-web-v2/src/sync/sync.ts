@@ -24,10 +24,12 @@ import { Encryption } from '@/sync/encryption/encryption';
 import { handleClipboardPush } from '@/sync/clipboardPush';
 import { handleFilePreviewPush } from '@/sync/filePreviewPush';
 import { handleSessionStream } from '@/sync/liveStreamStore';
+import { getCurrentLanguage } from '@/text';
 import { appendLocalEntries } from '@/sync/localNotificationStore';
 import {
     bumpOrgUnreadTotal,
     dispatchOrgHandoffRealtimeEvent,
+    handoffNotice,
     dispatchOrgRoomRealtimeEvent,
     getActiveOrgRoomId,
     roomMessageAlreadyRead,
@@ -4424,21 +4426,8 @@ class Sync {
         if (update && typeof update === 'object' && (update as { type?: unknown }).type === 'org-handoff-event') {
             const evt = update as OrgHandoffRealtimeEvent;
             dispatchOrgHandoffRealtimeEvent(evt);
-            if (evt.status === 'pending_approval') {
-                notifyUnreadMessage();
-                const orgPath = encodeURIComponent(evt.orgSlug ?? evt.orgId);
-                const handle = evt.agentHandle ? `@${evt.agentHandle}` : 'Bot';
-                const preview = (evt.intent ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
-                appendLocalEntries([{
-                    id: `org-handoff-${evt.handoffId}`,
-                    key: `org-handoff:${evt.handoffId}`,
-                    kind: 'needsInput',
-                    href: `/org/${orgPath}?tab=handoffs`,
-                    title: preview ? `${handle} Handoff 审批 · ${preview}` : `${handle} 有新的跨会话交接待审批`,
-                    createdAt: typeof evt.timestamp === 'number' ? evt.timestamp : Date.now(),
-                    read: false,
-                }]);
-            }
+            const notice = handoffNotice(evt, getCurrentLanguage().startsWith('zh'));
+            if (notice && appendLocalEntries([notice]).length) notifyUnreadMessage();
             return;
         }
         const validatedUpdate = ApiEphemeralUpdateSchema.safeParse(update);

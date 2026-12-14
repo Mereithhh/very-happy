@@ -2,6 +2,8 @@
    family keeps the target list. Tokens only; one surface per row (no outline
    on outline); the picked row is a fill, not a border. */
 .hof-card { max-width: 460px; }
+.hof-target { margin-bottom: var(--sp-2); }
+.hof-target > .vh-segmented { width: 100%; }
 .hof-desc { margin: 0; font-size: var(--fs-13); color: var(--text-dim); line-height: 1.45; }
 .hof-search { width: 100%; }
 .hof-list { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; margin: 0 -6px; }

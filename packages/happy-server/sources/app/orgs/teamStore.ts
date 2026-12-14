@@ -1892,9 +1892,7 @@ export async function createOrgAgentHandoff(
             recipientFilter: { type: 'machine-scoped-only', machineId: targetMachineId },
         });
     } else if (initialStatus === 'pending_approval') {
-        const orgRow = await db.organization.findUnique({ where: { id: orgId }, select: { slug: true, name: true } }).catch(() => null);
-        const orgSlug = orgRow?.slug ?? orgId;
-        const intentSnippet = safeIntent.text.replace(/\s+/g, ' ').trim().slice(0, 110);
+        const orgSlug = org.slug;
         eventRouter.emitEphemeral({
             userId: agent.ownerAccountId,
             payload: {
@@ -1903,7 +1901,6 @@ export async function createOrgAgentHandoff(
                 orgSlug,
                 handoffId: created.id,
                 agentHandle: agent.handle,
-                intent: intentSnippet,
                 status: 'pending_approval',
                 timestamp: Date.now(),
             },
@@ -1911,9 +1908,9 @@ export async function createOrgAgentHandoff(
         });
         void dispatchDeviceEventPush({
             userId: agent.ownerAccountId,
-            title: `@${agent.handle} · Handoff approval needed`,
-            body: intentSnippet || 'A teammate requested a handoff to your Bot.',
-            data: { kind: 'org_handoff', orgSlug, handoffId: created.id, url: `/org/${encodeURIComponent(orgSlug)}?tab=todos` },
+            title: '@' + agent.handle + ' · Approval needed',
+            body: 'Open the request to review it.',
+            data: { kind: 'org_handoff', orgSlug, handoffId: created.id, url: `/org/${encodeURIComponent(orgSlug)}?tab=todos&handoffId=${encodeURIComponent(created.id)}` },
         }).catch(() => {});
     }
 
@@ -1923,11 +1920,13 @@ export async function createOrgAgentHandoff(
 export async function listOrgAgentHandoffs(
     accountId: string,
     orgId: string,
-    opts: { role?: 'incoming' | 'outgoing' | 'all'; status?: string } = {},
+    opts: { role?: 'incoming' | 'outgoing' | 'all'; status?: string; handoffId?: string } = {},
 ): Promise<OrgAgentHandoffView[]> {
     await requireActiveOrgMember(accountId, orgId);
     const role = opts.role ?? 'all';
-    const where: any = { orgId, ...(opts.status ? { status: opts.status } : {}) };
+    const where: any = {
+        orgId, ...(opts.handoffId ? { id: opts.handoffId } : {}), ...(opts.status ? { status: opts.status } : {}),
+    };
     if (role === 'incoming') where.toOwnerAccountId = accountId;
     else if (role === 'outgoing') where.fromAccountId = accountId;
     else where.OR = [{ fromAccountId: accountId }, { toOwnerAccountId: accountId }];
@@ -1943,13 +1942,14 @@ export async function listOrgAgentHandoffs(
 
 function notifyHandoffStatus(h: {
     id: string; orgId: string; fromAccountId: string; toOwnerAccountId: string;
-    fromSessionId: string | null; toAgent: { handle: string };
+    fromSessionId: string | null; toAgent: { handle: string }; org: { slug: string };
 }, status: string) {
     for (const userId of new Set([h.fromAccountId, h.toOwnerAccountId])) {
         eventRouter.emitEphemeral({
             userId, payload: {
                 type: 'org-handoff-event', handoffId: h.id, orgId: h.orgId,
-                agentHandle: h.toAgent.handle, status, timestamp: Date.now(),
+                agentHandle: h.toAgent.handle, status, timestamp: Date.now(), orgSlug: h.org.slug,
+                notify: userId === h.fromAccountId && (status === 'rejected' || status === 'cancelled'),
                 fromSessionId: userId === h.fromAccountId ? h.fromSessionId : null,
             },
             recipientFilter: { type: 'user-scoped-only' },
@@ -1966,7 +1966,7 @@ export async function decideOrgAgentHandoffApproval(
     await requireActiveOrgMember(accountId, orgId);
     const handoff = await db.orgAgentHandoff.findFirst({
         where: { id: handoffId, orgId },
-        include: { toAgent: true, team: { select: { name: true } } },
+        include: { org: { select: { slug: true } }, toAgent: true, team: { select: { name: true } } },
     });
     requireOrg(handoff, 'handoff_not_found', 404);
     requireOrg(handoff.toOwnerAccountId === accountId, 'forbidden', 403);
@@ -2184,7 +2184,7 @@ export async function completeOrgAgentHandoff(
 ): Promise<OrgAgentHandoffView> {
     const handoff = await db.orgAgentHandoff.findUnique({
         where: { id: handoffId },
-        include: { toAgent: true, team: { select: { name: true } } },
+        include: { org: { select: { slug: true } }, toAgent: true, team: { select: { name: true } } },
     });
     requireOrg(handoff, 'handoff_not_found', 404);
     requireOrg(handoff.toOwnerAccountId === accountId, 'forbidden', 403);
@@ -2267,8 +2267,10 @@ export async function completeOrgAgentHandoff(
     for (const targetUid of new Set([handoff.fromAccountId, handoff.toOwnerAccountId])) {
         const payload = {
             type: 'org-handoff-event' as const,
-            orgId: handoff.orgId,
+            orgId: handoff.orgId, orgSlug: handoff.org.slug,
             handoffId: handoff.id,
+            notify: terminal ? targetUid === handoff.fromAccountId
+                : status === 'awaiting_input' && targetUid === handoff.toOwnerAccountId,
             status,
             fromSessionId: targetUid === handoff.fromAccountId ? handoff.fromSessionId : null,
             resultSessionId: targetUid === handoff.toOwnerAccountId ? updated.resultSessionId : null,

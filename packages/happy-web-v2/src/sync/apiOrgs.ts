@@ -362,9 +362,10 @@ export const apiOrgs = {
         const qs = params.toString() ? `?${params.toString()}` : '';
         return req<{ agents: OrgDiscoverableAgentView[] }>(`/v1/orgs/discover/agents${qs}`);
     },
-    listHandoffs: (orgId: string, opts: { role?: 'incoming' | 'outgoing' | 'all'; status?: string } = {}) => {
+    listHandoffs: (orgId: string, opts: { role?: 'incoming' | 'outgoing' | 'all'; status?: string; handoffId?: string } = {}) => {
         const params = new URLSearchParams();
         if (opts.role) params.set('role', opts.role);
+        if (opts.handoffId) params.set('handoffId', opts.handoffId);
         if (opts.status) params.set('status', opts.status);
         const qs = params.toString() ? `?${params.toString()}` : '';
         return req<{ handoffs: OrgAgentHandoffView[] }>(`/v1/orgs/${enc(orgId)}/handoffs${qs}`);

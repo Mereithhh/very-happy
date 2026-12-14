@@ -283,6 +283,8 @@ export type EphemeralEvent = {
     /** B-1041: live handoff approval/progress/completion event for caller & owner. */
     type: 'org-handoff-event';
     orgId: string;
+    orgSlug?: string;
+    notify?: boolean;
     handoffId: string;
     status: string;
     fromSessionId?: string | null;

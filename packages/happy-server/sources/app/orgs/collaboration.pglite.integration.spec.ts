@@ -127,6 +127,15 @@ describe('B-1070 collaboration (pglite)', () => {
     async function request() {
         const h = await teamStore.createOrgAgentHandoff(alice.id, orgId, { toAgentId: feBotId, fromSessionId: source, intent });
         expect(h.status).toBe('pending_approval');
+        const { dispatchDeviceEventPush } = await import('@/app/push/pushDispatch');
+        expect(dispatchDeviceEventPush).toHaveBeenCalledWith(expect.objectContaining({
+            userId: bob.id, body: 'Open the request to review it.',
+            data: expect.objectContaining({ url: '/org/acme-teams?tab=todos&handoffId=' + h.id }),
+        }));
+        const pending = emitEphemeral.mock.calls.find(([event]) =>
+            event.payload.handoffId === h.id && event.payload.status === 'pending_approval');
+        expect(pending?.[0].userId).toBe(bob.id);
+        expect(pending?.[0].payload).not.toHaveProperty('intent');
         expect(await teamStore.claimOrgAgentHandoffs(bob.id, 'mach-bob')).toHaveLength(0);
         await teamStore.decideOrgAgentHandoffApproval(bob.id, orgId, h.id, { decision: 'approve_once' });
         expect(await teamStore.claimOrgAgentHandoffs(bob.id, 'mach-bob')).toMatchObject([{ handoffId: h.id, delegated: true }]);
@@ -142,6 +151,9 @@ describe('B-1070 collaboration (pglite)', () => {
         const id = await request();
         const complete = () => teamStore.completeOrgAgentHandoff(bob.id, id, { status: 'completed', resultSessionId: target, resultSummary });
         await Promise.all([complete(), complete()]);
+        const notices = emitEphemeral.mock.calls.map(([event]) => event)
+            .filter(e => e.payload.handoffId === id && e.payload.status === 'completed' && e.payload.notify);
+        expect(notices).toMatchObject([{ userId: alice.id, payload: { orgSlug: 'acme-teams', resultSessionId: null } }]);
         const rows = await db.sessionMessage.findMany({ where: { sessionId: source } });
         expect(rows).toHaveLength(1);
         const encrypted = (rows[0].content as { c: string }).c;
@@ -153,6 +165,26 @@ describe('B-1070 collaboration (pglite)', () => {
         expect(await resolveSessionAccess(bob.id, target)).toBeTruthy();
     });
 
+    it('finds older requests outside the latest 100 without granting access by ID', async () => {
+        const h = await teamStore.createOrgAgentHandoff(alice.id, orgId, { toAgentId: feBotId, intent });
+        await teamStore.decideOrgAgentHandoffApproval(bob.id, orgId, h.id, { decision: 'reject' });
+        const row = await db.orgAgentHandoff.findUniqueOrThrow({ where: { id: h.id } });
+        const ids = Array.from({ length: 100 }, (_, i) => 'page-' + i);
+        await db.orgAgentHandoff.createMany({ data: ids.map(id => ({
+            id, orgId, toAgentId: feBotId, fromAccountId: alice.id, toOwnerAccountId: bob.id, originActorId: alice.id,
+            intent: 'newer', status: 'rejected', createdAt: new Date(row.createdAt.getTime() + 1000),
+            artifacts: [], mode: 'ask', callerTier: 'readonly', effectiveTier: 'readonly',
+        })) });
+        try {
+            const lookup = (user: string) => teamStore.listOrgAgentHandoffs(user, orgId, { handoffId: h.id });
+            expect((await teamStore.listOrgAgentHandoffs(alice.id, orgId)).some(item => item.id === h.id)).toBe(false);
+            expect(await lookup(alice.id)).toMatchObject([{ id: h.id, status: 'rejected' }]);
+            expect(await lookup(bob.id)).toMatchObject([{ id: h.id }]);
+            expect(await lookup(carol.id)).toEqual([]);
+            expect(await teamStore.listOrgAgentHandoffs(alice.id, orgId, { handoffId: h.id, role: 'incoming' })).toEqual([]);
+        } finally { await db.orgAgentHandoff.deleteMany({ where: { id: { in: ids } } }); }
+    });
+
     it('fails empty replies, keeps failures terminal, and refuses spoofed sources or receipts', async () => {
         const id = await request();
         expect(await teamStore.completeOrgAgentHandoff(bob.id, id, { status: 'completed', resultSummary: ' ' })).toMatchObject({ status: 'failed' });
@@ -161,6 +193,9 @@ describe('B-1070 collaboration (pglite)', () => {
         const second = await request();
         await expect(teamStore.completeOrgAgentHandoff(alice.id, second, { status: 'completed', resultSummary })).rejects.toMatchObject({ status: 403 });
         await teamStore.completeOrgAgentHandoff(bob.id, second, { status: 'awaiting_input', resultSessionId: target });
+        const inputNotices = emitEphemeral.mock.calls.map(([event]) => event)
+            .filter(e => e.payload.handoffId === second && e.payload.status === 'awaiting_input' && e.payload.notify);
+        expect(inputNotices).toMatchObject([{ userId: bob.id, payload: { orgSlug: 'acme-teams' } }]);
         expect(await teamStore.completeOrgAgentHandoff(bob.id, second, { status: 'failed', error: 'test failure' })).toMatchObject({ status: 'failed' });
     });
 
@@ -196,7 +231,7 @@ describe('B-1070 collaboration (pglite)', () => {
         const rejected = await teamStore.createOrgAgentHandoff(alice.id, orgId, input);
         await teamStore.decideOrgAgentHandoffApproval(bob.id, orgId, rejected.id, { decision: 'reject' });
         for (const userId of [alice.id, bob.id]) expect(emitEphemeral).toHaveBeenCalledWith(expect.objectContaining({
-            userId, payload: expect.objectContaining({ handoffId: rejected.id, status: 'rejected' }),
+            userId, payload: expect.objectContaining({ handoffId: rejected.id, status: 'rejected', notify: userId === alice.id }),
         }));
     });
 
@@ -367,6 +402,11 @@ describe('B-1070 collaboration (pglite)', () => {
                 expect((await approve(token)).statusCode).toBe(403);
                 expect((await approve(owner)).statusCode).toBe(200);
             }
+            const byId = await app.inject({
+                method: 'GET', url: '/v1/orgs/' + orgId + '/handoffs?handoffId=' + h.id,
+                headers: { authorization: 'Bearer ' + owner },
+            });
+            expect(byId.json().handoffs).toMatchObject([{ id: h.id, fromSessionId: null }]);
             await run(process.execPath, ['--import', 'tsx', 'scripts/org-worker-fixture.mjs', url, checkout, target, issueSession.id], {
                 cwd: join(process.cwd(), '../happy-cli'), timeout: 15_000,
                 env: { PATH: process.env.PATH, HOME: root, HAPPY_HOME_DIR: join(root, 'cli'), ORG_FIXTURE_TOKEN: token },

@@ -4690,10 +4690,10 @@ html[data-keyboard-open] .org-room-standalone { height: var(--vv-h, var(--app-h)
     width: min(100%, 456px);
 }
 @media (max-width: 480px) {
-    [data-org-level] > .vh-segmented {
+    [data-org-level] .org-level > .vh-segmented {
         flex: 1 1 200px;
     }
-    [data-org-level] > .vh-segmented > button {
+    [data-org-level] .org-level > .vh-segmented > button {
         flex-basis: auto;
         padding-inline: 4px;
     }

@@ -1,5 +1,5 @@
 import { Combobox } from '@/ui/Combobox';
-import { BotDebug, CollaborationControls, reviewNote } from './CollaborationControls';
+import { BotDebug, reviewNote } from './CollaborationControls';
 import { useOrgLevel } from './orgLevel';
 import { OVERLAY_PRIORITY, useOverlayTurn } from '@/app/overlayQueue';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -136,7 +136,8 @@ function OrgHub({ standalone }: { standalone: boolean }) {
     const [teams, setTeams] = useState<OrgTeamSummaryView[]>([]);
     const [wizardOpen, setWizardOpen] = useState(false);
     const [wizardAgent, setWizardAgent] = useState<OrgAgentView | null>(null);
-    const [todoAction, setTodoAction] = useState<'ask' | 'debug'>();
+    const [askRequest, setAskRequest] = useState(0);
+    const handoffId = tab === 'todos' ? searchParams.get('handoffId') : null;
     const [guideOpen, setGuideOpen] = useState(false);
     const [welcome, setWelcome] = useState(false);
     const guideTurn = useOverlayTurn(guideOpen, OVERLAY_PRIORITY.interaction);
@@ -232,8 +233,8 @@ function OrgHub({ standalone }: { standalone: boolean }) {
     const isOwner = org?.role === 'owner';
     const issueTeams = teams.filter((team) => team.myRole != null);
 
-    const selectTab = useCallback((nextTab: HubTab, opts?: { team?: string | null; issue?: string; action?: 'ask' | 'debug' }) => {
-        setTodoAction(opts?.action);
+    const selectTab = useCallback((nextTab: HubTab, opts?: { team?: string | null; issue?: string; action?: 'ask'; handoffId?: string }) => {
+        setAskRequest(previous => opts?.action === 'ask' ? previous + 1 : 0);
         if (!standalone) setTab(nextTab);
         setMobileMoreOpen(false);
         if (!slug) return;
@@ -241,6 +242,7 @@ function OrgHub({ standalone }: { standalone: boolean }) {
         params.set('tab', nextTab);
         if (opts?.team) params.set('team', opts.team);
         if (opts?.issue) params.set('issue', opts.issue);
+        if (opts?.handoffId) params.set('handoffId', opts.handoffId);
         const qs = params.toString();
         const target = `/org/${encodeURIComponent(slug)}${qs ? `?${qs}` : ''}`;
         if (routeRoomId) {
@@ -323,6 +325,10 @@ function OrgHub({ standalone }: { standalone: boolean }) {
         }
     }, [routeRoomId]);
 
+    useEffect(() => {
+        if (tab !== 'todos' || handoffId !== null) setAskRequest(0);
+    }, [tab, handoffId]);
+
     // Sync ?tab=, ?newRoom=1, ?newAgent=1 shortcuts from OrgSidebarBody
     useEffect(() => {
         if (standalone) return;
@@ -350,6 +356,7 @@ function OrgHub({ standalone }: { standalone: boolean }) {
             setSearchParams(next, { replace: true });
         }
         if (searchParams.get('guide') === '1') {
+            setWelcome(true);
             setGuideOpen(true);
         }
     }, [searchParams, setSearchParams, routeRoomId, standalone]);
@@ -365,12 +372,13 @@ function OrgHub({ standalone }: { standalone: boolean }) {
 
     // B-1047: Offer the tour in an empty workspace. Existing rooms remain directly accessible.
     useEffect(() => {
-        if (standalone || loading || !org || !myAccountId || routeRoomId || (tab !== 'rooms' && tab !== 'todos') || guideAutoCheckedOrgRef.current === org.id) return;
+        if (standalone || loading || !org || !myAccountId || routeRoomId || handoffId !== null || (tab !== 'rooms' && tab !== 'todos') || guideAutoCheckedOrgRef.current === org.id) return;
         guideAutoCheckedOrgRef.current = org.id;
         if (!rooms.length && !isOrgOnboardingDismissed(org.id, myAccountId) && agents.filter((a) => a.ownerAccountId === myAccountId).length === 0) {
+            setWelcome(true);
             setGuideOpen(true);
         }
-    }, [loading, org, agents, rooms.length, myAccountId, routeRoomId, tab, standalone]);
+    }, [loading, org, agents, rooms.length, myAccountId, routeRoomId, tab, standalone, handoffId]);
 
     // Load linked Issue metadata when opening an Issue War Room
     useEffect(() => {
@@ -1036,7 +1044,7 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                     role={org.role}
                     onOpenPeople={() => selectTab('people')}
                     onOpenShared={() => selectTab('shared')}
-                    onEnableRooms={() => { level.change('rooms'); selectTab('rooms'); }}
+                    onEnableRooms={() => { if (!level.rooms) level.change('rooms'); selectTab('rooms'); }}
                     onEnableTeam={() => { level.change('team'); selectTab('teams'); }}
                     hasRooms={!!firstChannel}
                     firstRoomName={firstChannel?.name ?? null}
@@ -1059,7 +1067,8 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                         }
                     }}
                     onCreateRoom={() => setShowNewRoom(true)}
-                    onOpenTodos={() => selectTab('todos', welcome ? { action: 'ask' } : undefined)}
+                    onOpenTodos={() => selectTab('todos')}
+                    onAsk={() => selectTab('todos', { action: 'ask' })}
                 />
             )}
 
@@ -1271,10 +1280,10 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                                     <Building2 size={20} />
                                     <h1 className="org-title">{org.name}</h1>
                                     <span className="org-badge">@{org.slug}</span>
-                                    <span className="org-badge">{org.role}</span>
+                                    <span className="org-badge">{c.roles[org.role]}</span>
                                 </div>
                                 <div className="org-subtitle">
-                                    {c.membersCount(org.memberCount)} · {c.agentsCount(org.agentCount)} · {c.roomsCount(org.roomCount)}
+                                    {c.membersCount(org.memberCount)} · {c.agentsCount(org.agentCount)}{level.rooms && <> · {c.roomsCount(org.roomCount)}</>}
                                     {(org.domains ?? []).length > 0 ? ` · ${(org.domains ?? []).map(d => `@${d}`).join(', ')}` : ''}
                                 </div>
                             </div>
@@ -1290,8 +1299,6 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                     </div>
                 )}
 
-                {tab === 'todos' && <CollaborationControls accountId={myAccountId} orgId={org.id} zh={c.zh}
-                    guide={() => setGuideOpen(true)} />}
                 {/* B-1041/1042: TEAMS & TEAM ISSUES CLOSED LOOP */}
                 {tab === 'teams' && (
                     <TeamWorkspacePanel
@@ -1318,8 +1325,13 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                     <OrgTodosPanel
                         teamEnabled={level.team}
                         roomsEnabled={level.rooms}
-                        initialAction={todoAction}
-                        key={JSON.stringify([org.id, myAccountId, todoAction])}
+                        askRequest={askRequest}
+                        key={JSON.stringify([org.id, myAccountId, handoffId])}
+                        handoffId={handoffId}
+                        onGuide={() => { setWelcome(true); setGuideOpen(true); }}
+                        onOpenRequest={id => selectTab('todos', { handoffId: id })}
+                        onOpenShared={() => selectTab('shared')}
+                        onOpenPeople={() => selectTab('people')}
                         orgId={org.id}
                         orgSlug={org.slug}
                         zh={c.zh}
@@ -1455,7 +1467,7 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                                             </div>
                                             {a.description && <div className="org-faint">{a.description}</div>}
                                             {a.capabilities && a.capabilities.length > 0 && <div className="org-faint">{a.capabilities.join(' · ')}</div>}
-                                            {canManageAgent && <BotDebug key={a.updatedAt} agent={a} teams={teams} zh={c.zh} track={() => selectTab('todos', { action: 'debug' })} />}
+                                            {canManageAgent && <BotDebug key={a.updatedAt} agent={a} teams={teams} zh={c.zh} track={id => selectTab('todos', { handoffId: id })} />}
                                         </div>
                                         <div className="org-actions">
                                             {isAdmin && a.approvalStatus === 'pending' && (
@@ -1515,7 +1527,7 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                                         <div>
                                             <div className="org-row-title">
                                                 <span style={{ fontWeight: 500 }}>{m.displayName}</span>
-                                                <span className="org-badge">{m.role}</span>
+                                                <span className="org-badge">{c.roles[m.role]}</span>
                                                 {m.kind === 'service' && <span className="org-badge org-badge--warn">service</span>}
                                                 {m.onlineMachines > 0 && (
                                                     <span className="org-badge org-badge--live">
@@ -1534,10 +1546,10 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                                                     label={c.zh ? '角色' : 'Role'}
                                                     align="end"
                                                     options={[
-                                                        ...(isOwner ? [{ value: 'owner' as const, label: 'owner' }] : []),
-                                                        { value: 'admin', label: 'admin' },
-                                                        { value: 'member', label: 'member' },
-                                                        { value: 'guest', label: 'guest' },
+                                                        ...(isOwner ? [{ value: 'owner' as const, label: c.roles.owner }] : []),
+                                                        { value: 'admin', label: c.roles.admin },
+                                                        { value: 'member', label: c.roles.member },
+                                                        { value: 'guest', label: c.roles.guest },
                                                     ]}
                                                     onChange={(nextRole) => void handleChangeMemberRole(m.accountId, nextRole)}
                                                 />
@@ -1781,8 +1793,8 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                                 <X size={15} />
                             </button>
                         </div>
-                        <button type="button" className="org-mobile-more-item" onClick={() => { setMobileMoreOpen(false); setGuideOpen(true); }}>
-                            <span className="org-row-title"><BookOpen size={15} /> {c.zh ? '协作指南' : 'Collaboration guide'}</span>
+                        <button type="button" className="org-mobile-more-item" onClick={() => { setMobileMoreOpen(false); setWelcome(true); setGuideOpen(true); }}>
+                            <span className="org-row-title"><BookOpen size={15} /> {c.zh ? '新人指南' : 'Guide'}</span>
                         </button>
                         <button type="button" className={`org-mobile-more-item ${tab === 'people' ? 'is-active' : ''}`} onClick={() => selectTab('people')}>
                             <span className="org-row-title"><Users size={15} /> {c.zh ? '成员与 Bot' : 'People & Bots'}</span>

@@ -519,7 +519,7 @@ export function OrgSidebarBody({
                     onClick={() => onNavigate(`${base}?guide=1`)}
                 >
                     <Compass size={14} aria-hidden />
-                    <span className="sb-org-nav-label">{zh ? '协作新手引导' : 'Quick Tour'}</span>
+                    <span className="sb-org-nav-label">{zh ? '新人指南' : 'Guide'}</span>
                 </button>
             </div>
         </div>

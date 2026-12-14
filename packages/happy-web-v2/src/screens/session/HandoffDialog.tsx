@@ -12,6 +12,8 @@ import { DialogHead } from '@/ui/DialogHead';
 import { ProviderLogo } from '@/ui/ProviderLogo';
 import { useTranslation } from '@/i18n/useTranslation';
 import { storage, useAllSessions, useSession } from '@/sync/storage';
+import { BotRequestOptions, peersFirst } from '@/screens/orgs/BotRequestOptions';
+import { orgHandoffPath } from '@/sync/orgRoomHelpers';
 import { apiOrgs } from '@/sync/apiOrgs';
 import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { getSessionName } from '@/utils/sessionUtils';
@@ -36,6 +38,7 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
     const zh = lang.toLowerCase().startsWith('zh');
     const source = useSession(sessionId);
     const sessions = useAllSessions();
+    const accountId = storage(s => s.profile?.id ?? null);
     const machines = storage((s) => s.machines);
     const orgs = useWorkspaceStore((s) => s.orgs);
 
@@ -52,7 +55,9 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
     const [loadingBots, setLoadingBots] = useState(false);
     const [selectedBotHandle, setSelectedBotHandle] = useState<string>('');
     const [botMode, setBotMode] = useState<OrgAgentHandoffMode>('ask');
-    const [botIntent, setBotIntent] = useState<string>(() => (source ? `${zh ? '跟进会话：' : 'Follow up on: '}${getSessionName(source)}` : ''));
+    const [botIntent, setBotIntent] = useState('');
+    const [botLoadFailed, setBotLoadFailed] = useState(false);
+    const [reload, setReload] = useState(0);
     const [botFacts, setBotFacts] = useState<string>('');
 
     useEffect(() => {
@@ -63,17 +68,19 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
         if (kind !== 'bot' || !selectedOrgId) return;
         let cancelled = false;
         setLoadingBots(true);
+        setBotLoadFailed(false);
         setBots([]);
         apiOrgs.discoverAgents({ orgId: selectedOrgId })
             .then((res) => {
                 if (cancelled) return;
-                setBots(res.agents);
-                setSelectedBotHandle(handle => res.agents.some(a => a.handle === handle) ? handle : res.agents[0]?.handle ?? '');
+                const choices = peersFirst(res.agents, accountId);
+                setBots(choices);
+                setSelectedBotHandle(handle => choices.some(a => a.handle === handle) ? handle : choices[0]?.handle ?? '');
             })
-            .catch(() => { if (!cancelled) setBots([]); })
+            .catch(() => { if (!cancelled) setBotLoadFailed(true); })
             .finally(() => { if (!cancelled) setLoadingBots(false); });
         return () => { cancelled = true; };
-    }, [kind, selectedOrgId]);
+    }, [kind, selectedOrgId, reload, accountId]);
 
     const candidates = useMemo(() => handoffCandidates(sessions, machines, sessionId, query), [sessions, machines, sessionId, query]);
     const picked = target ? candidates.find((c) => c.id === target) ?? null : null;
@@ -119,13 +126,13 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
                 orgSlug ? {
                     button: {
                         label: zh ? '查看进度' : 'Track',
-                        onClick: () => { window.location.assign(`/org/${encodeURIComponent(orgSlug)}?tab=handoffs`); },
+                        onClick: () => { window.location.assign(orgHandoffPath(orgSlug, res.handoff.id)); },
                     },
                 } : undefined,
             );
             onClose();
         } catch (err) {
-            toast.error(err instanceof Error ? err.message : (zh ? '发起交接失败' : 'Failed to create handoff'));
+            toast.error(err instanceof Error ? err.message : (zh ? '发送失败' : 'Could not send request'));
         } finally {
             setBusy(false);
         }
@@ -147,17 +154,17 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
     return (
         <DialogBackdrop className="ns-backdrop vh-dialog-overlay" onClose={onClose}>
             <div className="ns-card vh-dialog hof-card" role="dialog" aria-modal="true" aria-labelledby="handoff-dialog-title" onClick={(e) => e.stopPropagation()}>
-                <DialogHead title={t('wrapup.dialogTitle')} titleId="handoff-dialog-title" description={source ? getSessionName(source) : undefined} onClose={onClose} />
+                <DialogHead title={kind === 'bot' ? (zh ? '请同事的 Bot 帮忙' : 'Ask a teammate’s bot') : t('wrapup.dialogTitle')} titleId="handoff-dialog-title" description={source ? getSessionName(source) : undefined} onClose={onClose} />
 
                 {orgs.length > 0 && (
-                    <div style={{ marginBottom: 8 }}>
+                    <div className="hof-target">
                         <Segmented<'session' | 'bot'>
-                            label={zh ? '交接目标类型' : 'Handoff target type'}
+                            label={zh ? '找谁帮忙' : 'Choose a recipient'}
                             value={kind}
-                            onChange={(v) => setKind(v)}
+                            onChange={(v) => { setKind(v); setQuery(''); }}
                             options={[
                                 { value: 'session', label: zh ? '我的会话' : 'My Sessions' },
-                                { value: 'bot', label: zh ? '团队 @Bot' : 'Team @Bot' },
+                                { value: 'bot', label: zh ? '同事的 Bot' : 'Teammate’s bot' },
                             ]}
                         />
                     </div>
@@ -221,14 +228,14 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
                     <>
                         <p className="hof-desc">
                             {zh
-                                ? '向组织队友的 @Bot 发起结构化交接。你的个人全局上下文默认剥离，仅发送下方摘要与事实。'
-                                : 'Send a structured handoff to a teammate @Bot. Personal Global Context is stripped by default.'}
+                                ? '只发送你填写的问题和背景。私人会话会收到回复，共享会话只会收到查看提醒。'
+                                : 'Only your question and added context are sent. Shared sessions get a notice instead of the reply.'}
                         </p>
                         {orgs.length > 1 && (
                             <SelectMenu
                                 label={zh ? '所属组织' : 'Organization'}
                                 value={selectedOrgId}
-                                onChange={(v) => { setSelectedOrgId(v); setSelectedBotHandle(''); }}
+                                onChange={(v) => { setSelectedOrgId(v); setSelectedBotHandle(''); setBotMode('ask'); setBotFacts(''); setBotIntent(''); setQuery(''); }}
                                 options={orgs.map((o) => ({ value: o.id, label: o.name }))}
                             />
                         )}
@@ -237,15 +244,18 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
                             className="ns-input hof-search"
                             type="search"
                             value={query}
-                            placeholder={zh ? '搜索队友 @Bot 名称或主人…' : 'Filter teammate @bots…'}
+                            placeholder={zh ? '按能力、名称或主人搜索' : 'Search by skill, name or owner'}
                             autoComplete="off"
                             onChange={(e) => setQuery(e.target.value)}
                         />
                         <div className="hof-list" role="radiogroup" aria-label={zh ? '选择团队 Bot' : 'Select Team Bot'}>
                             {loadingBots ? (
                                 <div className="hof-empty"><Spinner size={14} /></div>
+                            ) : botLoadFailed ? (
+                                <Button onClick={() => setReload(n => n + 1)}>{zh ? '加载失败，重试' : 'Could not load bots. Retry'}</Button>
                             ) : filteredBots.length === 0 ? (
-                                <div className="hof-empty">{zh ? '当前组织暂无可调用的 @Bot' : 'No discoverable @bots in this org'}</div>
+                                <div className="hof-empty">{bots.length ? (zh ? '没有匹配的 Bot' : 'No matching bots')
+                                    : (zh ? '暂时没有可用的 Bot' : 'No bots available yet')}</div>
                             ) : filteredBots.map((b) => (
                                 <button
                                     key={b.id}
@@ -260,41 +270,26 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
                                     <span className="hof-row-text">
                                         <span className="hof-row-title">@{b.handle} · {b.displayName}</span>
                                         <span className="hof-row-meta">
-                                            {[b.ownerDisplayName, ...(b.capabilities ?? []), b.online ? (zh ? '在线' : 'Online') : (zh ? '离线' : 'Offline'), b.requiresApprovalForMe ? (zh ? '需主人审批' : 'Needs approval') : (zh ? '直通' : 'Direct')].filter(Boolean).join(' · ')}
+                                            {[b.ownerAccountId === accountId ? (zh ? '我的 Bot' : 'My bot') : b.ownerDisplayName, ...(b.capabilities ?? []), b.online ? (zh ? '在线' : 'Online') : (zh ? '离线' : 'Offline'), b.requiresApprovalForMe ? (zh ? '需主人审批' : 'Needs approval') : (zh ? '直通' : 'Direct')].filter(Boolean).join(' · ')}
                                         </span>
                                     </span>
                                 </button>
                             ))}
                         </div>
-                        <SelectMenu<OrgAgentHandoffMode>
-                            label={zh ? '交接模式' : 'Handoff mode'}
-                            value={botMode}
-                            onChange={(v) => setBotMode(v)}
-                            options={[
-                                { value: 'ask', label: zh ? '轻量查证 / 问答 (ask)' : 'Lightweight Ask (ask)' },
-                                { value: 'delegate', label: zh ? '委派实现 (delegate)' : 'Delegate Implementation (delegate)' },
-                            ]}
-                        />
-                        <label className="ns-label" htmlFor="handoff-bot-intent">{zh ? '交接目标与验收标准' : 'Intent & acceptance criteria'}</label>
+                        <label className="ns-label" htmlFor="handoff-bot-intent">
+                            {botMode === 'ask' ? (zh ? '想问什么？' : 'Your question') : (zh ? '需要完成什么？' : 'Task')}
+                        </label>
                         <textarea
                             id="handoff-bot-intent"
                             className="ns-input hof-note"
                             rows={2}
                             value={botIntent}
                             maxLength={2000}
-                            placeholder={zh ? '说明要对方 @Bot 完成什么、不要改动什么…' : 'Describe the goal and boundaries…'}
+                            placeholder={botMode === 'ask' ? (zh ? '例如，项目现在进展如何？' : 'How is the project going?')
+                                : (zh ? '写明目标和允许的改动范围' : 'Describe the goal and permitted changes')}
                             onChange={(e) => setBotIntent(e.target.value)}
                         />
-                        <label className="ns-label" htmlFor="handoff-bot-facts">{zh ? '已核实事实 / 路径（可选）' : 'Verified facts / paths (optional)'}</label>
-                        <textarea
-                            id="handoff-bot-facts"
-                            className="ns-input hof-note"
-                            rows={2}
-                            value={botFacts}
-                            maxLength={2000}
-                            placeholder={zh ? '贴关键结论或文件路径，避免粘贴大段噪声…' : 'Key facts or file paths…'}
-                            onChange={(e) => setBotFacts(e.target.value)}
-                        />
+                        <BotRequestOptions zh={zh} mode={botMode} onMode={setBotMode} facts={botFacts} onFacts={setBotFacts} />
                         <div className="ns-actions vh-dialog-foot">
                             <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
                             <Button
@@ -303,7 +298,7 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
                                 aria-busy={busy || undefined}
                                 onClick={() => void confirmBot()}
                             >
-                                {zh ? '发送交接' : 'Send Handoff'}
+                                {botMode === 'ask' ? (zh ? '发送问题' : 'Send question') : (zh ? '委派任务' : 'Delegate task')}
                             </Button>
                         </div>
                     </>

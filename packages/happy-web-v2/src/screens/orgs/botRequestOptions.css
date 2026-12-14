@@ -1,0 +1,24 @@
+.bot-request-options {
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+    min-width: 0;
+}
+
+.bot-request-options :is(.vh-input-wrap, .vh-segmented) {
+    width: 100%;
+    min-width: 0;
+}
+
+.bot-request-options textarea.vh-input {
+    width: 100%;
+    height: auto;
+    min-height: 64px;
+    resize: vertical;
+}
+
+@media (pointer: coarse) {
+    .bot-request-options button {
+        min-height: 44px;
+    }
+}

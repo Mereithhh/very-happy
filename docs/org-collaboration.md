@@ -2,9 +2,15 @@
 
 Very Happy supports lightweight organization collaboration without changing how personal accounts, machines, or private sessions work.
 
-## Start with the workspace you need
+## Start with a question or a shared session
 
-Open **Todos** and choose a level. Each browser remembers the choice separately for each account and organization. The guide reopens from this page.
+New members can start immediately. The welcome guide opens sharing, a question form or your Bot settings. Reopen it from **Todos → Guide**.
+
+Choose **Ask a teammate’s bot**, find a Bot by skill, and type a question. A question is read-only. Expand **Add context or delegate a task** to send more background or request changes within the Bot’s permissions. Neither the session title nor its conversation history is filled in for you.
+
+Sending a question from Todos opens that request. From a session, choose **Track**. The status follows approval, pickup and completion. Online reply notifications open the same request, even outside the latest 100 items. Only the sender and Bot owner can retrieve it. Private source sessions with an available encryption key also receive the reply. A shared source session receives a notice only. If a notification was missed, open **Todos** to check progress and results.
+
+Open **Todos → More features** when you need more tools. Each browser remembers your selection separately for each account and organization.
 
 | Level | What you can do |
 | --- | --- |
@@ -16,7 +22,7 @@ Returning to Basic hides advanced shortcuts. Links, access controls, queued work
 
 In **Shared**, choose one of your own sessions. Confirming gives the whole organization read access to past and future messages. A project shares its instructions and goal separately. Publishing it does not automatically share your private sessions.
 
-In **People & Bots**, describe the problems your Bot solves and add searchable capability tags. Choose a machine, permitted callers, permissions and documents. Use **Test Bot** to inspect delegated instructions and context for the selected scope. A read-only test runs on your machine and consumes a model turn. Find the response under **Todos → Done**.
+In **People & Bots**, describe the problems your Bot solves and add searchable capability tags. Choose a machine, permitted callers, permissions and documents. Use **Test Bot** to inspect delegated instructions and context for the selected scope. A read-only test runs on your machine and consumes a model turn. The test opens its own progress page. Finished replies remain under **Todos → Done**.
 
 ## 1. Organizations & In-Place Account Claiming
 
