@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 
 const state = vi.hoisted(() => ({ loaded: true, messages: [{ kind: 'agent-text', id: 'm', text: 'Answer', createdAt: 1, seq: 1 }] }));
 vi.mock('@/sync/storage', () => ({
+  useLocalSetting: () => false,
   useSession: () => ({ thinking: true, presence: 'online' }),
   useSessionMessages: () => ({ messages: state.messages, isLoaded: state.loaded }),
 }));

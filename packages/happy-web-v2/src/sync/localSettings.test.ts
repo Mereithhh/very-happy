@@ -84,3 +84,16 @@ describe('B-1063 per-space workbench tab defaults', () => {
         expect(custom.workbenchTabsOrg).toBe(false);
     });
 });
+
+describe('B-1069 per-turn diff summary default', () => {
+    it('defaults OFF, including for saved blobs predating the field', () => {
+        expect(localSettingsDefaults.showTurnDiffSummary).toBe(false);
+        expect(localSettingsParse({ themePreference: 'dark' }).showTurnDiffSummary).toBe(false);
+    });
+
+    it('honors explicit opt-in without disturbing other device settings', () => {
+        const custom = localSettingsParse({ showTurnDiffSummary: true, diffLayout: 'split' });
+        expect(custom.showTurnDiffSummary).toBe(true);
+        expect(custom.diffLayout).toBe('split');
+    });
+});

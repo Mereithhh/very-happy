@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   messages: [] as unknown[],
 }));
 vi.mock('@/sync/storage', () => ({
+  useLocalSetting: () => false,
   useSession: () => ({ thinking: state.thinking, presence: 'online', metadata: {} }),
   useSessionMessages: () => ({ messages: state.messages, isLoaded: true }),
 }));

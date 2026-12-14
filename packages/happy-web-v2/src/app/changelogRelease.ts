@@ -158,6 +158,14 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-15-remove-quick-project-banner',
+    date: '2026-12-15',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec15a.title',
+    summaryKey: 'changelog.releases.dec15a.summary',
+    itemKeys: ['changelog.releases.dec15a.banner', 'changelog.releases.dec15a.turnDiff'],
+  },
+  {
     id: '2026-12-15-markdown-file-links',
     date: '2026-12-15',
     buildVersion: __APP_VERSION__,

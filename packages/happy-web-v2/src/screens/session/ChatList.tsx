@@ -7,7 +7,7 @@
 import { stripEditedDrafts } from '@/sync/editableDrafts';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import { ChevronDown, Trash2 } from 'lucide-react';
-import { useSession, useSessionMessages } from '@/sync/storage';
+import { useLocalSetting, useSession, useSessionMessages } from '@/sync/storage';
 import { importUploadProgress } from '@/sync/importBackfill';
 import { sync } from '@/sync/sync';
 import { sessionCancelQueuedMessage } from '@/sync/ops';
@@ -180,9 +180,10 @@ export function ChatList({
         }
     }
     const liveDraft = useHasLiveDraft(sessionId);
+    const showTurnDiffSummary = useLocalSetting('showTurnDiffSummary');
     const rows = useMemo(
-        () => buildChatRows(shownChronological, sessionLive, { turnDiffs: true, keepTurnsOpen: heldTurns, liveDraft }),
-        [shownChronological, sessionLive, heldTurns, liveDraft],
+        () => buildChatRows(shownChronological, sessionLive, { turnDiffs: showTurnDiffSummary, keepTurnsOpen: heldTurns, liveDraft }),
+        [shownChronological, sessionLive, showTurnDiffSummary, heldTurns, liveDraft],
     );
     // B-961: a Codex rewind whose ack this page missed — hide what the agent already forgot.
     useCodexRewindReconcile(sessionId, session, messages, isLoaded);

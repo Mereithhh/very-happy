@@ -145,6 +145,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1069 | 会话视图降噪：① 移除快捷新建会话顶部 24 小时项目归属确认条（`QuickSessionProjectBanner`），仅保留目录命中项目但未加入时的推荐条（`ProjectSuggestionBanner`）；② 每轮底部的文件改动汇总条（`TurnDiffRollup`：「改了 N 个文件 · 准备提交 / 审阅全部」）默认隐藏，新增本机偏好 `showTurnDiffSummary`（默认 `false`）并在「设置 → 外观」提供开关 | ux | Owner 12-15 | done | Web · 更新说明 `dec15a` |
 | B-1068 | 修复回复里的文件链接点击后新开空白/重复 Very Happy 标签页而不打开文件预览（支持 `file.ext:line` / `file.ext:line-end`、`sandbox:` 与 IDE `vscode://file/` 等路径链接，拦截空链接不再带 `target="_blank"`，同步支持 `.md` 预览内相对文件链接与 Markdown 产物链接清洗） | bug | 用户反馈 12-14 | done | Web · 更新说明 `dec15` |
 | B-1067 | 修复用户消息气泡因右键菜单多包一层 `<div>` 导致 `.msg-bubble-wrap > .msg-bubble` 失效、气泡缩成自身宽度 90% 异常换行及未发送变淡失效 | bug | Owner 12-14 | done | Web · `MessageActions` 直接以 `asChild` 挂到 `.msg-bubble`，不再插入匿名 `<div>`，同步消除 agent 消息空 `<div>` |
 | B-1066 | `agy` 上游瞬态 HTTP 404（`NOT_FOUND (code 404): Requested entity was not found.`）拦截、受限退避自动续跑与流式错误失败态识别 | bug | Owner 12-14 | done | CLI 0.2.268 + Web 更新说明 `dec14h`；拦截 `agy acp` `⚠ ...` 流式错误不误报 `completed`、不泄进正文，受限续跑避免重复已执行工具 |

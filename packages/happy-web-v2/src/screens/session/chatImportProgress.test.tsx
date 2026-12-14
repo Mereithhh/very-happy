@@ -21,6 +21,7 @@ const store = vi.hoisted(() => {
     };
 });
 vi.mock('@/sync/storage', () => ({
+    useLocalSetting: () => false,
     useSession: () => useSyncExternalStore(store.subscribe, () => store.get().session),
     useSessionMessages: () => useSyncExternalStore(store.subscribe, () => store.get().messages),
 }));
