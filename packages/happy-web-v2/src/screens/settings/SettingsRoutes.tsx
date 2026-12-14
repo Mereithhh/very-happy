@@ -386,6 +386,8 @@ function Appearance() {
   // dialog). Separate switches — different mechanisms, different annoyance.
   const [closeViewConfirm, setCloseViewConfirm] = useLocalSettingMutable('closeViewConfirm');
   const [closeTabWarning, setCloseTabWarning] = useLocalSettingMutable('closeTabWarning');
+  const [workbenchTabsPersonal, setWorkbenchTabsPersonal] = useLocalSettingMutable('workbenchTabsPersonal');
+  const [workbenchTabsOrg, setWorkbenchTabsOrg] = useLocalSettingMutable('workbenchTabsOrg');
   // B-588: one-time feature tips are device-local; this brings them all back.
   const toast = useToast();
 
@@ -484,6 +486,36 @@ function Appearance() {
               onClick={() => setHomeView(v)}
             />
           ))}
+        </ItemGroup>
+
+        <ItemGroup
+          title={t('settingsAppearance.workbenchTabs')}
+          footer={t('settingsAppearance.workbenchTabsDescription')}
+        >
+          <Item
+            settingId="appearance.workbenchTabsPersonal"
+            title={t('settingsAppearance.workbenchTabsPersonal')}
+            subtitle={t('settingsAppearance.workbenchTabsPersonalDescription')}
+            right={
+              <Toggle
+                checked={workbenchTabsPersonal}
+                onChange={setWorkbenchTabsPersonal}
+                label={t('settingsAppearance.workbenchTabsPersonal')}
+              />
+            }
+          />
+          <Item
+            settingId="appearance.workbenchTabsOrg"
+            title={t('settingsAppearance.workbenchTabsOrg')}
+            subtitle={t('settingsAppearance.workbenchTabsOrgDescription')}
+            right={
+              <Toggle
+                checked={workbenchTabsOrg}
+                onChange={setWorkbenchTabsOrg}
+                label={t('settingsAppearance.workbenchTabsOrg')}
+              />
+            }
+          />
         </ItemGroup>
 
         <ItemGroup

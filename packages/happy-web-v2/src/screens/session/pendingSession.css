@@ -111,8 +111,71 @@
   display: flex; align-items: center; gap: var(--sp-2);
   min-height: 36px; font-size: var(--fs-13); color: var(--text); cursor: pointer; list-style: none;
 }
-.ps-settings .ps-draft-landing { margin-top: var(--sp-2); }
+.ps-settings .ps-draft-landing { margin-top: 0; }
 @media (pointer: coarse) { .ps-settings summary { min-height: 44px; } }
+.ps-draft-dir-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.ps-draft-dir-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.ps-draft-bookmark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-btn);
+  background: var(--bg-2);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.ps-draft-bookmark:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ps-draft-bookmark:hover:not(:disabled) {
+    background: var(--bg-3);
+    color: var(--text);
+  }
+}
+.ps-draft-bookmark.is-saved {
+  background: var(--fill-selected);
+  border-color: var(--line-2);
+  color: var(--text);
+}
+.ps-draft-bookmark:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .ps-draft-bookmark {
+    width: 44px;
+    height: 44px;
+  }
+}
+.ps-draft-defaults {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+.ps-draft-default-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+}
 .ps-draft-grid {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);

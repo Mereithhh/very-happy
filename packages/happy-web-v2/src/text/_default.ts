@@ -531,6 +531,16 @@ export const en = {
         closeViewConfirmDescription: 'Ask before ⌘⇧W or Alt+Shift+W archives a chat or closes a terminal. With confirmation off, immediately after switching chats the first press shows the name and the second archives it.',
         closeTabWarning: 'Warn before leaving the page',
         closeTabWarningDescription: 'While a session or terminal view is open, ask the browser to confirm closing or reloading the tab. Uses the browser\'s built-in dialog; deliberate in-app reloads (app updates, logout) are exempt.',
+        // B-1063: per-space desktop workbench tab bar toggles (device-local)
+        workbenchTabs: 'Workbench tabs',
+        workbenchTabsDescription: 'Keep rooms, sessions and terminals pinned in a top tab strip on desktop. Turning tabs off in a space keeps navigation in a single view without accumulating tabs.',
+        workbenchTabsPersonal: 'Show tabs in Personal space',
+        workbenchTabsPersonalDescription: 'Off by default — Personal space already lists every active conversation and project in the left sidebar.',
+        workbenchTabsOrg: 'Show tabs in Organization spaces',
+        workbenchTabsOrgDescription: 'On by default — keep multiple collaboration rooms, issue threads and shared sessions open side by side.',
+        workbenchTabsTurnOffPersonal: 'Turn off tabs in Personal space',
+        workbenchTabsTurnOffOrg: 'Turn off tabs in Organization spaces',
+        workbenchTabsHiddenToast: 'Tabs turned off for this space · Re-enable in Settings → Appearance',
     },
 
     settingsFeatures: {
@@ -3890,6 +3900,12 @@ export const en = {
                 start: 'Choose an agent and account on the machine page. Setup hints distinguish a missing program, an old Node version and a required Very Happy CLI update.',
                 chat: 'Stage supported attachments in Antigravity and DeepSeek Harness drafts. Sending a queued message now uses current permissions and restores the text to the composer if delivery fails.',
                 results: 'Review reported file changes, test results and subtasks in chat. Token counts cover one turn and stay blank when there is no reliable baseline.',
+            },
+            dec14e: {
+                title: 'Expanded new-chat setup, inline defaults, and per-space workbench tabs',
+                summary: 'New conversations open with target settings expanded so you can adjust or save defaults on the spot, and workbench tabs now default to off in Personal space and on in Organization spaces.',
+                launcher: 'New-chat drafts and the full new-chat dialog expand agent, machine, directory and account controls immediately, with an inline action to save your current agent, target folder, account and permission mode as defaults for future sessions.',
+                tabs: 'Desktop workbench tabs are now disabled by default in Personal space for a cleaner single-conversation view and enabled by default in Organization spaces, with independent toggles in Settings → Appearance.',
             },
             dec14d: {
                 title: 'Reliable Antigravity machine-login after API-key sessions',
@@ -7990,6 +8006,13 @@ export const en = {
         draftOldCliTag: 'Old CLI',
         draftDirectory: 'Directory',
         draftOffline: 'Offline',
+        sessionSettings: 'Session settings',
+        saveAsDefault: 'Set as default',
+        currentDefault: 'Current default',
+        savedAsDefault: 'Saved as new-session default',
+        editAllDefaults: 'All defaults…',
+        saveDirectoryPreset: 'Bookmark directory',
+        removeDirectoryPreset: 'Remove directory bookmark',
         sending: 'Sending…',
         notSent: 'Not sent',
         backToDraft: 'Edit',

@@ -28,7 +28,7 @@ import type {
 } from '@slopus/happy-wire';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useRoomPrefsStore } from '@/sync/roomPrefsStore';
-import { useSessions } from '@/sync/storage';
+import { useLocalSetting, useSessions } from '@/sync/storage';
 import type { Session } from '@/sync/storageTypes';
 import { orgSessionPath, useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { getSessionName } from '@/utils/sessionUtils';
@@ -82,6 +82,7 @@ export function OrgSidebarBody({
     const togglePinRoom = useRoomPrefsStore((s) => s.togglePin);
     const toggleMuteRoom = useRoomPrefsStore((s) => s.toggleMute);
     const openTab = useWorkbenchTabsStore((s) => s.openTab);
+    const orgTabsEnabled = useLocalSetting('workbenchTabsOrg');
     const sessions = useSessions();
 
     const [showAllChannels, setShowAllChannels] = useState(false);
@@ -163,7 +164,7 @@ export function OrgSidebarBody({
             : (zh ? `${r.participantCount} 位成员` : `${r.participantCount} members`);
         const roomPath = `${base}/rooms/${encodeURIComponent(r.id)}`;
         const roomMenuItems: MenuItemDef[] = [
-            {
+            ...(orgTabsEnabled ? [{
                 key: 'open-tab',
                 label: zh ? '在工作台标签页打开' : 'Open in workbench tab',
                 icon: ExternalLink,
@@ -171,7 +172,7 @@ export function OrgSidebarBody({
                     openTab({ id: `room:${r.id}`, kind: 'room', path: roomPath, title: r.name, orgSlug: org.slug, roomId: r.id, workspaceScope: 'org' });
                     onNavigate(roomPath);
                 },
-            },
+            }] : []),
             {
                 key: 'open-browser-tab',
                 label: zh ? '在浏览器单独打开群聊' : 'Open chat in browser tab',

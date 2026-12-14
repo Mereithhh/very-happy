@@ -6,6 +6,7 @@ import {
     Building2,
     Columns2,
     Copy,
+    EyeOff,
     FolderKanban,
     Hash,
     LayoutGrid,
@@ -21,7 +22,7 @@ import { ActionContextMenu, ActionDropdownMenu, type MenuItemDef } from '@/ui/Me
 import { ProviderLogo } from '@/ui/ProviderLogo';
 import { toast } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
-import { storage } from '@/sync/storage';
+import { storage, useLocalSetting } from '@/sync/storage';
 import type { Session } from '@/sync/storageTypes';
 import { useTerminalSessions } from '@/sync/terminalSessions';
 import { useProjects } from '@/sync/projects';
@@ -31,6 +32,7 @@ import { isImeGuardedEvent } from '@/utils/ime';
 import {
     parseTrackableRoute,
     tabBelongsToWorkspace,
+    workbenchTabsEnabled,
     workspaceHome,
     useWorkbenchTabsStore,
     type WorkbenchTab,
@@ -64,7 +66,7 @@ function tabIcon(tab: WorkbenchTab, session?: Session, roomEmoji?: string | null
  * side-by-side with Orca-aligned status indicators and Alt+1..9 switching.
  */
 export function WorkbenchTabBar() {
-    const { lang } = useTranslation();
+    const { lang, t } = useTranslation();
     const zh = lang.toLowerCase().startsWith('zh');
     const location = useLocation();
     const navigate = useNavigate();
@@ -94,6 +96,9 @@ export function WorkbenchTabBar() {
     const roomsByOrgId = useWorkspaceStore((s) => s.roomsByOrgId);
     const teamsByOrgId = useWorkspaceStore((s) => s.teamsByOrgId);
     const setTabBarVisible = useWorkbenchTabsStore((s) => s.setTabBarVisible);
+    const workbenchTabsPersonal = useLocalSetting('workbenchTabsPersonal');
+    const workbenchTabsOrg = useLocalSetting('workbenchTabsOrg');
+    const tabsEnabled = workbenchTabsEnabled(activeWorkspace, { workbenchTabsPersonal, workbenchTabsOrg });
 
     // B-1046: Workspace-scoped tabs — Personal space only shows Personal tabs, each Org only shows its own tabs,
     // so clicking a tab NEVER violently flips the left sidebar.
@@ -104,7 +109,7 @@ export function WorkbenchTabBar() {
     const canRestore = closedTabs.some((t) => tabBelongsToWorkspace(t, activeWorkspace)
         && !visibleTabs.some((open) => open.id === t.id));
     // Leave a way to undo a close on touch devices even when only one tab remains.
-    const shouldShowBar = visibleTabs.length > 1 || Boolean(splitPeek) || canRestore;
+    const shouldShowBar = tabsEnabled && (visibleTabs.length > 1 || Boolean(splitPeek) || canRestore);
     useEffect(() => {
         setTabBarVisible(shouldShowBar);
         return () => setTabBarVisible(false);
@@ -180,12 +185,13 @@ export function WorkbenchTabBar() {
         return m;
     }, [projects]);
 
-    // Sync route changes into the tab bar cleanly.
+    // Sync route changes into the tab bar cleanly when tabs are enabled for the active space.
     useEffect(() => {
+        if (!tabsEnabled) return;
         const route = parseTrackableRoute(location.pathname, location.search);
         if (route?.kind === 'session' && route.orgSlug && (!loaded || !orgs.some((org) => org.slug === route.orgSlug))) return;
         touchRoute(location.pathname, location.search);
-    }, [location.pathname, location.search, touchRoute, loaded, orgs]);
+    }, [tabsEnabled, location.pathname, location.search, touchRoute, loaded, orgs]);
 
     // Alt+1..9 switches workbench tabs without colliding with browser Cmd+1..9.
     useEffect(() => {
@@ -196,8 +202,9 @@ export function WorkbenchTabBar() {
             if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
             const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
             if (!digit) return;
-            const idx = Number(digit) - 1;
             const ws = useWorkspaceStore.getState().activeWorkspace;
+            if (!workbenchTabsEnabled(ws, storage.getState().localSettings)) return;
+            const idx = Number(digit) - 1;
             const scoped = useWorkbenchTabsStore.getState().tabs.filter((t) => tabBelongsToWorkspace(t, ws));
             const tab = scoped[idx];
             if (!tab) return;
@@ -326,6 +333,22 @@ export function WorkbenchTabBar() {
                 if (closingActive) navigateAfterTabClose(navigate, fallback?.path ?? workspaceHome(activeWorkspace));
             },
         }] : []),
+        {
+            key: 'turn-off-space-tabs',
+            label: activeWorkspace.kind === 'org'
+                ? t('settingsAppearance.workbenchTabsTurnOffOrg')
+                : t('settingsAppearance.workbenchTabsTurnOffPersonal'),
+            icon: EyeOff,
+            separatorBefore: canRestore || visibleTabs.some((tb) => !tb.pinned),
+            onSelect: () => {
+                storage.getState().applyLocalSettings(
+                    activeWorkspace.kind === 'org'
+                        ? { workbenchTabsOrg: false }
+                        : { workbenchTabsPersonal: false },
+                );
+                toast.show(t('settingsAppearance.workbenchTabsHiddenToast'), 'info');
+            },
+        },
     ];
 
     return (

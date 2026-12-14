@@ -10,10 +10,11 @@ import { projectSettingsPath } from '@/screens/projects/projectSettings';
 import { useNavigate } from 'react-router-dom';
 import { flushPendingDrafts } from '@/app/draftFlush';
 import { Summary } from '@/ui/Summary';
-import { Bot, ListEnd, Paperclip, Trash2 } from 'lucide-react';
+import { Bookmark, Bot, Check, ListEnd, Paperclip, Trash2 } from 'lucide-react';
 import { BackButton } from '@/app/BackButton';
 import { storage, useAllMachines, useSetting } from '@/sync/storage';
-import { Button, Combobox, Spinner, SuggestInput } from '@/ui';
+import { sync } from '@/sync/sync';
+import { Button, Combobox, Spinner, SuggestInput, toast } from '@/ui';
 import type { SelectOption } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
 import type { PendingAgent, PendingSessionRecord } from '@/sync/pendingSessions';
@@ -30,8 +31,17 @@ import { useProjects } from '@/sync/projects';
 import { suggestProjectFor } from '@/screens/projects/projectSuggestion';
 import { draftDirectorySuggestions, draftProjectHint, resolveHomePath } from './draftTarget';
 import { SpawnAccountPicker } from '@/components/accounts/SpawnAccountPicker';
+import { accountErrorText } from '@/components/accounts/accountText';
+import { agentProfileSetDefault } from '@/sync/agentProfileOps';
+import { projectSpawnAccount, readMachineAgentProfiles } from '@/sync/agentProfiles';
 import { accountSettingsHref } from './sessionAccount';
 import { projectAccountsOf } from '@/sync/accountChoice';
+import {
+    computeNewSessionDefaultsPlan,
+    isDirectoryBookmarked,
+    toggleDirectoryBookmark,
+    type PathPresetItem,
+} from './newSessionDefaults';
 import './header.css';
 import './input.css';
 import './pendingSession.css';
@@ -39,6 +49,11 @@ import './pendingSession.css';
 function basename(path: string): string {
     const trimmed = path.replace(/\/+$/, '');
     return trimmed.slice(trimmed.lastIndexOf('/') + 1) || trimmed;
+}
+
+function newPresetId(): string {
+    const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+    return c?.randomUUID ? c.randomUUID().replace(/-/g, '').slice(0, 12) : Math.random().toString(36).slice(2, 14);
 }
 
 export function PendingSessionHeader({ record }: { record: PendingSessionRecord }) {
@@ -175,11 +190,15 @@ function DraftTarget({ record }: { record: PendingSessionRecord }) {
     const zh = lang.startsWith('zh');
     const id = record.pendingId;
     const machines = useAllMachines({ includeOffline: true });
+    const defaultAgent = useSetting('newSessionAgent');
     const recents = useSetting('recentMachinePaths');
-    const presets = useSetting('sessionPathPresets') as Array<{ path: string }> | undefined;
+    const presets = useSetting('sessionPathPresets') as PathPresetItem[] | undefined;
     const projectsSnap = useProjects();
     const machine = machines.find((m) => m.id === record.machineId);
     const homeDir = (machine?.metadata as { homeDir?: string } | undefined)?.homeDir;
+    // B-1063: target configuration is expanded by default; manual collapse stays respected while typing.
+    const [settingsOpen, setSettingsOpen] = useState(true);
+    const [savingDefault, setSavingDefault] = useState(false);
     // Typed text stays as typed (`~/x`); the record gets the resolved path.
     const [directory, setDirectory] = useState(record.path);
     useEffect(() => { setDirectory((typed) => (resolveHomePath(typed.trim(), homeDir) === record.path ? typed : record.path)); }, [record.path, homeDir]);
@@ -225,6 +244,58 @@ function DraftTarget({ record }: { record: PendingSessionRecord }) {
         if (resolved) pendingSessions.setTarget(id, { path: resolved });
     };
 
+    const projectAccounts = projectAccountsOf(record.onSpawnedProject?.projectId, projectsSnap.projects);
+    const hasProjectAccountOverride = Boolean(projectSpawnAccount(record.agent, { project: projectAccounts, machineId: record.machineId }));
+    const machineProfiles = useMemo(() => readMachineAgentProfiles(machine), [machine]);
+    const machineOnline = Boolean(machine && isMachineOnline(machine));
+    const resolvedDirectory = resolveHomePath(directory.trim(), homeDir) || record.path;
+    const defaultsPlan = useMemo(
+        () => computeNewSessionDefaultsPlan({
+            agent: record.agent,
+            machineId: record.machineId,
+            path: resolvedDirectory,
+            accountChoice: record.agentProfileId,
+            currentNewSessionAgent: defaultAgent,
+            currentRecents: recents,
+            machineProfiles,
+            machineOnline,
+            hasProjectAccountOverride,
+        }),
+        [record.agent, record.machineId, resolvedDirectory, record.agentProfileId, defaultAgent, recents, machineProfiles, machineOnline, hasProjectAccountOverride],
+    );
+    const bookmarked = isDirectoryBookmarked(presets, directory);
+
+    const handleToggleBookmark = () => {
+        const toggled = toggleDirectoryBookmark(presets, directory, newPresetId);
+        if (!toggled) return;
+        sync.applySettings({ sessionPathPresets: toggled.next });
+    };
+
+    const handleSaveDefault = async () => {
+        if (!defaultsPlan.hasChanges || savingDefault) return;
+        if (Object.keys(defaultsPlan.settingsDelta).length > 0) {
+            sync.applySettings(defaultsPlan.settingsDelta);
+        }
+        if (defaultsPlan.accountDefaultChange) {
+            setSavingDefault(true);
+            try {
+                const res = await agentProfileSetDefault(
+                    defaultsPlan.accountDefaultChange.machineId,
+                    defaultsPlan.accountDefaultChange.agent,
+                    defaultsPlan.accountDefaultChange.accountId,
+                );
+                if (!res.ok) {
+                    toast.error(accountErrorText(res, t));
+                    return;
+                }
+                pendingSessions.setTarget(id, { agentProfileId: undefined });
+            } finally {
+                setSavingDefault(false);
+            }
+        }
+        toast.success(t('pendingSession.savedAsDefault'));
+    };
+
     return (
         <section className="ps-card ps-draft" data-testid="draft-target" aria-labelledby={`${id}-draft-title`}>
             <div className="ps-draft-heading">
@@ -233,25 +304,39 @@ function DraftTarget({ record }: { record: PendingSessionRecord }) {
             </div>
             <p className="ps-card-text ps-draft-destination">{machineName} · {record.path || t('pendingSession.draftMachine')}</p>
             {issue && <p className="ps-card-text" role="status">{sessionAgentLabel(record.agent, record.agent)} · {issue}</p>}
-            <details className="ps-settings" open={!!issue || !machine || !isMachineOnline(machine) || !record.path}>
-                <Summary>{zh ? '调整会话设置' : 'Session settings'}</Summary>
+            <details className="ps-settings" open={settingsOpen} onToggle={(e) => setSettingsOpen(e.currentTarget.open)}>
+                <Summary>{t('pendingSession.sessionSettings')}</Summary>
             <div className="ps-draft-grid">
                 <label className="ps-draft-label" id={`${id}-agent`}>{t('pendingSession.draftAgent')}</label>
                 <Combobox label={t('pendingSession.draftAgent')} labelledBy={`${id}-agent`} value={record.agent} onChange={setAgent} options={agentOptions} searchable={false} />
                 <label className="ps-draft-label" id={`${id}-machine`}>{t('pendingSession.draftMachine')}</label>
                 <Combobox label={t('pendingSession.draftMachine')} labelledBy={`${id}-machine`} value={record.machineId} onChange={(machineId) => pendingSessions.setTarget(id, { machineId })} options={machineOptions} />
                 <label className="ps-draft-label" htmlFor={`${id}-dir`}>{t('pendingSession.draftDirectory')}</label>
-                <SuggestInput
-                    id={`${id}-dir`}
-                    className="ps-draft-dir mono"
-                    value={directory}
-                    onValueChange={commitDirectory}
-                    suggestions={suggestions}
-                    placeholder="~/code/project"
-                    spellCheck={false}
-                    autoCapitalize="off"
-                    autoCorrect="off"
-                />
+                <div className="ps-draft-dir-row">
+                    <SuggestInput
+                        id={`${id}-dir`}
+                        className="ps-draft-dir mono"
+                        value={directory}
+                        onValueChange={commitDirectory}
+                        suggestions={suggestions}
+                        placeholder="~/code/project"
+                        spellCheck={false}
+                        autoCapitalize="off"
+                        autoCorrect="off"
+                    />
+                    <button
+                        type="button"
+                        className={`ps-draft-bookmark${bookmarked ? ' is-saved' : ''}`}
+                        title={bookmarked ? t('pendingSession.removeDirectoryPreset') : t('pendingSession.saveDirectoryPreset')}
+                        aria-label={bookmarked ? t('pendingSession.removeDirectoryPreset') : t('pendingSession.saveDirectoryPreset')}
+                        aria-pressed={bookmarked}
+                        disabled={!directory.trim()}
+                        onClick={handleToggleBookmark}
+                        data-testid="draft-dir-bookmark"
+                    >
+                        {bookmarked ? <Check size={15} aria-hidden /> : <Bookmark size={15} aria-hidden />}
+                    </button>
+                </div>
                 {/* B-850c: the account it starts on (Q3: an unusable one is stopped here, before the first send). */}
                 <SpawnAccountPicker machine={machine} machineName={machineName} agent={record.agent} value={record.agentProfileId}
                     onChange={(agentProfileId) => pendingSessions.setTarget(id, { agentProfileId })}
@@ -260,7 +345,29 @@ function DraftTarget({ record }: { record: PendingSessionRecord }) {
                     machineNameOf={(machineId) => { const m = storage.getState().machines[machineId]; return machineLabel(m?.metadata, machineId); }}
                     {...(record.onSpawnedProject?.projectId ? { onSetProjectAccount: () => navigate(projectSettingsPath(record.onSpawnedProject!.projectId, 'accounts')) } : {})} />
             </div>
-            <p className="ps-card-text ps-draft-landing" data-testid="draft-landing">{t('pendingSession.draftLanding', { machine: machineName })}</p>
+            <div className="ps-draft-defaults">
+                <p className="ps-card-text ps-draft-landing" data-testid="draft-landing">{t('pendingSession.draftLanding', { machine: machineName })}</p>
+                <div className="ps-draft-default-actions">
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={!defaultsPlan.hasChanges || savingDefault}
+                        loading={savingDefault}
+                        onClick={() => void handleSaveDefault()}
+                        data-testid="draft-save-default"
+                    >
+                        {defaultsPlan.hasChanges ? t('pendingSession.saveAsDefault') : <><Check size={13} aria-hidden /> {t('pendingSession.currentDefault')}</>}
+                    </Button>
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => navigate('/settings/models-accounts')}
+                        data-testid="draft-open-defaults"
+                    >
+                        {t('pendingSession.editAllDefaults')}
+                    </Button>
+                </div>
+            </div>
             </details>
             {machine && !isMachineOnline(machine) && <p className="ps-draft-warn" role="status">{t('pendingSession.machineOffline')}</p>}
             {machine && machineVersion && oldCli(machine) && <p className="ps-card-text ps-draft-warn" role="status" data-testid="draft-old-cli">{t('pendingSession.draftOldCli', { machine: machineName, version: machineVersion })}</p>}

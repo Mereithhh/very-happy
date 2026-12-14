@@ -167,6 +167,14 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
     itemKeys: ['changelog.releases.dec14f.start', 'changelog.releases.dec14f.chat', 'changelog.releases.dec14f.results'],
   },
   {
+    id: '2026-12-14-launcher-defaults-and-space-tabs',
+    date: '2026-12-14',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec14e.title',
+    summaryKey: 'changelog.releases.dec14e.summary',
+    itemKeys: ['changelog.releases.dec14e.launcher', 'changelog.releases.dec14e.tabs'],
+  },
+  {
     id: '2026-12-14-agy-auth-isolation',
     date: '2026-12-14',
     buildVersion: __APP_VERSION__,

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { parseTrackableRoute, tabBelongsToWorkspace, useWorkbenchTabsStore } from './workbenchTabsStore';
+import { parseTrackableRoute, tabBelongsToWorkspace, useWorkbenchTabsStore, workbenchTabsEnabled } from './workbenchTabsStore';
 
 describe('B-1040 / B-1046 workbenchTabsStore', () => {
     it('B-1057: resolves a pending tab and split pane in place without stealing focus or reviving closed tabs', () => {
@@ -146,5 +146,14 @@ describe('workspace-local tab navigation', () => {
         expect(ids()).toContain('room:b');
         expect(ids()).toContain('session:s');
         expect(state().tabs.filter((t) => tabBelongsToWorkspace(t, org))).toHaveLength(12);
+    });
+
+    it('B-1063: resolves workbenchTabsEnabled per workspace scope', () => {
+        const defaults = { workbenchTabsPersonal: false, workbenchTabsOrg: true };
+        expect(workbenchTabsEnabled(personal, defaults)).toBe(false);
+        expect(workbenchTabsEnabled(org, defaults)).toBe(true);
+        const flipped = { workbenchTabsPersonal: true, workbenchTabsOrg: false };
+        expect(workbenchTabsEnabled(personal, flipped)).toBe(true);
+        expect(workbenchTabsEnabled(org, flipped)).toBe(false);
     });
 });
