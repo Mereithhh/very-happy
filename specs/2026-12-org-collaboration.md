@@ -1,6 +1,10 @@
 # B-1070 · 组织协作与跨账号执行
 
-状态 Final · 2026-12-15 · [backlog](../docs/backlog.md)
+状态 Shipped · 2026-12-15 · [c93a76e71](https://github.com/Mereithhh/very-happy/commit/c93a76e71f2d28cd4ca21241690e30b56d9531f4) · [CLI v0.2.270](https://github.com/Mereithhh/very-happy/tree/v0.2.270) · [backlog](../docs/backlog.md)
+
+## 发布验证
+
+[主分支检查](https://github.com/Mereithhh/very-happy/actions/runs/49384132980)和[生产切换](https://github.com/Mereithhh/very-happy/actions/runs/49386638623)通过。已验证迁移、浏览器更新、两台执行机间的只读调用及公开 GitHub PR 查询。跨账号执行使用隔离环境，私库读权限、真人跨机交付和真实外部回调仍需独立试用。
 
 ## 修复前基线 9fd1a64d4
 - teamStore.completeOrgAgentHandoff 只写交接记录和临时事件，worker.finishDispatch 无文本也报成功。升群直接绑定私人会话，orgStore 的群访问规则会扩大可见范围。
