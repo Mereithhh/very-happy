@@ -5,13 +5,12 @@ import { resolveAgentAvailability, supportsAgentRoles } from '@/utils/agentAvail
 
 export type MainAgentLaunch = { engine: MainAgentEngine; agentProfileId?: string | null };
 export const mainEngineLabels: Record<MainAgentEngine, string> = {
-    claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', dsh: 'DeepSeek',
+    claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', dsh: 'DeepSeek Harness',
 };
 
-export function launchOnMachine(machineId: string, saved?: (MainAgentLaunch & { machineId: string }) | null): MainAgentLaunch {
-    if (!saved) return { engine: 'claude' };
+export function launchOnMachine(machineId: string, saved?: (MainAgentLaunch & { machineId: string }) | null, engine = saved?.engine ?? 'claude'): MainAgentLaunch {
     // Account ids are local to one daemon, including explicit machine-login choices.
-    return { engine: saved.engine, ...(saved.machineId === machineId ? { agentProfileId: saved.agentProfileId } : {}) };
+    return saved?.machineId === machineId && saved.engine === engine ? { engine, agentProfileId: saved.agentProfileId } : { engine };
 }
 
 export function mainLaunchProblem(machine: Machine | undefined, launch: MainAgentLaunch, zh: boolean): string | null {

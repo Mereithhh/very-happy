@@ -54,13 +54,15 @@ export function buildCommandItems(
     slashCommands: readonly string[] = [],
     skills: readonly string[] = [],
     opts: {
+        /** ACP commands are specific to this process, never infer Claude commands. */
+        advertisedOnly?: boolean;
         compactUnavailable?: boolean;
         goal?: 'available' | 'unavailable';
         review?: boolean;
         allowNativeCommands?: readonly string[];
     } = {},
 ): CommandItem[] {
-    const commands: CommandItem[] = DEFAULT_COMMANDS.map((item) =>
+    const commands: CommandItem[] = opts.advertisedOnly ? [] : DEFAULT_COMMANDS.map((item) =>
         item.command === 'compact' && opts.compactUnavailable ? { ...item, unavailable: true } : item);
     // B-953: Codex sessions — the wrapper runs `/goal` (thread/goal/*); listed as
     // unavailable on wrappers without codex-goal-v1. Claude lists its own `/goal`.

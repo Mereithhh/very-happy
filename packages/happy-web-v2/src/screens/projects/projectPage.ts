@@ -19,7 +19,7 @@ export type InjectionState =
   | { kind: 'unknown' };
 
 // B-970b: dsh runs on the same ACP wrapper (project-v1 since B-952).
-const INJECTABLE_FLAVORS = new Set(['claude', 'codex', 'gemini', 'pi', 'acp', 'dsh']);
+const INJECTABLE_FLAVORS = new Set(['claude', 'codex', 'gemini', 'pi', 'acp', 'dsh', 'agy']);
 
 /**
  * The truth for the 「已注入 vN / 旧版 / 未注入」 badge (准则 1): capability from

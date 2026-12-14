@@ -1856,6 +1856,7 @@ export async function runAcp(opts: {
   // B-633: the agent's own session id, kept in metadata (`piSessionId`) so the
   // next wrapper (daemon resume) or the next agent process can reopen it.
   let agentSessionId: string | null = opts.resumeAgentSessionId ?? null;
+  sessionManager.resetUsage(!agentSessionId);
   const rememberAgentSession = (id: string | undefined) => {
     if (!id) return;
     if (opts.agentName === 'pi') {
@@ -1877,6 +1878,7 @@ export async function runAcp(opts: {
   };
 
   const restartBackend = async () => {
+    sessionManager.resetUsage(false);
     const gone = backendGone;
     backend.offMessage?.(onBackendMessage);
     // No session until the new agent has one: a failed restart must not leave the old id

@@ -33,6 +33,11 @@ function asString(v: unknown): string | null {
  */
 export function toolFilePathOf(rawTool: ToolCall): string | null {
     const tool = normalizePiToolCall(rawTool);   // B-353: pi read/edit/write → Read/Edit/Write
+    if (tool.input?.acpKind === 'read' || tool.input?.acpKind === 'edit') {
+        const raw = tool.input.rawInput;
+        const path = asString(tool.input.file_path) ?? asString(raw?.file_path) ?? asString(raw?.path) ?? asString(raw?.Path);
+        if (path) return path;
+    }
     if (!FILE_PATH_TOOLS.has(tool.name)) return null;
     const input = (tool.input ?? {}) as Record<string, unknown>;
     const direct = asString(input.file_path);

@@ -21,7 +21,8 @@ import { pendingDraft, pendingSessions, useAdoptableSession } from '@/sync/pendi
 import { mainAgentCopy } from '@/assistant/mainAgentCopy';
 import { askOrOpenMainAgent, draftArrangeText } from '@/assistant/mainAgentEntries';
 import { isMachineOnline } from '@/utils/machineUtils';
-import { agentUnavailableReason, isAgentOffered, resolveAgentAvailability, SESSION_AGENTS } from '@/utils/agentAvailability';
+import { sessionAgentLabel } from './sessionAgentLabel';
+import { launchIssue, isAgentOffered, SESSION_AGENTS } from '@/utils/agentAvailability';
 import { resolveNewSessionPermissionMode } from '@/sync/agentDefaults';
 import { launcherReportsRunFacts } from '@/sync/followLatestDisplay';
 import { machineCliVersion } from '@/app/staleWrapperPolicy';
@@ -63,7 +64,7 @@ export function PendingSessionHeader({ record }: { record: PendingSessionRecord 
             <BackButton />
             <div className="ch-main">
                 <span className="ch-title">{basename(record.path) || t('newSessionModal.chatTitle')}</span>
-                <span className="ps-head-sub mono" title={`${machineName} · ${record.path}`}>{record.agent} · {machineName} · {record.path}</span>
+                <span className="ps-head-sub mono" title={`${machineName} · ${record.path}`}>{sessionAgentLabel(record.agent, record.agent)} · {machineName} · {record.path}</span>
             </div>
             <div className="ch-status ps-head-status" role="status">
                 {busy && <Spinner size={14} />}
@@ -187,17 +188,18 @@ function DraftTarget({ record }: { record: PendingSessionRecord }) {
     // in the list, and the card names where the session lands.
     const oldCli = (m: (typeof machines)[number]) => !launcherReportsRunFacts(record.agent, { cliVersion: machineCliVersion(m) });
     const machineOptions: SelectOption[] = useMemo(() => [
-        ...machines.filter(isMachineOnline).map((m) => ({ value: m.id, label: machineLabel(m.metadata, m.id), ...(oldCli(m) ? { meta: t('pendingSession.draftOldCliTag') } : {}) })),
+        ...machines.filter(isMachineOnline).map((m) => ({ value: m.id, label: machineLabel(m.metadata, m.id), meta: launchIssue(m.metadata, record.agent, t) ?? (oldCli(m) ? t('pendingSession.draftOldCliTag') : undefined) })),
         ...machines.filter((m) => !isMachineOnline(m)).map((m) => ({ value: m.id, label: machineLabel(m.metadata, m.id), meta: t('pendingSession.draftOffline'), disabled: true })),
         ...(machine ? [] : [{ value: record.machineId, label: record.machineId.slice(0, 8), meta: t('pendingSession.draftOffline'), disabled: true }]),
     ], [machines, machine, record.machineId, record.agent, t]);
     const machineName = machine ? machineLabel(machine.metadata, machine.id) : record.machineId.slice(0, 8);
     const machineVersion = machine ? machineCliVersion(machine) : null;
+    const issue = machine && isMachineOnline(machine) && launchIssue(machine.metadata, record.agent, t);
     const agentOptions: SelectOption[] = SESSION_AGENTS
         .filter((a) => a === record.agent || isAgentOffered(machine?.metadata, a))
         .map((a) => {
-            const available = resolveAgentAvailability(machine?.metadata, a).available;
-            return { value: a, label: a, ...(available ? {} : { disabled: true, meta: a !== 'claude' && agentUnavailableReason(a, machine?.metadata) === 'node-too-old' ? t('newSessionModal.nodeTooOld') : t('newSessionModal.notInstalled') }) };
+            const meta = launchIssue(machine?.metadata, a, t);
+            return { value: a, label: sessionAgentLabel(a, a), ...(meta ? { disabled: true, meta } : {}) };
         });
     const suggestions = useMemo(
         () => draftDirectorySuggestions(record.machineId, recents ?? [], presets ?? []),
@@ -230,7 +232,8 @@ function DraftTarget({ record }: { record: PendingSessionRecord }) {
                 {personal && <NewProjectChat draft={{ projectId: joining?.id, target: { machineId: record.machineId, path: record.path } }} />}
             </div>
             <p className="ps-card-text ps-draft-destination">{machineName} · {record.path || t('pendingSession.draftMachine')}</p>
-            <details className="ps-settings" open={!machine || !isMachineOnline(machine) || !record.path}>
+            {issue && <p className="ps-card-text" role="status">{sessionAgentLabel(record.agent, record.agent)} · {issue}</p>}
+            <details className="ps-settings" open={!!issue || !machine || !isMachineOnline(machine) || !record.path}>
                 <Summary>{zh ? '调整会话设置' : 'Session settings'}</Summary>
             <div className="ps-draft-grid">
                 <label className="ps-draft-label" id={`${id}-agent`}>{t('pendingSession.draftAgent')}</label>

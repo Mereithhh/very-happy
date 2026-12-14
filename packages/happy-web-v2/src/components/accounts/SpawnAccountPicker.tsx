@@ -117,6 +117,8 @@ export function SpawnAccountPicker({ machine, machineName, agent, value, onChang
             };
         }),
     ];
+    const resolution = resolveSpawnAccount(state, agent, value, now, launch);
+    const missingKey = agent === 'dsh' && state.machineLoginKey?.dsh === false && resolution.kind === 'machine';
     const key = choiceToKey(value);
     // A chosen id that vanished stays visible (and blocked) instead of silently becoming the default.
     if (!options.some((o) => o.value === key)) options.push({ value: key, label: t('accounts.unknownAccount'), meta: t('accounts.statusMissingSecret'), disabled: true });
@@ -124,7 +126,10 @@ export function SpawnAccountPicker({ machine, machineName, agent, value, onChang
         <label className={labelClass} id={labelId}>{t('accounts.draftAccount')}</label>
         <Combobox label={t('accounts.draftAccount')} labelledBy={labelId} value={key} onChange={(next) => onChange(keyToChoice(next))} options={options}
             searchable={false} {...(variant === 'dialog' ? { size: 'md' as const } : {})} />
-        <SpawnAccountBlock resolution={resolveSpawnAccount(state, agent, value, now, launch)} machineName={machineName} onFix={onFix} />
+        {missingKey && <p className="acc-choice-hint ps-draft-note" role="status" data-testid="dsh-login-setup">
+            <button type="button" className="acc-inline-link" onClick={onFix}>{t('newSessionModal.needsKey')}</button>
+        </p>}
+        <SpawnAccountBlock resolution={resolution} machineName={machineName} onFix={onFix} />
         {value === undefined && (() => {
             const elsewhere = projectAccountElsewhere(agent, machine.id, project);
             if (!elsewhere) return null;

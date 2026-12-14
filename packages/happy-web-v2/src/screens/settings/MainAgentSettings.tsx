@@ -16,7 +16,7 @@ import { launchOnMachine, mainEngineLabels, mainLaunchProblem, type MainAgentLau
  * it). Once enabled: 「打开 app 先进主 agent」 (synced account setting).
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import * as Switch from '@radix-ui/react-switch';
 import { Check, ChevronDown, Server } from 'lucide-react';
@@ -53,9 +53,9 @@ export function MainAgentSettings() {
     const activeMachine = machines.find(m => m.id === currentMachineId);
     const savedLaunch = useSetting('mainAgentLaunch');
     const [draft, setDraft] = useState<(MainAgentLaunch & { machineId: string }) | null>(null);
+    const [destination, setDestination] = useState<(MainAgentLaunch & { machineId: string }) | null>(null);
     const activeFlavor = state.kind === 'ready' ? state.session.metadata?.flavor : null;
-    const currentLaunch = launchOnMachine(currentMachineId ?? '', savedLaunch);
-    if (isMainAgentEngine(activeFlavor)) currentLaunch.engine = activeFlavor;
+    const currentLaunch = launchOnMachine(currentMachineId ?? '', savedLaunch, isMainAgentEngine(activeFlavor) ? activeFlavor : undefined);
     const launch = draft && draft.machineId === currentMachineId ? draft : currentLaunch;
     const changed = currentLaunch.engine !== launch.engine || currentLaunch.agentProfileId !== launch.agentProfileId;
     const zh = lang.startsWith('zh');
@@ -103,13 +103,22 @@ export function MainAgentSettings() {
         }
     };
 
-    const onPickMachine = async (machineId: string) => {
+    const target = machines.find(m => m.id === destination?.machineId && m.id !== currentMachineId);
+    const destinationBox = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (target) destinationBox.current?.scrollIntoView?.({ block: 'nearest' });
+    }, [target?.id]);
+    const onPickMachine = (machineId: string) => {
         if (machineId === currentMachineId || actions.spawning) return;
-        const m = machines.find((x) => x.id === machineId);
-        if (!m) return;
-        if (currentSessionId && !(await Modal.confirm(copy.settingsMoveConfirm(machineLabel(m))))) return;
-        if (currentSessionId) await actions.replace(machineId, currentSessionId);
-        else await actions.enable(machineId);
+        setDestination({ machineId, ...launchOnMachine(machineId, savedLaunch, currentLaunch.engine) });
+    };
+    const confirmDestination = async () => {
+        if (!destination || !target?.active || actions.spawning || mainLaunchProblem(target, destination, zh)) return;
+        const { machineId, ...next } = destination;
+        const label = machineLabel(target);
+        if (currentSessionId && !(await Modal.confirm(copy.settingsMoveConfirm(label)))) return;
+        const opened = currentSessionId ? await actions.replace(machineId, currentSessionId, next) : await actions.enable(machineId, { launch: next });
+        if (opened) { setDestination(null); setDraft(null); }
     };
 
     return (
@@ -137,6 +146,20 @@ export function MainAgentSettings() {
                             />
                         );
                     })}
+                    {target && destination && (
+                        <div className="ma-engine-settings" data-testid="ma-destination" ref={destinationBox}>
+                            <strong>{machineLabel(target)}</strong>
+                            <MainEngineFields machine={target} value={destination} change={next => setDestination({ ...next, machineId: target.id })} />
+                            <div className="ma-destination-actions">
+                                <Button variant="ghost" disabled={actions.spawning} onClick={() => setDestination(null)}>{zh ? '取消' : 'Cancel'}</Button>
+                                <Button variant="primary" loading={actions.spawning}
+                                    disabled={!target.active || !!mainLaunchProblem(target, destination, zh)}
+                                    onClick={confirmDestination}>
+                                    {currentSessionId ? (zh ? '迁移主对话' : 'Move main chat') : (zh ? '启用主 Agent' : 'Enable main agent')}
+                                </Button>
+                            </div>
+                        </div>
+                    )}
                     {actions.spawnError && <Item title={<span className="tg-error">{actions.spawnError}</span>} />}
                 </ItemGroup>
 
@@ -151,7 +174,7 @@ export function MainAgentSettings() {
                 )}
                 {/* folded rows stay mounted (search anchors, config load); `hidden` keeps them off screen */}
                 <div id="main-agent-advanced-body" className="ma-settings-advanced-body" hidden={!showAdvanced} data-testid="main-agent-advanced-body">
-                {activeMachine && <ItemGroup title={zh ? '执行器与账号' : 'Agent and account'}>
+                {activeMachine && !target && <ItemGroup title={zh ? '执行器与账号' : 'Agent and account'}>
                     <div className="ma-engine-settings">
                         <MainEngineFields machine={activeMachine} value={launch} change={next => setDraft({ ...next, machineId: activeMachine.id })} />
                         {changed && <Button variant="primary" loading={actions.spawning}

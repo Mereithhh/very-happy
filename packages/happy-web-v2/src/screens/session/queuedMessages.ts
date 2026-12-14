@@ -109,3 +109,18 @@ export async function deliverQueuedMessage(send: () => Promise<unknown>, release
     if (!receipt) throw new Error('Message was not queued');
     release();
 }
+
+/** Only the successful remover owns the prompt. If sending it fails, give
+ * the user a draft for manual retry. An automatic requeue could run it twice. */
+export async function takeQueuedPrompt(
+    remove: () => Promise<boolean>, send: () => Promise<unknown>, restore: () => void,
+): Promise<boolean> {
+    if (!await remove()) return false;
+    try {
+        await deliverQueuedMessage(send, () => {});
+        return true;
+    } catch (error) {
+        restore();
+        throw error;
+    }
+}

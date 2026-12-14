@@ -38,7 +38,7 @@ vi.mock('@/ui', () => {
   );
   return {
     EmptyState: ({ title }: { title: string }) => <div data-empty>{title}</div>,
-    Button: Box, Input: () => <input />, ItemList: Box, ItemGroup: Box, Badge: Box,
+    Combobox: ({ value }: { value: string }) => <span>{value}</span>, Button: Box, Input: () => <input />, ItemList: Box, ItemGroup: Box, Badge: Box,
     Item: ({ title }: { title?: ReactNode }) => <div>{title}</div>,
     StatusDot: () => null, Spinner: () => null,
     useToast: () => ({ success: () => {}, error: () => {} }),

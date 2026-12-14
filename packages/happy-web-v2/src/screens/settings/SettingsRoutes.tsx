@@ -1,3 +1,4 @@
+import { sessionAgentLabel } from '@/screens/session/sessionAgentLabel';
 import { useTeamNavigationCopy } from '@/screens/sessions/teamNavigationCopy';
 import { GlobalContextSettings } from './GlobalContextSettings';
 import { CHAT_TEXT_SCALE, CHAT_TEXT_SIZES, useChatTextSize } from '@/ui/chatTextSize';
@@ -1178,7 +1179,7 @@ function NewSessionAgentField({
       <Item
         settingId="agents.defaultAgent"
         title={t('settingsAgents.defaultAgent')}
-        right={<span className="set-value">{value}</span>}
+        right={<span className="set-value">{sessionAgentLabel(value, value)}</span>}
         onClick={() => setOpen((v) => !v)}
       />
       {open && (
@@ -1186,7 +1187,7 @@ function NewSessionAgentField({
           {agentKeys.map((a) => (
             <Item
               key={a}
-              title={a}
+              title={sessionAgentLabel(a, a)}
               selected={value === a}
               right={value === a ? <Check size={16} /> : undefined}
               onClick={() => {
@@ -1359,7 +1360,7 @@ function AgentDefaults() {
           // depends on the model and the machine's settings (see AgentInput).
           const autoEffort = autoEffortName(agent === 'codex' ? 'medium' : agent === 'agy' ? 'high' : null, t);
           return (
-            <ItemGroup key={agent} settingId={`agents.${agent}`} title={agent}>
+            <ItemGroup key={agent} settingId={`agents.${agent}`} title={sessionAgentLabel(agent, agent)}>
               {agent === 'openclaw' ? <Item title={t('session.chat.gatewayPermissions')} /> : <AgentField
                 label={t('settingsAgents.permission')}
                 options={permOptions}

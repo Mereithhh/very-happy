@@ -1,3 +1,4 @@
+import { canResetAcpPick } from '@/components/modelModeOptions';
 import { sessionMachineName } from '@/utils/machineUtils';
 import { selectDisplayedEffortKey } from './effortSelection';
 import { wrapperSupportsSteer } from './steerSupport';
@@ -8,7 +9,7 @@ import { sessionAgentLabel } from './sessionAgentLabel';
 import { harnessForFlavor, machineSupportsModelConfig, withCustomModels } from '@/sync/modelConfigModel';
 import { modelConfigStore, useCustomPickerModels } from '@/sync/modelConfigStore';
 import { onMessageQuote } from './messageQuote';
-import { mergeRestoredDraft, onComposerRestore, onComposerRestoreFiles } from './composerRestore';
+import { restoreToComposer, mergeRestoredDraft, onComposerRestore, onComposerRestoreFiles } from './composerRestore';
 import { mergeComposerDraft } from '@/assistant/askMainAgent';
 import { onDraftSendRequest } from './draftSendRequest';
 import { DispatchedQueueRow, PendingQueueRow } from './SendStatusView';
@@ -86,10 +87,11 @@ import { ModeMenu } from './ModeMenu';
 import { codexEffortDowngrade, resolveMessageModeMeta } from '@/sync/messageMeta';
 import { codexContextModelOf, codexContextOptions, reportedCodexContextIntent, resolveCodexContextMode, settledCodexContextPick } from '@/sync/codexContextMode';
 import { deriveCodexRunningModel, deriveRunningModelSubtitle, runningModelForTrigger, selectDisplayedModelKey, withSelectedModelEntry } from './modelDisplay';
-import { loadQueuedMessages, saveQueuedMessages } from '@/sync/persistence';
+import { loadSessionDrafts, loadQueuedMessages, saveQueuedMessages } from '@/sync/persistence';
 import {
     advanceQueueDeliveryPhase,
     deliverQueuedMessage,
+    takeQueuedPrompt,
     QUEUE_START_TIMEOUT_MS,
     canReleaseQueuedMessage,
     parsePersistedQueuedMessages,
@@ -437,9 +439,13 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     // stored on the session), not "whatever the account default is".
     const sessionFollowsLatest = isLatestModelMode(explicitModelMode);
     const followingLatest = offersFollowLatest && (sessionFollowsLatest || (!explicitModelMode && isFollowingLatestModel(agentDefaultOverrides, flavor)));
-    const modelKey = independentAcp ? session?.modelMode ?? metadata?.currentModelCode ?? 'default' : explicitModelMode && !sessionFollowsLatest
+    const pairedAgent = flavor === 'agy' || flavor === 'dsh';
+    const acpReset = !!session && canResetAcpPick(flavor, metadata?.version);
+    const nativeSelection = pairedAgent && !explicitModelMode && !getAgentDefaultOverride(agentDefaultOverrides, flavor).modelMode
+        ? metadata?.currentModelCode : null;
+    const modelKey = nativeSelection ?? (independentAcp ? session?.modelMode ?? metadata?.currentModelCode ?? 'default' : explicitModelMode && !sessionFollowsLatest
         ? explicitModelMode
-        : resolveDefaultModelMode(sessionFollowsLatest ? undefined : agentDefaultOverrides, flavor, modelMetadata, { table: latestTable, machine: launcherContext, longContextOptOut });
+        : resolveDefaultModelMode(sessionFollowsLatest ? undefined : agentDefaultOverrides, flavor, modelMetadata, { table: latestTable, machine: launcherContext, longContextOptOut }));
     const resolvedDefaultModel = metadata?.defaultModelCode
         ?? (modelKey === 'default' ? usage?.model : undefined);
     const defaultModelLabel = resolvedDefaultModel
@@ -618,6 +624,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
         ? [{ key: EFFORT_DEFAULT_KEY, name: autoEffortName(backendDefaultEffort, t), description: t('session.chat.effortAutoHint') }, ...namedEffortOptions(efforts, t)]
         : codexDraftAuto
             ? [{ key: EFFORT_DEFAULT_KEY, name: autoEffortName(CODEX_WRAPPER_START_EFFORT, t), description: t('session.chat.effortAutoHintCodex') }, ...namedEffortOptions(efforts, t)]
+            : acpReset ? [{ key: EFFORT_DEFAULT_KEY, name: t('session.chat.acpInitialEffort'), description: t('session.chat.acpInitialEffortHint') }, ...namedEffortOptions(efforts.filter(e => e.key !== EFFORT_DEFAULT_KEY), t)]
             : namedEffortOptions(efforts, t);
     const selectedEffortKey = isClaudeFlavor
         ? selectDisplayedEffortKey(effortOptions, [effortKey, metadata?.currentThoughtLevelCode, backendDefaultEffort, EFFORT_DEFAULT_KEY])
@@ -1290,22 +1297,24 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     // (an item the wrapper already popped is a message now; steering it again
     // would run it twice), then send it into the live turn.
     const [serverBusyId, setServerBusyId] = useState<string | null>(null);
+    const sendServerEntry = (entry: typeof serverQueueState.items[number], delivery: 'steer' | 'queue') =>
+        takeQueuedPrompt(
+            () => removePrompt(sessionId, entry.id),
+            () => sync.sendMessage(sessionId, entry.text, { source: 'chat', delivery, modeMeta: entry.modeMeta }),
+            () => {
+                if (restoreToComposer(sessionId, entry.text)) return;
+                const store = storage.getState();
+                const current = store.sessions[sessionId]?.draft ?? loadSessionDrafts()[sessionId] ?? '';
+                store.updateSessionDraft(sessionId, mergeRestoredDraft(entry.text, current));
+            },
+        );
     const interveneServerQueued = async (id: string) => {
         if (!supportsSteer || !isWorking || editingId === id || serverBusyId !== null || sendingRef.current) return;
         const entry = serverQueueState.items.find((item) => item.id === id);
         if (!entry) return;
         setServerBusyId(id);
         try {
-            const removed = await removePrompt(sessionId, id);
-            if (!removed) {
-                toast.error(t('session.chat.queueCancelTooLate'));
-                return;
-            }
-            await deliverQueuedMessage(() => sync.sendMessage(sessionId, entry.text, {
-                source: 'chat',
-                delivery: 'steer',
-                modeMeta: entry.modeMeta,
-            }), () => {});
+            if (!await sendServerEntry(entry, 'steer')) toast.error(t('session.chat.queueCancelTooLate'));
         } catch {
             toast.error(t('session.chat.queueDeliveryFailed'));
         } finally {
@@ -1386,13 +1395,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
         setServerBusyId(entry.id);
         try {
             // Off the server FIRST (a wrapper that wakes up must not run it too), then a plain send.
-            const removed = await removePrompt(sessionId, entry.id);
-            if (!removed) return;
-            await deliverQueuedMessage(() => sync.sendMessage(sessionId, entry.text, {
-                source: 'chat',
-                delivery: 'queue',
-                modeMeta: entry.modeMeta,
-            }), () => {});
+            if (!await sendServerEntry(entry, 'queue')) toast.error(t('session.chat.queueCancelTooLate'));
         } catch {
             toast.error(t('session.chat.queueDeliveryFailed'));
         } finally {
@@ -1721,7 +1724,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     };
 
     const setEffort = (key: string) => {
-        if ((isClaudeFlavor || codexDraftAuto) && key === EFFORT_DEFAULT_KEY) {
+        if ((isClaudeFlavor || codexDraftAuto || acpReset) && key === EFFORT_DEFAULT_KEY) {
             // B-849b: in a session 「自动」 is a choice of its own (`default`), not
             // "no choice" — the account default must not replace it.
             setMode('updateSessionEffortLevel', 'effortLevel', pending ? null : EFFORT_PICK_AUTO);

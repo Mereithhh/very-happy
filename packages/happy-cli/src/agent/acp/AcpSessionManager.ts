@@ -1,7 +1,7 @@
 import { createId } from '@paralleldrive/cuid2';
 import { createEnvelope, streamKeyOf, type CreateEnvelopeOptions, type SessionEnvelope } from '@slopus/happy-wire';
 import type { AgentMessage } from '@/agent/core';
-import { textResultPayload, toolResultPayload } from '@/sessionProtocol/toolResultPayload';
+import { TOOL_RESULT_MAX_BYTES, textResultPayload, toolResultPayload } from '@/sessionProtocol/toolResultPayload';
 import { agySubagentLabel, agyToolPresentation } from './agyRunner';
 
 /**
@@ -61,7 +61,7 @@ function buildToolDescription(toolName: string): string {
  * other ACP result too — content blocks become capped text, a failed/cancelled
  * call (`{ error, status }` from failToolCall) its error, marked isError.
  */
-function toolCallEndResult(result: unknown): { text: string; isError?: boolean; truncated?: boolean } | undefined {
+function toolResultText(result: unknown): { text: string; isError?: boolean; truncated?: boolean } | undefined {
   if (typeof result === 'string') return textResultPayload(result, false);
   if (Array.isArray(result)) return toolResultPayload({ content: result });
   if (!result || typeof result !== 'object') return undefined;
@@ -76,6 +76,45 @@ function toolCallEndResult(result: unknown): { text: string; isError?: boolean; 
   const payload = textResultPayload(text, record.isError === true || (exitCode !== undefined && exitCode !== 0));
   if (record.truncated === true) return { ...(payload ?? { text }), truncated: true };
   return payload;
+}
+
+// ACP tools may report a patch for the first time on completion. Keep only
+// complete blocks within the existing payload budget. Never trim a patch into
+// something that would look like a smaller but valid edit.
+function toolCallEndResult(result: unknown) {
+  const text = toolResultText(result);
+  const content = Array.isArray(result) ? result : (result as { content?: unknown } | null)?.content;
+  if (!Array.isArray(content) || text?.isError) return text;
+  const diffs = [];
+  let remaining = TOOL_RESULT_MAX_BYTES - Buffer.byteLength(text?.text ?? '');
+  let truncated = false;
+  for (const item of content) {
+    if (item?.type !== 'diff' || typeof item.path !== 'string' || !item.path.trim()
+      || typeof item.newText !== 'string' || (item.oldText != null && typeof item.oldText !== 'string')) continue;
+    const diff = { type: 'diff' as const, path: item.path, oldText: item.oldText ?? null, newText: item.newText };
+    remaining -= Buffer.byteLength(JSON.stringify(diff)) + 1;
+    if (remaining < 0) { truncated = true; break; }
+    diffs.push(diff);
+  }
+  if (!diffs.length && !truncated) return text;
+  return { ...(text ?? { text: '' }), ...(diffs.length ? { diffs } : {}), ...(truncated ? { truncated: true } : {}) };
+}
+
+type AcpTotals = { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
+const tokenCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+
+/** ACP PromptResponse.usage reports session totals, including on resume. */
+function usageDelta(now: AcpTotals, before: AcpTotals): AcpTotals | undefined {
+  if (now.input_tokens < before.input_tokens || now.output_tokens < before.output_tokens) return undefined;
+  const delta: AcpTotals = {
+    input_tokens: now.input_tokens - before.input_tokens,
+    output_tokens: now.output_tokens - before.output_tokens,
+  };
+  for (const key of ['cache_read_input_tokens', 'cache_creation_input_tokens'] as const) {
+    const a = now[key], b = before[key];
+    if (a !== undefined && b !== undefined && a >= b) delta[key] = a - b;
+  }
+  return delta;
 }
 
 /**
@@ -121,6 +160,13 @@ export class AcpSessionManager {
   private currentTurnId: string | null = null;
   /** B-1033: monotonic start timestamp (ms) of the current turn; null for untracked/synthetic turns. */
   private turnStartedAt: number | null = null;
+  private totals?: AcpTotals;
+  private reported?: AcpTotals;
+
+  resetUsage(fresh: boolean) {
+    this.totals = fresh ? { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } : undefined;
+    this.reported = undefined;
+  }
   /** B-632 ③: ACP call id → sub-agent id of a running pi `subagent` call. */
   private readonly subagentByCall = new Map<string, string>();
   private readonly acpCallToSessionCall = new Map<string, string>();
@@ -279,12 +325,18 @@ export class AcpSessionManager {
     this.currentTurnId = null;
     this.turnStartedAt = null;
     this.acpCallToSessionCall.clear();
+    // A missed snapshot invalidates the baseline. Do not charge a later turn
+    // for unknown work (including a cancelled prompt or a resumed session).
+    const usage = this.reported && this.totals ? usageDelta(this.reported, this.totals) : undefined;
+    this.totals = this.reported;
+    this.reported = undefined;
     const durationMs = this.computeDurationMs(startedAt);
     return [
       ...flushed,
       ...stops,
       createEnvelope('agent', {
         t: 'turn-end',
+        ...(usage ? { usage } : {}),
         status,
         ...(status === 'failed' && error ? { error } : {}),
         ...(durationMs !== undefined ? { durationMs } : {}),
@@ -294,6 +346,16 @@ export class AcpSessionManager {
   }
 
   mapMessage(msg: AgentMessage): SessionEnvelope[] {
+    if (msg.type === 'token-count') {
+      if (this.currentTurnId && tokenCount(msg.inputTokens) && tokenCount(msg.outputTokens)) {
+        this.reported = {
+          input_tokens: msg.inputTokens, output_tokens: msg.outputTokens,
+          ...(tokenCount(msg.cachedReadTokens) ? { cache_read_input_tokens: msg.cachedReadTokens } : {}),
+          ...(tokenCount(msg.cachedWriteTokens) ? { cache_creation_input_tokens: msg.cachedWriteTokens } : {}),
+        };
+      }
+      return [];
+    }
     if (msg.type === 'event' && msg.name === 'thinking') {
       const { text, streaming } = parseThinkingPayload(msg.payload);
       if (!text) {

@@ -235,7 +235,32 @@ describe('AcpSessionManager tool mapping', () => {
     expect(endFor({ error: 'Tool call failed', status: 'failed' })).toMatchObject({ result: { text: 'Tool call failed', isError: true } });
     expect(endFor({ content: [{ type: 'image', mimeType: 'image/png', data: 'QUJD' }] })).toMatchObject({ result: { text: '[image image/png, 1 KB]' } });
     expect((endFor({ ok: true }) as { result?: unknown }).result).toBeUndefined();
-    expect((endFor([{ type: 'diff', path: 'a', oldText: '', newText: 'x' }]) as { result?: unknown }).result).toBeUndefined();
+    const patch = { type: 'diff', path: 'a', oldText: '', newText: 'x' };
+    expect(endFor([patch])).toMatchObject({ result: { text: '', diffs: [patch] } });
+    expect(endFor({ content: [patch, { type: 'text', text: 'ok' }] })).toMatchObject({ result: { text: 'ok', diffs: [patch] } });
+    const huge = { ...patch, newText: '新'.repeat(20_000) };
+    expect(endFor([huge])).toMatchObject({ result: { text: '', truncated: true } });
+    expect(JSON.stringify(endFor([huge]))).not.toContain('新');
+  });
+
+  it('reports only observed per-turn usage and drops unknown baselines on gaps or resume', () => {
+    const mapper = new AcpSessionManager();
+    const turn = (n?: number) => {
+      mapper.startTurn();
+      if (n !== undefined) mapper.mapMessage({ type: 'token-count', inputTokens: n, outputTokens: n * 2, cachedReadTokens: n, totalTokens: n * 4 });
+      const end = mapper.endTurn('completed').find(e => e.ev.t === 'turn-end')!.ev;
+      return end.t === 'turn-end' ? end.usage : undefined;
+    };
+    mapper.resetUsage(true);
+    expect(turn(5)).toEqual({ input_tokens: 5, output_tokens: 10, cache_read_input_tokens: 5 });
+    expect(turn(8)).toEqual({ input_tokens: 3, output_tokens: 6, cache_read_input_tokens: 3 });
+    expect(turn()).toBeUndefined();
+    expect(turn(12)).toBeUndefined();
+    expect(turn(1)).toBeUndefined();
+    mapper.resetUsage(false);
+    expect(turn(100)).toBeUndefined();
+    expect(turn(104)?.input_tokens).toBe(4);
+    expect(turn(NaN)).toBeUndefined();
   });
 
   it('creates distinct call ids for multiple tool calls', () => {

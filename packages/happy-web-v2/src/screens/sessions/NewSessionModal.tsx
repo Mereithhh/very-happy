@@ -35,6 +35,7 @@ import {
   agentSearchedBeyondPath,
   agentUnavailableReason,
   agentsNeedingSetup,
+  launchIssue,
   isAgentOffered,
   resolveAgentAvailability,
   SESSION_AGENTS,
@@ -47,7 +48,8 @@ import { worktreeCopy, worktreeErrorText } from './worktreeCopy';
 import './newsession.css';
 import { DialogHead } from '@/ui/DialogHead';
 import { SpawnAccountPicker } from '@/components/accounts/SpawnAccountPicker';
-import { dshHelpAccountLink, readMachineAgentProfiles, resolveSpawnAccount, spawnAgentProfileParam, type SpawnAccountChoice } from '@/sync/agentProfiles';
+import { sessionAgentLabel } from '@/screens/session/sessionAgentLabel';
+import { machineHasAgentAccounts, dshHelpAccountLink, readMachineAgentProfiles, resolveSpawnAccount, spawnAgentProfileParam, type SpawnAccountChoice } from '@/sync/agentProfiles';
 import { accountSettingsHref } from '@/screens/session/sessionAccount';
 import { machineLabel as machineDisplayName } from '@/utils/machineUtils';
 import { useDialogBackdrop } from '@/ui/DialogBackdrop';
@@ -128,9 +130,12 @@ export function NewSessionModal({
   const onlineIds = useMemo(() => online.map((m) => m.id), [online]);
   useEffect(() => {
     if (initialLocation && machineId === initialLocation.machineId) return;
-    const next = pickDefaultMachineId(onlineIds, machineId);
+    // Prefer a compatible machine only when there is no live selection.
+    // Never silently switch a user's agent, account, or pinned directory.
+    const compatible = online.filter(m => resolveAgentAvailability(m.metadata, agent).available);
+    const next = pickDefaultMachineId(onlineIds.includes(machineId) || !compatible.length ? onlineIds : compatible.map(m => m.id), machineId);
     if (next !== machineId) setMachineId(next);
-  }, [onlineIds, machineId, initialLocation]);
+  }, [onlineIds, online, machineId, initialLocation, agent]);
 
   // Directory + agent: adopt ONCE, and only while the user hasn't touched the
   // field. These are edited values, not a projection of the store — re-deriving
@@ -170,7 +175,9 @@ export function NewSessionModal({
   const accountLaunch = { project: projectAccounts, machineId };
   const [accountChoice, setAccountChoice] = useState<SpawnAccountChoice>(undefined);
   useEffect(() => { setAccountChoice(undefined); }, [machineId, agent]);
-  const accountBlocked = resolveSpawnAccount(readMachineAgentProfiles(selectedMachine), agent, accountChoice, Date.now(), accountLaunch).kind === 'blocked';
+  const profiles = readMachineAgentProfiles(selectedMachine);
+  const resolution = resolveSpawnAccount(profiles, agent, accountChoice, Date.now(), accountLaunch);
+  const accountBlocked = resolution.kind === 'blocked';
   const agentsToSetUp = agentsNeedingSetup(selectedMachine?.metadata);
   const oldNodeAgents = agentsToSetUp.filter((candidate) => agentUnavailableReason(candidate, selectedMachine?.metadata) === 'node-too-old');
   const missingAgents = agentsToSetUp.filter((candidate) => !oldNodeAgents.includes(candidate));
@@ -190,7 +197,7 @@ export function NewSessionModal({
   // user just completed, and a launcher that refuses on stale evidence is worse
   // than one that says what it knows.
   // B-850c (wire v2): a session on an account does not use the machine login — no 「本机登录失效」 warning.
-  const onAccount = resolveSpawnAccount(readMachineAgentProfiles(selectedMachine), agent, accountChoice, Date.now(), accountLaunch).kind === 'account';
+  const onAccount = resolution.kind === 'account';
   const selectedClaudeAuth = onAccount ? { kind: 'none' as const } : claudeAuthNotice(selectedMachine, agent);
   // B-586: 「在新 worktree 中」 — machine capability gate + the daemon's repo info.
   const worktreeSupported = machineSupportsWorktrees(selectedMachine);
@@ -207,12 +214,10 @@ export function NewSessionModal({
     && (!worktreeActive || worktreeDraftReady(worktree, worktreeInfoState))
     && creating === 'idle';
 
-  // Availability can change when a machine is selected or a daemon refreshes
-  // its metadata. Never leave the modal pointing at a known-missing external
-  // binary; the bundled structured Claude path is the safe fallback.
-  useEffect(() => {
-    if (!selectedAgentAvailability.available && agent !== 'claude') setAgent('claude');
-  }, [agent, selectedAgentAvailability.available]);
+  const offersAccounts = machineHasAgentAccounts(profiles, agent);
+  const keyMissing = agent === 'dsh' && profiles?.machineLoginKey?.dsh === false
+    && resolution.kind === 'machine';
+  const issue = selectedMachine && launchIssue(selectedMachine.metadata, agent, t);
   function resolveDir(p: string): string {
     if (!homeDir) return p;
     if (p === '~') return homeDir;
@@ -251,6 +256,7 @@ export function NewSessionModal({
     ...online.map((m) => ({
       value: m.id,
       label: machineLabel(m),
+      meta: launchIssue(m.metadata, agent, t),
       ...(hasClaudeAuthNotice(claudeAuthNotice(m, agent)) ? { description: t('newSession.claudeAuthOptionSuffix') } : {}),
     })),
     ...machines.filter((m) => !isMachineOnline(m)).map((m) => ({ value: m.id, label: machineLabel(m), meta: offlineText, disabled: true })),
@@ -269,7 +275,7 @@ export function NewSessionModal({
     if (!canCreate) return;
     // B-929: never start without the files the user picked.
     if (firstFiles.processing) return;
-    if (firstFiles.attachments.length > 0 && attachKinds.length === 0) { toast.show(t('newSession.filesUnsupported'), 'info'); return; }
+    if (firstFiles.attachments.some(file => !attachKinds.length || !attachmentKindAllowed(attachKinds, file))) { toast.show(t('newSession.filesUnsupported'), 'info'); return; }
     let path = resolveDir(trimmed);
     if (worktreeActive) {
       // The worktree must exist before the optimistic page spawns into it.
@@ -410,13 +416,13 @@ export function NewSessionModal({
 
             <label className="ns-label">{t('newSession.agent')}</label>
             <div className="ns-agents">
-              {SESSION_AGENTS.filter((a) => isAgentOffered(selectedMachine?.metadata, a)).map((a) => {
+              {SESSION_AGENTS.filter((a) => a === agent || isAgentOffered(selectedMachine?.metadata, a)).map((a) => {
                 const availability = resolveAgentAvailability(selectedMachine?.metadata, a);
                 const unavailable = !availability.available;
                 const suffix = a === 'claude'
                   ? t('newSessionModal.bundledStructured')
                   : unavailable
-                    ? (agentUnavailableReason(a, selectedMachine?.metadata) === 'node-too-old' ? t('newSessionModal.nodeTooOld') : t('newSessionModal.notInstalled'))
+                    ? launchIssue(selectedMachine?.metadata, a, t)
                     // B-719: an installed but outdated harness says so (Update is on the machine page).
                     : outdatedAgents.has(a) ? t('harnessInstall.outdated') : null;
                 const showingSetup = unavailable && shownSetupAgent === a;
@@ -433,18 +439,19 @@ export function NewSessionModal({
                     : undefined}
                   onClick={() => {
                     // Not installed: selecting it reveals how to install it instead of choosing it.
-                    if (!unavailable) { markDirty(); setAgent(a); }
+                    if (!unavailable) { markDirty(); agentAdopted.current = true; setSetupAgent(null); setAgent(a); }
                     else if (a !== 'claude') setSetupAgent(showingSetup ? null : a);
                   }}
                 >
                   <ProviderLogo harness={a} size={14} tone="brand" />
-                  <span>{a}</span>
+                  <span>{sessionAgentLabel(a, a)}</span>
                   {suffix && <span className="ns-agent-status">{suffix}</span>}
                 </button>
                 );
               })}
             </div>
             {/* B-850c: the account it starts on (Q3: an unusable one blocks 创建). */}
+            {issue && <div className="ns-agent-help" role="status" data-testid="ns-machine-issue">{sessionAgentLabel(agent, agent)} · {issue}</div>}
             <SpawnAccountPicker machine={selectedMachine} machineName={selectedMachine ? machineDisplayName(selectedMachine) : ''} agent={agent}
               value={accountChoice} onChange={setAccountChoice} labelId="ns-account-label" variant="dialog" project={projectAccounts}
               machineNameOf={(id) => { const m = online.find((x) => x.id === id); return m ? machineDisplayName(m) : id.slice(0, 8); }}
@@ -468,7 +475,8 @@ export function NewSessionModal({
               <div className="ns-agent-help" data-testid="ns-dsh-help">
                 {t('newSessionModal.dshHelp')}{' '}
                 {/* B-960b: with an account already added, link to manage it instead of asking to add one. */}
-                {dshHelpAccountLink(readMachineAgentProfiles(selectedMachine)) === 'manage'
+                {!offersAccounts || keyMissing ? null
+                  : dshHelpAccountLink(profiles) === 'manage'
                   ? <Link to={accountSettingsHref(machineId)} onClick={() => onClose()} data-testid="ns-dsh-accounts-link">{t('newSessionModal.dshManageLink')}</Link>
                   : <>{t('newSessionModal.dshKeyNeeded')}{' '}<Link to={accountSettingsHref(machineId)} onClick={() => onClose()} data-testid="ns-dsh-accounts-link">{t('newSessionModal.dshKeyLink')}</Link></>}
               </div>
@@ -477,7 +485,8 @@ export function NewSessionModal({
             {agent === 'agy' && (
               <div className="ns-agent-help" data-testid="ns-agy-help">
                 {t('newSessionModal.agyHelp')}{' '}
-                <Link to={accountSettingsHref(machineId)} onClick={() => onClose()} data-testid="ns-agy-accounts-link">{t('newSessionModal.dshManageLink')}</Link>
+                {offersAccounts ? <Link to={accountSettingsHref(machineId)} onClick={() => onClose()} data-testid="ns-agy-accounts-link">{t('newSessionModal.dshManageLink')}</Link>
+                  : null}
               </div>
             )}
             {agentsToSetUp.length > 0 && (shownSetupAgent ? (
@@ -566,6 +575,7 @@ export function NewSessionModal({
               }}
             />
             <ComposerAttachments attachments={firstFiles.attachments} onRemove={firstFiles.remove} />
+            {agent === 'dsh' && firstFiles.attachments.length > 0 && <div className="ns-agent-help">{t('newSessionModal.attachmentsAfterStart')}</div>}
             {firstFiles.attachments.length > 0 && attachKinds.length === 0 && (
               <div className="ns-agent-help" role="status">{t('newSession.filesUnsupported')}</div>
             )}

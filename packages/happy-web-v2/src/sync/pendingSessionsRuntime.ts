@@ -15,6 +15,7 @@ import { isTabAlive, thisTabId, withTabLock } from './tabLiveness';
 import { useWorkbenchTabsStore } from './workbenchTabsStore';
 import { takeNewChatDraft, loadPendingSessions, loadQueuedMessages, loadSessionDrafts, saveNewChatDraft, savePendingSessions, saveQueuedMessages } from './persistence';
 import { useBoardTasks } from './boardTasks';
+import { launchIssue } from '@/utils/agentAvailability';
 import { normalizeAgentKey } from './agentDefaults';
 import { MACHINE_CONFIG_AGENTS } from '@slopus/happy-wire';
 import { codexEffortDowngrade } from './messageMeta';
@@ -94,6 +95,9 @@ export const pendingSessions = createPendingSessionStore({
     isOwnerAlive: isTabAlive,
     withClaimLock: (fn) => withTabLock('vh-pending-sessions-claim', fn),
     async spawn(options, launch) {
+        const machineMeta = storage.getState().machines[options.machineId]?.metadata;
+        const issue = machineMeta && options.agent && launchIssue(machineMeta, options.agent, t);
+        if (issue) return { type: 'error', errorMessage: issue };
         newSessionTimingRpcSent();
         // B-850e: no account chosen → the project's default for this agent on this machine (explicit > project > machine).
         if (options.agentProfileId === undefined && launch?.projectId) {

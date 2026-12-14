@@ -7,20 +7,20 @@ import { useTranslation } from '@/i18n/useTranslation';
 import { accountSettingsHref } from '@/screens/session/sessionAccount';
 import type { Machine } from '@/sync/storageTypes';
 import { Combobox } from '@/ui';
-import { supportsAgentRoles } from '@/utils/agentAvailability';
+import { launchIssue, supportsAgentRoles } from '@/utils/agentAvailability';
 import { machineLabel } from '@/utils/machineUtils';
 
 export function MainEngineFields({ machine, value, change }: {
     machine: Machine; value: MainAgentLaunch; change: (launch: MainAgentLaunch) => void;
 }) {
-    const { lang } = useTranslation();
+    const { lang, t } = useTranslation();
     const zh = lang.startsWith('zh');
     const navigate = useNavigate();
     const id = useId();
     const label = zh ? '执行器' : 'Agent';
     const problem = mainLaunchProblem(machine, value, zh);
     const options = MAIN_AGENT_ENGINES.map(engine => ({
-        value: engine, label: mainEngineLabels[engine],
+        value: engine, label: mainEngineLabels[engine], meta: launchIssue(machine.metadata, engine, t),
     }));
     return (
         <div className="ma-engine-fields">

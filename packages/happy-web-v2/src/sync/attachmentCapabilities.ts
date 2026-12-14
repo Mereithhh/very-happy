@@ -13,11 +13,13 @@ const IMAGE_KINDS = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
  * the chosen agent. Claude and Codex wrappers advertise images + PDF + any file
  * (Codex since its wrapper publishes `attachmentKinds`; an older one is caught
  * at delivery by `sessionAcceptsAttachments` and the files go back to the
- * composer). Other runners only know after they start (Pi depends on its
- * backend), so they get nothing here and the composer says why.
+ * composer). agy can also stage arbitrary files. dsh can take images only
+ * when the selected model supports them. This is a draft allowlist; delivery
+ * still validates every file against the running wrapper, atomically.
  */
 export function pendingAttachmentKinds(agent: string | null | undefined): string[] {
-    return agent === 'claude' || agent === 'codex' || !agent ? [...IMAGE_KINDS, 'application/pdf', '*/*'] : [];
+    if (agent === 'dsh') return [...IMAGE_KINDS];
+    return agent === 'claude' || agent === 'codex' || agent === 'agy' || !agent ? [...IMAGE_KINDS, 'application/pdf', '*/*'] : [];
 }
 
 /** May this file go to a target that advertises `kinds` (an old Claude wrapper = images only)? */

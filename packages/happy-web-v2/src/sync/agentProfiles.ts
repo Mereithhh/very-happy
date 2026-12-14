@@ -353,7 +353,7 @@ export function machineLoginFallback(state: AgentProfilesState, agent: string): 
  * only while this machine has no DeepSeek account yet, 「管理账号」 once it has one.
  */
 export function dshHelpAccountLink(state: AgentProfilesState | null): 'add' | 'manage' {
-    return accountsForAgent(state, 'dsh').length > 0 ? 'manage' : 'add';
+    return state?.machineLoginKey?.dsh === true || accountsForAgent(state, 'dsh').length > 0 ? 'manage' : 'add';
 }
 
 /**

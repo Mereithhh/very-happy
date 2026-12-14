@@ -784,3 +784,11 @@
     min-width: 0;
     justify-items: start;
 }
+
+.ma-destination-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--sp-2);
+}
+.ma-engine-settings > strong { overflow-wrap: anywhere; }

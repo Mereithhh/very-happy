@@ -26,7 +26,13 @@ describe('B-850c accounts wiring', () => {
         const modal = src('screens/sessions/NewSessionModal.tsx');
         expect(modal).toContain("    && !accountBlocked\n");
         // B-850e: judged on what it will really start on — the project default included.
-        expect(modal).toContain("const accountBlocked = resolveSpawnAccount(readMachineAgentProfiles(selectedMachine), agent, accountChoice, Date.now(), accountLaunch).kind === 'blocked';");
+        expect(modal).toContain('const profiles = readMachineAgentProfiles(selectedMachine);');
+        expect(modal).toContain('const resolution = resolveSpawnAccount(profiles, agent, accountChoice, Date.now(), accountLaunch);');
+        expect(modal).toContain("const accountBlocked = resolution.kind === 'blocked';");
+        const machine = src('screens/machine/MachineScreen.tsx');
+        expect(machine).toContain("const accountBlocked = resolveSpawnAccount(profiles, defaultAgent, accountChoice).kind === 'blocked';");
+        expect(machine).toContain('if (!machine || !online || spawning || launchProblem || accountBlocked) return;');
+        expect(machine.match(/\.\.\.account[, }]/g)).toHaveLength(2);
         // the daemon's own refusal reads as a sentence, not a code
         // (B-902: also when it arrived as a transport error / thrown — see accountsWiringB902.test.ts)
         expect(src('sync/pendingSessionsRuntime.ts')).toContain("if (result.type === 'error' && parseSpawnAccountError(result.errorMessage)) result = { type: 'error', errorMessage: t('accounts.spawnUnavailable') };");
