@@ -248,3 +248,21 @@ it('reopens a cancelled question from the guide without refreshing the rest of T
     expect(host.querySelector('[data-todo-create-handoff-form]')).toBeTruthy();
     expect(api.listHandoffs).toHaveBeenCalledOnce();
 });
+
+it('refreshes the whole badge after an approval from a notification even without a socket echo', async () => {
+    const previous = useWorkspaceStore.getState().loadOrgSidebar;
+    const refresh = vi.fn(async () => {
+        useWorkspaceStore.setState({ pendingAttentionByOrgId: { org: 1 } });
+    });
+    useWorkspaceStore.setState({ loadOrgSidebar: refresh, pendingAttentionByOrgId: { org: 2 } });
+    try {
+        await mount('in');
+        api.listHandoffs.mockResolvedValueOnce({ handoffs: [{ ...handoff, id: 'in', status: 'queued', toOwnerAccountId: 'me' }] });
+        await act(async () => button('批准本次').click());
+        expect(refresh).toHaveBeenCalledWith('org');
+        expect(host.textContent).toContain('等待接单');
+        expect(useWorkspaceStore.getState().pendingAttentionByOrgId.org).toBe(1);
+    } finally {
+        useWorkspaceStore.setState({ loadOrgSidebar: previous, pendingAttentionByOrgId: {} });
+    }
+});

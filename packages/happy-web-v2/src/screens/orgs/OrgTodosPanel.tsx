@@ -270,8 +270,11 @@ export function OrgTodosPanel({
             const { handoff } = await apiOrgs.decideHandoffApproval(orgId, h.id, { decision });
             setHandoffs(prev => prev.map(entry => entry.id === h.id ? handoff : entry));
             toast.success(decision === 'reject' ? (zh ? '已拒绝请求' : 'Rejected') : (zh ? '已批准请求' : 'Approved'));
-            await loadAll();
-            await onRefreshOrg();
+            // A single request cannot supply an organization-wide count. Re-read it even if the socket echo is lost.
+            await Promise.all([
+                loadAll(),
+                focused ? useWorkspaceStore.getState().loadOrgSidebar(orgId) : onRefreshOrg(),
+            ]);
         } catch (error) {
             toast.error(error instanceof Error ? error.message : (zh ? '操作失败' : 'Could not update handoff'));
         } finally {
