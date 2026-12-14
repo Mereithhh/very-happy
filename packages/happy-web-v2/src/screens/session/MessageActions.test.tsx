@@ -322,3 +322,28 @@ describe('B-851 fork from here', () => {
     });
 });
 
+describe('B-1067 user bubble direct-child layout', () => {
+    it('attaches the context menu directly to the bubble without inserting a wrapper div', () => {
+        act(() => root.render(
+            <div className="msg-bubble-wrap">
+                <MessageActions text="你下载看看，是不是我发的都有了" sessionId="parent" userMessage={message}>
+                    <div className="msg-bubble">你下载看看，是不是我发的都有了</div>
+                </MessageActions>
+            </div>
+        ));
+        const wrap = host.querySelector('.msg-bubble-wrap')!;
+        const bubble = host.querySelector('.msg-bubble')!;
+        expect(bubble.parentElement).toBe(wrap);
+        expect(host.querySelector('.msg-bubble-wrap > .msg-bubble')).toBe(bubble);
+        expect(bubble.getAttribute('data-state')).toBe('closed');
+        // Right-clicking the bubble itself opens the Radix context menu trigger.
+        act(() => { bubble.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 })); });
+        expect(bubble.getAttribute('data-state')).toBe('open');
+    });
+
+    it('does not render an empty wrapper div when no bubble child is passed', () => {
+        act(() => root.render(<MessageActions text="the answer" sessionId="parent" createdAt={CREATED_AT} />));
+        expect([...host.children].map((el) => el.className)).toEqual(['msg-actions']);
+    });
+});
+

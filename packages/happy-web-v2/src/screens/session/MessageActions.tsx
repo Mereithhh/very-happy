@@ -1,5 +1,5 @@
 import { useReadOnlyTranscript } from './readOnlyTranscript';
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, isValidElement, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Copy, Ellipsis, GitFork, Info, MessageSquarePlus, Pencil, Quote, RotateCcw, TextQuote, Trash2 } from 'lucide-react';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
 import type { Session } from '@/sync/storageTypes';
@@ -260,13 +260,19 @@ function EditableMessageActions({ text, sessionId, userMessage, createdAt, hasAt
         </ActionDropdownMenu>;
     };
 
+    // B-1067: attach the context menu directly to the bubble element (asChild)
+    // instead of introducing an extra wrapper <div>, which broke direct-child
+    // rules (.msg-bubble-wrap > .msg-bubble max-width: 100%, unsent dimming) and
+    // caused user bubbles to shrink to 90% of their own single-line width.
+    const contextTarget = ctxMenuItems.length > 0 && isValidElement(children) && children.type !== Fragment ? (
+        /* touch-parity-allow: copy, quote and the action menu are available directly below the bubble */
+        <ActionContextMenu items={ctxMenuItems} sheetTitle={copy.actions}>
+            {children}
+        </ActionContextMenu>
+    ) : children;
+
     return <>
-        {ctxMenuItems.length > 0 ? (
-            /* touch-parity-allow: copy, quote and the action menu are available directly below the bubble */
-            <ActionContextMenu items={ctxMenuItems} sheetTitle={copy.actions}>
-                <div>{children}</div>
-            </ActionContextMenu>
-        ) : children}
+        {contextTarget}
         {(mode === 'delete' && userMessage) || (mode === 'retry' && retryTarget)
             ? <div className="msg-delete-confirm" role="group" aria-label={mode === 'retry' ? copy.retryTitle : deleteTitle} onKeyDown={event => {
                 if (event.key === 'Escape') { event.preventDefault(); close(mode); }

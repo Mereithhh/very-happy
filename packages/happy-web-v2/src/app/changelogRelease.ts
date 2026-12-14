@@ -158,6 +158,14 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-14-user-bubble-width',
+    date: '2026-12-14',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec14j.title',
+    summaryKey: 'changelog.releases.dec14j.summary',
+    itemKeys: ['changelog.releases.dec14j.bubble'],
+  },
+  {
     id: '2026-12-14-agy-permission-resume-align',
     date: '2026-12-14',
     buildVersion: __APP_VERSION__,
