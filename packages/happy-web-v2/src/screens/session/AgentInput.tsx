@@ -1720,6 +1720,23 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
         toast.show(t('session.chat.modelPicker.setDefaultDone'), 'success');
     };
 
+    const setPermissionAsNewSessionDefault = async () => {
+        if (independentAcp || gatewayControlled || !permKey) return;
+        const modeName = permModes.find((option) => option.key === permKey)?.name ?? permKey;
+        const ok = await Modal.confirm(
+            t('session.chat.modelPicker.setDefaultTitle'),
+            t('session.chat.modelPicker.setDefaultBody', {
+                agent: sessionAgentLabel(normalizeAgentKey(flavor), normalizeAgentKey(flavor)),
+                value: modeName,
+            }),
+            { confirmText: t('session.chat.modelPicker.setDefaultConfirm') },
+        );
+        if (!ok) return;
+        const next = setAgentDefaultOverride(storage.getState().settings.agentDefaultOverrides, flavor, 'permissionMode', permKey);
+        sync.applySettings({ agentDefaultOverrides: next });
+        toast.show(t('session.chat.modelPicker.setDefaultDone'), 'success');
+    };
+
     const setEffort = (key: string) => {
         if ((isClaudeFlavor || codexDraftAuto) && key === EFFORT_DEFAULT_KEY) {
             // B-849b: in a session 「自动」 is a choice of its own (`default`), not
@@ -2029,6 +2046,10 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                             onChange={(key) => { void setPermissionMode(key); }}
                             busy={permissionModeBusy}
                             subtitle={permissionSubtitle}
+                            footer={independentAcp ? undefined : {
+                                note: t('session.chat.modelPicker.sessionOnly'),
+                                action: { label: t('session.chat.modelPicker.setDefault'), onSelect: () => { void setPermissionAsNewSessionDefault(); } },
+                            }}
                         />}
 
                     </div>

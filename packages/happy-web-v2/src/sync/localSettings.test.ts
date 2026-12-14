@@ -68,3 +68,19 @@ describe('B-613 diff layout preference', () => {
         expect(s.sidebarView).toBe('status');
     });
 });
+
+describe('B-1063 per-space workbench tab defaults', () => {
+    it('defaults Personal space tabs off and Organization space tabs on, including for saved blobs predating the fields', () => {
+        expect(localSettingsDefaults.workbenchTabsPersonal).toBe(false);
+        expect(localSettingsDefaults.workbenchTabsOrg).toBe(true);
+        const migrated = localSettingsParse({ themePreference: 'dark' });
+        expect(migrated.workbenchTabsPersonal).toBe(false);
+        expect(migrated.workbenchTabsOrg).toBe(true);
+    });
+
+    it('honors explicit per-space overrides independently', () => {
+        const custom = localSettingsParse({ workbenchTabsPersonal: true, workbenchTabsOrg: false });
+        expect(custom.workbenchTabsPersonal).toBe(true);
+        expect(custom.workbenchTabsOrg).toBe(false);
+    });
+});

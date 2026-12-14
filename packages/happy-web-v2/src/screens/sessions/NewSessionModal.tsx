@@ -16,6 +16,7 @@ import { attachmentKindAllowed, pendingAttachmentKinds } from '@/sync/attachment
 import { getFilesFromClipboard, getFilesFromDrop, MAX_ATTACHMENT_SOURCE_BYTES, useAttachments } from '@/screens/session/useAttachments';
 import { ComposerAttachments } from '@/screens/session/ComposerAttachments';
 import { useAllMachines, useLocalSetting, useSetting, useSettingMutable } from '@/sync/storage';
+import { sync } from '@/sync/sync';
 import { isMachineOnline, pickDefaultMachineId } from '@/utils/machineUtils';
 import { normalizeAgentKey, resolveNewSessionPermissionMode } from '@/sync/agentDefaults';
 import type { RecentMachinePath } from '@/utils/quickChat';
@@ -47,7 +48,10 @@ import { worktreeCopy, worktreeErrorText } from './worktreeCopy';
 import './newsession.css';
 import { DialogHead } from '@/ui/DialogHead';
 import { SpawnAccountPicker } from '@/components/accounts/SpawnAccountPicker';
-import { dshHelpAccountLink, readMachineAgentProfiles, resolveSpawnAccount, spawnAgentProfileParam, type SpawnAccountChoice } from '@/sync/agentProfiles';
+import { accountErrorText } from '@/components/accounts/accountText';
+import { agentProfileSetDefault } from '@/sync/agentProfileOps';
+import { dshHelpAccountLink, projectSpawnAccount, readMachineAgentProfiles, resolveSpawnAccount, spawnAgentProfileParam, type SpawnAccountChoice } from '@/sync/agentProfiles';
+import { computeNewSessionDefaultsPlan } from '@/screens/session/newSessionDefaults';
 import { accountSettingsHref } from '@/screens/session/sessionAccount';
 import { machineLabel as machineDisplayName } from '@/utils/machineUtils';
 import { useDialogBackdrop } from '@/ui/DialogBackdrop';
@@ -92,6 +96,7 @@ export function NewSessionModal({
   const list = (presets as PathPreset[] | undefined) ?? [];
 
   const defaultAgent = useSetting('newSessionAgent');
+  const recents = useSetting('recentMachinePaths');
   const agentDefaultOverrides = useSetting('agentDefaultOverrides');
   const reviewFirst = useLocalSetting('newSessionReviewFirst');
 
@@ -200,6 +205,7 @@ export function NewSessionModal({
   const worktreeInfoState = useWorktreeInfo(machineId, resolveDir(trimmed), worktreeActive);
   const [creating, setCreating] = useState<'idle' | 'busy' | 'slow'>('idle');
   const [createError, setCreateError] = useState<string | null>(null);
+  const [savingDefault, setSavingDefault] = useState(false);
   const canCreate = !!selectedMachine
     && trimmed.length > 0
     && selectedAgentAvailability.available
@@ -220,6 +226,48 @@ export function NewSessionModal({
     return p;
   }
   const matchesEditing = editingId != null && list.find((p) => p.id === editingId)?.path === trimmed;
+  const resolvedPathForDefault = resolveDir(trimmed);
+  const hasProjectAccountOverride = Boolean(projectSpawnAccount(agent, { project: projectAccounts, machineId }));
+  const selectedMachineProfiles = useMemo(() => readMachineAgentProfiles(selectedMachine), [selectedMachine]);
+  const defaultsPlan = useMemo(
+    () => computeNewSessionDefaultsPlan({
+      agent,
+      machineId,
+      path: resolvedPathForDefault,
+      accountChoice,
+      currentNewSessionAgent: defaultAgent,
+      currentRecents: recents,
+      machineProfiles: selectedMachineProfiles,
+      machineOnline: Boolean(selectedMachine && isMachineOnline(selectedMachine)),
+      hasProjectAccountOverride,
+    }),
+    [agent, machineId, resolvedPathForDefault, accountChoice, defaultAgent, recents, selectedMachineProfiles, selectedMachine, hasProjectAccountOverride],
+  );
+
+  async function saveCurrentAsDefault() {
+    if (!defaultsPlan.hasChanges || savingDefault) return;
+    if (Object.keys(defaultsPlan.settingsDelta).length > 0) {
+      sync.applySettings(defaultsPlan.settingsDelta);
+    }
+    if (defaultsPlan.accountDefaultChange) {
+      setSavingDefault(true);
+      try {
+        const res = await agentProfileSetDefault(
+          defaultsPlan.accountDefaultChange.machineId,
+          defaultsPlan.accountDefaultChange.agent,
+          defaultsPlan.accountDefaultChange.accountId,
+        );
+        if (!res.ok) {
+          toast.show(accountErrorText(res, t), 'error');
+          return;
+        }
+        setAccountChoice(undefined);
+      } finally {
+        setSavingDefault(false);
+      }
+    }
+    toast.show(t('pendingSession.savedAsDefault'), 'success');
+  }
 
   function selectPreset(p: PathPreset) {
     setDirectory(p.path);
@@ -450,6 +498,26 @@ export function NewSessionModal({
               machineNameOf={(id) => { const m = online.find((x) => x.id === id); return m ? machineDisplayName(m) : id.slice(0, 8); }}
               onFix={() => { onClose(); navigate(accountSettingsHref(machineId)); }}
               {...(projectId ? { onSetProjectAccount: () => { onClose(); navigate(projectSettingsPath(projectId, 'accounts')); } } : {})} />
+            <div className="ns-defaults-bar">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!defaultsPlan.hasChanges || savingDefault}
+                loading={savingDefault}
+                onClick={() => { void saveCurrentAsDefault(); }}
+                data-testid="ns-save-default"
+              >
+                {defaultsPlan.hasChanges ? t('pendingSession.saveAsDefault') : <><Check size={13} aria-hidden /> {t('pendingSession.currentDefault')}</>}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => { onClose(); navigate('/settings/models-accounts'); }}
+                data-testid="ns-open-defaults"
+              >
+                {t('pendingSession.editAllDefaults')}
+              </Button>
+            </div>
             {/* B-894: Codex behind the registry and the machine will not update it by itself (「自动更新 agent」 off). */}
             {agent === 'codex' && selectedMachine && codexOutdated && (
               <CodexOutdatedNotice machineId={selectedMachine.id} daemonState={selectedMachine.daemonState} online={isMachineOnline(selectedMachine)}

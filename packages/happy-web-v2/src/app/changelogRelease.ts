@@ -158,6 +158,14 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-14-launcher-defaults-and-space-tabs',
+    date: '2026-12-14',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec14e.title',
+    summaryKey: 'changelog.releases.dec14e.summary',
+    itemKeys: ['changelog.releases.dec14e.launcher', 'changelog.releases.dec14e.tabs'],
+  },
+  {
     id: '2026-12-14-agy-auth-isolation',
     date: '2026-12-14',
     buildVersion: __APP_VERSION__,

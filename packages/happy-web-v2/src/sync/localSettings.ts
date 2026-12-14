@@ -170,6 +170,12 @@ export const LocalSettingsSchema = z.object({
     // preference (desktop vs phone), not account state. Enum values are only
     // ever ADDED (whole-blob safeParse — see boardLayout). No .default().
     diffLayout: z.enum(['unified', 'split']).describe('Diff layout on wide containers: unified or side-by-side'),
+    // B-1063: per-space desktop workbench tab bar visibility. Personal space
+    // defaults OFF (the left sidebar already lists active sessions/projects);
+    // Organization spaces default ON (multi-room + issue + shared-session work).
+    // Two booleans avoid enum safeParse rollback resets. No .default().
+    workbenchTabsPersonal: z.boolean().describe('Show the desktop workbench tab bar in Personal space'),
+    workbenchTabsOrg: z.boolean().describe('Show the desktop workbench tab bar in Organization spaces'),
 });
 
 //
@@ -271,6 +277,8 @@ export const localSettingsDefaults: LocalSettings = {
     todoMachineId: null,
     todoGroupBy: 'group',
     diffLayout: 'unified',
+    workbenchTabsPersonal: false,
+    workbenchTabsOrg: true,
 };
 Object.freeze(localSettingsDefaults);
 

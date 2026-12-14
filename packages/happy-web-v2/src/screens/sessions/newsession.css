@@ -99,6 +99,13 @@
   font-size: var(--fs-11);
   line-height: 1.45;
 }
+.ns-defaults-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-1);
+}
 /* selected is ink, not accent (accent only means live) */
 .ns-agent.is-on {
   color: var(--bg-0);
