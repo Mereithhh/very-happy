@@ -1,3 +1,10 @@
+import { SpawnAccountPicker } from '@/components/accounts/SpawnAccountPicker';
+import { machineHasAgentAccounts, readMachineAgentProfiles, resolveSpawnAccount, spawnAgentProfileParam, type SpawnAccountChoice } from '@/sync/agentProfiles';
+import { accountSettingsHref } from '@/screens/session/sessionAccount';
+import './machineLaunch.css';
+import { SESSION_AGENTS, agentSetupInstruction, launchIssue, type SessionAgent } from '@/utils/agentAvailability';
+import { sessionAgentLabel } from '@/screens/session/sessionAgentLabel';
+import { Command } from '@/screens/onboarding/ConnectMachineGuide';
 import { AgentVersionsGroup } from './AgentVersionsGroup';
 import { useEffect, useMemo, useState } from 'react';
 import { readUpdateRecovery, requestMachineUpdate, retryMachineUpdate } from '@/app/cliUpdateRecovery';
@@ -9,6 +16,7 @@ import { Pencil, Play, Terminal, ChevronRight, History, MonitorPlay } from 'luci
 import { machinePanelPath, parseWebPanels } from '@/sync/webPanels';
 import { SettingsPage, SettingsHeader } from '@/screens/settings/SettingsLayout';
 import {
+  Combobox,
   EmptyState,
   Button,
   Input,
@@ -66,7 +74,13 @@ export function MachineScreen() {
   const machine = useMachine(id ?? '');
   const webPanels = parseWebPanels(machine?.daemonState); // B-510
   const allSessions = useAllSessions();
-  const defaultAgent = normalizeAgentKey(useSetting('newSessionAgent'));
+  const preferredAgent = normalizeAgentKey(useSetting('newSessionAgent'));
+  const [chosen, setChosen] = useState<{ id: string; agent: SessionAgent; account?: SpawnAccountChoice } | null>(null);
+  const defaultAgent = chosen && chosen.id === id ? chosen.agent : preferredAgent;
+  const launchProblem = launchIssue(machine?.metadata, defaultAgent, t);
+  const profiles = readMachineAgentProfiles(machine);
+  const accountChoice = chosen?.id === machine?.id ? chosen?.account : undefined;
+  const accountBlocked = resolveSpawnAccount(profiles, defaultAgent, accountChoice).kind === 'blocked';
   const agentDefaultOverrides = useSetting('agentDefaultOverrides');
   const reviewFirst = useLocalSetting('newSessionReviewFirst');
   const permissionMode = resolveNewSessionPermissionMode(agentDefaultOverrides, defaultAgent, reviewFirst);
@@ -134,13 +148,14 @@ export function MachineScreen() {
   }
 
   async function spawn() {
-    if (!machine) return;
+    if (!machine || !online || spawning || launchProblem || accountBlocked) return;
     const raw = pathInput.trim();
     if (!raw) return;
     setSpawning(true);
     try {
       const directory = resolveAbsolutePath(raw, homeDir);
-      let result = await machineSpawnNewSession({ source: 'machine', machineId: machine.id, directory, agent: defaultAgent, permissionMode });
+      const account = spawnAgentProfileParam(profiles, defaultAgent, accountChoice);
+      let result = await machineSpawnNewSession({ source: 'machine', machineId: machine.id, directory, agent: defaultAgent, permissionMode, ...account });
       if (result.type === 'requestToApproveDirectoryCreation') {
         const ok = await Modal.confirm(result.directory, undefined, {
           confirmText: t('common.create'),
@@ -155,6 +170,7 @@ export function MachineScreen() {
           directory,
           agent: defaultAgent,
           permissionMode,
+          ...account,
           approvedNewDirectoryCreation: true,
         });
       }
@@ -312,6 +328,26 @@ export function MachineScreen() {
             <ItemGroup
               title={t('machine.launchNewSessionInDirectory')}
             >
+              <div className="machine-launch-agent">
+                <div className="machine-launch-field">
+                  <span className="ns-label" id="machine-launch-label">{t('newSession.agent')}</span>
+                  <Combobox label={t('newSession.agent')} labelledBy="machine-launch-label" size="md" searchable={false} value={defaultAgent}
+                    options={SESSION_AGENTS.map(agent => {
+                      const meta = launchIssue(machine.metadata, agent, t);
+                      return { value: agent, label: sessionAgentLabel(agent, agent), meta, disabled: !!meta };
+                    })}
+                    onChange={(agent) => { if (agent !== defaultAgent) setChosen({ id: machine.id, agent }); }} />
+                </div>
+                {launchProblem ? <span role="status">{launchProblem}</span>
+                  : (accountChoice !== undefined || machineHasAgentAccounts(profiles, defaultAgent)) && (
+                    <div className="machine-launch-field">
+                      <SpawnAccountPicker machine={machine} machineName={name} agent={defaultAgent}
+                        value={accountChoice} labelId="machine-account-label" variant="dialog"
+                        onChange={account => setChosen({ id: machine.id, agent: defaultAgent, account })}
+                        onFix={() => navigate(accountSettingsHref(machine.id))} />
+                    </div>
+                  )}
+              </div>
               <div style={{ display: 'flex', gap: 'var(--sp-2)', padding: 'var(--sp-3) var(--sp-3)' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <Input
@@ -330,7 +366,7 @@ export function MachineScreen() {
                 <Button
                   variant="primary"
                   loading={spawning}
-                  disabled={pathInput.trim().length === 0}
+                  disabled={!!launchProblem || accountBlocked || pathInput.trim().length === 0}
                   onClick={spawn}
                   leftIcon={<Play size={14} />}
                 >
@@ -541,22 +577,25 @@ export function MachineScreen() {
               title={t('machine.cliAvailability')}
               footer={`${t('machine.lastDetected')}: ${new Date(cli.detectedAt).toLocaleString()}`}
             >
-              {([
-                'claude', 'codex', 'gemini', 'openclaw',
-                // Only daemons with the pi runner report this field; older ones
-                // cannot spawn pi, so showing "not found" there would mislead.
-                ...(cli.pi !== undefined ? ['pi' as const] : []),
-              ] as const).map((tool) => (
-                <Item
-                  key={tool}
-                  title={tool}
-                  right={
-                    <Badge tone={cli[tool] ? 'live' : 'muted'}>
-                      {cli[tool] ? t('machine.cliInstalled') : t('machine.cliNotFound')}
-                    </Badge>
-                  }
-                />
-              ))}
+              {SESSION_AGENTS.map((tool) => {
+                const problem = launchIssue(machine.metadata, tool, t);
+                const setup = tool !== 'claude' && cli[tool] === false ? agentSetupInstruction(tool, machine.metadata) : null;
+                const label = sessionAgentLabel(tool, tool);
+                return (
+                  <Item
+                    key={tool}
+                    title={label}
+                    subtitle={setup?.kind === 'node-upgrade'
+                      ? t('newSessionModal.dshNodeHelp', { node: setup.nodeVersion ?? t('newSessionModal.dshNodeMissing'), minimum: setup.minimum, path: setup.path })
+                      : setup?.kind === 'command' && (tool === 'dsh' || tool === 'agy')
+                        ? <Command value={setup.command} />
+                        : tool === 'dsh' && cli.dshNode ? `Node.js ${cli.dshNode}` : undefined}
+                    right={<Badge tone={cli[tool] ? 'live' : 'muted'}>
+                      {cli[tool] ? t('machine.cliInstalled') : tool === 'claude' ? t('newSessionModal.bundledStructured') : problem ?? t('machine.cliNotFound')}
+                    </Badge>}
+                  />
+                );
+              })}
             </ItemGroup>
           )}
 

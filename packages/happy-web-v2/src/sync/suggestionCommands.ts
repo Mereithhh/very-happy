@@ -29,6 +29,7 @@ function getCommandsFromSession(sessionId: string): CommandItem[] {
     const hasCodexReview = session.metadata.flavor === 'codex' && caps.includes(CODEX_V2_PARITY_CAPABILITY);
 
     return buildCommandItems(session.metadata.slashCommands, session.metadata.skills, {
+        advertisedOnly: session.metadata.flavor === 'dsh' || session.metadata.flavor === 'agy',
         compactUnavailable: compactSupport(session) === 'unsupported',
         ...(goalSupport(session) === 'supported' ? { goal: 'available' as const } : goalSupport(session) === 'unsupported' ? { goal: 'unavailable' as const } : {}),
         ...(hasCodexReview ? { review: true } : {}),

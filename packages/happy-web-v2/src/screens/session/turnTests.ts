@@ -12,7 +12,7 @@ const ansi = /\x1b\[[0-9;]*m/g;
 // a CI link, an exit status alone, or a prefix. Keep retries as separate runs.
 export function parseTestRun(raw: ToolCall): TestRun | null {
     const tool = normalizePiToolCall(raw);
-    if (raw.state === 'running' || !['Bash', 'CodexBash', 'GeminiBash', 'shell', 'execute'].includes(tool.name)) return null;
+    if (raw.state === 'running' || (tool.input?.acpKind !== 'execute' && !['Bash', 'CodexBash', 'GeminiBash', 'shell', 'execute'].includes(tool.name))) return null;
     const source = tool.input?.command ?? tool.input?.rawInput?.command;
     // Only unwrap a single, entirely quoted script. Keep direct's restrictive
     // grammar below, so a pipeline, expansion or trailing command never counts.

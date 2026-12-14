@@ -1,0 +1,19 @@
+.machine-launch-agent {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--sp-2);
+    padding: var(--sp-3) var(--sp-3) 0;
+    min-width: 0;
+}
+.machine-launch-field {
+    display: grid;
+    flex: 1 1 14rem;
+    min-width: 0;
+    gap: var(--sp-1);
+}
+.machine-launch-agent > [role="status"] {
+    align-self: center;
+    color: var(--text-dim);
+    overflow-wrap: anywhere;
+}

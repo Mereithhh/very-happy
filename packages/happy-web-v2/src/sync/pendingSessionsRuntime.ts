@@ -15,6 +15,7 @@ import { isTabAlive, thisTabId, withTabLock } from './tabLiveness';
 import { useWorkbenchTabsStore } from './workbenchTabsStore';
 import { takeNewChatDraft, loadPendingSessions, loadQueuedMessages, loadSessionDrafts, saveNewChatDraft, savePendingSessions, saveQueuedMessages } from './persistence';
 import { useBoardTasks } from './boardTasks';
+import { launchIssue } from '@/utils/agentAvailability';
 import { normalizeAgentKey } from './agentDefaults';
 import { MACHINE_CONFIG_AGENTS } from '@slopus/happy-wire';
 import { codexEffortDowngrade } from './messageMeta';
@@ -29,7 +30,7 @@ import {
 } from './pendingSessions';
 import { hasComposer, mergeRestoredDraft, restoreFilesToComposer, restoreToComposer } from '@/screens/session/composerRestore';
 import { parkAttachments, stashedAttachmentKeys, takeStashedAttachments } from '@/screens/session/useAttachments';
-import type { AttachmentSendError } from './attachmentCapabilities';
+import { pendingAttachmentsReady, type AttachmentSendError } from './attachmentCapabilities';
 import { holdPendingAttachments, releasePendingAttachments, sendPendingItem, sweepPendingAttachments, takePendingAttachments } from './pendingAttachments';
 import { recordRecentMachinePath } from '@/app/recentMachinePath';
 import { newSessionTimingCancel, newSessionTimingRpcReturned, newSessionTimingRpcSent } from '@/app/newSessionTiming';
@@ -94,6 +95,9 @@ export const pendingSessions = createPendingSessionStore({
     isOwnerAlive: isTabAlive,
     withClaimLock: (fn) => withTabLock('vh-pending-sessions-claim', fn),
     async spawn(options, launch) {
+        const machineMeta = storage.getState().machines[options.machineId]?.metadata;
+        const issue = machineMeta && options.agent && launchIssue(machineMeta, options.agent, t);
+        if (issue) return { type: 'error', errorMessage: issue };
         newSessionTimingRpcSent();
         // B-850e: no account chosen → the project's default for this agent on this machine (explicit > project > machine).
         if (options.agentProfileId === undefined && launch?.projectId) {
@@ -207,7 +211,11 @@ export const pendingSessions = createPendingSessionStore({
     now: () => Date.now(),
     newId: () => randomUUID().replace(/-/g, '').slice(0, 16),
     sessionWaitMs: SESSION_WAIT_MS,
-    hasModelFacts: (id, agent) => !MACHINE_CONFIG_AGENTS.includes(normalizeAgentKey(agent)) || !!storage.getState().sessions[id]?.metadata?.models?.length,
+    hasModelFacts: (id, agent, hasFiles) => {
+        const metadata = storage.getState().sessions[id]?.metadata;
+        if (hasFiles && !pendingAttachmentsReady(agent, metadata)) return false;
+        return !MACHINE_CONFIG_AGENTS.includes(normalizeAgentKey(agent)) || !!metadata?.models?.length;
+    },
     modelFactsWaitMs: MODEL_FACTS_WAIT_MS,
     notifyModelFactsTimeout(record) {
         const meta = storage.getState().machines[record.machineId]?.metadata;

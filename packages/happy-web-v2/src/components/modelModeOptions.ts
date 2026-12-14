@@ -1,3 +1,4 @@
+import { isCliVersionBelow } from '@/app/cliUpdatePolicy';
 import type { Metadata } from '@/sync/storageTypes';
 import type { SimpleTranslationKey } from '@/text';
 import { hackModes } from '@/sync/modeHacks';
@@ -556,6 +557,13 @@ export function getHardcodedModelModes(flavor: AgentFlavor, _translate: Translat
     return withLatestTableModels('claude', getClaudeModelModes(), table);
 }
 
+// Older ACP wrappers leave a sticky pick in place on null. Do not offer
+// a reset that the process serving this session cannot apply.
+export function canResetAcpPick(flavor: string | null | undefined, version?: string): boolean {
+    return (flavor === 'agy' || flavor === 'dsh') && !!version && /^\d+\.\d+\.\d+$/.test(version)
+        && !isCliVersionBelow(version, '0.2.265');
+}
+
 export function getAvailableModels(
     flavor: AgentFlavor,
     metadata: Metadata | null | undefined,
@@ -571,7 +579,7 @@ export function getAvailableModels(
         // B-968: a live catalog never lists them (Claude Code ships Anthropic's); appended after it.
         const gateway = flavor === 'claude' ? CLAUDE_GATEWAY_MODELS.filter((extra) => !listed.some((model) => model.key === extra.key)) : [];
         const withExtras = [...listed, ...gateway];
-        if ((flavor === 'codex' || flavor === 'claude') && !withExtras.some((model) => model.key === 'default')) {
+        if ((flavor === 'codex' || flavor === 'claude' || canResetAcpPick(flavor, metadata?.version)) && !withExtras.some((model) => model.key === 'default')) {
             return [{ key: 'default', name: 'default model', description: null }, ...withExtras];
         }
         return withExtras;

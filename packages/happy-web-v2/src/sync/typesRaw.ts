@@ -116,6 +116,9 @@ const sessionToolCallEndEventSchema = z.object({
     // B-260-P2: foreground Agent/Task final report (+ run totals).
     result: subagentResultSchema.extend({
         isError: z.boolean().optional(),
+        diffs: z.array(z.object({
+            type: z.literal('diff'), path: z.string(), oldText: z.string().nullable().optional(), newText: z.string(),
+        })).optional(),
         stats: subagentUsageSchema.extend({ toolStats: z.record(z.string(), z.unknown()).optional() }).optional(),
     }).optional(),
 });
@@ -868,6 +871,11 @@ function normalizeSessionEnvelope(
     }
 
     if (envelope.ev.t === 'tool-call-start') {
+        // agy retains the original tool name. Its linked child has a full
+        // start/stop lifecycle, so render the same card as a Claude Agent.
+        const args = envelope.ev.args;
+        const child = typeof args.sessionSubagent === 'string' && !!args.sessionSubagent
+            && ['invoke_subagent', 'run_workflow', 'swarm'].includes(String(args.agyTool));
         return {
             id: messageId,
             localId,
@@ -877,7 +885,7 @@ function normalizeSessionEnvelope(
             content: [{
                 type: 'tool-call',
                 id: envelope.ev.call,
-                name: envelope.ev.name || 'unknown',
+                name: child ? 'Agent' : envelope.ev.name || 'unknown',
                 input: envelope.ev.args,
                 description: envelope.ev.description,
                 uuid: contentUUID,
@@ -901,7 +909,9 @@ function normalizeSessionEnvelope(
                 // B-260-P2 / B-771: the tool's (capped) output — a sub-agent's
                 // report, or any tool's text from a CLI that reports it; null
                 // from an older CLI that does not.
-                content: envelope.ev.result ? envelope.ev.result.text : null,
+                content: envelope.ev.result?.diffs?.length
+                    ? [...(envelope.ev.result.text ? [{ type: 'text', text: envelope.ev.result.text }] : []), ...envelope.ev.result.diffs]
+                    : envelope.ev.result?.text ?? null,
                 is_error: envelope.ev.result?.isError === true,
                 ...(envelope.ev.result?.truncated === true ? { truncated: true } : {}),
                 uuid: contentUUID,

@@ -96,6 +96,7 @@ function PatchView({ tool }: { tool: ToolCall }) {
     const showLn = useSetting('showLineNumbersInToolViews');
     const edits = patchEdits(tool).filter((e) => e.path || e.renders.length);
     if (edits.length === 0) return <DefaultView tool={tool} />;
+    const output = edits.every(e => !e.renders.length) ? acpResultText(tool.result) : null;
     return (
         <div className="tv-stack">
             {edits.map((edit, i) => (
@@ -111,6 +112,7 @@ function PatchView({ tool }: { tool: ToolCall }) {
                     ))}
                 </div>
             ))}
+            {output?.trim() && <OutputText text={output} />}
         </div>
     );
 }
@@ -508,13 +510,15 @@ function ToolViewBody({ message, abortedAt = null }: { message: ToolCallMessage;
             handlesOwnError = true;
             break;
         case 'Edit':
-            body = <EditView tool={tool} />;
+            body = tool.input?.agyTool && patchEdits(tool).some(e => e.renders.length)
+                ? <PatchView tool={tool} /> : <EditView tool={tool} />;
             break;
         case 'MultiEdit':
             body = <MultiEditView tool={tool} />;
             break;
         case 'Write':
-            body = <WriteView tool={tool} />;
+            body = tool.input?.agyTool && patchEdits(tool).some(e => e.renders.length)
+                ? <PatchView tool={tool} /> : <WriteView tool={tool} />;
             break;
         case 'NotebookEdit':
             body = <NotebookView tool={tool} />;

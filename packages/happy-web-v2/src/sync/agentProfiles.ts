@@ -316,8 +316,13 @@ export function projectSpawnAccount(agent: string, launch: SpawnAccountProject |
  * then carries `fromProject: true` and is judged like an explicit pick (Q3).
  */
 export function resolveSpawnAccount(state: AgentProfilesState | null, agent: string, choice: SpawnAccountChoice, now = Date.now(), launch?: SpawnAccountProject | null): SpawnAccountResolution {
-    if (!state || !agentHasAccounts(agent) || !machineHasAgentAccounts(state, agent)) return { kind: 'unsupported' };
     const project = choice === undefined ? projectSpawnAccount(agent, launch) : undefined;
+    if (!state || !agentHasAccounts(agent) || !machineHasAgentAccounts(state, agent)) {
+        // During daemon replacement the account list may temporarily disappear.
+        // Only an unpinned launch may fall back to an old daemon's login.
+        if (choice !== undefined || project) return { kind: 'blocked', reason: 'missing', label: null, fromDefault: false };
+        return { kind: 'unsupported' };
+    }
     if (project) {
         const resolved = resolveSpawnAccount(state, agent, project.id, now);
         return { ...resolved, fromProject: true } as SpawnAccountResolution;
@@ -353,7 +358,7 @@ export function machineLoginFallback(state: AgentProfilesState, agent: string): 
  * only while this machine has no DeepSeek account yet, 「管理账号」 once it has one.
  */
 export function dshHelpAccountLink(state: AgentProfilesState | null): 'add' | 'manage' {
-    return accountsForAgent(state, 'dsh').length > 0 ? 'manage' : 'add';
+    return state?.machineLoginKey?.dsh === true || accountsForAgent(state, 'dsh').length > 0 ? 'manage' : 'add';
 }
 
 /**

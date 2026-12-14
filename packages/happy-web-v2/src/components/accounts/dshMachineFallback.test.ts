@@ -65,6 +65,7 @@ describe('B-960b copy follows the actual state', () => {
     it('new-session dsh help: 「管理账号」 once an account exists, 「添加为账号」 only with none', () => {
         expect(dshHelpAccountLink(stateOf({ machineLoginKey: { dsh: false } }))).toBe('manage');
         expect(dshHelpAccountLink(stateOf({ machineLoginKey: { dsh: false } }, [dsh({ status: 'unverified' })], { dsh: 'dsh-coding' }))).toBe('manage');
+        expect(dshHelpAccountLink(stateOf({ machineLoginKey: { dsh: true } }, []))).toBe('manage');
         expect(dshHelpAccountLink(stateOf({}, []))).toBe('add');
         expect(dshHelpAccountLink(null)).toBe('add');
         expect(dshHelpAccountLink(stateOf({}, [{ ...dsh(), id: 'c1', agent: 'claude', kind: 'anthropic-api' }]))).toBe('add');

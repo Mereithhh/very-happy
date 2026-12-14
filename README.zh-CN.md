@@ -224,6 +224,8 @@ very-happy auth login && very-happy daemon start
 
 在 **设置 → 主 Agent** 选择机器、执行器和账号。Claude Code、Codex、Antigravity 和 DeepSeek Harness 都支持主对话、派工、团队、组织 Bot、Issue 和自动化。命令行可用 `very-happy main-agent start codex`，替换空闲主对话须加 `--new`。展开会话信息可以核对运行程序、模型、权限与工具。
 
+在机器页可直接选执行器和账号。迁移主对话时，先检查目标机器支持的执行器，再选该机器的账号，旧机器上的任务会保留。Antigravity 和 DeepSeek Harness 的文件变更与测试结果以工具实际回报为准。若只提供路径，网页只列出文件名。[显示与兼容规则](specs/2026-12-runner-display.md)
+
 Codex 的 `--profile` 和 `--worktree` 用于本地启动。Antigravity 使用原生分支。DeepSeek 可以用 `very-happy spawn --fork-context <会话ID> --prompt "继续检查"` 在原目录开新会话，带入最近最多六轮已完成的对话文本，共用文件。网页会先展示可编辑草稿。两者的优先发送会尝试中断当前轮，已完成的操作仍然保留。[兼容性测试与同机比较](specs/2026-12-first-class-agents.md#复验)
 
 在网页端任意在线机器页面点击 **安装 / 更新**，即可将 Claude Code、Codex、Gemini CLI 或 pi 一键装入用户态 npm 目录（绝不调用 `sudo`），也可直接使用本机已有环境：

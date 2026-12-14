@@ -204,11 +204,23 @@ export function codexPatchEdits(input: Record<string, unknown>): FileEdit[] {
 export function acpBlockEdits(input: Record<string, unknown>, result: unknown): FileEdit[] {
     const blocks = [...(Array.isArray(input.items) ? input.items : []), ...(Array.isArray(result) ? result : [])];
     const edits: FileEdit[] = [];
+    const seen = new Set<string>();
     for (const block of blocks) {
         if (block?.type !== 'diff' || typeof block.newText !== 'string') continue;
+        // Some adapters repeat the very same patch at tool completion.
+        const key = JSON.stringify([block.path, block.oldText ?? '', block.newText]);
+        if (seen.has(key)) continue;
+        seen.add(key);
         const oldText = asString(block.oldText) ?? '';
         const counts = oldText === '' ? { added: countLines(block.newText), removed: 0 } : countReplacement(oldText, block.newText);
         edits.push({ path: asString(block.path) ?? '', added: counts?.added ?? null, removed: counts?.removed ?? null, renders: [{ oldText, newText: block.newText }] });
+    }
+    // dsh may publish only the structured file argument (an overwrite is
+    // not necessarily a new file). Count the path, not invented line totals.
+    if (!edits.length && input.acpKind === 'edit') {
+        const raw = record(input.rawInput);
+        const path = asString(raw?.file_path) ?? asString(raw?.path) ?? asString(raw?.Path);
+        if (path?.trim()) edits.push({ path, added: null, removed: null, renders: [] });
     }
     return edits;
 }
@@ -227,6 +239,10 @@ export function toolFileEdits(rawTool: ToolCall): FileEdit[] {
     if (!completedWrite(rawTool)) return [];
     const tool = normalizePiToolCall(rawTool);
     const input = record(tool.input) ?? {};
+    if (input.agyTool === 'write_file' || input.agyTool === 'edit_file') {
+        const edits = acpBlockEdits(input, tool.result).filter(e => e.path.trim() && e.renders.length);
+        if (edits.length) return edits;
+    }
     switch (tool.name) {
         case 'Edit': {
             const path = asString(input.file_path);
@@ -362,6 +378,7 @@ export function writtenPathsOf(rawTool: ToolCall): string[] {
     if (!completedWrite(rawTool)) return [];
     const tool = normalizePiToolCall(rawTool);
     const input = record(tool.input) ?? {};
+    if (input.agyTool === 'write_file' || input.agyTool === 'edit_file') return toolFileEdits(rawTool).map(e => e.path);
     switch (tool.name) {
         case 'Edit':
         case 'MultiEdit':

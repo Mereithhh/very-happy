@@ -1,3 +1,4 @@
+import { launchIssue } from '@/utils/agentAvailability';
 import { ProjectSuggestionBanner } from '@/screens/projects/ProjectSuggestionBanner';
 import { QuickSessionProjectBanner } from '@/screens/projects/QuickSessionProjectBanner';
 import { isQuickSession } from '@/screens/projects/newSessionProject';
@@ -122,7 +123,7 @@ export function SessionDetailScreen({
         ? resolveSpawnAccount(readMachineAgentProfiles(pendingMachine), pending.agent, pending.agentProfileId, Date.now(), { project: projectAccountsOf(pending.onSpawnedProject?.projectId, pendingProjects.projects), machineId: pending.machineId })
         : null;
     const pendingAccountBlock = pendingMode && pending?.state === 'draft' && pendingSpawnAccount
-        ? spawnAccountBlockText(pendingSpawnAccount, pendingMachine ? machineLabel(pendingMachine) : pending.machineId.slice(0, 8), t)
+        ? (pendingMachine && launchIssue(pendingMachine.metadata, pending.agent, t)) ?? spawnAccountBlockText(pendingSpawnAccount, pendingMachine ? machineLabel(pendingMachine) : pending.machineId.slice(0, 8), t)
         : null;
     const [routeSearchParams, setRouteSearchParams] = useSearchParams();
     const [changesRequest, requestChanges] = useState<{ sessionId: string; review: boolean }>();

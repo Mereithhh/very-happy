@@ -22,6 +22,17 @@ export type MessageModeMeta = {
     effortIntent?: string;
 };
 
+// A queued prompt keeps its model and reasoning choice. Its old approval
+// settings must not undo a subsequent permission change while awaiting delivery.
+export function queuedDeliveryMeta(snapshot: MessageModeMeta, live: MessageModeMeta): MessageModeMeta {
+    const next = { ...snapshot };
+    delete next.permissionMode;
+    delete next.acpMode;
+    if (live.permissionMode !== undefined) next.permissionMode = live.permissionMode;
+    if (live.acpMode !== undefined) next.acpMode = live.acpMode;
+    return next;
+}
+
 export function resolveMessageModeMeta(
     sessionIn: Pick<Session, 'permissionMode' | 'modelMode' | 'metadata' | 'effortLevel'> & { id?: string; contextMode?: string | null },
     settings?: Pick<Settings, 'agentDefaultOverrides'> & Partial<Pick<Settings, 'claudeLongContextOptOut'>>,

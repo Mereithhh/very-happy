@@ -225,6 +225,8 @@ Use a separate `HAPPY_HOME_DIR` per relay. See the complete [Self-hosting guide]
 
 Pick a machine, engine and account in **Settings → Main agent**. Claude Code, Codex, Antigravity and DeepSeek Harness support the main conversation, delegation, teams, organization bots, issues and automations. Run `very-happy main-agent start codex` on the host, adding `--new` to replace an idle conversation. Session details show the executable, model, permissions and tools reported by the runner.
 
+Choose an agent and account directly on the machine page. When moving your main conversation, check the destination machine and pick an account there. Existing tasks stay on the original machine. Antigravity and DeepSeek Harness show reported changes and tests, with file names alone when no patch is available. [Display and compatibility](specs/2026-12-runner-display.md)
+
 Codex accepts `--profile` and `--worktree` at local launch. Antigravity supports native forks. DeepSeek supports `very-happy spawn --fork-context <sessionId> --prompt "Check this"` to start a new conversation with up to six completed exchanges in the same working directory. Files are shared. The Web app offers an editable draft. Prioritizing a message in either engine requests an interruption and preserves completed actions. See [compatibility checks](specs/2026-12-first-class-agents.md#复验).
 
 Click **Install / Update** on any connected machine page in the Web UI to install Claude Code, Codex, Gemini CLI, or pi into user-level npm (never `sudo`), or bring your existing local installs:

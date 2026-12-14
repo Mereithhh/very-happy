@@ -105,7 +105,7 @@ import { stampSeenOnArrival } from './seenOnArrival';
 import { soundEventOfNotifType } from './notificationInbox';
 import { dispatchKvChanges } from './kvUpdates';
 import { UserProfile } from './friendTypes';
-import { resolveMessageModeMeta, type MessageModeMeta } from './messageMeta';
+import { queuedDeliveryMeta, resolveMessageModeMeta, type MessageModeMeta } from './messageMeta';
 import type { AttachmentPreview, ReusableAttachment, UploadedAttachment } from './attachmentTypes';
 import { preserveSessionBatchActivityFromStore } from './sessionSnapshot';
 import { decodeSessionRows, type EncryptedSessionRow } from './sessionDecode';
@@ -264,7 +264,7 @@ type SendMessageOptions = {
     delivery?: 'queue' | 'steer';
     /** Optional opaque file attachments to send before the text message. */
     attachments?: AttachmentPreview[];
-    /** Internal composer queue override: preserve the mode selected at enqueue time. */
+    /** Internal composer queue override: preserve the queued model, use current permissions. */
     modeMeta?: MessageModeMeta;
     /** B-766: a 汇报板 action's message carries `attentionBoardLocalId(...)` so the server's owner-replied rule skips it. */
     localId?: string;
@@ -1569,7 +1569,10 @@ class Sync {
     async encryptQueuedPrompt(sessionId: string, text: string, modeMeta: MessageModeMeta): Promise<string | null> {
         const encryption = this.encryption.getSessionEncryption(sessionId);
         if (!encryption) return null;
-        return encryption.encryptRawRecord(buildOutboundUserRecord({ text, sentFrom: resolveSentFrom(), appendSystemPrompt: systemPrompt, modeMeta }));
+        // Auto-dispatch bypasses sendMessage. The wrapper owns live permission
+        // state, so a stored turn must not switch it back at delivery time.
+        const queued = queuedDeliveryMeta(modeMeta, {});
+        return encryption.encryptRawRecord(buildOutboundUserRecord({ text, sentFrom: resolveSentFrom(), appendSystemPrompt: systemPrompt, modeMeta: queued }));
     }
 
     /** B-509: decrypt a queued prompt record for display / editing. */
@@ -1614,7 +1617,8 @@ class Sync {
             }
         }
 
-        const modeMeta = options?.modeMeta ?? resolveMessageModeMeta(session, storage.getState().settings);
+        const liveMode = resolveMessageModeMeta(session, storage.getState().settings);
+        const modeMeta = options?.modeMeta ? queuedDeliveryMeta(options.modeMeta, liveMode) : liveMode;
         const { source = 'chat', delivery = 'queue', attachments } = options ?? {};
         // B-642: an attached `<edited_drafts>` block is for the model only —
         // every client (old ones included) shows the user's own text.

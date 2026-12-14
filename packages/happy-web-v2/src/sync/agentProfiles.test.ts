@@ -91,7 +91,9 @@ describe('Q3: new session account', () => {
     const state = parseAgentProfilesState(stateOf([sub(), api({ status: 'invalid' }), sub({ id: 'old', label: 'Org B', expiresAt: NOW - 1 })], { claude: 'a1' }))!;
 
     it('old CLI / Codex on a B-850a daemon: unsupported, nothing is sent', () => {
-        expect(resolveSpawnAccount(null, 'claude', 'a1', NOW)).toEqual({ kind: 'unsupported' });
+        expect(resolveSpawnAccount(null, 'claude', undefined, NOW)).toEqual({ kind: 'unsupported' });
+        expect(resolveSpawnAccount(null, 'claude', 'a1', NOW)).toMatchObject({ kind: 'blocked', reason: 'missing' });
+        expect(resolveSpawnAccount(null, 'dsh', null, NOW)).toMatchObject({ kind: 'blocked' });
         expect(resolveSpawnAccount(state, 'codex', undefined, NOW)).toEqual({ kind: 'unsupported' });
         expect(spawnAgentProfileParam(null, 'claude', 'a1')).toEqual({});
         expect(spawnAgentProfileParam(state, 'codex', 'a1')).toEqual({});

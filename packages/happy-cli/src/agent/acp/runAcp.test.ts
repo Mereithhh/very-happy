@@ -1618,6 +1618,35 @@ it('keeps the session usable after cancelling an in-flight turn', async () => {
     }
   });
 
+  it.each(['high', ''])('restores the dsh native effort %j on an explicit reset', async initial => {
+    mocks.backendState.startSessionMessages = [{
+      type: 'event', name: 'config_options_update', payload: { configOptions: [
+        { type: 'select', id: 'model', name: 'Model', category: 'model', currentValue: 'pro',
+          options: [{ value: 'pro', name: 'Pro' }] },
+        { type: 'select', id: 'thinking', name: 'Thinking', category: 'thought_level', currentValue: initial,
+          options: [{ value: initial, name: 'Initial' }, { value: 'max', name: 'Max' }] },
+      ] },
+    }];
+    const run = runAcp({ credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32) } },
+      agentName: 'dsh', command: 'dsh', args: [] });
+    try {
+      await vi.waitFor(() => expect(mocks.getUserMessageHandler()).toBeTypeOf('function'));
+      const send = (effort: string | null) => mocks.getUserMessageHandler()!({
+        role: 'user', content: { type: 'text', text: 'Continue' }, meta: { effort },
+      });
+      send('max');
+      await vi.waitFor(() => expect(mocks.backendState.prompts).toHaveLength(1));
+      send(null);
+      await vi.waitFor(() => expect(mocks.backendState.prompts).toHaveLength(2));
+      expect(mocks.backendState.setConfigOptionCalls).toEqual([
+        { configId: 'thinking', value: 'max' }, { configId: 'thinking', value: initial },
+      ]);
+    } finally {
+      await mocks.getKillHandler()!();
+      await run;
+    }
+  });
+
   it('B-952: dsh records its flavor and session id, and bypass mode answers its permission asks', async () => {
     mocks.backendState.startSessionResults = [{ sessionId: 'acp-session-1', agentSessionId: 'dsh-sess-1' }];
     const runPromise = runAcp({ credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32) } }, agentName: 'dsh', command: 'dsh', args: ['--profile', 'acp'], permissionMode: 'bypassPermissions' });

@@ -117,6 +117,9 @@ export const sessionToolCallEndEventSchema = z.object({
   // background stub ("Async agent launched").
   result: sessionSubagentResultSchema.extend({
     isError: z.boolean().optional(),
+    diffs: z.array(z.object({
+        type: z.literal('diff'), path: z.string(), oldText: z.string().nullable().optional(), newText: z.string(),
+    })).optional(),
     stats: sessionSubagentUsageSchema.extend({
       toolStats: z.record(z.string(), z.unknown()).optional(),
     }).optional(),

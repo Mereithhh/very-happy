@@ -37,7 +37,7 @@ export function AgentVersionsGroup({daemon,online,now=Date.now(),machineId,metad
     // B-894b: only a daemon that advertises the switch renders it below, so only then may the footer name it.
     const help=t(readMachineAgentAutoUpdate(daemon) ? 'agentUpdates.helpAutoUpdate' : 'agentUpdates.help');
     return <ItemGroup settingId={AGENT_VERSIONS_SETTING_ID} title={t('agentUpdates.title')} footer={canInstall ? `${help} ${t('harnessInstall.help')}` : help}>
-        {!snapshot ? <Item title={t('agentUpdates.notChecked')}/> : <>
+        {!snapshot ? <Item multiline title={t('agentUpdates.notChecked')}/> : <>
             <Item title={t('agentUpdates.checked')} detail={new Date(snapshot.checkedAt).toLocaleString()}
                 right={stale ? <Badge dot={false}>{t('agentUpdates.stale')}</Badge> : undefined}/>
             {snapshot.agents.map(agent=>{

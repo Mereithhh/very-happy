@@ -127,3 +127,11 @@ export function agentUnavailableReason(
 export function supportsAgentRoles(metadata: MachineMetadata | null | undefined): boolean {
     return (metadata?.cliAvailability?.roleWorkerVersion ?? 1) >= ROLE_WORKER_VERSION;
 }
+
+/** Used for menu rows and the preflight, including when an old daemon omits a runner. */
+export function launchIssue(metadata: MachineMetadata | null | undefined, agent: SessionAgent, t: typeof import('@/text').t): string | undefined {
+    if (agent === 'claude' || resolveAgentAvailability(metadata, agent).available) return;
+    if (!metadata) return t('newSessionModal.checkMachine');
+    if (!isAgentOffered(metadata, agent)) return t('newSessionModal.updateMachineCli');
+    return agentUnavailableReason(agent, metadata) === 'node-too-old' ? t('newSessionModal.nodeTooOld') : t('newSessionModal.notInstalled');
+}
