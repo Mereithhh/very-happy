@@ -3894,6 +3894,11 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec14j: {
+                title: 'Your message bubbles no longer wrap early',
+                summary: 'Short and medium messages expand to their full single-line width and line up cleanly with the timestamp.',
+                bubble: 'Fixed a layout wrapper that shrank sent message bubbles to 90% of their own width, forcing the last few characters onto a second line.',
+            },
             dec14i: {
                 title: 'Antigravity keeps auto-run permissions across resume',
                 summary: 'Resumed Antigravity sessions no longer drop back to ask-every-time after a startup failure, and new drafts no longer show an unconfirmed permission warning.',
