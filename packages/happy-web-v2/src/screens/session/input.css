@@ -655,3 +655,8 @@
 }
 .ci-status:has(.ci-target) .ci-hint { white-space: normal; }
 .ci-model-controls .me-trigger .mm-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.ci-send[aria-busy="true"] { opacity: .78; }
+@media (prefers-reduced-motion: no-preference) {
+  .ci-send:not(:disabled):active { transform: scale(.94); }
+}

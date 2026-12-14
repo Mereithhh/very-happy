@@ -69,7 +69,7 @@ describe('sub-agent row (B-317)', () => {
         expect(html).toContain('tg-subagent-open');
         expect(html).toContain('Check the TPM config');
         expect(html).not.toContain('A VERY LONG BRIEFING');
-        expect(html).not.toContain('vh-disclosure-panel');
+        expect(html).not.toContain('vh-collapse');
     });
 
     it('still says what the sub-agent is doing while collapsed', () => {
@@ -94,11 +94,11 @@ describe('sub-agent row (B-317)', () => {
         const html = inSession(<ToolGroupView tools={[preview]} />);
         expect(html).toContain('tg-preview-row');
         expect(html).toContain('/workspace/review.md');
-        expect(html).not.toContain('vh-disclosure-panel');
+        expect(html).not.toContain('vh-collapse');
         preview.tool.state='error';
         const failed=inSession(<ToolGroupView tools={[preview]} />);
         expect(failed).not.toContain('tg-preview-row');
-        expect(failed).toContain('vh-disclosure-panel');
+        expect(failed).toContain('vh-collapse');
     });
 
     it('keeps failure text accessible for older wrappers without lifecycle events', () => {
@@ -111,7 +111,7 @@ describe('sub-agent row (B-317)', () => {
     it('falls back to the inline detail where there is no drawer to open', () => {
         const html = withoutSession(<ToolGroupView tools={[taskCard()]} />);
         expect(html).not.toContain('tg-subagent-open');
-        expect(html).toContain('vh-disclosure-panel');
+        expect(html).toContain('vh-collapse');
         // The briefing opens by default; the full detail still has a disclosure.
         expect(html).toContain('A VERY LONG BRIEFING');
     });
@@ -120,7 +120,7 @@ describe('sub-agent row (B-317)', () => {
         const html = inSession(<ActivityMessages messages={[taskCard()]} sessionId="s1" subagentNavigation="inline" />);
         expect(html).not.toContain('tg-subagent-open');
         expect(html).toContain('A VERY LONG BRIEFING');
-        expect(html).toContain('vh-disclosure-panel');
+        expect(html).toContain('vh-collapse');
     });
 
     it('keeps Codex child collaboration input readable instead of offering a broken parent-index link', () => {
@@ -132,7 +132,7 @@ describe('sub-agent row (B-317)', () => {
         expect(parent).toContain('tg-subagent-open--codex');
         expect(parent).toContain('Grandchild task');
         expect(parent).toContain('lucide-code-xml');
-        expect(parent).not.toContain('vh-disclosure-panel');
+        expect(parent).not.toContain('vh-collapse');
         const nested = inSession(<ActivityMessages messages={[card]} sessionId="s1" subagentNavigation="inline" />);
         expect(nested).not.toContain('tg-subagent-open--codex');
         expect(nested).not.toContain('sa-dock-item');

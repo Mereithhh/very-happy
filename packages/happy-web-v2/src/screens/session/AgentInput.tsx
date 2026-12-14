@@ -1,4 +1,6 @@
 import { canResetAcpPick } from '@/components/modelModeOptions';
+import { useDelayedFlag } from '@/ui/useDelayedFlag';
+import { SEND_SPINNER_DELAY_MS } from './sendStatusModel';
 import { sessionMachineName } from '@/utils/machineUtils';
 import { selectDisplayedEffortKey } from './effortSelection';
 import { wrapperSupportsSteer } from './steerSupport';
@@ -288,6 +290,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     const draftRef = useRef(text);
     draftRef.current = text;
     const [sending, setSending] = useState(false);
+    const showSending = useDelayedFlag(sending, SEND_SPINNER_DELAY_MS);
     // React state can batch Enter/click events; take the send slot synchronously.
     const sendingRef = useRef(false);
     const [aborting, setAborting] = useState(false);
@@ -2162,7 +2165,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                             aria-label={sending ? t('session.chat.sending') : offlineLabel ?? (gate === 'restore-first' ? t('restore.restoreAndSend') : isWorking ? t('session.chat.queueSend') : t('session.chat.send'))}
                             title={offlineLabel ?? (gate === 'restore-first' ? t('restore.restoreAndSend') : isWorking ? t('session.chat.queueSend') : t('session.chat.send'))}
                         >
-                            {sending || processingAttachments ? <Spinner size={16} /> : offlineSend ? <CloudOff size={17} /> : <ArrowUp size={18} />}
+                            {showSending || processingAttachments ? <Spinner size={16} /> : offlineSend ? <CloudOff size={17} /> : <ArrowUp size={18} />}
                         </button>}
                     </div>
                 </div>

@@ -73,3 +73,8 @@
 @media (pointer: coarse), (max-width: 600px) {
   .msg-edit-inline textarea { font-size: max(16px, var(--conversation-size)); }
 }
+
+/* While the composer owns progress, leave queued items on a quiet clock. */
+.msg-sending > .vh-spinner + svg { display: none; }
+.sd-main:has(.ci-send[aria-busy="true"]) .msg-sending > .vh-spinner { display: none; }
+.sd-main:has(.ci-send[aria-busy="true"]) .msg-sending > .vh-spinner + svg { display: block; }

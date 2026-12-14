@@ -1,5 +1,5 @@
 import type { RecentMachinePath } from '@/utils/quickChat';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { IS_MAC, isAppChord } from '@/app/appChord';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
@@ -225,6 +225,18 @@ export function CommandPalette() {
   // B-831: page-blocking — takes an `interaction` turn (overlayQueue), so the
   // release notes step aside and a sign-in expiry dialog is never stacked on it.
   const turn = useOverlayTurn(open, OVERLAY_PRIORITY.interaction);
+  // Release the overlay turn and keyboard immediately. Keep an inert panel
+  // for the exit only, never when preempted by a higher priority overlay.
+  const [retained, setRetained] = useState(false);
+  useLayoutEffect(() => {
+    if (open || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setRetained(turn);
+      return;
+    }
+    if (!retained) return;
+    const timer = window.setTimeout(() => setRetained(false), 100);
+    return () => window.clearTimeout(timer);
+  }, [open, turn, retained]);
 
   const dialogs = useMemo<PaletteDialogs>(() => ({
     newChat: (target, draft) => setNewChatDialog({ target, draft }),
@@ -238,9 +250,7 @@ export function CommandPalette() {
 
   return (
     <>
-      {/* Mounted only while open: the panel subscribes to the board's
-          derivation (useBoardItems), which must not run while closed. */}
-      {open && turn && <CommandPalettePanel onClose={close} dialogs={dialogs} />}
+      {(turn || (!open && retained)) && <CommandPalettePanel closing={!open} onClose={close} dialogs={dialogs} />}
 
       {newChatDialog && (
         <NewSessionModal
@@ -307,7 +317,7 @@ const PALETTE_NAV_ICON: Record<PaletteNavAction['icon'], React.ReactNode> = {
   'new-team': <UsersRound size={16} />,
 };
 
-function CommandPalettePanel({ onClose: close, dialogs }: { onClose: () => void; dialogs: PaletteDialogs }) {
+function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: () => void; dialogs: PaletteDialogs; closing: boolean }) {
   const { t, lang } = useTranslation();
   const settingsIndex = useSettingsIndex();
   const navigate = useNavigate();
@@ -371,11 +381,19 @@ function CommandPalettePanel({ onClose: close, dialogs }: { onClose: () => void;
     return m ? m[1] : null;
   }, [location.pathname]);
 
-  // focus input on open
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (closing) return;
+    const previous = document.activeElement;
+    const panel = inputRef.current?.closest('.cp-panel');
     const id = requestAnimationFrame(() => inputRef.current?.focus());
-    return () => cancelAnimationFrame(id);
-  }, []);
+    return () => {
+      cancelAnimationFrame(id);
+      if (previous instanceof HTMLElement && previous.isConnected &&
+          (document.activeElement === document.body || panel?.contains(document.activeElement))) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [closing]);
 
   // ── B-552 等我看: the board's waiting column (sessions), frozen at open ──
   // Membership and order freeze once the session store is ready
@@ -1022,6 +1040,8 @@ function CommandPalettePanel({ onClose: close, dialogs }: { onClose: () => void;
   return (
     <div
       className="cp-backdrop"
+      inert={closing}
+      aria-hidden={closing || undefined}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) close();
       }}

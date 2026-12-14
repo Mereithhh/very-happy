@@ -14,13 +14,18 @@
   gap: calc(var(--chat-space) * 2);
 }
 
-/* Streaming caret on the block still receiving text (B-614, CDS §2.3: 2px ×
-   1.15em, live accent). */
+/* A trailing sibling of block-level Markdown used to add a line of its
+   own. Draw the caret at the text edge without changing the wrap point. */
+.ls-text, .ls-thinking .msg-thinking-body { position: relative; }
+.ls-cursor { position: absolute; inset-inline-end: 0; bottom: 0; }
+.ls :is(.ls-text, .msg-thinking-body):has(> .md > p:last-child) > .ls-cursor { display: none; }
+.ls :is(.ls-text, .msg-thinking-body):has(> .ls-cursor) > .md > p:last-child::after,
 .ls-cursor {
+  content: "";
   display: inline-block;
   width: 2px;
   height: 1.15em;
-  margin-left: 1px;
+  margin-inline: 1px -3px;
   vertical-align: -0.2em;
   background: var(--accent);
   animation: vh-ls-caret 1.1s steps(1, end) infinite;
@@ -32,6 +37,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ls :is(.ls-text, .msg-thinking-body):has(> .ls-cursor) > .md > p:last-child::after,
   .ls-cursor {
     animation: none;
     opacity: 0.6;

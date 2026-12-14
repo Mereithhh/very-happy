@@ -563,7 +563,7 @@ export function SessionDetailScreen({
                     {panelOpen && filesResizable && (
                         <div className="app-resize-handle sd-files-handle" {...filesHandleProps} />
                     )}
-                    <aside className={`sd-files${filesCollapseArmed ? ' sd-files--collapse-armed' : ''}`} hidden={!panelOpen} style={{ ...(filesWide ? { width: filesWidth } : {}), ...(!panelOpen ? { display: 'none' } : {}) }}>
+                    <aside className={`sd-files${filesCollapseArmed ? ' sd-files--collapse-armed' : ''}`} hidden={!panelOpen} inert={!panelOpen} style={{ ...(filesWide ? { width: filesWidth } : {}), ...(!panelOpen ? { display: 'none' } : {}) }}>
                         <SessionWorkspacePanel key={id} sessionId={id}
                             changesRequest={changesRequest?.sessionId === id ? changesRequest : undefined}
                             onChangesHandled={() => requestChanges(undefined)} visible={panelOpen} panel={retainedPanel.tab} subagentTarget={retainedPanel.subagentTarget}

@@ -53,7 +53,7 @@ export function SendingIndicator({ localId }: { localId: string }) {
     return <span className={`msg-sending${waiting ? ' msg-sending--waiting' : ''}`} role="status" aria-live="polite" aria-label={label} data-send-state={waiting ? 'waiting' : 'sending'}>
         {waiting
             ? <><CloudOff size={12} aria-hidden /><span>{label}</span></>
-            : remaining <= 0 ? <Spinner size={12} /> : <Clock3 size={12} aria-hidden />}
+            : <>{remaining <= 0 && <Spinner size={12} />}<Clock3 size={12} aria-hidden /></>}
     </span>;
 }
 

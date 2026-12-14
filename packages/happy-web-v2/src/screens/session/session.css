@@ -209,3 +209,14 @@
   .chat-sync-icon { animation: chat-sync-spin 1.2s linear infinite; }
 }
 @keyframes chat-sync-spin { to { transform: rotate(360deg); } }
+
+/* Only the overlay moves. Never animate the desktop split or reflow the transcript. */
+@media (max-width: 1099px) and (prefers-reduced-motion: no-preference) {
+  .sd-files {
+    transition: translate 210ms var(--ease-out), opacity var(--motion-med), display 210ms allow-discrete;
+  }
+  .sd-files[hidden] { translate: 100% 0; opacity: 0; pointer-events: none; transition-duration: 160ms; }
+  @starting-style {
+    .sd-files:not([hidden]) { translate: 100% 0; opacity: .65; }
+  }
+}

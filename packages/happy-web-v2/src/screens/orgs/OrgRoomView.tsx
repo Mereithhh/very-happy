@@ -1013,7 +1013,7 @@ export function OrgRoomView({
                                     </div>
                                     <div className="org-actions">
                                         <Button size="sm" variant="secondary" onClick={() => setShowBatchPicker(true)}>
-                                            <UserPlus size={13} /> {zh ? '批量拉人与 Agent' : 'Batch add members & agents'}
+                                            <UserPlus size={13} /> {zh ? '添加成员与 Agent' : 'Batch add members & agents'}
                                         </Button>
                                     </div>
                                 </div>
@@ -1849,6 +1849,7 @@ export function OrgRoomView({
                         )}
                         {rightDrawer === 'info' && (
                             <RoomInfoDrawer
+                                key={roomDetail.room.id}
                                 canEditReplyMode={canEditReplyMode}
                                 zh={zh}
                                 roomDetail={roomDetail}
@@ -1919,9 +1920,10 @@ export function OrgRoomView({
             {/* Feishu Dual-Pane Batch Member & Agent Invite Modal */}
             {showBatchPicker && (
                 <RoomMemberPickerModal
+                    key={roomDetail.room.id}
                     zh={zh}
-                    title={zh ? `拉人与 Agent 进入 #${roomDetail.room.name}` : `Add to #${roomDetail.room.name}`}
-                    confirmLabel={(n) => zh ? `确认拉入 (${n})` : `Add (${n})`}
+                    title={zh ? `添加成员到 #${roomDetail.room.name}` : `Add to #${roomDetail.room.name}`}
+                    confirmLabel={(n) => zh ? `确认添加 (${n})` : `Add (${n})`}
                     members={members}
                     agents={agents}
                     existingHumanIds={existingHumanIds}

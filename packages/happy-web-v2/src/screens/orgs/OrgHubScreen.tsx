@@ -607,15 +607,11 @@ function OrgHub({ standalone }: { standalone: boolean }) {
     };
 
     const handleBatchInviteToRoom = async (selection: { accountIds: string[]; agentIds: string[] }) => {
-        if (!selectedRoomId) return;
-        try {
-            const res = await apiOrgs.addRoomParticipantsBatch(selectedRoomId, selection);
-            await loadRoomDetail(selectedRoomId);
-            const total = res.addedHumans + res.addedAgents;
-            toast.success(c.zh ? `已拉入 ${total} 位参与者` : `Added ${total} participant(s)`);
-        } catch (err) {
-            toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '拉人失败' : 'Failed to add participants'));
-        }
+        if (!selectedRoomId) throw new Error('no_room');
+        const res = await apiOrgs.addRoomParticipantsBatch(selectedRoomId, selection);
+        await loadRoomDetail(selectedRoomId);
+        const total = res.addedHumans + res.addedAgents;
+        toast.success(c.zh ? `已添加 ${total} 位参与者` : `Added ${total} participant(s)`);
     };
 
     const handleUpdateRoom = async (input: {
@@ -626,37 +622,29 @@ function OrgHub({ standalone }: { standalone: boolean }) {
         avatarColor?: string | null;
         botReplyMode?: OrgRoomBotReplyMode;
     }) => {
-        if (!selectedRoomId) return;
-        try {
-            const { room } = await apiOrgs.updateRoom(selectedRoomId, input);
-            const patch = {
-                name: room.name,
-                description: room.description,
-                avatarUrl: room.avatarUrl ?? null,
-                avatarEmoji: room.avatarEmoji ?? null,
-                avatarColor: room.avatarColor ?? null,
-                ...(room.botReplyMode ? { botReplyMode: room.botReplyMode } : {}),
-            };
-            setRoomDetail((prev) => prev && prev.room.id === selectedRoomId
-                ? { ...prev, room: { ...prev.room, ...patch } }
-                : prev);
-            const nextRooms = roomsRef.current.map((r) => r.id === selectedRoomId ? { ...r, ...patch } : r);
-            if (org) useWorkspaceStore.getState().setOrgRooms(org.id, nextRooms);
-            toast.success(c.zh ? '已更新群聊信息' : 'Room info updated');
-        } catch (err) {
-            toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '更新失败' : 'Failed to update room'));
-        }
+        if (!selectedRoomId) throw new Error('no_room');
+        const { room } = await apiOrgs.updateRoom(selectedRoomId, input);
+        const patch = {
+            name: room.name,
+            description: room.description,
+            avatarUrl: room.avatarUrl ?? null,
+            avatarEmoji: room.avatarEmoji ?? null,
+            avatarColor: room.avatarColor ?? null,
+            ...(room.botReplyMode ? { botReplyMode: room.botReplyMode } : {}),
+        };
+        setRoomDetail((prev) => prev && prev.room.id === selectedRoomId
+            ? { ...prev, room: { ...prev.room, ...patch } }
+            : prev);
+        const nextRooms = roomsRef.current.map((r) => r.id === selectedRoomId ? { ...r, ...patch } : r);
+        if (org) useWorkspaceStore.getState().setOrgRooms(org.id, nextRooms);
+        toast.success(c.zh ? '已更新群聊信息' : 'Room info updated');
     };
 
     const handleRemoveParticipant = async (participantId: string) => {
-        if (!selectedRoomId) return;
-        try {
-            await apiOrgs.removeRoomParticipant(selectedRoomId, participantId);
-            await loadRoomDetail(selectedRoomId);
-            toast.success(c.removedParticipant);
-        } catch (err) {
-            toast.error(err instanceof OrgApiError ? err.code : (c.zh ? '移出失败' : 'Failed to remove participant'));
-        }
+        if (!selectedRoomId) throw new Error('no_room');
+        await apiOrgs.removeRoomParticipant(selectedRoomId, participantId);
+        await loadRoomDetail(selectedRoomId);
+        toast.success(c.removedParticipant);
     };
 
     const handleRetryDispatch = async (dispatchId: string, handle: string) => {

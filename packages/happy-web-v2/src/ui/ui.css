@@ -16,7 +16,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .vh-spinner {
-    animation-duration: 1.4s;
+    animation: none;
   }
 }
 
@@ -683,7 +683,7 @@ a.vh-item { text-decoration: none; }
   justify-content: center;
   padding: 0;
   background: var(--bg-2);
-  border: 1px solid var(--line);
+  border: 0;
 }
 @media (hover: hover) and (pointer: fine) {
   .vh-copy--overlay:hover {
@@ -707,3 +707,14 @@ a.vh-item { text-decoration: none; }
     padding: 0;
   }
 }
+
+/* Both labels set the width, even in languages where "Copied" is longer. */
+.vh-copy-label { display: inline-grid; }
+.vh-copy-label > span { grid-area: 1 / 1; }
+.vh-copy[data-copied] .vh-copy-label > :first-child,
+.vh-copy:not([data-copied]) .vh-copy-label > :last-child { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .vh-copy[data-copied] > svg, .msg-sent > svg { stroke-dasharray: 24; animation: vh-check 160ms var(--ease-out); }
+  .vh-copy:active { transform: scale(.96); }
+}
+@keyframes vh-check { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
