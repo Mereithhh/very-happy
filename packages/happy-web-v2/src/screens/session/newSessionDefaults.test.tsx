@@ -17,7 +17,6 @@ import { ToastProvider } from '@/ui/Toast';
 import { PendingSessionBody } from './PendingSessionParts';
 
 const sampleProfiles: AgentProfilesState = {
-    version: 2,
     updatedAt: 100,
     daemonPid: 1234,
     kinds: ['claude-subscription', 'agy-api'],
