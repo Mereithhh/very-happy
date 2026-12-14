@@ -10,6 +10,11 @@ import type { ModeOption } from '@/components/modelModeOptions';
 import { Spinner } from '@/ui';
 import './modemenu.css';
 
+export interface ModeMenuFooter {
+    note: string;
+    action?: { label: string; onSelect: () => void };
+}
+
 export function ModeMenu({
     label,
     options,
@@ -18,6 +23,7 @@ export function ModeMenu({
     busy = false,
     subtitle,
     icon,
+    footer,
 }: {
     icon?: ReactNode;
     label: string;
@@ -27,6 +33,8 @@ export function ModeMenu({
     busy?: boolean;
     /** B-262: honest CLI-confirmation note (mono, neutral) — e.g. "· 未确认". */
     subtitle?: string;
+    /** B-1063: scope note + explicit action to save the current mode as new-session default. */
+    footer?: ModeMenuFooter;
 }) {
     if (options.length === 0) return null;
     const current = options.find((o) => o.key === value) ?? options[0];
@@ -58,6 +66,19 @@ export function ModeMenu({
                             </span>
                         </DropdownMenu.Item>
                     ))}
+                    {footer && (
+                        <div className="mm-footer">
+                            <span className="mm-footer-note">{footer.note}</span>
+                            {footer.action && (
+                                <DropdownMenu.Item
+                                    className="mm-footer-action"
+                                    onSelect={() => footer.action!.onSelect()}
+                                >
+                                    {footer.action.label}
+                                </DropdownMenu.Item>
+                            )}
+                        </div>
+                    )}
                 </DropdownMenu.Content>
             </DropdownMenu.Portal>
         </TouchSafeDropdownRoot>

@@ -38,6 +38,13 @@ export function tabBelongsToWorkspace(
     return !tab.orgSlug && tab.workspaceScope !== 'org';
 }
 
+export function workbenchTabsEnabled(
+    activeWorkspace: ActiveWorkspace,
+    prefs: { workbenchTabsPersonal: boolean; workbenchTabsOrg: boolean },
+): boolean {
+    return activeWorkspace.kind === 'org' ? prefs.workbenchTabsOrg : prefs.workbenchTabsPersonal;
+}
+
 export interface SplitPeekTarget {
     sessionId: string;
     title?: string;

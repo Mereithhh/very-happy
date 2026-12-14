@@ -55,7 +55,7 @@ import {
   type CloseViewTarget,
 } from '@/app/closeGuard';
 import { DESKTOP_SHELL_MQ } from '@/app/useMediaQuery';
-import { parseTrackableRoute, tabBelongsToWorkspace, useWorkbenchTabsStore, workspaceHome } from '@/sync/workbenchTabsStore';
+import { parseTrackableRoute, tabBelongsToWorkspace, useWorkbenchTabsStore, workbenchTabsEnabled, workspaceHome } from '@/sync/workbenchTabsStore';
 import { useWorkspaceStore } from '@/sync/workspaceStore';
 import { isProgrammaticReloadPending } from '@/app/programmaticReload';
 import {
@@ -218,8 +218,9 @@ export function useCloseViewShortcuts(): void {
       // B-1043: ⌘⇧T (PWA) / ⌥⇧T (normal tab) reopens the most recently closed Workbench Tab
       if (matchReopenTabChord(e)) {
         const desktop = typeof window !== 'undefined' && window.matchMedia?.(DESKTOP_SHELL_MQ).matches;
-        if (desktop) {
-          const restored = useWorkbenchTabsStore.getState().reopenClosedTab(useWorkspaceStore.getState().activeWorkspace);
+        const ws = useWorkspaceStore.getState().activeWorkspace;
+        if (desktop && workbenchTabsEnabled(ws, storage.getState().localSettings)) {
+          const restored = useWorkbenchTabsStore.getState().reopenClosedTab(ws);
           if (restored) {
             e.preventDefault();
             e.stopPropagation();
@@ -237,12 +238,12 @@ export function useCloseViewShortcuts(): void {
 
       if (isCloseChord) {
         const desktop = typeof window !== 'undefined' && window.matchMedia?.(DESKTOP_SHELL_MQ).matches;
-        if (desktop) {
+        const ws = useWorkspaceStore.getState().activeWorkspace;
+        if (desktop && workbenchTabsEnabled(ws, storage.getState().localSettings)) {
           const tabState = useWorkbenchTabsStore.getState();
           const activeTab = tabState.activeTabId
             ? tabState.tabs.find((tb) => tb.id === tabState.activeTabId) ?? null
             : null;
-          const ws = useWorkspaceStore.getState().activeWorkspace;
           const route = parseTrackableRoute(window.location.pathname, window.location.search);
           if (activeTab && activeTab.id === route?.id && tabBelongsToWorkspace(activeTab, ws)) {
             e.preventDefault();
