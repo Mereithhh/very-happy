@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { codeQuery, loadPreview } from './reference';
+import { codeQuery, gitLabOrigin, loadPreview } from './reference';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 describe('private platform lookups', () => {
@@ -11,10 +11,18 @@ describe('private platform lookups', () => {
     it('recognizes a provider at the beginning or in a sentence and strips tracking data', () => {
         expect(codeQuery('请看，@GitHub demo/repo#12')?.reference).toMatchObject({ kind: 'issue', id: '12' });
         expect(codeQuery('https://github.com/a/b/pull/7?tab=checks#issuecomment-7')?.reference?.url).toBe('https://github.com/a/b/pull/7');
-        expect(codeQuery('@GitLab dev/svc/client!31')?.reference).toMatchObject({ kind: 'merge', project: 'dev/svc/client' });
+        expect(codeQuery('@GitLab dev/svc/client!31', false, '')?.reference).toBeUndefined();
+        expect(codeQuery('@GitLab dev/svc/client!31', false, 'https://gitlab.com')?.reference).toMatchObject({ kind: 'merge', project: 'dev/svc/client' });
         expect(codeQuery('@github https://gitlab.com/a/b/-/issues/3')?.reference).toBeUndefined();
         expect(codeQuery('https://gitlab.example.invalid/a/b/-/merge_requests/2')?.unsupported).toBe(true);
         expect(codeQuery('https://a@github.com/x/y/issues/3')?.reference).toBeUndefined();
+    });
+    it('rejects paths, embedded credentials and insecure or local addresses', () => {
+        expect(gitLabOrigin('https://Git.EXAMPLE.com:9443/')).toBe('https://git.example.com:9443');
+        for (const bad of ['http://git.example.com', 'https://user@git.example.com', 'https://git.example.com/team',
+            'https://git.example.com?code=a', 'https://127.0.0.1', 'https://localhost', 'https://github.com']) {
+            expect(gitLabOrigin(bad)).toBe('');
+        }
     });
     it('uses the configured GitLab instance, personal authorization and an encoded project path', async () => {
         vi.stubEnv('VITE_VH_GITLAB_ORIGIN', 'https://lab.example.invalid');

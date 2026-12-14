@@ -28,17 +28,26 @@ it('uses private lookups only on demand and clears sensitive results across view
     try {
         await act(async () => root.render(<Panel viewer="alpha" />));
         expect(request).not.toHaveBeenCalled();
+        expect(host.textContent).not.toContain('连接私库');
+        const site = host.querySelector<HTMLInputElement>('[data-code-lookup] [placeholder="https://gitlab.example.com"]')!;
+        site.value = 'https://team.example.com';
+        await act(async () => { host.querySelector<HTMLButtonElement>('[data-code-lookup] details button')!.click(); });
+        expect(request).not.toHaveBeenCalled();
         await click('连接私库');
         host.querySelector<HTMLInputElement>('[type=password]')!.value = 'fixture';
         await click('查询');
         expect(host.textContent).toContain('Private ticket');
         expect(host.textContent).toContain('还需批准 2');
         expect(request.mock.calls[1][0]).toMatch(/\/approvals$/);
+        expect(request.mock.calls[0][0]).toBe('https://team.example.com/api/v4/projects/g%2Fa/merge_requests/42');
         expect(request.mock.calls[1][1].headers['PRIVATE-TOKEN']).toBe('fixture');
         expect(JSON.stringify(localStorage)).not.toContain('fixture');
         await act(async () => root.render(<Panel viewer="beta" />));
         expect(host.textContent).not.toContain('Private ticket');
+        expect(host.textContent).not.toContain('team.example.com');
+        await click('使用 GitLab.com');
         await click('查询');
+        expect(request.mock.calls[2][0]).toMatch(/^https:\/\/gitlab\.com\//);
         expect(request.mock.calls[2][1].headers['PRIVATE-TOKEN']).toBeUndefined();
         expect(host.textContent).not.toContain('还需批准 2');
         expect(host.textContent).toContain('无法读取');

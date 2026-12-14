@@ -8,21 +8,22 @@ export type Query = { platform: Platform; reference?: Reference; unsupported?: b
 type Reviews = { approved: number; changes?: number; remaining?: number } | 'unknown';
 export type Preview = { reviews?: Reviews; title: string; state: string; ci?: string; text?: string; updated?: string };
 
-function gitLabOrigin() {
-    const configured = import.meta.env.VITE_VH_GITLAB_ORIGIN?.trim();
-    if (!configured) return 'https://gitlab.com';
+// Trust an explicit setting, never an origin inferred from message text.
+export function gitLabOrigin(raw: string): string {
+    const value = raw.trim().replace(/\/$/, '');
+    if (!/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?::[0-9]{1,5})?$/i.test(value)) return '';
     try {
-        const u = new URL(configured);
-        if (u.protocol === 'https:' && u.origin === configured.replace(/\/$/, '')) return u.origin;
-    } catch { /* invalid config must never fall through to a different provider */ }
-    return '';
+        const u = new URL(value);
+        if (u.hostname === 'github.com' || u.hostname.endsWith('.localhost')) return '';
+        return u.origin;
+    } catch { return ''; }
 }
-const lab = gitLabOrigin();
+export const defaultGitLab = gitLabOrigin(import.meta.env.VITE_VH_GITLAB_ORIGIN ?? '');
 const hub = 'https://github.com';
 const safePart = (s: string) => /^[a-zA-Z0-9_.-]+$/.test(s) && s !== '.' && s !== '..';
 
 // No fetched URL is derived from an arbitrary host, query string or path traversal.
-function parseUrl(raw: string, expected?: Platform): Query | null {
+function parseUrl(raw: string, lab: string, expected?: Platform): Query | null {
     let u: URL;
     try { u = new URL(raw); } catch { return null; }
     const platform = u.origin === hub ? 'GitHub' : 'GitLab';
@@ -50,14 +51,14 @@ function parseUrl(raw: string, expected?: Platform): Query | null {
     return { platform, reference: { platform, origin: u.origin, project, kind, id, url: base + id } };
 }
 
-export function codeQuery(text: string, requireMention = false): Query | null {
+export function codeQuery(text: string, requireMention = false, lab = defaultGitLab): Query | null {
     if (!/@git|https?:/i.test(text)) return null;
     const plain = text.replace(/```[\s\S]*?```|`[^`\n]*`/g, ' ');
     const name = plain.match(/(?:^|[\s(（[【{"'，。！？、：；])@(github|gitlab)(?![\w-]|\.[\w-])/i)?.[1]?.toLowerCase();
     if (requireMention && !name) return null;
     const platform = name === 'github' ? 'GitHub' : name === 'gitlab' ? 'GitLab' : undefined;
     for (const match of plain.matchAll(/https?:\/\/[^\s<>"'，。！？、；）)\]]+/gi)) {
-        const result = parseUrl(match[0].replace(/[.,;]+$/, ''), platform);
+        const result = parseUrl(match[0].replace(/[.,;]+$/, ''), lab, platform);
         if (result) return result;
     }
     if (!platform) return null;
@@ -65,9 +66,10 @@ export function codeQuery(text: string, requireMention = false): Query | null {
     if (!short) return { platform };
     const [, project, symbol, id] = short;
     if (!project.split('/').every(safePart) || (platform === 'GitHub' && project.split('/').length !== 2)) return { platform };
+    if (platform === 'GitLab' && !lab) return { platform };
     const prefix = platform === 'GitHub' ? hub + '/' + project + '/' : lab + '/' + project + '/-/';
     const action = symbol === '#' ? 'issues' : platform === 'GitHub' ? 'pull' : 'merge_requests';
-    return parseUrl(prefix + action + '/' + id, platform) ?? { platform };
+    return parseUrl(prefix + action + '/' + id, lab, platform) ?? { platform };
 }
 
 type Data = Record<string, unknown>;
@@ -97,9 +99,9 @@ function reviewCounts(github: boolean, payload: Data): Reviews {
         changes: latest.filter(v => v === 'CHANGES_REQUESTED').length };
 }
 
-export async function loadPreview(r: Reference, token: string, signal: AbortSignal): Promise<Preview> {
+export async function loadPreview(r: Reference, token: string, signal: AbortSignal, lab = defaultGitLab): Promise<Preview> {
     const github = r.platform === 'GitHub';
-    if ((github && r.origin !== hub) || (!github && (!r.origin || ![lab, 'https://gitlab.com'].includes(r.origin)))) throw Error('host');
+    if ((github && r.origin !== hub) || (!github && (!r.origin || ![gitLabOrigin(lab), 'https://gitlab.com'].includes(r.origin)))) throw Error('host');
     const root = github ? 'https://api.github.com/repos/' + r.project : r.origin + '/api/v4/projects/' + encodeURIComponent(r.project);
     const get = async (suffix: string) => {
         const headers: Record<string, string> = { Accept: 'application/json' };

@@ -150,8 +150,8 @@ export function OrgOnboardingGuide({
                                     <ul>
                                         <li>{zh ? '你的私人会话、终端、本地机器与主 Agent' : 'Your private sessions, terminals, machines & Main Agent'}</li>
                                         <li>{zh ? '个人全局上下文（仅自己可见，绝不自动外泄）' : 'Personal global context (strictly private)'}</li>
-                                        <li>{zh ? '在群或 Bot 对话里贴链接，或输入 @GitHub、@GitLab。查询仅自己可见，私库按需连接，更多功能里可关闭。'
-                                            : 'Paste a link or type @GitHub or @GitLab. Only you see results. Connect private repos on demand or disable in More features.'}</li>
+                                        <li>{zh ? '在群或 Bot 对话里贴链接，或输入 @GitHub、@GitLab。第一次用 @GitLab 简写时选择站点。查询仅自己可见，在更多功能里可关闭。'
+                                            : 'Paste a link or type @GitHub or @GitLab. Choose a site on first use of GitLab shorthand. Results are private. Disable in More features.'}</li>
                                         <li>{zh ? '需要帮助时，在待办选择「请同事的 Bot 帮忙」，写下问题即可' : 'Choose “Ask a teammate’s bot” in Todos and type your question'}</li>
                                     </ul>
                                 </div>

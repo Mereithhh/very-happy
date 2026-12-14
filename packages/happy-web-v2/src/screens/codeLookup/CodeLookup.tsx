@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { LockKeyhole } from 'lucide-react';
-import { Button, Checkbox, Input } from '@/ui';
+import { Button, Checkbox, Input, Summary } from '@/ui';
 import { Modal } from '@/modal';
-import { codeQuery, loadPreview, type Preview } from './reference';
+import { codeQuery, gitLabOrigin, defaultGitLab, loadPreview, type Preview } from './reference';
 import './codeLookup.css';
 
 const eventName = 'vh-code-lookup';
@@ -27,11 +27,65 @@ function useEnabled(account?: string | null) {
     } };
 }
 
+function useGitLab(account?: string | null) {
+    const key = 'vh.gitlab-host:' + account;
+    const read = () => {
+        if (!account) return defaultGitLab;
+        try {
+            const site = localStorage.getItem(key);
+            return site === null ? defaultGitLab : gitLabOrigin(site);
+        } catch { return defaultGitLab; }
+    };
+    const site = useSyncExternalStore(listen, read, () => defaultGitLab);
+    return { site, set: (value: string) => {
+        if (!account || (value && !gitLabOrigin(value))) return false;
+        try { localStorage.setItem(key, gitLabOrigin(value)); } catch { return false; }
+        window.dispatchEvent(new Event(eventName));
+        return true;
+    } };
+}
+
+function GitLabSetting({ zh, preference, choose }: {
+    zh: boolean; preference: ReturnType<typeof useGitLab>; choose?: boolean;
+}) {
+    const input = useRef<HTMLInputElement>(null);
+    const [error, setError] = useState(false);
+    const details = useRef<HTMLDetailsElement>(null);
+    const save = (site: string) => {
+        if (!preference.set(site)) { setError(true); return; }
+        setError(false);
+        if (details.current) details.current.open = false;
+    };
+    const saveInput = () => {
+        const site = input.current?.value.trim();
+        if (site) save(site);
+        else setError(true);
+    };
+    return <details ref={details} open={choose || undefined}>
+        <Summary>{zh ? '选择 GitLab 站点' : 'Choose GitLab site'}{preference.site && ' · ' + new URL(preference.site).host}</Summary>
+        <Input ref={input} label={zh ? '输入你信任的 GitLab 地址' : 'Enter your trusted GitLab address'}
+            placeholder="https://gitlab.example.com" autoComplete="off" spellCheck={false}
+            onKeyDown={e => {
+                e.stopPropagation();
+                if (e.key === 'Enter') { e.preventDefault(); saveInput(); }
+            }} />
+        <div className="vh-code-line">
+            <Button size="sm" onClick={saveInput}>{zh ? '保存站点' : 'Save site'}</Button>
+            <Button size="sm" variant="ghost" onClick={() => save('https://gitlab.com')}>{zh ? '使用 GitLab.com' : 'Use GitLab.com'}</Button>
+            {preference.site && <Button size="sm" variant="ghost" onClick={() => save('')}>{zh ? '忘记站点' : 'Forget site'}</Button>}
+        </div>
+        {error && <span role="alert">{zh ? '无法保存。请确认已登录并填写 HTTPS 域名，不含项目路径。' : 'Sign in and enter an HTTPS origin without a project path.'}</span>}
+    </details>;
+}
+
 export function LookupSetting({ account, zh }: { account?: string | null; zh: boolean }) {
     const { enabled, set } = useEnabled(account);
-    return <Checkbox checked={enabled} onCheckedChange={set}>
+    const preference = useGitLab(account);
+    return <><Checkbox checked={enabled} onCheckedChange={set}>
         {zh ? '在此设备上启用 GitHub / GitLab 私人查询' : 'Private GitHub / GitLab lookups on this device'}
-    </Checkbox>;
+    </Checkbox>
+        {enabled && <GitLabSetting key={JSON.stringify([account, preference.site])} zh={zh} preference={preference} />}
+    </>;
 }
 
 function status(value: string, zh: boolean) {
@@ -43,9 +97,11 @@ function status(value: string, zh: boolean) {
 // Nothing from this panel is appended to the outgoing message, model context or persisted draft.
 export function useCodeLookup(text: string, zh: boolean, account: string | null | undefined, scope: string, clear: () => void) {
     const { enabled } = useEnabled(account);
-    const query = useMemo(() => codeQuery(text, !enabled), [text, enabled]);
+    const preference = useGitLab(account);
+    const { site } = preference;
+    const query = useMemo(() => codeQuery(text, !enabled, site), [text, enabled, site]);
     const ref = query?.reference;
-    const binding = JSON.stringify([account, scope]);
+    const binding = JSON.stringify([account, scope, site]);
     const identity = JSON.stringify([binding, ref?.url, enabled]);
     const [result, setResult] = useState<{ key: string; preview?: Preview; error?: string; at: number }>();
     const [loading, setLoading] = useState(false);
@@ -99,7 +155,7 @@ export function useCodeLookup(text: string, zh: boolean, account: string | null 
             setConnected(loginKey);
         }
         try {
-            const preview = await loadPreview(ref, token.current?.key === loginKey ? token.current.value : '', request.signal);
+            const preview = await loadPreview(ref, token.current?.key === loginKey ? token.current.value : '', request.signal, site);
             if (request === controller.current && !request.signal.aborted) {
                 setResult({ key: identity, preview, at: Date.now() });
                 setAuth(false);
@@ -163,6 +219,8 @@ export function useCodeLookup(text: string, zh: boolean, account: string | null 
                 {preview ? (zh ? '刷新' : 'Refresh') : (zh ? '查询' : 'Look up')}</Button>}
             <Button size="sm" variant="ghost" onClick={clear}>{zh ? '清除' : 'Clear'}</Button>
         </div>
+        {enabled && query.platform === 'GitLab' && <GitLabSetting key={binding} zh={zh} preference={preference}
+            choose={!site && !ref} />}
         {!enabled ? <span>{zh ? '可在待办的「更多功能」启用。要发送原文请先移除平台提及。' : 'Enable in Todos → More features or remove the provider mention to share text.'}</span>
             : !ref ? <span>{query.unsupported ? (zh ? '平台或实例不匹配，未发送。' : 'Provider or instance mismatch. Nothing sent.')
                 : (zh ? '粘贴 PR、MR、Issue 或文件链接，或输入 ' : 'Paste a PR, MR, issue or file URL, or type ') + hint}</span>
