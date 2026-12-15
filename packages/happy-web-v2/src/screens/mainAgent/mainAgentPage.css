@@ -188,6 +188,17 @@ a.ma-inbox-source,
   padding: 0 var(--sp-2);
 }
 
+.ma-inbox-maintenance {
+  margin-top: var(--sp-3);
+}
+
+.ma-inbox-maint-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+}
+
 
 .ma-inbox-reply {
   margin-top: var(--sp-2);
@@ -239,6 +250,7 @@ a.ma-inbox-source,
   .ma-inbox-closed > summary,
   .ma-inbox-control,
   .ma-inbox-icon,
+  .ma-inbox-maint-actions button,
   .ma-inbox-card button {
     min-width: 44px;
     min-height: 44px;

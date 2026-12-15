@@ -439,6 +439,13 @@ export function createAutoRestart(deps: AutoRestartDeps) {
                 }
                 continue;
             }
+            // Assistant (main agent) sessions are never auto-restarted and must not post stale-wrapper cards (spec §7).
+            if (session.variant) {
+                if (previous?.state !== 'manual' || previous.reason !== 'assistant' || previous.target !== staleness.target) {
+                    setStatus(session.sessionId, { state: 'manual', reason: 'assistant', since: t, target: staleness.target });
+                }
+                continue;
+            }
             // B-882: a wrapper still awaiting its first check-in is looked at
             // again every sweep — its origin may have been learned since, or
             // its silence outlasted the legacy grace.

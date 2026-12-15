@@ -17,6 +17,12 @@ describe('mainAgentWaitingCount (「N 件等你」)', () => {
             b: [item({ id: '4', sessionId: 'b' })],
         })).toBe(2);
     });
+    it('B-1079: excludes stale-wrapper CLI upgrade maintenance cards from 「N 件等你」', () => {
+        expect(mainAgentWaitingCount({
+            a: [item({ id: '1', kind: 'todo', source: 'automation', key: 'stale-wrapper' })],
+            b: [item({ id: '2', sessionId: 'b', kind: 'decision', source: 'lead' })],
+        })).toBe(1);
+    });
     it('board off / not loaded → 0', () => {
         expect(mainAgentWaitingCount(null)).toBe(0);
         expect(mainAgentWaitingCount({})).toBe(0);

@@ -72,13 +72,15 @@ describe('B-852 auto-restart wiring', () => {
         expect(codex.indexOf('codexAgentVersion = client.serverVersion;')).toBeLessThan(codex.indexOf('const autoUpdated = takeAutoRestartedEvent('));
         expect(claude).toContain('HIBERNATION_CAPABILITY, AUTO_RESTART_CAPABILITY, PROJECT_SESSION_CAPABILITY, RUN_INTENT_CAPABILITY, CLAUDE_CONFIG_MODEL_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY, ATTACHMENT_REUSE_CAPABILITY]');
         expect(codex).toContain('HIBERNATION_CAPABILITY, AUTO_RESTART_CAPABILITY, CODEX_STEER_CAPABILITY');
-        expect(acp).toContain("...(opts.agentName === 'pi' && opts.startedBy === 'daemon' ? [AUTO_RESTART_CAPABILITY] : [])],");
+        expect(acp).toContain('...(acpSupportsAutoRestart(opts.agentName, opts.startedBy) ? [AUTO_RESTART_CAPABILITY] : [])],');
     });
     it('Codex reports the agent version its model catalog came from', () => {
         expect(codex).toContain('codexAgentVersion = client.serverVersion;');
         expect(codex).toContain('...(codexAgentVersion ? { agentVersion: codexAgentVersion } : {}),');
     });
-    it('pi reports quiescence but never commits a hibernation', () => {
+    it('resumable ACP runners (pi, agy, dsh, gemini) report quiescence with their own flavor and resume id but never commit a hibernation', () => {
+        expect(acp).toContain('if (acpSupportsAutoRestart(opts.agentName, opts.startedBy)) {\n      const acpFlavor = resolveSessionFlavor(opts.agentName);');
+        expect(acp).toContain('flavor: acpFlavor,\n          resumable: acpHasResumeId(opts.agentName, meta),');
         expect(acp).toContain('commit: async () => false,');
         expect(acp).toContain('pendingRequests: Object.keys(session.getAgentState()?.requests ?? {}).length,\n          backgroundTasks: 0,');
     });

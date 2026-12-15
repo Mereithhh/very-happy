@@ -4055,6 +4055,12 @@ export const zhHans: TranslationStructure = {
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
             },
+            dec16b: {
+                title: 'Antigravity 会话支持空闲自动升级，升级提醒不再刷屏角标',
+                summary: '空闲中的 Antigravity、DeepSeek Harness 和 Gemini 会话现在会在 CLI 升级后自动原地更新；残留的旧会话升级提醒统一折叠，不再刷红点。',
+                autoRestart: 'CLI 升到 0.2.276 及以上后，空闲的 Antigravity、DeepSeek Harness 和 Gemini 会话会在后台原地升级，保留对话历史与配置。',
+                quietInbox: '旧会话升级提醒不再推送通知，也不再计入侧栏「等我处理」和「更多」角标，改在主 Agent 汇报板折叠成一条分组，支持一键「全部空闲后重启」或「全部忽略」。',
+            },
             dec16a: {
                 title: '复制长会话和恢复 Claude 登录',
                 summary: 'Codex 复制长会话时减少了历史传输。Claude 认证失败时，可以留在原会话里换账号。',

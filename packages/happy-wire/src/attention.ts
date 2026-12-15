@@ -114,6 +114,12 @@ export function attentionResolveState(outcome: string): AttentionState {
     return 'resolved';
 }
 
+/** B-911 / B-1079: daemon-posted stale CLI wrapper maintenance card key. */
+export const STALE_WRAPPER_ATTENTION_KEY = 'stale-wrapper' as const;
+export function isStaleWrapperAttentionItem(item: { key?: string | null; source?: string | null }): boolean {
+    return item.key === STALE_WRAPPER_ATTENTION_KEY && item.source === 'automation';
+}
+
 /**
  * Push kind for an item, or null when it never pushes (§6.2). The server sends
  * at most one push per item (`pushedAt`), plus one more only after a reopen.
@@ -121,12 +127,17 @@ export function attentionResolveState(outcome: string): AttentionState {
  * An `inferred` draft (D5) never pushes: it shows on the board and badge only,
  * until the lead posts the same key and confirms it.
  */
-export function attentionPushKind(item: { kind: string; replyToId?: string | null; inferred?: boolean }, options?: { notify?: boolean }): 'attention' | 'question' | null {
+export function attentionPushKind(
+    item: { kind: string; replyToId?: string | null; inferred?: boolean; key?: string | null; source?: string | null },
+    options?: { notify?: boolean },
+): 'attention' | 'question' | null {
     if (item.inferred) return null;
     // B-924: a report posted with `notify` (the main agent's morning brief) pushes once; the server honours it for the main agent only.
     if (item.kind === 'report' && options?.notify === true) return 'attention';
     // B-915: wrap-up cards never push (~400 a month; the owner reads them when closing sessions).
     if (item.kind === 'wrapup') return null;
+    // B-1079: stale-wrapper CLI upgrade cards are low-priority maintenance, never urgent pushes.
+    if (isStaleWrapperAttentionItem(item)) return null;
     if (attentionKindNeedsOwner(item.kind)) return 'attention';
     if (item.kind === 'answer' && item.replyToId) return 'question';
     return null;

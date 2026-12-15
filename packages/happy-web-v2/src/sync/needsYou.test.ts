@@ -22,6 +22,14 @@ describe('needsYou (B-766 W-2)', () => {
         expect([...n.sessionIds].sort()).toEqual(['a', 'c', 'z']);
         expect(n.automations).toBe(2);
     });
+    it('B-1079: stale-wrapper CLI upgrade notices do not count toward waiting badges or project attention', () => {
+        const n = needsYouOf({
+            a: [it_({ sessionId: 'a', kind: 'todo', source: 'automation', key: 'stale-wrapper' })],
+            b: [it_({ sessionId: 'b', kind: 'decision', source: 'lead' })],
+        });
+        expect(n.items).toBe(1);
+        expect([...n.itemSessionIds]).toEqual(['b']);
+    });
     it('item sessions join the urgent-band row keys without dropping any', () => {
         expect([...withItemAttention(new Set(['t:1', 'x']), new Set(['x', 'y']))].sort()).toEqual(['t:1', 'x', 'y']);
     });

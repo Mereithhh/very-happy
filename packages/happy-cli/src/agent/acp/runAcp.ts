@@ -76,7 +76,7 @@ import type { SessionConfigOption, SessionModeState, SessionModelState } from '@
 import { EditReportThrottle, extractAcpEditPaths } from '@/sessions/editPaths';
 import { reportSessionEditToDaemon } from '@/daemon/controlClient';
 import { readGeminiConfiguredModel } from './geminiConfiguredModel';
-import { AUTO_RESTART_CAPABILITY, takeAutoRestartedEvent } from '@/update/autoRestartPolicy';
+import { acpHasResumeId, acpSupportsAutoRestart, AUTO_RESTART_CAPABILITY, takeAutoRestartedEvent } from '@/update/autoRestartPolicy';
 import packageJson from '../../../package.json';
 import { HibernationProbe } from '@/hibernation/hibernationProbe';
 import { resolveCheckMs, type WrapperIdleSnapshot } from '@/hibernation/hibernationPolicy';
@@ -603,9 +603,9 @@ export async function runAcp(opts: {
     machineId: settings.machineId,
     startedBy: opts.startedBy,
     sandbox: settings.sandboxConfig,
-    // B-852: a daemon-spawned pi session reports when it is quiescent, so the
-    // daemon can restart it onto new code after an upgrade.
-    capabilities: [PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, ...(opts.agentName === 'dsh' ? [DSH_LIVE_PERMISSION_CAPABILITY] : []), ...(opts.agentName === 'pi' && opts.startedBy === 'daemon' ? [AUTO_RESTART_CAPABILITY] : [])],
+    // B-852 / B-1079: daemon-spawned resumable ACP sessions (pi, agy, dsh, gemini)
+    // report when they are quiescent, so the daemon can restart them onto new code after an upgrade.
+    capabilities: [PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, ...(opts.agentName === 'dsh' ? [DSH_LIVE_PERMISSION_CAPABILITY] : []), ...(acpSupportsAutoRestart(opts.agentName, opts.startedBy) ? [AUTO_RESTART_CAPABILITY] : [])],
   });
   if (managed && (opts.agentName === 'agy' || opts.agentName === 'dsh')) {
     metadata.variant = 'assistant';
@@ -1964,15 +1964,16 @@ export async function runAcp(opts: {
       logger.debug(`[${opts.agentName}] Resume of agent session ${resumeId}: ${started.resumed ?? 'new'}${started.loadFailure ? ` (${started.loadFailure})` : ''}`);
       if (started.resumed !== 'loaded') session.sendSessionEvent({ type: 'message', message: piRestartNotice(opts.agentName, 'resume', started) });
     }
-    // B-852: auto-restart check-ins (spec 2026-10-auto-restart-stale-wrappers).
-    // pi never hibernates (flavor `acp` is refused by the hibernation rules),
+    // B-852 / B-1079: auto-restart check-ins (spec 2026-10-auto-restart-stale-wrappers).
+    // ACP runners never hibernate (non-claude/codex flavors are refused by hibernation rules),
     // so the probe only reports quiescence and never commits.
-    if (opts.agentName === 'pi' && opts.startedBy === 'daemon') {
-      const piSnapshot = (): WrapperIdleSnapshot => {
+    if (acpSupportsAutoRestart(opts.agentName, opts.startedBy)) {
+      const acpFlavor = resolveSessionFlavor(opts.agentName);
+      const acpIdleSnapshot = (): WrapperIdleSnapshot => {
         const meta = session.getMetadata();
         return {
-          flavor: 'acp',
-          resumable: typeof meta?.piSessionId === 'string' && meta.piSessionId.length > 0,
+          flavor: acpFlavor,
+          resumable: acpHasResumeId(opts.agentName, meta),
           uiSession: true,
           ...(isAssistantVariant ? { variant: 'assistant' } : {}),
           ...(process.env.HAPPY_SPAWNED_BY ? { spawnedBy: process.env.HAPPY_SPAWNED_BY } : {}),
@@ -1989,7 +1990,7 @@ export async function runAcp(opts: {
       };
       piProbe = new HibernationProbe({
         checkMs: resolveCheckMs(),
-        snapshot: piSnapshot,
+        snapshot: acpIdleSnapshot,
         ask: (report) => checkDaemonHibernation({ sessionId: session.sessionId, pid: process.pid, report }),
         commit: async () => false,
       });

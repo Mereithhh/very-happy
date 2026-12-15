@@ -3905,6 +3905,12 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec16b: {
+                title: 'Automatic CLI updates for Antigravity and quieter upgrade notices',
+                summary: 'Idle Antigravity, DeepSeek Harness and Gemini sessions now restart onto new CLI releases automatically, and leftover upgrade notices stay folded out of your badges.',
+                autoRestart: 'After a CLI update on 0.2.276 or later, idle Antigravity, DeepSeek Harness and Gemini sessions restart in place while keeping history and settings.',
+                quietInbox: 'Stale-session upgrade notices no longer send push alerts or inflate sidebar badges, and fold into one collapsible group in the Main Agent inbox with Restart all when idle and Dismiss all.',
+            },
             dec16a: {
                 title: 'Long Codex sessions and Claude sign-in recovery',
                 summary: 'Codex transfers less history when copying. Claude sessions now offer account recovery in place.',

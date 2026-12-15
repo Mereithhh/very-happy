@@ -16,11 +16,11 @@
  * - queued → `in_progress` with a line saying so; a failed restart → `open` again;
  * - restarted / caught up → resolved `done`; the wrapper went away → `superseded`.
  */
-import type { AttentionItem } from '@slopus/happy-wire';
+import { STALE_WRAPPER_ATTENTION_KEY, type AttentionItem } from '@slopus/happy-wire';
 import type { AttentionClient } from '@/attention/client';
 import { AttentionUnsupportedError } from '@/attention/client';
 
-export const STALE_WRAPPER_ITEM_KEY = 'stale-wrapper';
+export const STALE_WRAPPER_ITEM_KEY = STALE_WRAPPER_ATTENTION_KEY;
 
 export interface StaleWrapperFacts {
     /** Session title (or folder) as the owner knows it. */

@@ -45,7 +45,27 @@ export const AUTO_RESTART_BACKOFF_MS = 10 * 60 * 1000;
 export const AUTO_RESTART_MIN_CHECK_MS = 15_000;
 
 /** Flavors whose `restart-session` reopens the same agent conversation (§2 condition 8). */
-export const AUTO_RESTART_FLAVORS: readonly string[] = ['claude', 'codex', 'acp'];
+export const AUTO_RESTART_FLAVORS: readonly string[] = ['claude', 'codex', 'acp', 'agy', 'dsh', 'gemini'];
+
+/** B-1079: ACP runners whose daemon-spawned wrappers report idle check-ins for automatic CLI restarts. */
+export const AUTO_RESTART_ACP_AGENTS: readonly string[] = ['pi', 'agy', 'dsh', 'gemini'];
+
+export function acpSupportsAutoRestart(agentName: string, startedBy?: string | null): boolean {
+    return startedBy === 'daemon' && AUTO_RESTART_ACP_AGENTS.includes(agentName);
+}
+
+export function acpHasResumeId(
+    agentName: string,
+    meta: { piSessionId?: string | null; agySessionId?: string | null; dshSessionId?: string | null; geminiSessionId?: string | null } | null | undefined,
+): boolean {
+    if (!meta) return false;
+    const id = agentName === 'pi' ? meta.piSessionId
+        : agentName === 'agy' ? meta.agySessionId
+        : agentName === 'dsh' ? meta.dshSessionId
+        : agentName === 'gemini' ? meta.geminiSessionId
+        : null;
+    return typeof id === 'string' && id.length > 0;
+}
 
 export type AutoRestartRefusal =
     | 'disabled'

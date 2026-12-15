@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import type { AttentionItem } from '@slopus/happy-wire';
 import { mainAgentWaitingCount } from '@/assistant/mainAgentEntries';
-import { buildMainAgentInbox } from './mainAgentInboxModel';
+import { buildMainAgentInbox, restartableMaintenanceItems } from './mainAgentInboxModel';
 
 function card(id: string, sessionId: string, patch: Partial<AttentionItem> = {}): AttentionItem {
     return {
@@ -32,7 +32,7 @@ it('lists the same waiting items the sidebar counts, including in-progress and i
     expect(items.reports.map((it) => it.id)).toEqual(['status']);
     expect(items.closedReports.map((it) => it.id)).toEqual(['closed']);
     expect(items.waiting).toHaveLength(mainAgentWaitingCount(bySession));
-    expect(buildMainAgentInbox(null, 'main')).toEqual({ waiting: [], reports: [], closedReports: [] });
+    expect(buildMainAgentInbox(null, 'main')).toEqual({ waiting: [], maintenance: [], reports: [], closedReports: [] });
     expect(buildMainAgentInbox(bySession, null).waiting).toEqual(items.waiting);
 });
 
@@ -53,4 +53,28 @@ it('uses the latest 20 main agent reports and decisions across states, excluding
     }, 'main');
     expect(items.reports.map((it) => it.id)).toEqual(main.slice(5).reverse().map((it) => it.id));
     expect(items.closedReports.map((it) => it.id)).toEqual(['item-4', 'item-3', 'item-2']);
+});
+
+it('B-1079: folds active stale-wrapper items into maintenance out of waiting and picks restartable machines', () => {
+    const staleOpen = card('sw-1', 's1', { kind: 'todo', source: 'automation', key: 'stale-wrapper', needsOwner: true, state: 'open', updatedAt: 50 });
+    const staleQueued = card('sw-2', 's2', { kind: 'todo', source: 'automation', key: 'stale-wrapper', needsOwner: true, state: 'in_progress', updatedAt: 40 });
+    const staleClosed = card('sw-3', 's3', { kind: 'todo', source: 'automation', key: 'stale-wrapper', needsOwner: true, state: 'resolved', updatedAt: 60 });
+    const real = card('real-1', 's4', { kind: 'decision', source: 'lead', needsOwner: true, state: 'open', updatedAt: 30 });
+    const bySession = { s1: [staleOpen], s2: [staleQueued], s3: [staleClosed], s4: [real] };
+    const inbox = buildMainAgentInbox(bySession, 'main');
+    expect(inbox.waiting.map((it) => it.id)).toEqual(['real-1']);
+    expect(inbox.maintenance.map((it) => it.id)).toEqual(['sw-1', 'sw-2']);
+    expect(inbox.waiting).toHaveLength(mainAgentWaitingCount(bySession));
+
+    const eligible = restartableMaintenanceItems(
+        inbox.maintenance,
+        { s1: { metadata: { machineId: 'm1' } }, s2: { metadata: { machineId: 'm1' } } },
+        { m1: { active: true, daemonState: { autoRestart: { idleRestart: true } } } },
+    );
+    expect(eligible.map((entry) => entry.item.id)).toEqual(['sw-1']);
+    expect(restartableMaintenanceItems(
+        inbox.maintenance,
+        { s1: { metadata: { machineId: 'm1' } } },
+        { m1: { active: false, daemonState: { autoRestart: { idleRestart: true } } } },
+    )).toEqual([]);
 });
