@@ -25,20 +25,20 @@ describe('planTermHeaderActions', () => {
     });
 
     it('collapses every secondary control, in a stable order', () => {
-        expect(planTermHeaderActions(input()).overflow).toEqual(['notes', 'select', 'files', 'refit', 'tmuxHelp']);
+        expect(planTermHeaderActions(input()).overflow).toEqual(['notes', 'select', 'files', 'refit', 'immersive', 'tmuxHelp']);
     });
 
     it('does not collapse anything on a roomy viewport', () => {
         const plan = planTermHeaderActions(input({ compact: false }));
         expect(plan.overflow).toEqual([]);
-        expect(plan.inline).toEqual(['structured', 'notes', 'select', 'files', 'refit', 'tmuxHelp']);
+        expect(plan.inline).toEqual(['structured', 'notes', 'select', 'files', 'refit', 'immersive', 'tmuxHelp']);
     });
 
     it('offers select-mode and the presets picker independently, as their own gates decide', () => {
         // A narrow DESKTOP window has both: single-pane (select) and a fine
         // pointer (presets). A phone has only select; a wide desktop only presets.
         const both = planTermHeaderActions(input({ compact: false, showSelect: true, showPresets: true }));
-        expect(both.inline).toEqual(['structured', 'notes', 'select', 'presets', 'files', 'refit', 'tmuxHelp']);
+        expect(both.inline).toEqual(['structured', 'notes', 'select', 'presets', 'files', 'refit', 'immersive', 'tmuxHelp']);
         expect(planTermHeaderActions(input({ compact: false, showSelect: false, showPresets: true })).inline).not.toContain('select');
         expect(planTermHeaderActions(input({ compact: false, showSelect: true, showPresets: false })).inline).not.toContain('presets');
     });
@@ -46,17 +46,17 @@ describe('planTermHeaderActions', () => {
     it('keeps the presets picker on the bar even when compact — it is a panel, not a menu item', () => {
         const plan = planTermHeaderActions(input({ showSelect: true, showPresets: true }));
         expect(plan.inline).toEqual(['structured', 'presets']);
-        expect(plan.overflow).toEqual(['notes', 'select', 'files', 'refit', 'tmuxHelp']);
+        expect(plan.overflow).toEqual(['notes', 'select', 'files', 'refit', 'immersive', 'tmuxHelp']);
     });
 
     it('omits controls whose feature is absent, rather than showing a dead button', () => {
         const plan = planTermHeaderActions(input({ hasMirror: false, hasTmuxSession: false }));
         expect(plan.inline).toEqual([]);
-        expect(plan.overflow).toEqual(['notes', 'select', 'files', 'refit']);
+        expect(plan.overflow).toEqual(['notes', 'select', 'files', 'refit', 'immersive']);
     });
 
     it('B-798 P2-13: an open terminal on a phone can be closed from ⋯ (last item); desktop bar untouched', () => {
-        expect(planTermHeaderActions(input({ canClose: true })).overflow).toEqual(['notes', 'select', 'files', 'refit', 'tmuxHelp', 'close']);
+        expect(planTermHeaderActions(input({ canClose: true })).overflow).toEqual(['notes', 'select', 'files', 'refit', 'immersive', 'tmuxHelp', 'close']);
         expect(planTermHeaderActions(input({ canClose: false })).overflow).not.toContain('close');
         const wide = planTermHeaderActions(input({ compact: false, canClose: true }));
         expect(wide.inline).not.toContain('close');
@@ -64,9 +64,17 @@ describe('planTermHeaderActions', () => {
     });
 
     it('B-878: share sits last on the desktop bar and before close in the phone ⋯', () => {
-        expect(planTermHeaderActions(input({ compact: false, canShare: true })).inline).toEqual(['structured', 'notes', 'select', 'files', 'refit', 'tmuxHelp', 'share']);
-        expect(planTermHeaderActions(input({ canShare: true, canClose: true })).overflow).toEqual(['notes', 'select', 'files', 'refit', 'tmuxHelp', 'share', 'close']);
+        expect(planTermHeaderActions(input({ compact: false, canShare: true })).inline).toEqual(['structured', 'notes', 'select', 'files', 'refit', 'immersive', 'tmuxHelp', 'share']);
+        expect(planTermHeaderActions(input({ canShare: true, canClose: true })).overflow).toEqual(['notes', 'select', 'files', 'refit', 'immersive', 'tmuxHelp', 'share', 'close']);
         expect(planTermHeaderActions(input({ canShare: false })).overflow).not.toContain('share');
+    });
+
+    it('keeps CLI attach next to immersive and omits it for an invalid target', () => {
+        for (const compact of [true, false]) {
+            const key = compact ? 'overflow' : 'inline';
+            expect(planTermHeaderActions(input({ compact, canAttachCli: true }))[key].join()).toContain('immersive,attachCli');
+            expect(planTermHeaderActions(input({ compact }))[key]).not.toContain('attachCli');
+        }
     });
 
     it('leaves no trigger at all when nothing collapsible exists', () => {

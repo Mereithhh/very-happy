@@ -127,6 +127,8 @@ Use the conversation heading to change grouping or open archives. Customize pinn
 
 ### Structured chat when fast. Universal TTY when needed.
 
+Enable immersive mode in the terminal toolbar (More on mobile). Copy the CLI attach command to another computer signed in to the same account, or run `very-happy terminal list` and then `very-happy terminal attach MACHINE/TERMINAL`. Both ends need CLI 0.2.273+. The views share one shell and its size. Press `Ctrl+]` to detach and leave it running.
+
 The terminal is the compatibility layer. It forwards a real `tmux`-backed TTY (`TERM=xterm-256color` via xterm.js) and works with ordinary text TUIs (`vim`, `lazygit`, `htop`, `ssh`, database REPLs)—not only coding agents. Common text TUIs are the compatibility target; terminal-specific graphics extensions such as sixel or Kitty graphics are not guaranteed. Without `tmux`, Web terminals fall back to a non-persistent direct shell; optional Claude terminal-to-chat mirroring uses `tmux` 3.2+.
 
 Paste a screenshot or drag a file straight onto any browser terminal: your chosen Cloud or self-hosted server acts as the trusted relay for a bounded transfer (up to **8 MB**), stages the file atomically under `~/.happy/uploads/terminal/` on the target machine, and inserts a shell-quoted path at the cursor. It never presses Enter for you.

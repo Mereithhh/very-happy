@@ -7,6 +7,27 @@
      not this wrapper. Matches .app-detail / .picker (both bg-0). */
   background: var(--bg-0);
 }
+.term-screen[data-immersive] {
+  position: relative;
+  padding-top: var(--sa-t);
+  box-sizing: border-box;
+}
+.term-screen[data-immersive] > :is(.term-header, .tool-history) { display: none; }
+.term-restore {
+  position: absolute;
+  top: max(var(--sa-t), var(--sp-1));
+  right: var(--sp-2);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  max-width: 85%;
+  background: var(--term-chrome-panel);
+  border-radius: var(--r-sm);
+}
+.term-restore .sb-icon-btn { color: var(--term-chrome-fg); }
+@media (pointer: coarse) {
+  .term-restore .sb-icon-btn { width: 44px; height: 44px; }
+}
 .term-header {
   display: flex;
   align-items: center;

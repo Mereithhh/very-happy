@@ -39,6 +39,7 @@ export const LAZY_MODULES: ReadonlyArray<readonly [name: string, load: () => Pro
     ['commands/sandbox', () => import('@/commands/sandbox')],
     ['commands/send', () => import('@/commands/send')],
     ['commands/server', () => import('@/commands/server')],
+    ['commands/terminal', () => import('@/commands/terminal')],
     ['commands/sessions', () => import('@/commands/sessions')],
     ['commands/sessionProvider', () => import('@/commands/sessionProvider')],
     ['commands/account', () => import('@/commands/account')],

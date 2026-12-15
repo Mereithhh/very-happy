@@ -3903,6 +3903,12 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec15h: {
+                title: 'More room for your terminal',
+                summary: 'Hide the toolbar and history, or keep working in the same terminal from your local CLI.',
+                focus: 'Use the expand button or choose Enter immersive mode under More on mobile. Restore the toolbar from the top right.',
+                attach: 'Copy the CLI attach command and run it while signed into the same account. Both ends need CLI 0.2.273 or later. Ctrl+] detaches and leaves the remote process running.',
+            },
             dec15g: {
                 title: 'Fork an Antigravity session',
                 summary: 'Open the ⋯ menu under your message and choose Fork from here.',
@@ -6742,6 +6748,9 @@ export const en = {
         // another (narrower) device left the shared pane narrow.
         fontLoading: 'Loading terminal font…',
         moreActions: 'More terminal actions',
+        immersive: 'Enter immersive mode',
+        leaveImmersive: 'Exit immersive mode',
+        copyAttach: 'Copy CLI attach command',
         refitWidth: 'Refit width',
         refitWidthHint: 'Fit the terminal to this device’s width. Lines already scrolled above keep the width they were printed at — terminals cannot reflow them.',
         selectMode: 'Select / copy mode',
