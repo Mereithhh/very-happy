@@ -1,4 +1,4 @@
-import { VERY_HAPPY_DISCOVERY } from '@/skill/discovery';
+import { isOrgPersonalPromptSuppressed, VERY_HAPPY_DISCOVERY } from '@/skill/discovery';
 import { trimIdent } from "@/utils/trimIdent";
 import { shouldIncludeCoAuthoredBy } from "./claudeSettings";
 import { AGENT_GUIDANCE } from "./agentGuidance";
@@ -52,3 +52,14 @@ export const systemPrompt = (() => {
     return BASE_SYSTEM_PROMPT;
   }
 })();
+
+/**
+ * Resolve the Happy system prompt for the current process environment.
+ * Returns empty string for read-only or delegated org Bot sessions so they do
+ * not receive personal-session instructions (change_title, personal web UI
+ * tools, very-happy skill discovery, or personal project hints).
+ */
+export function resolveClaudeSystemPrompt(env: NodeJS.ProcessEnv = process.env): string {
+  if (isOrgPersonalPromptSuppressed(env)) return '';
+  return systemPrompt;
+}

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderReference, renderSkill, SKILL_AREAS, skillFiles } from './content';
-import { VERY_HAPPY_DISCOVERY } from './discovery';
+import { isOrgPersonalPromptSuppressed, VERY_HAPPY_DISCOVERY } from './discovery';
 import { AUTO_HELP } from '@/commands/auto';
 import { ISSUE_HELP } from '@/commands/issue';
 import { TODO_HELP } from '@/commands/todo';
@@ -83,6 +83,10 @@ describe('B-917 very-happy skill coverage (CI guard against a stale skill)', () 
         expect(VERY_HAPPY_DISCOVERY).toContain('`very-happy skill`');
         expect(VERY_HAPPY_DISCOVERY).toContain('`very-happy todo skill`');
         expect(VERY_HAPPY_DISCOVERY).toContain('restricted team workers must not bypass their scope');
+        expect(isOrgPersonalPromptSuppressed({})).toBe(false);
+        expect(isOrgPersonalPromptSuppressed({ VH_ORG_READONLY: '1' })).toBe(true);
+        expect(isOrgPersonalPromptSuppressed({ VH_ORG_DELEGATED: '1' })).toBe(true);
+        expect(isOrgPersonalPromptSuppressed({ VH_ORG_READONLY: '0', VH_ORG_DELEGATED: '0' })).toBe(false);
     });
 
     it('stays within its context budgets', () => {

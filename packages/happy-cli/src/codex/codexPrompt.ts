@@ -1,4 +1,4 @@
-import { VERY_HAPPY_DISCOVERY } from '@/skill/discovery';
+import { isOrgPersonalPromptSuppressed, VERY_HAPPY_DISCOVERY } from '@/skill/discovery';
 import type { PermissionMode } from '@/api/types';
 import { CHANGE_TITLE_INSTRUCTION } from '@/gemini/constants';
 import { hashObject } from '@/utils/deterministicJson';
@@ -46,7 +46,10 @@ export function buildCodexTurnPrompt(opts: {
     mode: Pick<CodexEnhancedMode, 'appendSystemPrompt'>;
     includeAppendSystemPrompt: boolean;
     includeTitleInstruction: boolean;
+    /** Skip personal-session prompts (change_title / very-happy skill discovery) in org read-only or delegated turns. */
+    suppressPersonalPrompts?: boolean;
 }): string {
+    const suppressPersonal = opts.suppressPersonalPrompts ?? isOrgPersonalPromptSuppressed();
     const parts: string[] = [];
 
     if (opts.includeAppendSystemPrompt && opts.mode.appendSystemPrompt) {
@@ -55,7 +58,7 @@ export function buildCodexTurnPrompt(opts: {
 
     parts.push(opts.message);
 
-    if (opts.includeTitleInstruction) {
+    if (opts.includeTitleInstruction && !suppressPersonal) {
         parts.push(CHANGE_TITLE_INSTRUCTION);
         parts.push(VERY_HAPPY_DISCOVERY);
     }

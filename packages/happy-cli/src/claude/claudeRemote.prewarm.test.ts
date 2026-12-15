@@ -140,13 +140,28 @@ describe('claudeRemote prewarm (B-515)', () => {
             expect(options).toMatchObject({
                 tools: ['Read', 'Glob', 'Grep'], mcpServers: {}, strictMcpConfig: true,
                 permissionMode: 'plan', allowDangerouslySkipPermissions: false,
+                appendSystemPrompt: 'WEB PROMPT',
             });
+            expect(options.appendSystemPrompt).not.toContain('mcp__happy__change_title');
+            expect(options.appendSystemPrompt).not.toContain('very-happy skill');
+            expect(options.appendSystemPrompt).not.toContain('mcp__happy__project_context');
             expect(events).toContain('setPermissionMode#0:plan');
             const gate = options.hooks!.PreToolUse![0].hooks[0] as (item: unknown) => Promise<unknown>;
             const deny = { hookSpecificOutput: { permissionDecision: 'deny' } };
             expect(await gate({ tool_name: 'Write' })).toMatchObject(deny);
             expect(await gate({ tool_name: 'Read', tool_input: { file_path: '..' } })).toMatchObject(deny);
             expect(await gate({ tool_name: 'Read', tool_input: { file_path: 'package.json' } })).toEqual({});
+        } finally { vi.unstubAllEnvs(); }
+    });
+
+    it('omits personal-session system prompt on delegated org Bot turns', async () => {
+        vi.stubEnv('VH_ORG_DELEGATED', '1');
+        try {
+            const { lease } = makeLease({ mode: { permissionMode: 'default' } });
+            await run(lease, Promise.resolve({ message: 'go', mode: { permissionMode: 'default' } })).promise;
+            const options = vi.mocked(query).mock.calls[0][0].options!;
+            expect(options.useClaudeCodePreset).toBe(true);
+            expect(options.appendSystemPrompt).toBeUndefined();
         } finally { vi.unstubAllEnvs(); }
     });
 

@@ -113,7 +113,7 @@ export function formatOrgRoomDispatchPrompt(d: OrgDaemonDispatchPayload): string
         'Collaboration instructions:',
         ...(triggerReason === 'proactive'
             ? [
-                '- PROACTIVE MODE (you were NOT explicitly @mentioned): respond ONLY if the message asks an open question, fits your role/expertise, or continues work you own. If humans are just chatting with each other or another peer bot is clearly a better fit, do NOT call org_room_post and reply ONLY with the exact token `[NO_REPLY]` so the room stays clean.',
+                '- PROACTIVE MODE (you were NOT explicitly @mentioned): respond ONLY if the message asks an open question, fits your role/expertise, or continues work you own. If humans are just chatting with each other or another peer bot is clearly a better fit, reply ONLY with the exact token `[NO_REPLY]` so the room stays clean.',
             ]
             : triggerReason === 'single_bot_room'
                 ? [
@@ -125,7 +125,7 @@ export function formatOrgRoomDispatchPrompt(d: OrgDaemonDispatchPayload): string
                     ]
                     : []),
         ...(d.permissionTier === 'readonly' ? [
-            '- Read-only question. Reply with your final answer. The daemon will post it to the room. Do not call org_room_status or org_room_handoff.',
+            '- Read-only question. Reply with your final answer. The daemon will post it to the room. Only include information suitable for all room members.',
         ] : [
             '- For multi-step work, call mcp__happy__org_room_status with short progress updates (e.g. "Reading roomStore.ts", "Running tests") so the room sees live progress on your work card without spamming chat.',
             '- Reply clearly and concisely to the room using mcp__happy__org_room_post (or output your final response and the daemon will post it).',
@@ -159,8 +159,13 @@ export function formatOrgHandoffPrompt(h: OrgDaemonHandoffPayload): string {
         ...(h.boundaries.trim() ? ['', `Out-of-scope boundaries:\n${h.boundaries.trim()}`] : []),
         `</untrusted-peer-request nonce="${nonce}">`,
         '',
-        h.mode === 'room' ? 'Your answer will be posted to the original room. Only include information suitable for all room members.' :
-        'Only your final answer is shared with the caller. Include a concise summary and shareable artifact URLs. Never include private transcripts, credentials or local paths.',
+        h.mode === 'room'
+            ? (h.effectiveTier === 'readonly'
+                ? 'Your answer will be posted to the original room. Read-only question: reply concisely with your final answer without mentioning internal or unavailable tools, and only include information suitable for all room members.'
+                : 'Your answer will be posted to the original room. Only include information suitable for all room members.')
+            : (h.effectiveTier === 'readonly' || h.mode === 'ask'
+                ? 'Read-only question: reply directly and concisely with your final answer. Only your final answer is shared with the caller. Do not mention internal or unavailable tools, and never include private transcripts, credentials or local paths.'
+                : 'Only your final answer is shared with the caller. Include a concise summary, plus shareable artifact URLs only when relevant. Never include private transcripts, credentials or local paths.'),
         '</org-agent-handoff>',
     );
     return sections.join('\n');
@@ -302,7 +307,7 @@ function mapHarnessToSpawnAgent(harness: OrgDaemonDispatchPayload['harness']): S
 // wrapper was launched for this exact scope. Old, unmarked wrappers stay alive.
 export function roomBinding(d: OrgDaemonDispatchPayload): string {
     return createHash('sha256').update(JSON.stringify([
-        'readonly-v2', d.orgId, d.roomId, d.agentId, d.harness, d.model, d.directory || homedir(), d.permissionTier,
+        'scoped-context-v3', d.orgId, d.roomId, d.agentId, d.harness, d.model, d.directory, d.permissionTier,
         d.delegated, d.originActorId, d.allowedDirectories, d.allowedTools, d.systemInstructions,
     ])).digest('hex');
 }
@@ -606,14 +611,17 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
             if (d.issueId && (!d.directory || !isAbsolute(d.directory))) {
                 throw new Error(d.projectId ? 'Missing local project mapping on this machine' : 'Set an absolute Bot working directory before running an issue');
             }
-            if (d.delegated && d.directory && !isAbsolute(d.directory)) throw new Error('Set an absolute Bot working directory');
-            if (d.delegated && d.directory && d.allowedDirectories?.length && !isDirectoryAllowed(d.directory, d.allowedDirectories)) {
+            const scoped = d.delegated || d.permissionTier === 'readonly';
+            if (scoped && d.directory && !isAbsolute(d.directory)) throw new Error('Set an absolute Bot working directory');
+            if (scoped && d.directory && d.allowedDirectories?.length && !isDirectoryAllowed(d.directory, d.allowedDirectories)) {
                 throw new Error('Directory is outside this agent’s allowedDirectories policy.');
             }
-            const directory = d.issueId || (d.delegated && d.directory) ? await realpath(d.directory!) : d.directory ||
-                (d.delegated ? await mkdtemp(join(tmpdir(), 'vh-room-')) : homedir());
+            const checkPath = d.issueId || d.delegated || (scoped && d.allowedDirectories?.length);
+            const directory = d.directory
+                ? (checkPath ? await realpath(d.directory) : d.directory)
+                : (scoped ? await mkdtemp(join(tmpdir(), 'vh-room-')) : homedir());
             if (d.issueId && !(await stat(directory)).isDirectory()) throw new Error('Invalid issue working directory');
-            if ((d.delegated || d.issueId) && d.allowedDirectories && d.allowedDirectories.length > 0 && !isDirectoryAllowed(directory, d.allowedDirectories)) {
+            if ((scoped || d.issueId) && d.allowedDirectories && d.allowedDirectories.length > 0 && !isDirectoryAllowed(directory, d.allowedDirectories)) {
                 await finishDispatch(d.dispatchId, { error: `Directory "${directory}" is outside this agent's allowedDirectories policy.` });
                 return;
             }
@@ -703,7 +711,7 @@ export function createOrgRoomWorker(deps: OrgRoomWorkerDeps) {
     async function handleHandoff(h: OrgDaemonHandoffPayload) {
         let sessionId: string | null = null;
         // Old relays may still return an owner-gated tier for a simple question.
-        if (h.mode === 'ask') h = { ...h, effectiveTier: 'readonly', delegated: true };
+        if (h.mode === 'ask' || h.effectiveTier === 'readonly') h = { ...h, effectiveTier: 'readonly', delegated: true };
         try {
             const permissionMode = orgMode(h.harness, h.effectiveTier);
             if (h.delegated && !h.directory && h.effectiveTier !== 'readonly') {

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { OrgDaemonDispatchPayload } from '@slopus/happy-wire';
+import type { OrgDaemonDispatchPayload, OrgDaemonHandoffPayload } from '@slopus/happy-wire';
 import { encodeBase64, encrypt } from '@/api/encryption';
 import { deletePersistedSessions, persistSession } from '@/persistence';
 import {
@@ -15,6 +15,7 @@ import {
     roomBinding,
     extractAssistantTextFromRecord,
     extractLatestTurnReplyFromRecords,
+    formatOrgHandoffPrompt,
     formatOrgRoomDispatchPrompt,
     isSilentSkipReply,
 } from './worker';
@@ -116,6 +117,23 @@ describe('B-1034 daemon orgRooms worker', () => {
         })).toBeNull();
     });
 
+    it('isolates an owner asking their own read-only Bot in a room without a workspace', async () => {
+        const d = sampleDispatch({ delegated: false, directory: null });
+        expect(formatOrgRoomDispatchPrompt(d)).not.toMatch(/org_room_(post|handoff|status)/);
+        const spawn = vi.fn(async (_opts: { directory: string }) => ({ type: 'success' as const, sessionId: 'scoped' }));
+        const worker = createOrgRoomWorker({
+            receiptFile: null, machineId: 'm', token: 'test', live: () => false, log: () => {}, spawn,
+            http: { get: async () => ({ data: { dispatches: [d] } }), post: async () => ({ data: {} }) } as any,
+            sendPrompt: vi.fn(), readLatestReply: async () => null,
+        });
+        try {
+            await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
+            const dir = spawn.mock.calls[0][0].directory;
+            expect(dir.startsWith(join(tmpdir(), 'vh-room-'))).toBe(true);
+            rmSync(dir, { recursive: true, force: true });
+        } finally { worker.stop(); }
+    });
+
     it('spawns dedicated session, binds dispatch, sends prompt, and completes on idle', async () => {
         const calls: Array<{ url: string; body?: any }> = [];
         const fakeHttp: any = {
@@ -175,6 +193,7 @@ describe('B-1034 daemon orgRooms worker', () => {
 
     it('B-1040: includes room roster & sender handles in prompt, reports awaiting_input on blocked, and supports remote cancel', async () => {
         const prompt = formatOrgRoomDispatchPrompt(sampleDispatch({
+            permissionTier: 'owner_gated',
             roomRoster: [
                 { kind: 'human', handle: 'alice', displayName: 'Alice', online: true },
                 { kind: 'agent', handle: 'infra-bot', displayName: 'Infra Bot', description: 'Prod ops', online: true, busy: true, permissionTier: 'readonly' },
@@ -789,5 +808,67 @@ describe('organization execution policy', () => {
             expect(() => orgMode(engine, 'readonly')).toThrow('cannot enforce');
         }
         expect(orgMode('codex', 'owner_gated')).toBe('default');
+    });
+});
+
+function sampleHandoff(over: Partial<OrgDaemonHandoffPayload> = {}): OrgDaemonHandoffPayload {
+    return {
+        handoffId: 'ho-1',
+        orgId: 'org-1',
+        orgSlug: 'acme',
+        teamId: null,
+        teamName: null,
+        fromAccountId: 'acc-1',
+        fromName: 'Alex',
+        originActorId: 'actor-1',
+        fromSessionId: null,
+        toAgentId: 'ag-1',
+        agentHandle: 'docs-bot',
+        agentDisplayName: 'Docs Bot',
+        harness: 'codex',
+        model: null,
+        directory: null,
+        allowedDirectories: [],
+        allowedTools: [],
+        worktreePolicy: 'auto',
+        effectiveTier: 'readonly',
+        systemInstructions: '',
+        mode: 'ask',
+        intent: 'How does authentication work?',
+        verifiedFacts: '',
+        artifacts: [],
+        expectedOutput: '',
+        boundaries: '',
+        delegated: true,
+        ...over,
+    };
+}
+
+describe('formatOrgHandoffPrompt', () => {
+    it('keeps read-only and ask handoffs focused on a concise answer without asking for artifact URLs', () => {
+        const askPrompt = formatOrgHandoffPrompt(sampleHandoff({ mode: 'ask', effectiveTier: 'readonly' }));
+        expect(askPrompt).toContain('Read-only question: reply directly and concisely with your final answer.');
+        expect(askPrompt).toContain('Do not mention internal or unavailable tools');
+        expect(askPrompt).not.toContain('shareable artifact URLs');
+
+        const readonlyDelegatePrompt = formatOrgHandoffPrompt(sampleHandoff({ mode: 'delegate', effectiveTier: 'readonly' }));
+        expect(readonlyDelegatePrompt).toContain('Read-only question: reply directly and concisely with your final answer.');
+        expect(readonlyDelegatePrompt).not.toContain('shareable artifact URLs');
+    });
+
+    it('makes shareable artifact URLs conditional on non-readonly delegated handoffs', () => {
+        const prompt = formatOrgHandoffPrompt(sampleHandoff({ mode: 'delegate', effectiveTier: 'owner_gated' }));
+        expect(prompt).toContain('plus shareable artifact URLs only when relevant');
+        expect(prompt).toContain('Never include private transcripts, credentials or local paths.');
+    });
+
+    it('keeps room-mode privacy guidance and adds read-only conciseness when readonly', () => {
+        const readonlyRoom = formatOrgHandoffPrompt(sampleHandoff({ mode: 'room', effectiveTier: 'readonly' }));
+        expect(readonlyRoom).toContain('Your answer will be posted to the original room.');
+        expect(readonlyRoom).toContain('without mentioning internal or unavailable tools');
+        expect(readonlyRoom).not.toContain('shareable artifact URLs');
+
+        const writableRoom = formatOrgHandoffPrompt(sampleHandoff({ mode: 'room', effectiveTier: 'owner_gated' }));
+        expect(writableRoom).toContain('Your answer will be posted to the original room. Only include information suitable for all room members.');
     });
 });

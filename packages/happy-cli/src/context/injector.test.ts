@@ -33,6 +33,32 @@ function makeClient(over: Partial<Record<keyof ContextClient, any>> = {}) {
 }
 
 describe('B-1034 global context injector', () => {
+    it.each(['VH_ORG_READONLY', 'VH_ORG_DELEGATED'])('requires scoped context and refreshes without personal tool hints for %s', async flag => {
+        vi.stubEnv(flag, '1');
+        vi.stubEnv('VH_ORG_AGENT_ID', 'bot');
+        vi.stubEnv('VH_ORG_ID', 'org-1');
+        try {
+            const client = makeClient();
+            const ctx = await client.effective();
+            const inj = createGlobalContextInjector({ client, roomId: () => 'room', refreshIntervalMs: 0 });
+            // An older server may ignore the delegation flag. Never use its unscoped result.
+            expect(await inj.decorate('unscoped')).toBe('unscoped');
+            expect(client.effective).toHaveBeenLastCalledWith(expect.objectContaining({ delegated: true, agentId: 'bot', roomId: 'room' }), 1500);
+            for (const versionHash of ['first', 'changed']) {
+                client.effective.mockResolvedValueOnce({ ...ctx, versionHash,
+                    agent: { agentId: 'bot', handle: 'helper', delegated: true, systemInstructions: 'Use evidence.',
+                        mountedDocs: [{ scope: 'personal', slug: 'public', title: 'Guide', content: 'Shared guide' }] },
+                    room: { name: 'General', orgSlug: 'acme' },
+                });
+                const text = await inj.decorate('question');
+                expect(text).toContain('Shared guide');
+                expect(text).toContain('Always run CI');
+                expect(text).toContain('Use evidence.');
+                expect(text).not.toMatch(/very-happy skill|mcp__happy__|Reply in Chinese|Personal Global Context/);
+            }
+        } finally { vi.unstubAllEnvs(); }
+    });
+
     it('formats org + personal index and sub-doc hints, returning null when completely empty', () => {
         const empty: EffectiveContextResponse = {
             versionHash: 'empty',

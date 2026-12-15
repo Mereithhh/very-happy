@@ -1,3 +1,4 @@
+import { isOrgPersonalPromptSuppressed } from '@/skill/discovery';
 import type { EffectiveContextResponse } from '@slopus/happy-wire';
 import { logger } from '@/ui/logger';
 import { prependToMessage } from '@/projects/prompt';
@@ -18,11 +19,12 @@ import { ContextUnsupportedError, sharedContextClient, type ContextClient } from
  */
 
 export function formatGlobalContextBlock(ctx: EffectiveContextResponse): string | null {
+    const scoped = ctx.agent?.delegated === true;
     const sections: string[] = [];
 
     for (const org of ctx.orgs) {
         const body = org.indexContent.trim();
-        const subLine = org.subDocs.length > 0
+        const subLine = !scoped && org.subDocs.length > 0
             ? `Sub-docs (use mcp__happy__context_read with scope="org", scopeId="${org.orgId}"): ${org.subDocs.map(d => `${d.slug} ("${d.title}")`).join(', ')}`
             : '';
         if (!body && !subLine) continue;
@@ -32,7 +34,7 @@ export function formatGlobalContextBlock(ctx: EffectiveContextResponse): string 
 
     for (const team of ctx.teams ?? []) {
         const body = team.indexContent.trim();
-        const subLine = team.subDocs.length > 0
+        const subLine = !scoped && team.subDocs.length > 0
             ? `Sub-docs (use mcp__happy__context_read with scope="team", scopeId="${team.teamId}"): ${team.subDocs.map(d => `${d.slug} ("${d.title}")`).join(', ')}`
             : '';
         if (!body && !subLine) continue;
@@ -67,7 +69,7 @@ export function formatGlobalContextBlock(ctx: EffectiveContextResponse): string 
 
     // B-1047: Always surface compact Org Collaboration capabilities whenever the user belongs to an org or is inside an org room,
     // even if index.md docs are still empty, so every harness knows org/team context, rooms, and handoff tools exist.
-    if (ctx.orgs.length > 0 || ctx.room) {
+    if (!scoped && (ctx.orgs.length > 0 || ctx.room)) {
         const orgNames = ctx.orgs.map(o => `${o.orgName} (@${o.orgSlug})`).join(', ');
         const teamNames = (ctx.teams ?? []).map(t => `${t.teamName} (${t.orgSlug}/${t.teamSlug})`).join(', ');
         const primerLines = [
@@ -83,7 +85,7 @@ export function formatGlobalContextBlock(ctx: EffectiveContextResponse): string 
     if (sections.length === 0) return null;
     return [
         '<veryhappy-global-context>',
-        'Cross-machine global context from Very Happy (use mcp__happy__context_list / mcp__happy__context_read for sub-documents).',
+        scoped ? 'Context for this organization Bot.' : 'Cross-machine global context from Very Happy (use mcp__happy__context_list / mcp__happy__context_read for sub-documents).',
         ...sections,
         '</veryhappy-global-context>',
     ].join('\n\n');
@@ -123,8 +125,12 @@ export function createGlobalContextInjector(deps: GlobalContextInjectorDeps = {}
             try {
                 const agentId = process.env.VH_ORG_AGENT_ID || undefined;
                 const teamId = process.env.VH_ORG_TEAM_ID || undefined;
-                const delegated = process.env.VH_ORG_DELEGATED === '1';
+                // A read-only reply can reach other people even when the owner asked.
+                const delegated = isOrgPersonalPromptSuppressed();
+                if (delegated && !agentId) return message;
                 const ctx = await client.effective({ roomId: getRoomId(), teamId, agentId, delegated }, timeoutMs);
+                // Fail closed if a legacy endpoint ignores the requested scope.
+                if (delegated && (!ctx.agent?.delegated || ctx.agent.agentId !== agentId)) return message;
                 if (injectedHash === null) {
                     injectedHash = ctx.versionHash;
                     const block = formatGlobalContextBlock(ctx);
@@ -134,6 +140,7 @@ export function createGlobalContextInjector(deps: GlobalContextInjectorDeps = {}
                     injectedHash = ctx.versionHash;
                     const block = formatGlobalContextBlock(ctx);
                     if (!block) return message;
+                    if (delegated) return prependToMessage(message, block);
                     return prependToMessage(
                         message,
                         '[Global context updated; call mcp__happy__context_list or mcp__happy__context_read if you need the latest org/personal rules.]',

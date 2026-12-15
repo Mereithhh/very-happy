@@ -6,3 +6,12 @@
  * invalidates the prompt cache prefix of every new session. Pinned by test.
  */
 export const VERY_HAPPY_DISCOVERY = 'To operate Very Happy (sessions, terminals, projects, teams, orgs, rooms, handoffs, global context, automations, Issues, My todos, accounts, machines, sharing, notifications, settings), run `very-happy skill` then `very-happy skill <area>`; for My todos run `very-happy todo skill`. Do not confuse account todos with your plan; restricted team workers must not bypass their scope.';
+
+/**
+ * Delegated or read-only org Bot sessions run on behalf of colleagues or under a
+ * restricted sandbox/MCP policy. They must not receive personal-session prompts
+ * such as `change_title`, `very-happy skill` discovery, or personal project hints.
+ */
+export function isOrgPersonalPromptSuppressed(env: NodeJS.ProcessEnv = process.env): boolean {
+    return env.VH_ORG_READONLY === '1' || env.VH_ORG_DELEGATED === '1';
+}

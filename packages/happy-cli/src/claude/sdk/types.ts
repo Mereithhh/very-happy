@@ -38,6 +38,7 @@ export interface QueryOptions {
     /** B-634 ①: the Claude Code child's pid (SDK `onProcessSpawned`, untyped in 0.3.296). */
     onProcessSpawned?: (pid: number) => void
     allowedTools?: string[]
+    useClaudeCodePreset?: boolean
     appendSystemPrompt?: string
     customSystemPrompt?: string
     cwd?: string
