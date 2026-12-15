@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-15-org-bot-sessions',
+    cliVersion: '0.2.271',
+    date: '2026-12-15',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec15d.title',
+    summaryKey: 'changelog.releases.dec15d.summary',
+    itemKeys: ['changelog.releases.dec15d.sidebar', 'changelog.releases.dec15d.context', 'changelog.releases.dec15d.tools'],
+  },
+  {
     id: '2026-12-15-bot-follow-up',
     date: '2026-12-15',
     buildVersion: __APP_VERSION__,

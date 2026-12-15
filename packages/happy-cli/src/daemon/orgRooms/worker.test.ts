@@ -117,6 +117,23 @@ describe('B-1034 daemon orgRooms worker', () => {
         })).toBeNull();
     });
 
+    it('isolates an owner asking their own read-only Bot in a room without a workspace', async () => {
+        const d = sampleDispatch({ delegated: false, directory: null });
+        expect(formatOrgRoomDispatchPrompt(d)).not.toMatch(/org_room_(post|handoff|status)/);
+        const spawn = vi.fn(async (_opts: { directory: string }) => ({ type: 'success' as const, sessionId: 'scoped' }));
+        const worker = createOrgRoomWorker({
+            receiptFile: null, machineId: 'm', token: 'test', live: () => false, log: () => {}, spawn,
+            http: { get: async () => ({ data: { dispatches: [d] } }), post: async () => ({ data: {} }) } as any,
+            sendPrompt: vi.fn(), readLatestReply: async () => null,
+        });
+        try {
+            await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
+            const dir = spawn.mock.calls[0][0].directory;
+            expect(dir.startsWith(join(tmpdir(), 'vh-room-'))).toBe(true);
+            rmSync(dir, { recursive: true, force: true });
+        } finally { worker.stop(); }
+    });
+
     it('spawns dedicated session, binds dispatch, sends prompt, and completes on idle', async () => {
         const calls: Array<{ url: string; body?: any }> = [];
         const fakeHttp: any = {
@@ -176,6 +193,7 @@ describe('B-1034 daemon orgRooms worker', () => {
 
     it('B-1040: includes room roster & sender handles in prompt, reports awaiting_input on blocked, and supports remote cancel', async () => {
         const prompt = formatOrgRoomDispatchPrompt(sampleDispatch({
+            permissionTier: 'owner_gated',
             roomRoster: [
                 { kind: 'human', handle: 'alice', displayName: 'Alice', online: true },
                 { kind: 'agent', handle: 'infra-bot', displayName: 'Infra Bot', description: 'Prod ops', online: true, busy: true, permissionTier: 'readonly' },

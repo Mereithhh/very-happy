@@ -23,6 +23,19 @@ const make = (client: ProjectsClient, meta: Record<string, any> | null = { machi
     createProjectInjector({ client, sessionId: () => 's1', metadata: () => meta, agent: 'claude', timeoutMs: 50 });
 
 describe('project injector', () => {
+    it.each(['VH_ORG_DELEGATED', 'VH_ORG_READONLY'])('does not add account project context to %s', async flag => {
+        vi.stubEnv(flag, '1');
+        try {
+            const client = fakeClient();
+            const globalContext = { decorate: vi.fn(async (s: string) => 'scoped ' + s), reset: vi.fn(), state: vi.fn() };
+            const inj = createProjectInjector({ client, sessionId: () => 's1', agent: 'claude', globalContext });
+            expect(await inj.decorate('hello')).toBe('scoped hello');
+            expect(await inj.decorate('again')).toBe('scoped again');
+            expect(client.context).not.toHaveBeenCalled();
+            expect(client.digest).not.toHaveBeenCalled();
+        } finally { vi.unstubAllEnvs(); }
+    });
+
     it('first turn: prefix once, then only a digest when something changed', async () => {
         const client = fakeClient();
         const inj = make(client);

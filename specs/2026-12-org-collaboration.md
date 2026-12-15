@@ -74,3 +74,9 @@ pnpm -C packages/happy-web-v2 exec vitest run src/screens/orgs/OrgTodosPanel.tes
 - 非群聊已完成且有共享答复的请求，发起人可编辑上一轮问题与共享答复的摘录，向同一 Bot 只读追问。问题和背景都应用 GitHub、GitLab 私人查询拦截。复用 createHandoff，绑定原 Bot ID、原团队，每轮重新鉴权与审批。不自动传递原始会话、机器、附件、权限或执行轨迹。
 - 对应接收人收到审批、需要输入和结果的即时提示。尊重 notify=false，兼容未标记的旧审批事件。前台提示按本机账号和组织关闭，不影响通知中心。离线提示走现有设备订阅。通知不含问题、答复或私人会话 ID。退出或登录过期时清空本机通知条目，保留设备偏好。
 - 无新增存储。创建请求时 teamId 省略仍自动匹配团队，显式 null 固定为无团队，不享受后来加入的团队免审。旧客户端无需升级。旧服务端会拒绝 null，不能回退重发。服务端和 Web 同镜像先上线，CLI 无需变更。
+
+## B-1072 · Bot execution sessions and scoped turns (2026-12-15)
+
+- Group tagged Bot sessions in Recent and unassigned ones in Projects. Keep terminals, shares, team history and project assignments in their existing locations. Show pending counts while folded. Menu moves and drops stay within the same section and priority. Use only the working directory basename in fallback titles. Long tool summaries yield to the status and elapsed time on narrow screens.
+- Treat read-only room answers as shared even when the owner asks. Request delegated context, reject responses without a matching scoped agent, retain explicit mounts, and skip account project injection. Do not advertise disabled tools. Keep Claude Code’s preset when no application text is appended. Change the binding key so older live wrappers do not receive new room turns.
+- No wire or database changes. Ship server/Web together, then CLI 0.2.271. Old Web retains its existing layout. Older workers keep their earlier prompt behavior until upgraded. Existing transcripts are unchanged. Validate both owner and colleague questions, including a Bot with no configured directory.

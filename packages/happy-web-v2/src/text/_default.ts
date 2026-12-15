@@ -3899,6 +3899,13 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec15d: {
+                title: 'Keep Bot sessions together',
+                summary: 'Find organization Bot runs in the sidebar without losing track of your own conversations.',
+                sidebar: 'Org Bot sessions start folded unless you are viewing one or something needs attention. Sessions assigned to a project stay there.',
+                context: 'Update the machine running your Bot to CLI 0.2.271. Read-only questions and delegated work skip personal project instructions and global notes. Documents you explicitly attach remain available.',
+                tools: 'Long commands leave room for the elapsed time and status on small screens.',
+            },
             dec15c: {
                 title: 'Follow up with a teammate’s Bot',
                 summary: 'Read formatted replies and share directly with people from your organization workspace.',

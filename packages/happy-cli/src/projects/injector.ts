@@ -1,3 +1,4 @@
+import { isOrgPersonalPromptSuppressed } from '@/skill/discovery';
 import type { ProjectPresenceEntry, ProjectSessionContext } from '@slopus/happy-wire';
 import { logger } from '@/ui/logger';
 import { buildDigestLine, buildFirstTurnPrefix, FIRST_TURN_UNREAD_SHOWN, fitDigestMessages, isolateContext, isolateDigest, prependToMessage } from './prompt';
@@ -215,6 +216,11 @@ export function createProjectInjector(deps: ProjectInjectorDeps) {
         reset() { state.prefixSent = false; state.cursor = 0; globalContext?.reset(); },
         async decorate<T>(message: T): Promise<T> {
             if (typeof message !== 'string') return message;
+            // A shared working directory can also match a private account project.
+            // The worker already supplies the organization task and its attachments.
+            if (isOrgPersonalPromptSuppressed()) {
+                return globalContext ? await globalContext.decorate(message) as T : message;
+            }
             if ((deps.handedOn ?? 'decorate') === 'decorate' && dispatched.size) {
                 handed([...dispatched].filter(([, d]) => message.includes(d.header)).map(([key]) => key));
             }

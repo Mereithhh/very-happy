@@ -160,6 +160,7 @@ describe('claudeRemote prewarm (B-515)', () => {
             const { lease } = makeLease({ mode: { permissionMode: 'default' } });
             await run(lease, Promise.resolve({ message: 'go', mode: { permissionMode: 'default' } })).promise;
             const options = vi.mocked(query).mock.calls[0][0].options!;
+            expect(options.useClaudeCodePreset).toBe(true);
             expect(options.appendSystemPrompt).toBeUndefined();
         } finally { vi.unstubAllEnvs(); }
     });

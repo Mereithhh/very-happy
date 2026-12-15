@@ -1,3 +1,4 @@
+import { isOrgPersonalPromptSuppressed } from '@/skill/discovery';
 import type { RuntimeQuery } from './runtimeControls';
 import { promptIdentity, shouldHoldNonUser } from './nonUserPrompt';
 import type { SideQuestionLiveAsk, SideQuestionLiveResponse } from './sideQuestion';
@@ -276,6 +277,8 @@ export async function claudeRemote(opts: {
             customSystemPrompt: creationMode.customSystemPrompt
                 ? (nativeClean || !happySystemPrompt ? creationMode.customSystemPrompt : creationMode.customSystemPrompt + '\n\n' + happySystemPrompt)
                 : undefined,
+            // An undefined SDK systemPrompt means empty, not the Claude Code preset.
+            useClaudeCodePreset: !nativeClean && isOrgPersonalPromptSuppressed(),
             appendSystemPrompt: nativeClean || !happySystemPrompt
                 ? creationMode.appendSystemPrompt
                 : (creationMode.appendSystemPrompt ? creationMode.appendSystemPrompt + '\n\n' + happySystemPrompt : happySystemPrompt),

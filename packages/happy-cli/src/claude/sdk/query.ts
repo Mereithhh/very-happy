@@ -1,3 +1,4 @@
+import { isOrgPersonalPromptSuppressed } from '@/skill/discovery';
 /**
  * Query wrapper around official @anthropic-ai/claude-agent-sdk
  * Maps internal QueryOptions to official SDK Options
@@ -21,11 +22,11 @@ export function query(params: { prompt: QueryPrompt; options?: QueryOptions }): 
     let systemPrompt: Options['systemPrompt'] = undefined
     if (opts?.customSystemPrompt) {
         systemPrompt = opts.customSystemPrompt
-    } else if (opts?.appendSystemPrompt) {
+    } else if (opts?.appendSystemPrompt || opts?.useClaudeCodePreset) {
         systemPrompt = {
             type: 'preset',
             preset: 'claude_code',
-            append: opts.appendSystemPrompt
+            ...(opts.appendSystemPrompt ? { append: opts.appendSystemPrompt } : {})
         }
     }
 
@@ -57,7 +58,7 @@ export function query(params: { prompt: QueryPrompt; options?: QueryOptions }): 
         // 'project'/'local' bring in repo-level CLAUDE.md + settings → parity
         // with a plain CLI invocation. This is the whole point of running our
         // own fork: remote sessions should behave like local ones.
-        settingSources: process.env.VH_ORG_READONLY === '1' ? [] : ['user', 'project', 'local'],
+        settingSources: isOrgPersonalPromptSuppressed() ? [] : ['user', 'project', 'local'],
         strictMcpConfig: opts?.strictMcpConfig,
         sessionId: undefined,
         effort: opts?.effort,

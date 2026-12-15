@@ -12,6 +12,19 @@ import { join } from 'node:path';
 import { query } from './query';
 
 describe('Claude SDK query adapter', () => {
+    it('keeps the native Claude Code preset without an app prompt or personal settings', () => {
+        vi.stubEnv('VH_ORG_DELEGATED', '1');
+        try {
+            query({ prompt: 'hello', options: { useClaudeCodePreset: true } });
+            expect(sdkQuery.mock.calls[0][0].options.systemPrompt).toEqual({ type: 'preset', preset: 'claude_code' });
+            expect(sdkQuery.mock.calls[0][0].options.settingSources).toEqual([]);
+            query({ prompt: 'hello', options: { useClaudeCodePreset: true, customSystemPrompt: 'custom' } });
+            expect(sdkQuery.mock.calls[1][0].options.systemPrompt).toBe('custom');
+            query({ prompt: 'explicitly clean' });
+            expect(sdkQuery.mock.calls[2][0].options.systemPrompt).toBeUndefined();
+        } finally { vi.unstubAllEnvs(); }
+    });
+
     it('forwards child text for the nested transcript', () => {
         query({ prompt: 'hello' });
         expect(sdkQuery.mock.calls[0][0].options.forwardSubagentText).toBe(true);

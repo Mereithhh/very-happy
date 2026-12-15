@@ -127,3 +127,9 @@ Rooms live under **Org Hub → Rooms** (`/org/<slug>/rooms/<roomId>`):
 - **Loop & cost guards**: agent-to-agent `@mention` chaining halts automatically at depth `3` with a system notice, and dispatches are capped at `20/min` per room.
 - **Warm sessions & read-only work-cards**. Ordinary rooms can reuse a dedicated session on the selected machine. Issue jobs start a new session. Agent replies include a clickable read-only session card (`/session/<id>`) for members with session access. An expired room invitation, removed team membership or deleted link does not authorize a viewer.
 - **Right-click context menus & notifications**: right-click tabs, rooms, messages, work cards, or agents for quick actions (including **Convert to Team Issue**); unread badges appear on the sidebar and per-room list with real-time WebSocket updates, `NotificationBell` inbox entries, and throttled device Push notifications.
+
+### Find a Bot run and check what it can use
+
+Open **Org Bot sessions** in the sidebar. In Projects, conversations already assigned to projects and teams keep their places. In Recent, drag within the personal or Bot group. An unread reply, pending action or selected session opens the group by default. You can fold it again and still see pending counts.
+
+Update the machine running the Bot to CLI 0.2.271 or newer. Read-only and delegated turns use the Bot’s instructions, explicitly mounted documents and authorized organization and team context. They skip automatic injection of the owner’s global notes and personal project conversations. This includes read-only questions that the owner asks in a room. Check mounted documents before inviting colleagues, especially if you attached personal material. A read-only Bot without a working directory starts in a temporary folder. This does not replace host-level isolation.
