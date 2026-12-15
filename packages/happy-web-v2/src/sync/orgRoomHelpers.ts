@@ -311,7 +311,7 @@ export function orgHandoffPath(slug: string, handoffId: string) {
 
 // The notification store is device-local. Leave question text, results and session IDs in the authenticated view.
 export function handoffNotice(evt: OrgHandoffRealtimeEvent, zh: boolean): LocalNotifEntry | null {
-    if (!evt.handoffId || (!evt.notify && evt.status !== 'pending_approval')) return null;
+    if (!evt.handoffId || !(evt.notify ?? (evt.status === 'pending_approval'))) return null;
     const titles: Record<string, [string, string]> = {
         pending_approval: ['有请求等你批准', 'Request awaiting approval'],
         awaiting_input: ['需要你回复', 'Your input is needed'],
@@ -322,8 +322,10 @@ export function handoffNotice(evt: OrgHandoffRealtimeEvent, zh: boolean): LocalN
     };
     const labels = titles[evt.status];
     if (!labels) return null;
-    const key = 'org-handoff:' + evt.handoffId + ':' + evt.status;
     const createdAt = evt.timestamp ?? Date.now();
+    // A second input request after resuming can occur inside the normal 60-second deduplication window.
+    const key = 'org-handoff:' + evt.handoffId + ':' + evt.status
+        + (evt.status === 'awaiting_input' && evt.timestamp ? ':' + evt.timestamp : '');
     const needsInput = evt.status === 'pending_approval' || evt.status === 'awaiting_input';
     return {
         id: key + ':' + createdAt, key, kind: needsInput ? 'needsInput' : 'turnDone',

@@ -4706,3 +4706,31 @@ html[data-keyboard-open] .org-room-standalone { height: var(--vv-h, var(--app-h)
         padding-inline: 4px;
     }
 }
+
+.org-issue-main.org-request-result {
+    flex: 1 1 100%;
+    flex-direction: column;
+    align-items: flex-start;
+    cursor: auto;
+    overflow-wrap: anywhere;
+}
+.org-request-result > *, .org-rich-result, .org-follow-up {
+    min-width: 0;
+    max-width: 100%;
+}
+.org-rich-result {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow-x: auto;
+}
+.org-follow-up {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-2);
+    width: 100%;
+}
+.org-follow-up textarea.vh-input {
+    height: auto;
+    width: 100%;
+    resize: vertical;
+}

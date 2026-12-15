@@ -299,6 +299,51 @@ describe('B-1070 collaboration (pglite)', () => {
         }
     });
 
+    it('routes private device prompts to the correct party once and rechecks follow-ups', async () => {
+        const { dispatchDeviceEventPush } = await import('@/app/push/pushDispatch');
+        const id = await request();
+        vi.mocked(dispatchDeviceEventPush).mockClear();
+        for (const status of ['awaiting_input', 'awaiting_input', 'running', 'awaiting_input'] as const) {
+            await teamStore.completeOrgAgentHandoff(bob.id, id, { status, resultSessionId: target });
+        }
+        const prompts = emitEphemeral.mock.calls.filter(([e]) =>
+            e.payload.handoffId === id && e.payload.status === 'awaiting_input' && e.payload.notify);
+        expect(prompts).toHaveLength(2);
+        await teamStore.completeOrgAgentHandoff(bob.id, id, { status: 'completed', resultSummary });
+        await teamStore.completeOrgAgentHandoff(bob.id, id, { status: 'completed', resultSummary });
+        const calls = vi.mocked(dispatchDeviceEventPush).mock.calls.map(([v]) => v);
+        const data = { handoffId: id, url: '/org/acme-teams?tab=todos&handoffId=' + id };
+        expect(calls).toMatchObject([{ userId: bob.id, data }, { userId: bob.id, data }, { userId: alice.id, data }]);
+        for (const secret of [source, target, intent, resultSummary]) expect(JSON.stringify(calls)).not.toContain(secret);
+        const follow = { mode: 'ask' as const, toAgentId: feBotId, teamId: infraTeamId, intent: 'Why?', verifiedFacts: resultSummary };
+        const next = await teamStore.createOrgAgentHandoff(alice.id, orgId, follow);
+        expect(next).toMatchObject({ effectiveTier: 'readonly', status: 'pending_approval', fromSessionId: null, resultSessionId: null });
+        await teamStore.decideOrgAgentHandoffApproval(bob.id, orgId, next.id, { decision: 'reject' });
+        expect(dispatchDeviceEventPush).toHaveBeenLastCalledWith(expect.objectContaining({
+            userId: alice.id, data: expect.objectContaining({ handoffId: next.id }),
+        }));
+        await expect(teamStore.createOrgAgentHandoff(carol.id, orgId, follow)).rejects.toMatchObject({ status: 403 });
+        await roomStore.updateOrgAgent(bob.id, orgId, feBotId, { paused: true });
+        try {
+            await expect(teamStore.createOrgAgentHandoff(alice.id, orgId, follow)).rejects.toMatchObject({ status: 403 });
+        } finally { await roomStore.updateOrgAgent(bob.id, orgId, feBotId, { paused: false }); }
+    });
+
+    it('keeps an explicitly teamless follow-up out of newly shared teams and their automatic approvals', async () => {
+        const bot = await roomStore.createOrgAgent(bob.id, orgId, {
+            handle: 'scoped', displayName: 'Scoped', machineIds: ['mach-bob'], directory: '/repo/scoped',
+            teamIds: [infraTeamId], callerScope: 'org_members', acceptMode: 'team_auto_cross_approve', policyConfigured: true,
+        });
+        try {
+            const req = { toAgentId: bot.id, intent };
+            const direct = await teamStore.createOrgAgentHandoff(alice.id, orgId, { ...req, teamId: null });
+            expect(direct).toMatchObject({ status: 'pending_approval', teamId: null });
+            await teamStore.decideOrgAgentHandoffApproval(bob.id, orgId, direct.id, { decision: 'reject' });
+            const auto = await teamStore.createOrgAgentHandoff(alice.id, orgId, req);
+            expect(auto).toMatchObject({ status: 'queued', teamId: infraTeamId });
+        } finally { await roomStore.deleteOrgAgent(bob.id, orgId, bot.id); }
+    });
+
     it('finds older requests outside the latest 100 without granting access by ID', async () => {
         const h = await teamStore.createOrgAgentHandoff(alice.id, orgId, { toAgentId: feBotId, intent });
         await teamStore.decideOrgAgentHandoffApproval(bob.id, orgId, h.id, { decision: 'reject' });

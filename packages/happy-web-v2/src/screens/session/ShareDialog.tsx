@@ -51,7 +51,7 @@ function initials(name: string): string {
     return name.trim().slice(0, 1).toUpperCase() || '?';
 }
 
-export function ShareDialog({ sessionId, open, onOpenChange }: { sessionId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function ShareDialog({ sessionId, open, onOpenChange, peopleOnly = false }: { peopleOnly?: boolean; sessionId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
     const { t, lang } = useTranslation();
     const oCopy = orgCopy(lang);
     const grants = useSessionShares((s) => s.grantsBySession[sessionId]);
@@ -92,8 +92,8 @@ export function ShareDialog({ sessionId, open, onOpenChange }: { sessionId: stri
         if (!open) return;
         setError(null); setListError(null); setConfirmRevoke(null); setPendingOperator(null); setOperatorAck(false);
         refreshGrants(sessionId).catch((e) => setListError(shareErrorCopy(t, e instanceof SessionShareApiError ? e.code : 'unknown')));
-        void apiOrgs.listOrgs().then((r) => setOrgs(r.orgs)).catch(() => { /* old server */ });
-    }, [open, sessionId, refreshGrants, t]);
+        if (!peopleOnly) void apiOrgs.listOrgs().then((r) => setOrgs(r.orgs)).catch(() => { /* old server */ });
+    }, [open, sessionId, refreshGrants, t, peopleOnly]);
 
     const submit = async () => {
         const value = target.trim();
@@ -187,12 +187,12 @@ export function ShareDialog({ sessionId, open, onOpenChange }: { sessionId: stri
                         <Dialog.Close className="vh-dialog-close so-close" aria-label={t('common.close')}><X size={18} /></Dialog.Close>
                     </div>
 
-                    <div className="vh-segmented shd-tabs" role="tablist" aria-label={t('share.dialog.title')}>
+                    {!peopleOnly && <div className="vh-segmented shd-tabs" role="tablist" aria-label={t('share.dialog.title')}>
                         <button type="button" role="tab" aria-selected={tab === 'contacts'} onClick={() => setTab('contacts')}>{t('share.tabs.contacts')}</button>
                         <button type="button" role="tab" aria-selected={tab === 'link'} onClick={() => setTab('link')}>{t('share.tabs.link')}</button>
-                    </div>
+                    </div>}
 
-                    {tab === 'link' ? <ShareLinkPanel sessionId={sessionId} open={open} /> : <>
+                    {!peopleOnly && tab === 'link' ? <ShareLinkPanel sessionId={sessionId} open={open} /> : <>
                     <form className="shd-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
                         {pickable.length > 0 && (
                             <div className="shd-friends" role="group" aria-label={t('share.dialog.friendsLabel')}>
@@ -210,7 +210,7 @@ export function ShareDialog({ sessionId, open, onOpenChange }: { sessionId: stri
                                 </div>
                             </div>
                         )}
-                        {orgs.length > 0 && (
+                        {!peopleOnly && orgs.length > 0 && (
                             <div className="shd-friends" role="group" aria-label={oCopy.shareOrgGroupLabel}>
                                 <span className="shd-friends-label">{oCopy.shareOrgReadOnlyLabel}</span>
                                 <div className="shd-friends-row">

@@ -6,6 +6,10 @@ import type { OrgTeamSummaryView } from '@slopus/happy-wire';
 import { ProjectShareForm } from './ProjectShareForm';
 
 const api = vi.hoisted(() => ({ promoteProjectToOrg: vi.fn(), confirm: vi.fn(), refreshProjects: vi.fn() }));
+vi.mock('@/screens/projects/ProjectShareDialog', () => ({
+    ProjectShareDialog: ({ projectId, onOpenChange }: { projectId: string; onOpenChange: (open: boolean) => void }) =>
+        <button onClick={() => onOpenChange(false)}>Personal {projectId}</button>,
+}));
 vi.mock('@/sync/apiOrgs', () => ({ apiOrgs: api }));
 vi.mock('@/modal', () => ({ Modal: { confirm: api.confirm } }));
 vi.mock('@/sync/projects', () => ({
@@ -42,6 +46,12 @@ it('requires a confirmed audience for every project and never falls back to org 
         expect(button('共享项目').disabled).toBe(true);
         await click('CSV 14');
         expect(api.promoteProjectToOrg).not.toHaveBeenCalled();
+        await click('共享项目');
+        expect(api.confirm).not.toHaveBeenCalled();
+        expect(api.promoteProjectToOrg).not.toHaveBeenCalled();
+        expect(host.textContent).toContain('已有和后续加入的会话');
+        await click('Personal p14');
+        await click('全组织可见');
         api.confirm.mockResolvedValueOnce(false);
         await click('共享项目');
         expect(api.confirm).toHaveBeenCalledWith('共享项目', expect.stringContaining('组织 @demo 的全体成员'));

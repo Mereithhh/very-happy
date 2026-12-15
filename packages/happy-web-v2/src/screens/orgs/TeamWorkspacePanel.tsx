@@ -1420,7 +1420,7 @@ export function TeamWorkspacePanel({
                     {orgProjects.length === 0 ? (
                         <EmptyState
                             title={zh ? '暂无共享项目' : 'No org projects yet'}
-                            description={zh ? '分享项目目标与指令，私人会话不会随之公开。' : 'Share goals and instructions. Your sessions stay private.'}
+                            description={zh ? '分享给团队或组织时，只公开目标与指令。' : 'Team and organization shares publish only goals and instructions.'}
                         />
                     ) : orgProjects.map((p) => (
                         <div key={p.id} className="org-b1041-card" id={'project-' + p.id} data-org-project-card={p.id}>

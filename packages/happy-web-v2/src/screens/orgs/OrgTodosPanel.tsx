@@ -1,3 +1,4 @@
+import { HandoffFollowUp } from './HandoffFollowUp';
 import { codeQuery } from '@/screens/codeLookup/reference';
 import { useCodeLookup } from '@/screens/codeLookup/CodeLookup';
 import { Modal } from '@/modal';
@@ -832,7 +833,7 @@ export function OrgTodosPanel({
                         ))}
                         {doneHandoffs.map((h) => (
                             <div key={h.id} className="org-issue-row">
-                                <div className="org-issue-main">
+                                <div className="org-issue-main org-request-result">
                                     <div className="org-wizard-title-row">
                                         <strong>{h.fromName} → @{h.toAgentHandle}</strong>
                                         <span className={`org-status-pill is-${h.status}`}>
@@ -843,6 +844,11 @@ export function OrgTodosPanel({
                                     {h.resultSummary?.trim() && <SharedResult text={h.resultSummary} />}
                                     {h.error && <div role="status" className="org-result">{h.error === 'empty_result'
                                         ? (zh ? '未收到文字结果，可重新提问' : 'No text returned. Try asking again.') : h.error}</div>}
+                                    <HandoffFollowUp request={h} accountId={myAccountId} orgId={orgId} zh={zh} stale={stale.handoffs}
+                                        onSent={id => {
+                                            if (onOpenRequest) onOpenRequest(id);
+                                            else { setView(undefined); void loadAll(); }
+                                        }} />
                                 </div>
                                 {!focused && onOpenRequest && <Button size="sm" variant="ghost" onClick={() => onOpenRequest(h.id)}>
                                     {zh ? '查看结果' : 'View result'}
