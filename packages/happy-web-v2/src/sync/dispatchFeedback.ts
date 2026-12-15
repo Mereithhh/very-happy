@@ -99,10 +99,15 @@ export function useDispatchFeedback<T>(select: (s: DispatchFeedbackState) => T):
 }
 
 let navigator: ((to: string) => void) | null = null;
-/** Mounted once in AppLayout so the toast's 打开 can route. */
+/** Mounted once in AppRoot so the toast's 打开 can route. */
 export function setDispatchNavigator(navigate: ((to: string) => void) | null): () => void {
     navigator = navigate;
     return () => { if (navigator === navigate) navigator = null; };
+}
+export function navigateDispatched(href: string) {
+    if (!navigator) return false;
+    navigator(href);
+    return true;
 }
 let currentPath = typeof location !== 'undefined' ? location.pathname : '';
 /** The mirrored session of the terminal on screen (`/terminal/…?tid=`), if any. */

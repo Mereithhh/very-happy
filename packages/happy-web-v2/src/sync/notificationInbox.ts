@@ -300,7 +300,7 @@ export function isSameTarget(href: string, currentPath: string, currentSearch: s
     if (path !== currentPath) return false;
     const target = new URLSearchParams(query);
     const current = new URLSearchParams(currentSearch);
-    for (const key of ['tid', 'message']) {
+    for (const key of ['tid', 'message', 'handoffId', 'tab']) {
         if (target.has(key) && target.get(key) !== current.get(key)) return false;
     }
     return true;

@@ -75,6 +75,7 @@ import { ContextDocsEditor } from './ContextDocsEditor';
 import { CreateRoomModal } from './CreateRoomModal';
 import { OrgRoomView } from './OrgRoomView';
 import type { RoomDrafts } from './roomDrafts';
+import { ShareDialog } from '@/screens/session/ShareDialog';
 import { OrgTodosPanel } from './OrgTodosPanel';
 import { TeamWorkspacePanel } from './TeamWorkspacePanel';
 import { defaultIssueTeam, roomPath } from './orgWorkflow';
@@ -157,6 +158,7 @@ function OrgHub({ standalone }: { standalone: boolean }) {
     }, [loading, org, standalone]);
     const split = standalone && available >= 660;
     const showList = split ? !collapsed || !routeRoomId : !routeRoomId && (standalone || !isDesktop);
+    const [personShare, setPersonShare] = useState<{ org: string; session: string } | null>(null);
     const [sessionToShare, setSessionToShare] = useState('');
     const [sharing, setSharing] = useState(false);
     const [shares, setShares] = useState<OrgSessionShareView[]>([]);
@@ -1636,6 +1638,11 @@ function OrgHub({ standalone }: { standalone: boolean }) {
                                 label={c.zh ? '我的会话' : 'My sessions'}
                                 placeholder={c.zh ? '选择我的会话' : 'Choose one of my sessions'}
                                 options={shareable.map(s => ({ value: s.id, label: getSessionName(s) }))} />
+                            <Button disabled={!shareTarget || sharing} onClick={() => {
+                                if (shareTarget) setPersonShare({ org: org.id, session: shareTarget.id });
+                            }}>{c.zh ? '分享给指定个人' : 'Share with a person'}</Button>
+                            {shareTarget && personShare?.org === org.id && personShare.session === shareTarget.id &&
+                                <ShareDialog peopleOnly sessionId={shareTarget.id} open onOpenChange={open => { if (!open) setPersonShare(null); }} />}
                             <Button variant="secondary" disabled={!shareTarget || sharing} onClick={async () => {
                                 if (!shareTarget || sharing) return;
                                 const name = getSessionName(shareTarget);

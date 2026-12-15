@@ -354,3 +354,7 @@ describe('B-536: an old verdict on a flickering session notifies at most once', 
         expect(dedupeAppend(first, again, 60_000)).toEqual([]);
     });
 });
+
+it('distinguishes direct requests under the same org route', () => {
+    expect(isSameTarget('/org/demo?tab=todos&handoffId=a', '/org/demo', '?tab=todos&handoffId=b')).toBe(false);
+});
