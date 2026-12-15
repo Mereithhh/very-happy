@@ -14,6 +14,7 @@ import { TokenStorage, type AuthCredentials } from '@/auth/tokenStorage';
 import { AuthProvider, useAuth } from '@/auth/AuthContext';
 import { syncRestore } from '@/sync/sync';
 import { restoreWithRetry } from './bootstrapRestore';
+import { setDispatchNavigator } from '@/sync/dispatchFeedback';
 import { ThemeProvider, ToastProvider, useToast } from '@/ui';
 import { UPDATED_NOTICE_KEY } from '@/app/staleBundleReload';
 import { UpdatePrompt } from '@/app/UpdatePrompt';
@@ -657,6 +658,9 @@ export function AppRoot() {
       cancelled = true;
     };
   }, []);
+
+  // Standalone rooms also receive actionable notices, outside AppLayout.
+  useEffect(() => setDispatchNavigator(to => { void router.navigate(to); }), []);
 
   useEffect(() => {
     if (!booting) return dismissPrepaintSplashWhenRouteReady();

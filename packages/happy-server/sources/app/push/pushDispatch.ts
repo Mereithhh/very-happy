@@ -151,7 +151,8 @@ async function sendWeb(
         ttlSeconds: webPushTtlSeconds(params.data.kind),
         ...(key ? { topic: webPushTopic(key) } : {}),
     };
-    const seen = await loadSeenWatermark(params.userId);
+    // Handoff URLs have no session target. Do not attach unrelated private session IDs.
+    const seen = params.data.kind === 'org_handoff' ? null : await loadSeenWatermark(params.userId);
     const payload = buildWebPushPayload(
         { title: params.title, body: params.body, data: params.data },
         seen,

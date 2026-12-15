@@ -145,6 +145,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1071 | 组织试用反馈 · 定向分享、可关闭的请求提醒、Markdown 结果与只读追问 | ux | 12-15 试用 | done | [spec](../specs/2026-12-org-collaboration.md) |
 | B-1070 | 组织协作默认开箱即用、按需展开进阶功能、Bot 进度与结果直达、Issue 执行审批、跨部门撤权与代码查询 | feat | Owner 12-15 | done | [#1142](https://github.com/Mereithhh/very-happy/pull/1142) · [spec](../specs/2026-12-org-collaboration.md) |
 | B-1069 | 会话视图降噪：① 移除快捷新建会话顶部 24 小时项目归属确认条（`QuickSessionProjectBanner`），仅保留目录命中项目但未加入时的推荐条（`ProjectSuggestionBanner`）；② 每轮底部的文件改动汇总条（`TurnDiffRollup`：「改了 N 个文件 · 准备提交 / 审阅全部」）默认隐藏，新增本机偏好 `showTurnDiffSummary`（默认 `false`）并在「设置 → 外观」提供开关 | ux | Owner 12-15 | done | Web · 更新说明 `dec15a` |
 | B-1068 | 修复回复里的文件链接点击后新开空白/重复 Very Happy 标签页而不打开文件预览（支持 `file.ext:line` / `file.ext:line-end`、`sandbox:` 与 IDE `vscode://file/` 等路径链接，拦截空链接不再带 `target="_blank"`，同步支持 `.md` 预览内相对文件链接与 Markdown 产物链接清洗） | bug | 用户反馈 12-14 | done | Web · 更新说明 `dec15` |

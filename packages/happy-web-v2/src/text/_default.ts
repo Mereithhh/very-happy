@@ -3896,6 +3896,13 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec15c: {
+                title: 'Follow up with a teammate’s Bot',
+                summary: 'Read formatted replies and share directly with people from your organization workspace.',
+                ask: 'Follow up on a completed direct request. Edit the previous exchange and send a read-only question under current permissions.',
+                alerts: 'Open an alert to review a request or reply. Disable pop-ups per organization in Todos → More features.',
+                people: 'Personal project grants include current and future sessions. Team and organization shares publish goals and instructions only.',
+            },
             dec15b: {
                 code: 'Use @GitHub or @GitLab to check code and reviews privately. Update the CLI to 0.2.270 or later for organization tasks and read-only questions.',
                 title: 'Start small with organization collaboration',

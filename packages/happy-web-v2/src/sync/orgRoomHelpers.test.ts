@@ -250,3 +250,14 @@ describe('direct Bot request notifications', () => {
         expect(handoffNotice({ ...evt, status: 'running', notify: true }, false)).toBeNull();
     });
 });
+
+it('does not tell the requester to approve their own room mention', () => {
+    expect(handoffNotice({ type: 'org-handoff-event', orgId: 'o', handoffId: 'h', status: 'pending_approval', notify: false }, true)).toBeNull();
+});
+
+it('keeps a second prompt distinct while deduplicating replays of the same input request', () => {
+    const prompt = (timestamp: number) => handoffNotice({ type: 'org-handoff-event', orgId: 'o', handoffId: 'h',
+        status: 'awaiting_input', timestamp, notify: true }, true)!;
+    expect(prompt(10).key).toBe(prompt(10).key);
+    expect(prompt(10).key).not.toBe(prompt(30).key);
+});

@@ -1,3 +1,6 @@
+import { Markdown } from '@/screens/session/Markdown';
+import { Checkbox } from '@/ui/Checkbox';
+import { handoffAlerts, setHandoffAlerts } from '@/sync/handoffFeedback';
 import { LookupSetting } from '@/screens/codeLookup/CodeLookup';
 import { ChevronDown, ChevronUp, BookOpen } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -6,6 +9,14 @@ import { Modal } from '@/modal';
 import { apiOrgs } from '@/sync/apiOrgs';
 import { Button, Input, Segmented, SelectMenu } from '@/ui';
 import { useOrgLevel, type OrgLevel } from './orgLevel';
+
+function AlertSetting({ account, orgId, zh }: { account: string; orgId: string; zh: boolean }) {
+    const [enabled, setEnabled] = useState(() => handoffAlerts(account, orgId));
+    return <Checkbox checked={enabled} onCheckedChange={next => {
+        setEnabled(next);
+        setHandoffAlerts(account, orgId, next);
+    }}>{zh ? '在此设备弹出本组织的 Bot 请求和回复' : 'Show pop-ups for this organization’s bot requests and replies on this device'}</Checkbox>;
+}
 
 export function CollaborationControls({ accountId, orgId, zh, guide, children }: {
     accountId: string | null; orgId: string; zh: boolean; guide?: () => void; children?: ReactNode;
@@ -29,6 +40,7 @@ export function CollaborationControls({ accountId, orgId, zh, guide, children }:
                     { value: 'rooms', label: zh ? '加群聊' : '+ Chat' },
                     { value: 'team', label: zh ? '加团队任务' : '+ Issues' },
                 ]} />
+            {accountId && <AlertSetting key={JSON.stringify([accountId, orgId])} account={accountId} orgId={orgId} zh={zh} />}
             <LookupSetting account={accountId} zh={zh} />
             <span className="org-faint">{zh ? '只改变这台设备上的入口，已有任务和审批都会保留。' : 'Changes shortcuts on this device. Existing tasks and approvals stay available.'}</span>
         </div>}
@@ -74,8 +86,7 @@ export function IssueExecution({ issue, accountId, zh, refresh, disabled }: {
 }
 
 export function SharedResult({ text }: { text: string }) {
-    return <div className="org-result">{text.split(/(https?:\/\/[^\s<>"'）。，)]+)/gu).map((part, i) =>
-        i % 2 ? <a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a> : part)}</div>;
+    return <div className="org-result org-rich-result"><Markdown text={text} hideOptions /></div>;
 }
 
 export function reviewNote(zh: boolean) {

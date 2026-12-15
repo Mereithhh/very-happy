@@ -1840,6 +1840,7 @@ export async function createOrgAgentHandoff(
     const sharedTeamIds = agent.teamMemberships.map(tm => tm.teamId).filter(id => myTeamSet.has(id) && activeTeams.has(id)).sort();
 
     if (input.teamId) requireOrg(sharedTeamIds.includes(input.teamId), 'team_agent_not_approved', 403);
+    const requestTeamId = input.teamId === undefined ? sharedTeamIds[0] ?? null : input.teamId;
     const sec = readOrgSecuritySettings(org.settings);
     const policyDecision = evaluateHandoffPolicy({
         callerAccountId: accountId,
@@ -1852,8 +1853,8 @@ export async function createOrgAgentHandoff(
         allowedCallerIds: asStringArray(agent.allowedCallerIds),
         acceptMode: agent.acceptMode as any,
         trustedTeamIds: asStringArray(agent.trustedTeamIds),
-        sharedTeamIds: input.teamId ? [input.teamId] : sharedTeamIds.slice(0, 1),
-        requestTeamId: input.teamId ?? sharedTeamIds[0] ?? null,
+        sharedTeamIds: requestTeamId ? [requestTeamId] : [],
+        requestTeamId,
     });
     if (!policyDecision.allowed) {
         throw new OrgError(policyDecision.reason, 403);
@@ -1882,7 +1883,7 @@ export async function createOrgAgentHandoff(
     const created = await db.orgAgentHandoff.create({
         data: {
             orgId,
-            teamId: input.teamId ?? (accountId === agent.ownerAccountId ? null : sharedTeamIds[0] ?? null),
+            teamId: input.teamId === undefined && accountId === agent.ownerAccountId ? null : requestTeamId,
             fromAccountId: accountId,
             fromSessionId: input.fromSessionId ?? null,
             originActorId: input.originActorId ?? accountId,
@@ -1946,12 +1947,7 @@ export async function createOrgAgentHandoff(
             },
             recipientFilter: { type: 'user-scoped-only' },
         });
-        void dispatchDeviceEventPush({
-            userId: agent.ownerAccountId,
-            title: '@' + agent.handle + ' · Approval needed',
-            body: 'Open the request to review it.',
-            data: { kind: 'org_handoff', orgSlug, handoffId: created.id, url: `/org/${encodeURIComponent(orgSlug)}?tab=todos&handoffId=${encodeURIComponent(created.id)}` },
-        }).catch(() => {});
+        pushHandoffUpdate(agent.ownerAccountId, orgSlug, created.id, agent.handle, 'pending_approval');
     }
 
     return (await hydrateHandoffs(accountId, [created]))[0];
@@ -1980,17 +1976,38 @@ export async function listOrgAgentHandoffs(
     return hydrateHandoffs(accountId, rows);
 }
 
+// Device payloads can appear on a lock screen. Keep private text and session IDs in the authenticated view.
+function pushHandoffUpdate(userId: string, orgSlug: string, handoffId: string, handle: string, status: string) {
+    const labels = new Map([
+        ['pending_approval', 'Approval needed'], ['awaiting_input', 'Your input is needed'],
+        ['completed', 'Reply ready'], ['failed', 'Request failed'],
+        ['rejected', 'Request declined'], ['cancelled', 'Request cancelled'],
+    ]);
+    const label = labels.get(status);
+    if (!label) return;
+    void dispatchDeviceEventPush({
+        userId, title: '@' + handle + ' · ' + label,
+        body: 'Open the request to review it.',
+        data: { kind: 'org_handoff', orgSlug, handoffId,
+            url: '/org/' + encodeURIComponent(orgSlug) + '?tab=todos&handoffId=' + encodeURIComponent(handoffId) },
+    }).catch(() => {});
+}
+
 export function notifyHandoffStatus(h: {
     id: string; orgId: string; fromAccountId: string; toOwnerAccountId: string;
     fromSessionId: string | null; toAgent: { handle: string }; org: { slug: string };
 }, status: string, recipients?: Set<string>) {
     for (const userId of new Set([h.fromAccountId, h.toOwnerAccountId])) {
         if (recipients && !recipients.has(userId)) continue;
+        const notify = status === 'pending_approval' ? userId === h.toOwnerAccountId
+            : userId === h.fromAccountId && (status === 'rejected' || status === 'cancelled');
+        // Pending room mentions already send a localized push in roomStore.
+        if (notify && status !== 'pending_approval') pushHandoffUpdate(userId, h.org.slug, h.id, h.toAgent.handle, status);
         eventRouter.emitEphemeral({
             userId, payload: {
                 type: 'org-handoff-event', handoffId: h.id, orgId: h.orgId,
                 agentHandle: h.toAgent.handle, status, timestamp: Date.now(), orgSlug: h.org.slug,
-                notify: status === 'pending_approval' ? userId === h.toOwnerAccountId : userId === h.fromAccountId && (status === 'rejected' || status === 'cancelled'),
+                notify,
                 fromSessionId: userId === h.fromAccountId ? h.fromSessionId : null,
             },
             recipientFilter: { type: 'user-scoped-only' },
@@ -2243,13 +2260,15 @@ export async function completeOrgAgentHandoff(
         select: { id: true, accountId: true, dataEncryptionKey: true },
     }) : null;
     const key = source ? await openSessionDataKey(source) : null;
-    const updated = await inTx(async (tx) => {
+    const transition = await inTx(async (tx) => {
         if (!await mayRun(tx, handoff)) {
             await cancelHandoff(tx, handoff);
             return null;
         }
+        const previous = await tx.orgAgentHandoff.findUnique({ where: { id: handoff.id }, select: { status: true } });
+        if (!previous || !active.includes(previous.status)) return null;
         const changed = await tx.orgAgentHandoff.updateMany({
-            where: { id: handoff.id, status: { in: active } },
+            where: { id: handoff.id, status: previous.status },
             data: {
                 status, error, resultSummary: redacted?.text ?? null,
                 ...(input.resultSessionId ? { resultSessionId: input.resultSessionId } : {}),
@@ -2283,11 +2302,13 @@ export async function completeOrgAgentHandoff(
                 }));
             }
         }
-        return tx.orgAgentHandoff.findUniqueOrThrow({
+        const row = await tx.orgAgentHandoff.findUniqueOrThrow({
             where: { id: handoff.id }, include: { toAgent: true, team: { select: { name: true } } },
         });
+        return { row, changed: previous.status !== status };
     });
-    if (!updated) {
+    const updated = transition?.row;
+    if (!transition || !updated) {
         const current = await db.orgAgentHandoff.findUniqueOrThrow({
             where: { id: handoff.id }, include: { toAgent: true, team: { select: { name: true } } },
         });
@@ -2313,7 +2334,7 @@ export async function completeOrgAgentHandoff(
             orgId: handoff.orgId, orgSlug: handoff.org.slug,
             handoffId: handoff.id,
             notify: terminal ? targetUid === handoff.fromAccountId
-                : status === 'awaiting_input' && targetUid === handoff.toOwnerAccountId,
+                : transition.changed && status === 'awaiting_input' && targetUid === handoff.toOwnerAccountId,
             status,
             fromSessionId: targetUid === handoff.fromAccountId ? handoff.fromSessionId : null,
             resultSessionId: targetUid === handoff.toOwnerAccountId ? updated.resultSessionId : null,
@@ -2321,6 +2342,9 @@ export async function completeOrgAgentHandoff(
             agentHandle: handoff.toAgent.handle,
             timestamp: Date.now(),
         };
+        if (payload.notify) {
+            pushHandoffUpdate(targetUid, handoff.org.slug, handoff.id, handoff.toAgent.handle, status);
+        }
         // B-1046: `all-interested-in-session` already includes `user:${targetUid}:user-scoped`,
         // so emitting a second `user-scoped-only` frame caused duplicate deliveries.
         eventRouter.emitEphemeral({

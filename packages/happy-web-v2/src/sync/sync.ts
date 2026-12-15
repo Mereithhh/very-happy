@@ -13,6 +13,7 @@ import { runYoloEnforcement } from '@/sync/yoloEnforcer';
 import { sanitizeAgentDefaultOverrides } from '@/sync/permissionModeOutbound';
 import { resolveIntentSource, shouldAlignToBypass } from '@/sync/yoloEnforcement';
 import { getAgentDefaultOverride, getCodeAgentDefaults, migrateFollowLatestOverrides } from '@/sync/agentDefaults';
+import { showHandoffNotice } from './handoffFeedback';
 import { notifyUnreadMessage } from '@/sync/webTabTitle';
 import { stampLocalActivity } from '@/sync/activityOverlayStore';
 import { activityKeyForSession } from '@/sync/activityOverlay';
@@ -4426,8 +4427,12 @@ class Sync {
         if (update && typeof update === 'object' && (update as { type?: unknown }).type === 'org-handoff-event') {
             const evt = update as OrgHandoffRealtimeEvent;
             dispatchOrgHandoffRealtimeEvent(evt);
-            const notice = handoffNotice(evt, getCurrentLanguage().startsWith('zh'));
-            if (notice && appendLocalEntries([notice]).length) notifyUnreadMessage();
+            const zh = getCurrentLanguage().startsWith('zh');
+            const notice = handoffNotice(evt, zh);
+            if (notice && appendLocalEntries([notice]).length) {
+                notifyUnreadMessage();
+                showHandoffNotice(notice, evt.orgId, zh, () => storage.getState().profile?.id ?? null);
+            }
             return;
         }
         const validatedUpdate = ApiEphemeralUpdateSchema.safeParse(update);

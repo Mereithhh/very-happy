@@ -285,3 +285,63 @@ it('refreshes the whole badge after an approval from a notification even without
         useWorkspaceStore.setState({ loadOrgSidebar: previous, pendingAttentionByOrgId: {} });
     }
 });
+
+const answered = {
+    ...handoff, id: 'answered', orgId: 'org', status: 'completed', fromAccountId: 'me', toOwnerAccountId: 'other',
+    teamId: 'team', toAgentId: 'stable', resultSummary: '**UTC** `csv` ![tracker](https://example.test/pixel)',
+    verifiedFacts: 'old facts', resultSessionId: 'private', fromSessionId: 'source', mode: 'delegate',
+};
+it('renders the answer without remote pixels and asks the same bot with only the reviewed exchange', async () => {
+    api.listHandoffs.mockResolvedValue({ handoffs: [answered] });
+    api.createHandoff.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ handoff: { id: 'next', status: 'pending_approval' } });
+    await mount('answered', detail);
+    expect(host.querySelector('.org-result strong')?.textContent).toBe('UTC');
+    expect(host.querySelector('.org-result code')?.textContent).toBe('csv');
+    expect(host.querySelector('.org-result img')).toBeNull();
+    await act(async () => button('追问').click());
+    const input = host.querySelector('input[maxlength="2000"]') as HTMLInputElement;
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'why?');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => button('发送追问').click());
+    expect(input.value).toBe('why?');
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('offline');
+    await act(async () => button('发送追问').click());
+    expect(api.createHandoff).toHaveBeenLastCalledWith('org', {
+        mode: 'ask', toAgentId: 'stable', teamId: 'team', intent: 'why?', verifiedFacts: expect.stringContaining('**UTC**'),
+    });
+    expect(api.createHandoff.mock.calls[0][1].verifiedFacts).toContain('question');
+    expect(JSON.stringify(api.createHandoff.mock.calls)).not.toMatch(/old facts|private|source/);
+    expect(detail).toHaveBeenCalledWith('next');
+});
+
+it.each([{ fromAccountId: 'other' }, { linkedRoomId: 'room' }, { mode: 'room' }, { status: 'failed' }, { resultSummary: ' ' }])(
+    'does not offer direct follow-up for %j', async overrides => {
+        api.listHandoffs.mockResolvedValue({ handoffs: [{ ...answered, ...overrides }] });
+        await mount('answered', detail);
+        expect(button('追问')).toBeUndefined();
+    });
+
+it('keeps private code references out of edited follow-up context and preserves a teamless question', async () => {
+    api.listHandoffs.mockResolvedValue({ handoffs: [{ ...answered, teamId: null }] });
+    api.createHandoff.mockResolvedValueOnce({ handoff: { id: 'new', status: 'queued' } });
+    await mount('answered', detail);
+    await act(async () => button('追问').click());
+    async function write(el: HTMLTextAreaElement | HTMLInputElement, text: string) {
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!.call(el, text);
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+    }
+    await write(host.querySelector<HTMLInputElement>('.org-follow-up input')!, 'why?');
+    const background = host.querySelector<HTMLTextAreaElement>('.org-follow-up textarea')!;
+    for (const reference of ['@GitHub org/private#123', '@GitLab org/private!456']) {
+        await write(background, reference);
+        expect(button('发送追问').disabled).toBe(true);
+        expect(api.createHandoff).not.toHaveBeenCalled();
+    }
+    await write(background, '');
+    await act(async () => button('发送追问').click());
+    expect(api.createHandoff).toHaveBeenCalledWith('org', { toAgentId: 'stable', mode: 'ask', teamId: null, intent: 'why?', verifiedFacts: undefined });
+});
