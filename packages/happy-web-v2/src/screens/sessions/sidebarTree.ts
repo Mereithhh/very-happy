@@ -3,6 +3,9 @@ import { groupRowsByProject } from './sidebarProjectGroups';
 import { sessionPlacementResolver } from '@/app/sessionPlacement';
 import type { WorkspaceRowLike } from './sidebarWorkspaceGroups';
 import { teamSessionMembership, type TeamNavigationEntry } from './teamNavigation';
+import { isOrgBotSessionTags, ORG_BOT_SESSION_TAG } from '@/utils/tags';
+
+export { isOrgBotSessionTags, ORG_BOT_SESSION_TAG };
 
 /**
  * B-762 (B-760 scheme A, spec DESIGN §5): the sidebar as a project tree.
@@ -29,6 +32,9 @@ export function teamTreeGroupId(teamId: string): string {
 /** The single bottom area for everything outside a project. */
 export const UNASSIGNED_GROUP_ID = 'unassigned';
 
+/** Dedicated collapsible sidebar group id for org Bot execution sessions. */
+export const ORG_BOT_GROUP_ID = 'org-bot-sessions';
+
 /**
  * §5.1 default fold: a project is open when something happened in the last
  * 7 days, something waits for the user, or the user is inside it; otherwise
@@ -41,6 +47,11 @@ export function projectDefaultOpen(input: { lastActivity: number; badge: number;
 /** §5.1: a team starts folded unless its page or one of its conversations is open. */
 export function teamDefaultOpen(current: boolean): boolean {
   return current;
+}
+
+/** Org Bot execution sessions start folded unless one is currently selected or needs attention (waiting / unread). */
+export function orgBotDefaultOpen(input: { badge: number; current: boolean }): boolean {
+  return input.current || input.badge > 0;
 }
 
 export interface TreeGroup<T> {
@@ -62,13 +73,15 @@ export interface SidebarTree<T> {
   projects: TreeGroup<T>[];
   /** 不在项目中 (or 「会话」 for a user without projects); null when empty */
   unassigned: TreeGroup<T> | null;
+  /** Org Bot execution sessions (`org-room` tag) outside projects; null when empty */
+  orgBotSessions: TreeGroup<T> | null;
   /** needs-you count per team, over every member row (folded or not) */
   teamBadges: Map<string, number>;
   /** sum over the project groups — the 「项目」 capability badge (D1) */
   projectBadgeTotal: number;
 }
 
-type TreeRow = WorkspaceRowLike & { ts?: number; teamHistoryLink?: boolean };
+type TreeRow = WorkspaceRowLike & { ts?: number; teamHistoryLink?: boolean; tags?: string[] };
 
 /**
  * Projects in the project lens's order (first appearance in the ordered list,
@@ -99,23 +112,29 @@ export function buildSidebarTree<T extends TreeRow>(input: {
     const own = summary(g.rows);
     return { id: `project:${g.project.id}`, project: g.project, rows: g.rows, teams: g.teams, ...own, lastActivity: Math.max(own.lastActivity, g.project.updatedAt ?? 0, g.project.createdAt ?? 0) };
   });
+  const membership = teamSessionMembership(liveTeams);
   const inProject = new Set(projects.flatMap((g) => g.rows.map((r) => r.key)));
   const looseRows = rows.filter((r) => !inProject.has(r.key));
+  const isOrgBotLoose = (r: T) => !r.teamHistoryLink && !(r.sessionId && membership.has(r.sessionId)) && isOrgBotSessionTags(r.tags);
+  const orgBotRows = looseRows.filter(isOrgBotLoose);
+  const personalLooseRows = looseRows.filter((r) => !isOrgBotLoose(r));
   const teamIds = new Set<string>();
   for (const g of grouping.unassigned) for (const t of g.teams) teamIds.add(t.id);
   for (const t of grouping.teamsGroup?.teams ?? []) teamIds.add(t.id);
   const looseTeams = liveTeams.filter((t) => teamIds.has(t.id));
-  const unassigned = looseRows.length > 0 || looseTeams.length > 0
-    ? { id: UNASSIGNED_GROUP_ID, project: null, rows: looseRows, teams: looseTeams, ...summary(looseRows) }
+  const unassigned = personalLooseRows.length > 0 || looseTeams.length > 0
+    ? { id: UNASSIGNED_GROUP_ID, project: null, rows: personalLooseRows, teams: looseTeams, ...summary(personalLooseRows) }
     : null;
-  const membership = teamSessionMembership(liveTeams);
+  const orgBotSessions = orgBotRows.length > 0
+    ? { id: ORG_BOT_GROUP_ID, project: null, rows: orgBotRows, teams: [], ...summary(orgBotRows) }
+    : null;
   const teamBadges = new Map<string, number>();
   for (const r of rows) {
     if (r.teamHistoryLink || !r.sessionId || !needsYou(r)) continue;
     const team = membership.get(r.sessionId)?.team;
     if (team) teamBadges.set(team.id, (teamBadges.get(team.id) ?? 0) + 1);
   }
-  return { projects, unassigned, teamBadges, projectBadgeTotal: projects.reduce((n, g) => n + g.badge, 0) };
+  return { projects, unassigned, orgBotSessions, teamBadges, projectBadgeTotal: projects.reduce((n, g) => n + g.badge, 0) };
 }
 
 /**

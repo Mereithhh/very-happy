@@ -19,10 +19,12 @@ import {
 } from './sidebarCollapsedGroups';
 
 describe('collapse state (B-580)', () => {
-  it('defaults: only 已完成 starts folded; explicit choices win', () => {
+  it('defaults: only 已完成 and org-bot-sessions start folded; explicit choices win', () => {
     expect(isGroupCollapsed({}, 'completed')).toBe(true);
+    expect(isGroupCollapsed({}, 'org-bot-sessions')).toBe(true);
     expect(isGroupCollapsed({}, 'workspace:a')).toBe(false);
     expect(isGroupCollapsed({ completed: false }, 'completed')).toBe(false);
+    expect(isGroupCollapsed({ 'org-bot-sessions': false }, 'org-bot-sessions')).toBe(false);
     expect(isGroupCollapsed({ 'tag:x': true }, 'tag:x')).toBe(true);
   });
 

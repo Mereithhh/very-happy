@@ -814,6 +814,7 @@
 .sb-section--area { margin-top: 10px; }
 .sb-section--area:first-child { margin-top: 2px; }
 .sb-tree-area { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 0 0 var(--tree-pad); color: var(--text-faint); font-size: var(--fs-12); }
+.sb-tree-area .sb-section-summary { margin-left: 0; padding-right: 4px; }
 .sb-tree-area-toggle { display: inline-flex; align-items: center; gap: 4px; flex: none; min-height: 24px; padding: 0 4px 0 0; border-radius: var(--r-sm); color: inherit; font: inherit; }
 .sb-tree-area-toggle:focus-visible { outline: none; background: var(--fill-hover); color: var(--text); }
 .sb-tree-area-label { flex: none; padding-left: 4px; }

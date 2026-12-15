@@ -28,7 +28,7 @@ import { priorityLevel, setPriorityLevel, sortByPriority } from '@/utils/tags';
 import { sidebarListEmpty, visibleSidebarSessions } from './sidebarRows';
 import { useWakeExpiryTick } from '@/app/useWakeExpiryTick';
 import { groupRowsByProject, foldersOfRows, legacyGroupModeFor, resolveSidebarGrouping, showTagGroupingBackNotice, type SidebarGrouping } from './sidebarProjectGroups';
-import { buildSidebarTree, entryDepth, listShowsRow, ownerChipResolver, projectDefaultOpen, teamDefaultOpen, teamRowRole, teamsFirst, teamTreeGroupId, treeKeyAction, UNASSIGNED_GROUP_ID } from './sidebarTree';
+import { buildSidebarTree, entryDepth, isOrgBotSessionTags, listShowsRow, ORG_BOT_GROUP_ID, ORG_BOT_SESSION_TAG, orgBotDefaultOpen, ownerChipResolver, projectDefaultOpen, teamDefaultOpen, teamRowRole, teamsFirst, teamTreeGroupId, treeKeyAction, UNASSIGNED_GROUP_ID } from './sidebarTree';
 import { groupRowsByTag } from './sidebarTagGroups';
 import { applyLocalMembership, projectsApi, refreshProjects, useProjects, type ProjectsSnapshot } from '@/sync/projects';
 import { toast } from '@/ui/Toast';
@@ -220,6 +220,8 @@ interface SidebarSection {
   tagToProject?: string;
   /** B-762: the 不在项目中 area head (or 「会话」 for a user without projects). */
   area?: { kind: 'unassigned' | 'chats'; hint: boolean };
+  /** Dedicated collapsible section for org Bot execution sessions (`org-room` tag). */
+  orgBot?: boolean;
 }
 
 function canPickRow(row: Row): boolean {
@@ -839,37 +841,55 @@ export function Sidebar({ hidden = false, rootPath = '/' }: { hidden?: boolean; 
       });
     }
     const u = tree.unassigned;
-    if (!u) return out;
-    const hasProjects = tree.projects.length > 0;
-    const label = (hasProjects ? t('sidebar.notInProject') : t('sidebar.chatsArea')) as string;
-    const area = { kind: hasProjects ? 'unassigned' as const : 'chats' as const, hint: !hasProjects && projectsSnap.status === 'ready' && !projectHintDismissed };
-    if (!unassignedByFolder) {
-      const rows = nestTeams(u.rows, u.teams, 0);
-      // With no project at all the area is the whole list: nothing to fold.
-      out.push(hasProjects
-        ? { ...collapsibleSection(UNASSIGNED_GROUP_ID, label, rows, collapsedGroups), count: u.sessions, area }
-        : { id: UNASSIGNED_GROUP_ID, label, count: u.sessions, rows, allRows: rows, collapsible: false, open: true, area });
-      return out;
+    if (u) {
+      const hasProjects = tree.projects.length > 0;
+      const label = (hasProjects ? t('sidebar.notInProject') : t('sidebar.chatsArea')) as string;
+      const area = { kind: hasProjects ? 'unassigned' as const : 'chats' as const, hint: !hasProjects && projectsSnap.status === 'ready' && !projectHintDismissed };
+      if (!unassignedByFolder) {
+        const rows = nestTeams(u.rows, u.teams, 0);
+        // With no project at all the area is the whole list: nothing to fold.
+        out.push(hasProjects
+          ? { ...collapsibleSection(UNASSIGNED_GROUP_ID, label, rows, collapsedGroups), count: u.sessions, area }
+          : { id: UNASSIGNED_GROUP_ID, label, count: u.sessions, rows, allRows: rows, collapsible: false, open: true, area });
+      } else {
+        // Opt-in (the area's ⋯): the pre-B-762 folder groups, each with 「设为项目」.
+        out.push({ id: UNASSIGNED_GROUP_ID, label, count: u.sessions, rows: [], allRows: [], collapsible: false, open: true, area });
+        const byFolder = groupRowsByProject(u.rows, [], [], u.teams);
+        const folderPrev = settledPrev(folderOrderRef.current, projectsReadyAtRef.current ?? rowsReadyAtRef.current, Date.now());
+        const folders = stabilizeGroupOrder(folderPrev, folderPrev ? byFolder.unassigned : sortGroupsByRecent(byFolder.unassigned.map((g) => ({ g, id: workspaceGroupId(g), lastActivity: g.rows.reduce((m, r) => Math.max(m, r.ts ?? 0), 0) }))).map((x) => x.g), workspaceGroupId);
+        folderOrderRef.current = folders.state;
+        for (const g of folders.groups) {
+          const sessionIds = g.rows.flatMap((r) => (r.kind === 'session' && r.sessionId && !r.share && !r.teamHistoryLink ? [r.sessionId] : []));
+          out.push({
+            ...collapsibleSection(workspaceGroupId(g), g.name ?? (t('sidebar.workspaceUnassigned') as string), nestTeams(g.rows, g.teams, 0), collapsedGroups),
+            count: g.rows.filter((r) => !r.teamHistoryLink).length,
+            detail: [g.machineName, g.path].filter(Boolean).join(' · '),
+            createLocation: g.machineId && g.path ? { machineId: g.machineId, path: g.rows.find(r => r.workspacePath)?.workspacePath ?? g.path } : undefined,
+            makeProject: projectsSnap.status === 'ready' && g.machineId && g.path && sessionIds.length > 0 ? { name: g.name ?? g.path, machineId: g.machineId, path: g.path, sessionIds } : undefined,
+          });
+        }
+        // B-708: teams with no located row show once, never as one 「无工作目录」 group per history link.
+        const tg = byFolder.teamsGroup;
+        if (tg) out.push({ ...collapsibleSection('unassigned:teams', teamCopy.title, nestTeams(tg.rows, tg.teams, 0), collapsedGroups), count: tg.rows.filter((r) => !r.teamHistoryLink).length });
+      }
     }
-    // Opt-in (the area's ⋯): the pre-B-762 folder groups, each with 「设为项目」.
-    out.push({ id: UNASSIGNED_GROUP_ID, label, count: u.sessions, rows: [], allRows: [], collapsible: false, open: true, area });
-    const byFolder = groupRowsByProject(u.rows, [], [], u.teams);
-    const folderPrev = settledPrev(folderOrderRef.current, projectsReadyAtRef.current ?? rowsReadyAtRef.current, Date.now());
-    const folders = stabilizeGroupOrder(folderPrev, folderPrev ? byFolder.unassigned : sortGroupsByRecent(byFolder.unassigned.map((g) => ({ g, id: workspaceGroupId(g), lastActivity: g.rows.reduce((m, r) => Math.max(m, r.ts ?? 0), 0) }))).map((x) => x.g), workspaceGroupId);
-    folderOrderRef.current = folders.state;
-    for (const g of folders.groups) {
-      const sessionIds = g.rows.flatMap((r) => (r.kind === 'session' && r.sessionId && !r.share && !r.teamHistoryLink ? [r.sessionId] : []));
+    const ob = tree.orgBotSessions;
+    if (ob) {
+      const current = !!currentSession && ob.rows.some((r) => r.sessionId === currentSession);
+      const rows = ob.rows.map((r) => ({ ...r, depth: 0 }));
       out.push({
-        ...collapsibleSection(workspaceGroupId(g), g.name ?? (t('sidebar.workspaceUnassigned') as string), nestTeams(g.rows, g.teams, 0), collapsedGroups),
-        count: g.rows.filter((r) => !r.teamHistoryLink).length,
-        detail: [g.machineName, g.path].filter(Boolean).join(' · '),
-        createLocation: g.machineId && g.path ? { machineId: g.machineId, path: g.rows.find(r => r.workspacePath)?.workspacePath ?? g.path } : undefined,
-        makeProject: projectsSnap.status === 'ready' && g.machineId && g.path && sessionIds.length > 0 ? { name: g.name ?? g.path, machineId: g.machineId, path: g.path, sessionIds } : undefined,
+        ...collapsibleSection(
+          ORG_BOT_GROUP_ID,
+          t('sidebar.orgBotSessions') as string,
+          rows,
+          collapsedGroups,
+          !orgBotDefaultOpen({ badge: ob.badge, current }),
+        ),
+        count: ob.sessions,
+        attention: ob.badge,
+        orgBot: true,
       });
     }
-    // B-708: teams with no located row show once, never as one 「无工作目录」 group per history link.
-    const tg = byFolder.teamsGroup;
-    if (tg) out.push({ ...collapsibleSection('unassigned:teams', teamCopy.title, nestTeams(tg.rows, tg.teams, 0), collapsedGroups), count: tg.rows.filter((r) => !r.teamHistoryLink).length });
     return out;
   }, [tree, nestTeams, collapsedGroups, currentSessionId, currentTeamPageId, location.pathname, unassignedByFolder, projectHintDismissed, projectsSnap.status, teamCopy.title, t, reorderEpoch]);
   // ----- 按标签 / 最近: session lists (B-762, spec B-760 §5.2) -----
@@ -889,11 +909,58 @@ export function Sidebar({ hidden = false, rootPath = '/' }: { hidden?: boolean; 
   // B-675: 按标签 — one group per first tag (priority P0-P2 first, 未分组 last).
   const tagSections = useMemo<SidebarSection[] | null>(() => {
     if (groupMode !== 'tag' || !listRows) return null;
-    return groupRowsByTag(listRows).map((g) => ({
-      ...collapsibleSection(tagGroupId(g), g.tag ?? (t('sidebar.groupUntagged') as string), g.rows, collapsedGroups),
-      ...(g.tag && projectsSnap.status === 'ready' ? { tagToProject: g.tag } : {}),
-    }));
-  }, [groupMode, listRows, collapsedGroups, projectsSnap.status, t]);
+    const currentSession = currentSessionId ? decodeURIComponent(currentSessionId) : undefined;
+    return groupRowsByTag(listRows).map((g) => {
+      const isOrgBotTag = g.tag?.trim().toLowerCase() === ORG_BOT_SESSION_TAG;
+      const fallbackCollapsed = isOrgBotTag
+        ? !orgBotDefaultOpen({
+            badge: g.rows.filter(needsYou).length,
+            current: !!currentSession && g.rows.some((r) => r.sessionId === currentSession),
+          })
+        : undefined;
+      return {
+        ...collapsibleSection(tagGroupId(g), g.tag ?? (t('sidebar.groupUntagged') as string), g.rows, collapsedGroups, fallbackCollapsed),
+        ...(g.tag && projectsSnap.status === 'ready' ? { tagToProject: g.tag } : {}),
+        ...(isOrgBotTag ? { orgBot: true } : {}),
+      };
+    });
+  }, [groupMode, listRows, collapsedGroups, projectsSnap.status, currentSessionId, needsYou, t]);
+  // In the 最近 (none) lens, keep org Bot execution sessions in their own collapsible trailing group so they never flood personal chats.
+  const recentSections = useMemo<SidebarSection[] | null>(() => {
+    if (groupMode !== 'none' || !listRows) return null;
+    const isOrgBot = (r: Row) => r.kind === 'session' && !r.share && !r.teamHistoryLink && isOrgBotSessionTags(r.tags);
+    const orgBotRows = listRows.filter(isOrgBot);
+    if (orgBotRows.length === 0) return null;
+    const personalRows = listRows.filter((r) => !isOrgBot(r));
+    const currentSession = currentSessionId ? decodeURIComponent(currentSessionId) : undefined;
+    const badge = orgBotRows.filter(needsYou).length;
+    const current = !!currentSession && orgBotRows.some((r) => r.sessionId === currentSession);
+    const out: SidebarSection[] = [];
+    if (personalRows.length > 0) {
+      out.push({
+        id: 'all',
+        label: undefined,
+        count: personalRows.length,
+        rows: personalRows,
+        allRows: personalRows,
+        collapsible: false,
+        open: true,
+      });
+    }
+    out.push({
+      ...collapsibleSection(
+        ORG_BOT_GROUP_ID,
+        t('sidebar.orgBotSessions') as string,
+        orgBotRows,
+        collapsedGroups,
+        !orgBotDefaultOpen({ badge, current }),
+      ),
+      count: orgBotRows.length,
+      attention: badge,
+      orgBot: true,
+    });
+    return out;
+  }, [groupMode, listRows, collapsedGroups, currentSessionId, needsYou, t]);
   // Outside the tree a session row names its owner (team or project) in one chip.
   const ownerChipOf = (r: Row) => (!projectLens && r.kind === 'session' && !r.share && !r.teamHistoryLink ? ownerOf(r.sessionId).chip : null);
   // B-762 (D1): the 项目 capability row carries the projects' 需要你 total in every lens.
@@ -911,7 +978,7 @@ export function Sidebar({ hidden = false, rootPath = '/' }: { hidden?: boolean; 
     }
     return out;
   }, [liveTeams, executionByKey]);
-  const groupedSections = projectSections ?? tagSections;
+  const groupedSections = projectSections ?? tagSections ?? recentSections;
   // Collapsed groups' rows are not rendered, so they take no ⌘1-9 number
   // and no move-up/down position either (B-580). B-762: ⌘1-9 only numbers
   // conversations (lead, members, sessions) — never a team node or a hint.
@@ -1823,7 +1890,7 @@ export function Sidebar({ hidden = false, rootPath = '/' }: { hidden?: boolean; 
               let flat = 0;
               let peekTipPlaced = false; // B-588: the session-preview tip anchors to the first chat row
               return sections.map((sec) => (
-                <div key={sec.id} className={`sb-section${sec.project ? ' sb-section--project' : ''}${sec.area ? ' sb-section--area' : ''}`}>
+                <div key={sec.id} className={`sb-section${sec.project ? ' sb-section--project' : ''}${sec.area || (sec.orgBot && projectLens) ? ' sb-section--area' : ''}`}>
                   {/* B-762 (spec B-760 §5.1): a project is the tree's level-1 node — chevron (fold) ·
                       FolderKanban · name (opens the project) · 需要你 badge or session count · ＋ / ⋯ (hover on desktop,
                       always on touch — B-798),
@@ -1894,8 +1961,28 @@ export function Sidebar({ hidden = false, rootPath = '/' }: { hidden?: boolean; 
                       )}
                     </>
                   )}
-                  {sec.label !== undefined && !sec.project && !sec.area && (
-                    <div className={`sb-section-head sb-section-head--toggle${sec.createLocation || sec.makeProject || sec.tagToProject ? ' sb-section-head--workspace' : ''}`} title={sec.detail || undefined}>
+                  {sec.orgBot && projectLens && (
+                    <div className="sb-tree-area sb-tree-area--org-bot" data-tree-node data-depth={-1} data-org-bot-section="">
+                      <button
+                        type="button"
+                        className="sb-tree-area-toggle"
+                        data-tree-item
+                        data-tree-toggle
+                        aria-expanded={sec.open}
+                        onClick={() => toggleTreeGroup(sec.id, sec.open)}
+                      >
+                        <ChevronRight size={11} className={`sb-section-chevron${sec.open ? ' is-open' : ''}`} />
+                        <Bot size={12} aria-hidden />
+                        <span>{sec.label}</span>
+                        <span className="mono">{sec.count}</span>
+                        {!sec.open && <FreshHint count={freshRowCount(sec.allRows, fresh)} />}
+                      </button>
+                      <span className="sb-tree-area-rule" aria-hidden />
+                      {!sec.open && <GroupSummary summary={summarizeGroup(sec.allRows.map(rowStatusOf))} zh={zh} />}
+                    </div>
+                  )}
+                  {sec.label !== undefined && !sec.project && !sec.area && !(sec.orgBot && projectLens) && (
+                    <div className={`sb-section-head sb-section-head--toggle${sec.createLocation || sec.makeProject || sec.tagToProject ? ' sb-section-head--workspace' : ''}`} title={sec.detail || undefined} data-org-bot-section={sec.orgBot ? '' : undefined}>
                       {/* B-580: every labelled group folds; Enter/Space via the native button. */}
                       <button
                         type="button"
@@ -1904,6 +1991,7 @@ export function Sidebar({ hidden = false, rootPath = '/' }: { hidden?: boolean; 
                         onClick={() => toggleTreeGroup(sec.id, sec.open)}
                       >
                         <ChevronRight size={11} className={`sb-section-chevron${sec.open ? ' is-open' : ''}`} />
+                        {sec.orgBot && <Bot size={12} aria-hidden />}
                         <span className="sb-section-label">{sec.label}</span>
                         <span className="sb-section-count mono">{sec.count}</span>
                         {!sec.open && <FreshHint count={freshRowCount(sec.allRows, fresh)} />}
@@ -2045,6 +2133,7 @@ export function Sidebar({ hidden = false, rootPath = '/' }: { hidden?: boolean; 
                           onShareRow={shareRow}
                           ownerChip={ownerChipOf(r)}
                           hideFirstTag={groupMode === 'tag' && orderable && !!r.tags?.[0]}
+                          hideTag={sec.orgBot ? ORG_BOT_SESSION_TAG : undefined}
                           sheetTitle={treeNode ? r.title : undefined}
                           peekTipAnchor={peekTipAnchor}
                           openPeeks={openPeeks}
@@ -2287,6 +2376,7 @@ const SidebarRow = memo(function SidebarRow({
   ownerChip,
   sheetTitle,
   hideFirstTag,
+  hideTag,
   peekTipAnchor,
   openPeeks,
   fresh,
@@ -2333,6 +2423,8 @@ const SidebarRow = memo(function SidebarRow({
   sheetTitle?: string;
   /** B-762: 按标签 — the group head already names the first tag, so the row leaves room for its owner chip. */
   hideFirstTag?: boolean;
+  /** Hide a redundant section-implied tag (e.g. `org-room` inside the Org Bot sessions section). */
+  hideTag?: string;
   /** B-588: this row hosts the one-time 「会话预览」 tip */
   peekTipAnchor?: boolean;
   openPeeks: Set<() => void>;
@@ -2355,7 +2447,8 @@ const SidebarRow = memo(function SidebarRow({
   }, [openPeeks, peek.open, peek.close]);
 
   const isTerminal = row.kind === 'terminal';
-  const shownTags = (hideFirstTag ? row.tags?.slice(1) : row.tags) ?? [];
+  const baseTags = (hideFirstTag ? row.tags?.slice(1) : row.tags) ?? [];
+  const shownTags = hideTag ? baseTags.filter((tag) => tag.trim().toLowerCase() !== hideTag) : baseTags;
   const s = row.session;
 
   const agentLabel = codingAgentLabel(isTerminal ? terminalAgent : s?.metadata?.flavor);

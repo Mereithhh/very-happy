@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Session } from '@/sync/storageTypes';
-import { getSessionSidebarSubtitle } from './sessionUtils';
+import { getSessionName, getSessionSidebarSubtitle } from './sessionUtils';
 
-vi.mock('@/text', () => ({ t: () => 'unknown' }));
+vi.mock('@/text', () => ({
+  t: (key: string) => ({
+    'session.newChat': 'New chat',
+    'session.orgBotPrefix': 'Org Bot',
+    'session.orgBotSession': 'Org Bot session',
+  }[key] ?? 'unknown'),
+}));
 
 function session(metadata: Session['metadata']): Session {
   return {
@@ -47,5 +53,45 @@ describe('getSessionSidebarSubtitle', () => {
       homeDir: '/Users/demo',
       worktree: { branch: 'vh/swift-river', root: '/Users/demo/repo.worktrees/vh-swift-river' },
     }))).toBe('office · claude · ~/repo.worktrees/vh-swift-river · ⎇ vh/swift-river');
+  });
+});
+
+describe('getSessionName', () => {
+  it('returns the summary text when present', () => {
+    expect(getSessionName(session({
+      host: 'devbox',
+      path: '/tmp/vh-bot-abc',
+      flavor: 'codex',
+      tags: ['org-room'],
+      summary: { text: 'Investigate build failure', updatedAt: 1 },
+    }))).toBe('Investigate build failure');
+  });
+
+  it('uses meaningful fallbacks for untitled org-room Bot sessions instead of New chat', () => {
+    expect(getSessionName(session({
+      host: 'devbox',
+      path: '/home/dev/payments-api',
+      flavor: 'claude',
+      tags: ['org-room'],
+    }))).toBe('Org Bot · payments-api');
+
+    expect(getSessionName(session({
+      host: 'devbox',
+      path: '/tmp/vh-bot-a1b2c3',
+      flavor: 'codex',
+      tags: ['org-room'],
+    }))).toBe('Org Bot · Codex');
+
+    expect(getSessionName(session({
+      host: 'devbox',
+      path: '/tmp/vh-room-xyz',
+      tags: ['org-room'],
+    }))).toBe('Org Bot session');
+
+    expect(getSessionName(session({
+      host: 'devbox',
+      path: '/home/dev/payments-api',
+      flavor: 'claude',
+    }))).toBe('New chat');
   });
 });

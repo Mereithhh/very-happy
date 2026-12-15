@@ -5,14 +5,14 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectMemberView, ProjectView, TeamState } from '@slopus/happy-wire';
 import {
-  buildSidebarTree, entryDepth, listOwnerChip, listShowsRow, ownerChipResolver, projectDefaultOpen, teamDefaultOpen,
+  buildSidebarTree, entryDepth, isOrgBotSessionTags, listOwnerChip, listShowsRow, ORG_BOT_GROUP_ID, orgBotDefaultOpen, ownerChipResolver, projectDefaultOpen, teamDefaultOpen,
   teamRowRole, teamsFirst, teamTreeGroupId, treeKeyAction, TREE_RECENT_MS, UNASSIGNED_GROUP_ID,
 } from './sidebarTree';
 import { groupTeamNavigation } from './teamNavigation';
 
 const NOW = 1_800_000_000_000;
-type R = { key: string; sessionId?: string; machineId?: string; workspacePath?: string; ts?: number; teamHistoryLink?: boolean };
-const row = (id: string, ts = NOW): R => ({ key: id, sessionId: id, machineId: 'm', workspacePath: '/w', ts });
+type R = { key: string; sessionId?: string; machineId?: string; workspacePath?: string; ts?: number; teamHistoryLink?: boolean; tags?: string[] };
+const row = (id: string, ts = NOW, tags?: string[]): R => ({ key: id, sessionId: id, machineId: 'm', workspacePath: '/w', ts, ...(tags ? { tags } : {}) });
 const project = (id: string, extra: Partial<ProjectView> = {}): ProjectView => ({ id, name: id, goal: null, instructions: '', instructionsVersion: 0, instructionsUpdatedBy: null, instructionsUpdatedAt: null, folders: [], defaults: {}, archivedAt: null, createdAt: 1, updatedAt: 1, teamIds: [], automationIds: [], ...extra }) as unknown as ProjectView;
 const member = (projectId: string, sessionId: string): ProjectMemberView => ({ projectId, sessionId, via: 'explicit', machineId: null, createdAt: 1 }) as ProjectMemberView;
 const team = (id: string, sessions: string[], extra: Partial<TeamState> = {}): TeamState => ({
@@ -78,9 +78,44 @@ describe('buildSidebarTree', () => {
     expect(tree.unassigned!.teams).toEqual([]);
     expect(tree.unassigned!.rows.map((r) => r.key)).toEqual(['lead', 'a']);
   });
+
+  it('separates loose org-room Bot sessions into orgBotSessions while keeping project-assigned ones in their project', () => {
+    const rows = [
+      row('p-bot', NOW, ['org-room']),
+      row('personal', NOW - 10),
+      row('bot-1', NOW - 20, ['org-room']),
+      row('bot-2', NOW - 30, ['ORG-ROOM', 'P1']),
+    ];
+    const tree = buildSidebarTree({
+      rows, teams: [], projects: [project('p')], members: [member('p', 'p-bot')],
+      needsYou: (r) => r.key === 'bot-2',
+    });
+    expect(tree.projects[0].rows.map((r) => r.key)).toEqual(['p-bot']);
+    expect(tree.unassigned!.rows.map((r) => r.key)).toEqual(['personal']);
+    expect(tree.orgBotSessions!.id).toBe(ORG_BOT_GROUP_ID);
+    expect(tree.orgBotSessions!.rows.map((r) => r.key)).toEqual(['bot-1', 'bot-2']);
+    expect(tree.orgBotSessions!.sessions).toBe(2);
+    expect(tree.orgBotSessions!.badge).toBe(1);
+    expect(isOrgBotSessionTags(['org-room'])).toBe(true);
+    expect(isOrgBotSessionTags(['other'])).toBe(false);
+    expect(isOrgBotSessionTags(undefined)).toBe(false);
+  });
+
+  it('handles users who only have org-room Bot sessions', () => {
+    const tree = buildSidebarTree({
+      rows: [row('bot-1', NOW, ['org-room'])], teams: [], projects: [], members: [], needsYou: () => false,
+    });
+    expect(tree.unassigned).toBeNull();
+    expect(tree.orgBotSessions!.rows.map((r) => r.key)).toEqual(['bot-1']);
+  });
 });
 
 describe('default folds (§5.1)', () => {
+  it('org Bot sessions fold by default unless current or needing attention', () => {
+    expect(orgBotDefaultOpen({ badge: 0, current: false })).toBe(false);
+    expect(orgBotDefaultOpen({ badge: 1, current: false })).toBe(true);
+    expect(orgBotDefaultOpen({ badge: 0, current: true })).toBe(true);
+  });
   it('a project opens on recent activity, something needing you, or being current — else folded', () => {
     const base = { lastActivity: NOW - TREE_RECENT_MS - 1, badge: 0, current: false, now: NOW };
     expect(projectDefaultOpen(base)).toBe(false);
