@@ -4053,6 +4053,12 @@ export const zhHans: TranslationStructure = {
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
             },
+            dec15h: {
+                title: '给终端多留几行',
+                summary: '隐藏顶部工具栏和复制与预览记录，或在本地命令行接着操作同一个终端。',
+                focus: '点终端顶部的展开按钮，手机上在更多菜单里选「进入沉浸模式」。点右上角的收起按钮恢复。',
+                attach: '复制命令行接入命令，在登录同一账号的终端运行。两端 CLI 均需 0.2.273 或更高版本。按 Ctrl+] 断开，远程进程继续运行。',
+            },
             dec15g: {
                 title: '分叉 Antigravity 会话',
                 summary: '在自己发的消息下点 ⋯，选择“从这里分叉”。',
@@ -6863,6 +6869,9 @@ export const zhHans: TranslationStructure = {
         structuredView: '结构化视图',
         fontLoading: '终端字体加载中…',
         moreActions: '更多终端操作',
+        immersive: '进入沉浸模式',
+        leaveImmersive: '退出沉浸模式',
+        copyAttach: '复制命令行接入命令',
         refitWidth: '重新适配宽度',
         refitWidthHint: '让终端按本设备宽度重新适配。上方已滚过的旧内容仍保持当时打印的宽度——终端无法重排它们。',
         selectMode: '选择/复制模式',

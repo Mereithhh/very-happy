@@ -126,6 +126,8 @@
 
 ### 高效时用结构化对话，必要时直达真实终端
 
+终端工具栏可开启沉浸模式，手机端从「更多」进入。选择「复制命令行接入命令」并在同账号的另一台机器运行，或使用 `very-happy terminal list` 和 `very-happy terminal attach 机器ID/终端ID`。两端均需 CLI 0.2.273+，共用同一个 shell 和窗口尺寸，按 `Ctrl+]` 断开并保留进程。
+
 终端是兜底兼容层。它通过 xterm.js 转发真实的 `tmux` 持久 TTY（`TERM=xterm-256color`），无论对面是编程 Agent 还是 `vim`、`lazygit`、`htop`、`ssh`、数据库控制台等任意常见文本 TUI 都能直接使用（sixel / Kitty graphics 等终端专属图形扩展不在兼容承诺内；未装 `tmux` 时自动退回非持久直接 shell，可选 Claude 终端双向镜像需 `tmux` 3.2+）。
 
 把截图粘贴进浏览器终端或直接拖入文件：你所选的云端或自托管服务器作为可信中继完成有界传输（单文件上限 **8 MB**），原子落盘至目标机器的 `~/.happy/uploads/terminal/`，并把按目标 shell 安全转义好的路径贴到光标处——**绝不替你按回车执行**。

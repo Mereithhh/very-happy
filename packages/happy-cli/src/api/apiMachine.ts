@@ -35,6 +35,7 @@ import { backoff, delay } from '@/utils/time';
 import { isRateQuotaCode, pauseForRateQuota } from './stateWriteRetry';
 import { RpcHandlerManager } from './rpc/RpcHandlerManager';
 import { answerSocketRequest, describeSocketAckDrop } from './socketAck';
+import { CLI_ALIAS, CLI_TERMINAL_METHOD, CliTerminalLeases } from '@/terminal/cliAttach';
 import { WebTerminalManager, TerminalListItem, tmuxRuntimeInfo } from '@/terminal/webTerminal';
 import { sendToVhTerminal } from '@/assistant/terminals';
 import { isValidTerminalId } from '@/assistant/ids';
@@ -271,6 +272,11 @@ export class ApiMachineClient {
     }
 
     private webTerminal = new WebTerminalManager((event, payload) => {
+        if (event === 'terminal-output' || event === 'terminal-exit') {
+            this.cliTerminals.forward(event, payload, (frame) => {
+                if (this.socket?.connected) (this.socket as any).emit(event, frame);
+            });
+        }
         let out: any = payload;
         // Encrypt the live byte stream for negotiated terminals. Daemon crypto
         // is synchronous, so output ordering is preserved. `seq` (and any other
@@ -308,7 +314,15 @@ export class ApiMachineClient {
             link: terminalNotifyLink(this.machine.id, n.terminalId),
             event: n.event,
         });
-    });
+    }, id => this.cliTerminals.detached(id));
+
+    private readonly cliTerminals = new CliTerminalLeases(
+        this.webTerminal,
+        id => this.encTerminals.add(id),
+        alias => {
+            if (this.socket?.connected) this.socket.emit('terminal-exit', { terminalId: alias, exitCode: -1 });
+        },
+    );
 
     /**
      * The CLI availability last advertised in machine metadata (re-probed by
@@ -849,6 +863,7 @@ export class ApiMachineClient {
         // output baseline. Under negotiated stream encryption we encrypt the
         // snapshot/replay payload the same way live output is encrypted, so the
         // relay never sees restored screen bytes.
+        this.rpcHandlerManager.registerPlainHandler(CLI_TERMINAL_METHOD, (req) => this.cliTerminals.handle(req));
         this.rpcHandlerManager.registerHandler('open-terminal', async (params: any) => {
             // `startupCommand` runs ONLY when this open genuinely creates the
             // tmux session (never on re-attach) — see WebTerminalManager.open.
@@ -1646,6 +1661,7 @@ export class ApiMachineClient {
             // No web view can reach us while the socket is down → drop all terminal
             // subscriber counts to 0 so a blip/crash can't inflate them and wedge a
             // pty un-reapable. Views re-subscribe on reconnect (++ from 0).
+            if (this.socket === controlSocket) this.cliTerminals.disconnect();
             if (!this.relaySocket?.connected) this.webTerminal.resetSubscribers();
             this.stopKeepAlive();
             if (this.socket === controlSocket) this.startSmartReconnect();
@@ -1889,6 +1905,7 @@ export class ApiMachineClient {
             });
             candidate.on('disconnect', () => {
                 this.rpcHandlerManager.onSocketDisconnect(candidate);
+                if (this.socket === candidate) this.cliTerminals.disconnect();
                 if (!this.relaySocket?.connected) this.webTerminal.resetSubscribers();
                 this.stopKeepAlive();
                 if (this.socket === candidate) this.startSmartReconnect();
@@ -2006,6 +2023,10 @@ export class ApiMachineClient {
 
     private bindMachineCommandHandlers(socket: Socket) {
         socket.on('terminal-input', (data: any) => {
+            if (typeof data?.terminalId === 'string' && data.terminalId.startsWith(CLI_ALIAS)) {
+                if (!data.shareGrantId) this.cliTerminals.input(data.terminalId, data.data);
+                return;
+            }
             if (this.webTerminal.dropViewOnlyShareEvent('input', data?.terminalId, data?.shareGrantId)) return;
             let payload = data.data;
             if (data.enc) {
@@ -2016,10 +2037,20 @@ export class ApiMachineClient {
             this.webTerminal.write(data.terminalId, payload);
         });
         socket.on('terminal-resize', (data: any) => {
+            if (typeof data?.terminalId === 'string' && data.terminalId.startsWith(CLI_ALIAS)) {
+                if (!data.shareGrantId) this.cliTerminals.resize(data.terminalId, data.cols, data.rows);
+                return;
+            }
             if (this.webTerminal.dropViewOnlyShareEvent('resize', data?.terminalId, data?.shareGrantId)) return;
             this.webTerminal.resize(data.terminalId, data.cols, data.rows);
         });
-        socket.on('terminal-close', (data: any) => this.webTerminal.unsubscribe(data.terminalId));
+        socket.on('terminal-close', (data: any) => {
+            if (typeof data?.terminalId === 'string' && data.terminalId.startsWith(CLI_ALIAS)) {
+                if (!data.shareGrantId) this.cliTerminals.close(data.terminalId);
+                return;
+            }
+            this.webTerminal.unsubscribe(data.terminalId);
+        });
         socket.on('session-archive', (data: { sessionId?: unknown }) => {
             if (typeof data?.sessionId !== 'string') return;
             const stopped = this.stopSessionHandler?.(data.sessionId) ?? false;

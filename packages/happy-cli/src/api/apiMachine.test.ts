@@ -42,6 +42,7 @@ vi.mock('@/api/rpc/RpcHandlerManager', () => ({
         onSocketDisconnect = vi.fn();
         handleRequest = vi.fn(async () => '');
         registerHandler = vi.fn();
+        registerPlainHandler = vi.fn();
         unregisterHandler = vi.fn();
         hasHandler = vi.fn(() => false);
     }

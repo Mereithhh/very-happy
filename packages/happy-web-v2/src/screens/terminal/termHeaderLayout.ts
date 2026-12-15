@@ -27,6 +27,8 @@ export type TermHeaderActionKey =
     | 'select'
     | 'presets'
     | 'files'
+    | 'immersive'
+    | 'attachCli'
     | 'refit'
     | 'tmuxHelp'
     | 'share'
@@ -46,6 +48,7 @@ export type TermHeaderLayoutInput = {
     canClose?: boolean;
     /** B-878: an open terminal of my own that can be shared. */
     canShare?: boolean;
+    canAttachCli?: boolean;
 };
 
 export type TermHeaderLayout = {
@@ -62,7 +65,8 @@ export function planTermHeaderActions(input: TermHeaderLayoutInput): TermHeaderL
     if (input.showSelect) available.push('select');
     if (input.showPresets) available.push('presets');
     available.push('files');
-    available.push('refit');
+    available.push('refit', 'immersive');
+    if (input.canAttachCli) available.push('attachCli');
     if (input.hasTmuxSession) available.push('tmuxHelp');
     // B-878: last on the desktop bar (nearest the edge, like the session header's share).
     if (input.canShare) available.push('share');

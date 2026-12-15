@@ -1658,7 +1658,11 @@ export class WebTerminalManager {
         }
     }
 
-    constructor(emit: EmitFn, onNotify?: (n: TerminalNotification) => void) {
+    hasSubscribers(id: string): boolean {
+        return (this.terminals.get(id)?.subscribers ?? 0) > 0;
+    }
+
+    constructor(emit: EmitFn, onNotify?: (n: TerminalNotification) => void, private readonly onDetach?: (id: string) => void) {
         this.emit = emit;
         this.onNotify = onNotify ?? null;
         // Periodically detach orphaned+idle ptys (detach only — tmux session lives).
@@ -2333,7 +2337,7 @@ export class WebTerminalManager {
      * exist yet. Reopening an existing id does NOT recreate the pty — it just
      * re-subscribes and returns a snapshot or a seq-based replay of the gap.
      */
-    async open(opts: OpenTerminalOptions): Promise<OpenTerminalResult> {
+    async open(opts: OpenTerminalOptions, onSubscribed?: () => void): Promise<OpenTerminalResult> {
         const cols = Math.max(2, Math.floor(opts.cols ?? 80));
         const rows = Math.max(2, Math.floor(opts.rows ?? 24));
         const cwd = opts.cwd && opts.cwd.length > 0 ? opts.cwd : os.homedir();
@@ -2375,7 +2379,12 @@ export class WebTerminalManager {
             // ever -1'd once, permanently pinning the pty past the idle reaper
             // (subs=2→3→4 observed in the field). Old webs never send the flag
             // and keep the (conservative) legacy behavior.
-            if (!opts.resub || existing.subscribers === 0) existing.subscribers += 1;
+            if (!opts.resub || existing.subscribers === 0) {
+                existing.subscribers += 1;
+                // A CLI lease must own its count before the async snapshot:
+                // both a failed capture and a racing detach can release it.
+                onSubscribed?.();
+            }
             existing.lastTouch = Date.now();
             this.applyResize(existing, cols, rows);
             // Ring hit → replay, identical to v1 apart from the echoed
@@ -2759,6 +2768,7 @@ export class WebTerminalManager {
         session.subscribers = 1;
         if (attachedTmux) session.attachedTmux = attachedTmux;
         this.terminals.set(id, session);
+        onSubscribed?.();
 
         // Live title events: the inner app's OSC title (re-emitted by tmux —
         // `set-titles` above) reaches the headless screen with zero subprocess
@@ -3157,6 +3167,7 @@ export class WebTerminalManager {
         const session = this.terminals.get(terminalId);
         if (!session) return;
         this.terminals.delete(terminalId);
+        this.onDetach?.(terminalId);
         this.snapshots.drop(terminalId);
         this.captureInFlight.delete(terminalId);
         session.dispose();

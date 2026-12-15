@@ -10,6 +10,9 @@
  *   DATA_DIR=<tmp> PORT=3868 SIGNUP_MODE=open HAPPY_STATIC_DIR=$PWD/packages/happy-web-v2/dist tsx --env-file=.env.dev ./sources/standalone.ts serve
  *   node packages/happy-web-v2/e2e/terminal-projects.mjs --app http://127.0.0.1:3868 --work <empty tmp dir> [--out <dir>]
  *
+ * Use --attach instead for B-1076 (real second CLI pairing, PTY, desktop
+ * and coarse 320/390px layouts). Only run against a disposable local stack.
+ *
  * Per device (desktop, phone with pointer: coarse) × language (zh-CN, en-US):
  *   1. 「新建终端」 on the project page creates a terminal that belongs to the
  *      project (tmux `@vh_project` = the project id) and is listed there;
@@ -109,37 +112,55 @@ const browser = await chromium.launch({ executablePath: findChromium() });
 let daemonStarted = false;
 try {
     step('sign up, pair and start a real daemon');
-    const setup = await browser.newContext({ locale: 'en-US', serviceWorkers: 'block' });
-    await setup.addInitScript(() => { try { localStorage.setItem('vh-pwa-install-never-v1', '1'); } catch { /* */ } });
-    const page0 = await setup.newPage();
-    const handle = `tp${randomBytes(3).toString('hex')}`;
-    const pw = `pw-${randomBytes(6).toString('hex')}`;
-    await page0.goto(`${APP}/signup`);
-    const toggle = page0.locator('.auth-method-toggle');
-    await page0.locator('input[autocomplete="username"]').or(toggle).first().waitFor({ timeout: 30_000 });
-    if (!(await page0.locator('input[autocomplete="username"]').isVisible())) await toggle.click();
-    await page0.locator('input[autocomplete="username"]').fill(handle);
-    const pws = page0.locator('input[autocomplete="new-password"]');
-    await pws.nth(0).fill(pw);
-    await pws.nth(1).fill(pw);
-    await page0.locator('form.auth-password-form button[type="submit"]').click();
-    await page0.locator('.sb .sb-header').waitFor({ timeout: 30_000 });
-    const credentials = await page0.evaluate(() => localStorage.getItem('auth_credentials'));
+    async function signup() {
+        const setup = await browser.newContext({ locale: 'en-US', serviceWorkers: 'block' });
+        await setup.addInitScript(() => { try { localStorage.setItem('vh-pwa-install-never-v1', '1'); } catch { /* */ } });
+        const page0 = await setup.newPage();
+        const handle = `tp${randomBytes(3).toString('hex')}`;
+        const pw = `pw-${randomBytes(6).toString('hex')}`;
+        await page0.goto(`${APP}/signup`);
+        const toggle = page0.locator('.auth-method-toggle');
+        await page0.locator('input[autocomplete="username"]').or(toggle).first().waitFor({ timeout: 30_000 });
+        if (!(await page0.locator('input[autocomplete="username"]').isVisible())) await toggle.click();
+        await page0.locator('input[autocomplete="username"]').fill(handle);
+        const pws = page0.locator('input[autocomplete="new-password"]');
+        await pws.nth(0).fill(pw);
+        await pws.nth(1).fill(pw);
+        await page0.locator('form.auth-password-form button[type="submit"]').click();
+        await page0.locator('.sb .sb-header').waitFor({ timeout: 30_000 });
+        const credentials = await page0.evaluate(() => localStorage.getItem('auth_credentials'));
+        return { setup, credentials };
+    }
+    const { setup, credentials } = await signup();
     const token = JSON.parse(credentials).token;
     const api = async (path, init = {}) => {
         const res = await fetch(`${APP}${path}`, { ...init, headers: { Authorization: `Bearer ${token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) } });
         return { status: res.status, body: await res.json().catch(() => null) };
     };
 
-    const login = spawn(process.execPath, [CLI, 'auth', 'login'], { env: cliEnv, stdio: ['ignore', 'pipe', 'pipe'] });
-    let loginOut = '';
-    login.stdout.on('data', (d) => { loginOut += d; });
-    login.stderr.on('data', (d) => { loginOut += d; });
-    const connectUrl = await until(() => /(https?:\/\/\S+\/terminal\/connect#key=\S+)/.exec(loginOut)?.[1], 20_000, 200);
-    if (!connectUrl) throw new Error(`no pairing URL from auth login: ${loginOut.slice(0, 300)}`);
-    await page0.goto(connectUrl);
-    await page0.getByRole('button', { name: /approve|connect|批准|连接/i }).first().click();
-    check((await new Promise((r) => login.once('exit', r))) === 0, 'CLI paired');
+    async function pair(env, context = setup) {
+        const login = spawn(process.execPath, [CLI, 'auth', 'login'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+        let loginOut = '';
+        login.stdout.on('data', (d) => { loginOut += d; });
+        login.stderr.on('data', (d) => { loginOut += d; });
+        const connectUrl = await until(() => /(https?:\/\/\S+\/terminal\/connect#key=\S+)/.exec(loginOut)?.[1], 20_000, 200);
+        if (!connectUrl) {
+            login.kill();
+            throw new Error('No CLI pairing URL');
+        }
+        const pairing = await context.newPage();
+        await pairing.goto(connectUrl);
+        await pairing.getByRole('button', { name: /approve|connect|批准|连接/i }).first().click();
+        if (!(await until(() => login.exitCode !== null, 15_000))) {
+            login.kill();
+            throw new Error('Pairing timed out');
+        }
+        check(login.exitCode === 0, 'CLI paired');
+        await pairing.close();
+    }
+    await pair(cliEnv);
+    const peerEnv = { ...cliEnv, HAPPY_HOME_DIR: join(WORK, 'peer-home') };
+    if (args.includes('--attach')) await pair(peerEnv);
     const daemon = spawnSync(process.execPath, [CLI, 'daemon', 'start'], { env: cliEnv, encoding: 'utf8', timeout: 60_000 });
     daemonStarted = true;
     check(daemon.status === 0, 'daemon started', (daemon.stdout + daemon.stderr).trim().split('\n').slice(-1)[0]);
@@ -150,6 +171,92 @@ try {
     check(!!machineId, 'the machine is online');
     await setup.close();
 
+    async function checkAttach() {
+        const { spawn: pty } = (await import('node-pty')).default;
+        const tid = randomBytes(6).toString('hex');
+        const target = machineId + '/' + tid;
+        const stranger = await signup();
+        const otherEnv = { ...cliEnv, HAPPY_HOME_DIR: join(WORK, 'other-home') };
+        await pair(otherEnv, stranger.setup);
+        await stranger.setup.close();
+        const url = APP + '/terminal/' + machineId + '?tid=' + tid;
+        for (const width of [1280, 390, 320]) {
+            const phone = width < 500;
+            const ctx = await browser.newContext({
+                viewport: { width, height: 844 }, isMobile: phone, hasTouch: phone,
+                permissions: ['clipboard-read', 'clipboard-write'], locale: 'en-US',
+                colorScheme: width === 390 ? 'light' : 'dark', serviceWorkers: 'block',
+            });
+            await ctx.addInitScript(creds => {
+                localStorage.setItem('auth_credentials', creds);
+                localStorage.setItem('vh-pwa-install-never-v1', '1');
+            }, credentials);
+            const page = await ctx.newPage();
+            page.setDefaultTimeout(10_000);
+            page.on('pageerror', e => console.warn(e.message.slice(0, 80)));
+            await page.goto(url + (phone ? '' : '&fresh=1'));
+            const host = page.locator('.term-host:not(.term-host--settling)');
+            await host.waitFor({ timeout: 25_000 });
+            const measure = () => host.evaluate(el => [el.clientHeight, el.scrollWidth - el.clientWidth]);
+            const shot = async name => { if (OUT) await page.screenshot({ path: join(OUT, width + '-' + name + '.png') }); };
+            const action = async label => {
+                if (phone) await page.locator('.term-header .sb-icon-btn:has(svg.lucide-ellipsis),.term-header .sb-icon-btn:has(svg.lucide-more-horizontal)').first().click();
+                await page.getByRole(phone ? 'menuitem' : 'button', { name: label, exact: true }).click();
+            };
+            const [normal] = await measure();
+            await shot('normal');
+            await action('Copy CLI attach command');
+            check(await until(() => page.evaluate(() => navigator.clipboard.readText()).then(s => s === 'very-happy terminal attach ' + target), 3000), width + ' copy command');
+            await action('Enter immersive mode');
+            const restore = page.getByRole('button', { name: 'Exit immersive mode' });
+            await restore.waitFor();
+            await shot('focus');
+            const [expanded, overflow] = await measure();
+            check(expanded > normal && overflow === 0 && await page.locator('.tool-history').isHidden(), width + ' gain (px)', String(expanded - normal));
+            await restore.click();
+            check((await measure())[0] === normal && await page.locator('.term-header').isVisible(), width + ' restored');
+            if (!phone) {
+                const denied = spawnSync(process.execPath, [CLI, 'terminal', 'attach', target], { env: otherEnv, encoding: 'utf8', timeout: 25000 });
+                check(denied.status === 1 && denied.stderr.includes('not online under this account'), 'other account denied copied target');
+                const row = spawnSync(process.execPath, [CLI, 'terminal', 'list'], { env: peerEnv, encoding: 'utf8', timeout: 25000 });
+                check(row.status === 0 && row.stdout.includes(target), 'CLI list', row.stderr.slice(0, 140));
+                tmux('send-keys', '-t', '=vh-' + tid + ':', "printf 'vh-%s\\n' BEFORE", 'Enter');
+                check(await until(() => paneText(tid).includes('vh-BEFORE')), 'existing terminal has output');
+                const peer = pty(process.execPath, [CLI, 'terminal', 'attach', target], { env: peerEnv, cols: 90, rows: 30, name: 'xterm-256color' });
+                let output = '';
+                let exited;
+                peer.onData(data => { output += data; });
+                peer.onExit(e => { exited = e; });
+                try {
+                    await until(() => output.includes('Attached.') || exited);
+                    if (!check(output.includes('Attached.'), 'CLI attached', exited ? output.slice(0, 120) : '')) throw new Error('attach failed');
+                    check(await until(() => output.includes('vh-BEFORE')), 'existing screen in CLI');
+                    peer.write("printf 'vh-%s\\n' CLI-OUTPUT\r");
+                    check(await until(() => output.includes('vh-CLI-OUTPUT') && paneText(tid).includes('vh-CLI-OUTPUT')), 'CLI input and output');
+                    check(await until(() => page.locator('.xterm-rows').innerText().then(s => s.includes('vh-CLI-OUTPUT'))), 'CLI output in browser');
+                    peer.resize(97, 33);
+                    check(await until(() => tmux('display-message', '-p', '-t', '=vh-' + tid + ':', '#{pane_width}').stdout.trim() === '97'), 'resize');
+                    peer.write('\x1d');
+                    check((await until(() => exited))?.exitCode === 0 && paneText(tid).includes('vh-CLI-OUTPUT'), 'detach preserves process');
+                } finally { if (!exited) peer.kill(); }
+            }
+            if (width === 320) {
+                const peer = pty(process.execPath, [CLI, 'terminal', 'attach', target], { env: peerEnv, cols: 90, rows: 30, name: 'xterm-256color' });
+                let output = '', ended = false;
+                peer.onData(data => { output += data; });
+                peer.onExit(() => { ended = true; });
+                try {
+                    check(await until(() => output.includes('Attached.')), 'reattach after detach');
+                    await action('Close terminal');
+                    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+                    check(await until(() => ended, 5000), 'Web close ends CLI lease immediately');
+                } finally { if (!ended) peer.kill(); }
+            }
+            await ctx.close();
+        }
+    }
+    if (args.includes('--attach')) await checkAttach();
+    else {
     step('create the project (primary folder on the daemon machine)');
     const created = await api('/v1/projects', { method: 'POST', body: JSON.stringify({ name: PROJECT_NAME, folders: [{ machineId, path: WORK, primary: true }] }) });
     const projectId = created.body?.project?.id;
@@ -348,6 +455,7 @@ try {
             tmux('kill-session', '-t', `=vh-${tidB}:`);
             await context.close();
         }
+    }
     }
 } catch (e) {
     check(false, 'run', String(e?.stack ?? e).split('\n').slice(0, 3).join(' | '));

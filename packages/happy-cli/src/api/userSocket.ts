@@ -46,7 +46,7 @@ export const USER_SOCKET_CONNECT_TIMEOUT_MS = 15_000
 export async function openUserScopedSocket(
     token: string,
     options: { connectTimeoutMs?: number } = {},
-): Promise<UserRpcTransport> {
+): Promise<UserRpcTransport & { socket: ReturnType<typeof io> }> {
     const socket = io(configuration.serverUrl, {
         auth: {
             token,
@@ -74,6 +74,7 @@ export async function openUserScopedSocket(
     })
 
     return {
+        socket,
         async rpcCall(payload, timeoutMs) {
             const ack = await socket.timeout(timeoutMs).emitWithAck('rpc-call', payload) as RpcCallAck
             return ack

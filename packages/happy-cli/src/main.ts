@@ -189,6 +189,14 @@ Conversation history is preserved on the server, but in-flight tool calls are in
       failCommand(error)
     }
     return exitAfterFlush(process.exitCode ?? 0);
+  } else if (subcommand === 'terminal') {
+    try {
+      const { handleTerminalCommand } = await import('./commands/terminal');
+      await handleTerminalCommand(args.slice(1));
+    } catch (error) {
+      failCommand(error)
+    }
+    return exitAfterFlush(process.exitCode ?? 0);
   } else if (subcommand === 'sessions') {
     try {
       const { handleSessionsCommand } = await import('./commands/sessions');
@@ -1071,6 +1079,7 @@ ${chalk.bold('Usage:')}
                             print its web URL (for automation; see spawn --help)
   very-happy send              Send a message into an existing session
                             (for automation; see send --help)
+  very-happy terminal          List or attach to your Web terminals (terminal --help)
   very-happy sessions          List, read, stop, archive, approve or deny
                             sessions and their permission requests (for
                             automation; see sessions --help)

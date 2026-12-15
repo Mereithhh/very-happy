@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-15-terminal-attach',
+    cliVersion: '0.2.273',
+    date: '2026-12-15',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec15h.title',
+    summaryKey: 'changelog.releases.dec15h.summary',
+    itemKeys: ['changelog.releases.dec15h.focus', 'changelog.releases.dec15h.attach'],
+  },
+  {
     id: '2026-12-15-agy-fork-menu',
     cliVersion: '0.2.272',
     date: '2026-12-15',

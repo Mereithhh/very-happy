@@ -8,7 +8,8 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import { createTerminalRenderer, type TerminalRenderer } from './renderer';
-import { Pencil, HelpCircle, TextSelect, Keyboard, TextCursorInput, FolderOpen, MessagesSquare, StickyNote, RefreshCw, MoreHorizontal, Search, Users, X } from 'lucide-react';
+import { CopyButton } from '@/ui/CopyButton';
+import { Maximize2, Minimize2, SquareTerminal, Pencil, HelpCircle, TextSelect, Keyboard, TextCursorInput, FolderOpen, MessagesSquare, StickyNote, RefreshCw, MoreHorizontal, Search, Users, X } from 'lucide-react';
 import { BackButton } from '@/app/BackButton';
 import { apiSocket, type MachineRelayStatus } from '@/sync/apiSocket';
 import { sync as appSync } from '@/sync/sync';
@@ -340,6 +341,7 @@ export function WebTerminalScreen() {
   // native text selection and leaving it flushes buffered output.
   const writeHoldRef = useRef<{ begin: () => void; flush: () => void } | null>(null);
   const [connecting, setConnecting] = useState(true);
+  const [focusTarget, setFocusTarget] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   // B-878: the terminal share dialog (owner).
   const [shareOpen, setShareOpen] = useState(false);
@@ -2608,6 +2610,16 @@ export function WebTerminalScreen() {
     connecting: connectionNotice === 'connecting' || connectionNotice === 'checking',
     fontLoading: cjkFontLoading,
   });
+  // A view preference for this surface only. Keep the host mounted, including
+  // while searching. Esc belongs to the shell (e.g. vim).
+  const target = machineId && tid ? `${machineId}/${tid}` : null;
+  const immersive = !!target && focusTarget === target && !termSearch.open && !connectionNotice && !selectMode;
+  const enterImmersive = () => {
+    if (selectModeRef.current) toggleSelectMode();
+    setFocusTarget(target);
+  };
+  const attachCommand = target && /^[a-zA-Z0-9_-]{1,128}\/[a-zA-Z0-9_-]{1,64}$/.test(target)
+    ? `very-happy terminal attach ${target}` : '';
   const headerPlan = planTermHeaderActions({
     compact: !isTablet,
     hasMirror: !!mirrorSessionId,
@@ -2616,6 +2628,7 @@ export function WebTerminalScreen() {
     hasTmuxSession,
     canClose: !!machineId && !!tid,
     canShare: !!machineId && !!tid,
+    canAttachCli: !!attachCommand,
   });
   // Toggles that moved into the menu still have to LOOK on when they are on,
   // or a collapsed "select mode" reads as if it silently turned itself off.
@@ -2632,6 +2645,15 @@ export function WebTerminalScreen() {
         return { key, label: t('terminal.selectMode'), icon: TextSelect, checked: selectMode, onSelect: toggleSelectMode };
       case 'files':
         return { key, label: t('session.chat.files'), icon: FolderOpen, checked: filesOpen, onSelect: toggleFiles };
+      case 'immersive':
+        return { key, label: t('terminal.immersive'), icon: Maximize2, onSelect: enterImmersive };
+      case 'attachCli':
+        return { key, label: t('terminal.copyAttach'), icon: SquareTerminal, onSelect: async () => {
+          try {
+            await navigator.clipboard.writeText(attachCommand);
+            toast.success(t('common.copied'));
+          } catch { toast.error(t('markdown.copyFailed')); }
+        } };
       case 'refit':
         return { key, label: t('terminal.refitWidth'), icon: RefreshCw, onSelect: () => refitWidthRef.current?.(true) };
       case 'tmuxHelp':
@@ -2654,6 +2676,15 @@ export function WebTerminalScreen() {
   };
   const renderHeaderAction = (key: TermHeaderActionKey) => {
     switch (key) {
+      case 'immersive':
+        return (
+          <button key={key} type="button" className="sb-icon-btn" title={t('terminal.immersive')}
+            aria-label={t('terminal.immersive')} onMouseDown={(e) => e.preventDefault()} onClick={enterImmersive}>
+            <Maximize2 size={18} />
+          </button>
+        );
+      case 'attachCli':
+        return <CopyButton key={key} className="sb-icon-btn" icon={SquareTerminal} size={18} text={attachCommand} label={t('terminal.copyAttach')} />;
       case 'structured':
         // B-105: header-level on purpose — mobile must reach the structured
         // face in one glance, never inside a menu. That rule is why everything
@@ -2772,7 +2803,16 @@ export function WebTerminalScreen() {
   };
 
   return (
-    <div className="term-screen" ref={screenRef}>
+    <div className="term-screen" ref={screenRef} data-immersive={immersive || undefined}>
+      {immersive && machineId && tid && (
+        <div className="term-restore">
+          <TerminalShareWatchers machineId={machineId} terminalId={tid} onOpen={() => setShareOpen(true)} />
+          <button type="button" className="sb-icon-btn" title={t('terminal.leaveImmersive')} aria-label={t('terminal.leaveImmersive')}
+            onMouseDown={(e) => e.preventDefault()} onClick={() => setFocusTarget(null)}>
+            <Minimize2 size={17} />
+          </button>
+        </div>
+      )}
       <header className="term-header">
         <BackButton />
         {/* One shrinkable middle group owns the title AND every status chip, so
@@ -2790,7 +2830,7 @@ export function WebTerminalScreen() {
           )}
           {statusChips.includes('connecting') && <span className="term-connecting mono">{t('common.loading')}</span>}
           {statusChips.includes('font') && <span className="term-connecting mono">{t('terminal.fontLoading')}</span>}
-          {machineId && tid && <TerminalShareWatchers machineId={machineId} terminalId={tid} onOpen={() => setShareOpen(true)} />}
+          {!immersive && machineId && tid && <TerminalShareWatchers machineId={machineId} terminalId={tid} onOpen={() => setShareOpen(true)} />}
         </div>
         <div className="term-header-right">
           {headerPlan.inline.map((key) => renderHeaderAction(key))}
