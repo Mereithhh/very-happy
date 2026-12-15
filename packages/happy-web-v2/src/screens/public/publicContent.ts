@@ -365,8 +365,9 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
         { type: 'list', items: ['With tmux installed, a terminal keeps running while the browser is closed or disconnected, and reconnects to the live screen.', 'Without tmux, the direct-shell fallback works but is not durable across disconnects.', 'TERM is xterm-256color. Terminal-specific graphics such as sixel or Kitty images are not a compatibility promise.', 'The header shows the regional relay in use and the browser-to-relay round-trip time.'] },
       ] },
       { heading: 'More space and CLI access', blocks: [
-        { type: 'p', text: 'Choose Enter immersive mode in the toolbar or the More menu on a phone. The toolbar and copy history disappear. Use the top-right button to restore them.' },
-        { type: 'p', text: 'Choose Copy CLI attach command and run it on another computer signed into the same account. Or run very-happy terminal list, then very-happy terminal attach MACHINE/TERMINAL. Both machines need CLI 0.2.273 or later. The two views share one shell and its size. Ctrl+] detaches without closing the shell. Ctrl+C goes to the shell.' },
+        { type: 'p', text: 'Choose Enter immersive mode in the toolbar (or More on a phone) to hide chrome and copy history and focus on the terminal; use the top-right button to restore them.' },
+        { type: 'p', text: 'You can also attach straight from another computer’s local terminal signed into the same account using ephemeral per-attach keys (both ends need CLI 0.2.273+). Choose Copy CLI attach command in the terminal menu, or list and attach from the CLI. Both views share one shell and window size; press Ctrl+] to detach while leaving the shell running (Ctrl+C still goes to the remote shell).' },
+        { type: 'code', code: 'very-happy terminal list\nvery-happy terminal attach MACHINE/TERMINAL   # Ctrl+] detaches cleanly' },
       ] },
       { heading: 'Create, attach, restore', blocks: [
         { type: 'p', text: 'New terminal opens a shell in the machine home; New terminal in a directory asks for the working directory first so the configured startup command runs inside the project. Attach a tmux session lists the machine’s own tmux sessions and connects a Web terminal to one of them without restarting anything.' },
@@ -609,19 +610,19 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
     ],
   },
   {
-    slug: 'plugins', label: 'Plugins', summary: 'Let a program on your computer add a badge, a panel, decision cards and session widgets to Very Happy.',
+    slug: 'plugins', label: 'Plugins', summary: 'Keep the core lean and ship useful workflows as local-to-anywhere Web Plugins—sidebar badges, zero-VPN panels, mobile decision cards, and session widgets.',
     sections: [
-      { heading: 'What a plugin is', blocks: [
-        { type: 'p', text: 'A plugin is a program running on one of your computers plus a vh-plugin/v1 manifest. It does nothing in Very Happy until you approve it, permission by permission, on the web. Anyone can write one, and Very Happy treats every plugin as possibly untrusted.' },
-        { type: 'note', text: 'On Very Happy Cloud, plugins are rolling out gradually. If Settings has no Plugins entry, they are not on for your account yet. Needs CLI 0.2.231 or newer on the computer that runs the plugin.' },
+      { heading: 'Small core, infinite personal tools', blocks: [
+        { type: 'p', text: 'Very Happy keeps its core focused on personal velocity and work-anywhere freedom, while specialized tools—PR radars, GPU monitors, deploy gates, custom dashboards—ship as Web Plugins (vh-plugin/v1). A plugin is an ordinary program running on one of your computers plus a manifest: it does nothing until you approve it, permission by permission, on the web, and Very Happy treats every plugin as untrusted by default.' },
+        { type: 'note', text: 'On Very Happy Cloud, plugins are rolling out gradually. If Settings has no Plugins entry, they are not on for your account yet. Needs CLI 0.2.231 or newer on the computer that runs the plugin (CLI 0.2.261+ for 1-click official plugins; 0.2.262+ for upgraded live-metrics panels).' },
       ] },
-      { heading: 'Four extension points', blocks: [
-        { type: 'list', items: ['Sidebar entry and badge: a row in the sidebar’s Plugins group with an icon, a name and a count.', 'Full-page panel: the plugin’s own web page inside Very Happy, full screen on phones. It is forwarded through the computer, so it needs neither HTTPS nor access to your network.', 'Decision cards: cards in Needs my decision with 2–4 buttons, a text box, or just “Got it”, always marked “Plugin · name”. A button only calls back into the plugin; it never triggers a Very Happy action.', 'Session widget: a status chip in the header of sessions on the same computer, with a short text and up to 2 actions.'] },
+      { heading: 'Four native extension points (zero VPN)', blocks: [
+        { type: 'list', items: ['Sidebar entry and badge: a row in the sidebar’s Plugins group with an icon, a name, and a live count.', 'Full-page isolated panel (*.p.<host>): the plugin’s own web page inside Very Happy, full screen on phones. Requests reverse-proxy server → daemon → 127.0.0.1, so local tools work from your phone outside your network with zero VPN, zero public ports, and zero HTTPS setup.', 'Decision cards: cards in Needs my decision with 2–4 buttons, a text box, or “Got it”, always stamped “Plugin · name” and backed by HMAC-signed callbacks with offline queueing. A button only calls back into the plugin; it never triggers a Very Happy action.', 'Session widget: a live status chip in the header of sessions on the same computer, with short status text and up to 2 actions.'] },
       ] },
-      { heading: 'Install and approve', blocks: [
-        { type: 'p', text: 'For official plugins, choose a machine in Settings → Plugins, check permissions and select Install and enable (CLI 0.2.261+). With CLI 0.2.262 or later, open Installed and choose Update plugin for the new panels. Discover lists additional plugins. For manual installation, start the plugin and register it on the computer it runs on. add accepts a local file or a loopback URL and prints the review link. A card also appears in Needs my decision.' },
+      { heading: '1-click official install or manual registration', blocks: [
+        { type: 'p', text: 'For official plugins, open Settings → Plugins → Official plugins, pick a connected machine (CLI 0.2.261+), review source and permissions, and select Install and enable—the daemon verifies SHA-256 digests and supervises start/stop automatically. With CLI 0.2.262 or later, open Installed and choose Update plugin for upgraded panels. Discover lists additional plugins. For custom local plugins, start your loopback server and register it on that machine: add accepts a local file or loopback URL, prints the review link, and posts an approval card in Needs my decision.' },
         { type: 'code', code: 'very-happy plugin add ./vh-plugin.json\nvery-happy plugin list\nvery-happy plugin doctor <id>' },
-        { type: 'list', items: ['The review page shows the name, version, publisher (marked unverified), computer, local addresses and one row per permission. Approve all or some of them, or reject.', 'Approval is bound to the manifest you were shown. New permissions, changed addresses, a new name or a new icon need approval again; the approved version keeps running until then.', 'An agent may register a plugin, but only a signed-in person can approve it.'] },
+        { type: 'list', items: ['The review page shows the name, version, publisher (marked unverified for custom plugins), computer, local addresses, and one row per permission. Approve all or some of them, or reject.', 'Approval is bound to the manifest you were shown. New permissions, changed addresses, a new name, or a new icon need approval again; the approved version keeps running until then.', 'An agent may register a plugin, but only a signed-in person can approve it.'] },
       ] },
       { heading: 'Permissions and isolation', blocks: [
         { type: 'list', items: ['sidebar, panel, decisions and session.widget cover the four extension points. Every call is checked against the current grants.', 'sessions.list (titles, folders, agent, status) and sessions.read (message text) are sensitive: never pre-checked, confirmed separately, limited to sessions on that computer, and every read is audited.', 'A plugin never gets your account token, the machine key or another plugin’s data. It cannot inject scripts, styles or HTML into Very Happy pages, send messages, or start sessions through the plugin API.', 'Each panel is served from its own origin in a sandboxed frame and is forwarded only to the approved loopback address.'] },
@@ -642,6 +643,7 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
         { type: 'code', code: 'git clone https://github.com/Mereithhh/very-happy.git\ncd very-happy/examples/plugins/github-pr-watch\nPR_WATCH_DEMO=1 node server.mjs\n# in another terminal, in the same directory\nvery-happy plugin add ./vh-plugin.json' },
         { type: 'link', href: `${GITHUB_URL}/tree/main/examples/plugins`, label: 'Browse featured plugins gallery ↗' },
         { type: 'link', href: `${GITHUB_URL}/blob/main/skills/very-happy-plugins/SKILL.md`, label: 'Use the AI plugin-builder Skill ↗' },
+        { type: 'link', href: `${GITHUB_URL}/blob/main/docs/plugin-ui.md`, label: 'Read the plugin UI design guide ↗' },
         { type: 'link', href: `${GITHUB_URL}/blob/main/docs/plugins.md`, label: 'Read the plugin guide ↗' },
         { type: 'link', href: `${GITHUB_URL}/blob/main/docs/plugin-api-v1.md`, label: 'Read the plugin API v1 contract ↗' },
       ] },
@@ -784,13 +786,13 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
     ],
   },
   {
-    slug: 'organizations', label: 'Organizations, teams, issues & rooms', summary: 'Two-level Org → Team governance, Team Issues closed loop, cross-session Bot Handoffs, 5-layer privacy-isolated context, and security controls.',
+    slug: 'organizations', label: 'Lightweight team space (Org)', summary: 'Personal Space stays private and unmigrated; opt into a strictly isolated Org Space (Basic → +Chat → +Issues) only when you want to collaborate.',
     sections: [
-      { heading: 'Choose where to work', blocks: [
-        { type: 'p', text: 'Use the main agent for coordination and a session for one task. Switch to an organization in the sidebar for shared work. Close and restore tabs in the current space without stopping sessions.' },
-        { type: 'p', text: 'Open a Bot reply to ask a read-only follow-up. Check the previous exchange before sending. Personal project grants include current and future sessions. Team and organization shares publish the goal and instructions only.' },
-        { type: 'p', text: 'Choose the room name to copy a link or open the conversation in a new browser tab. A room link preserves access rules. Use Add members to invite a teammate. Bot progress stays under the triggering message. Notifications and quotes open the original message. New messages stay unread while you browse history. In the chat tab, use the left column to search rooms or filter by unread messages and mentions. Collapse the list to focus, or tap Back on phones to switch rooms. Drag a divider to resize it, or double-click to reset. Search results show the surrounding conversation. Follow links between issues and the messages that created them.' },
-        { type: 'p', text: 'Choose Convert to issue on a room message and check the receiving team. The team sees a copy of the message. Only approved team Bots can claim work. When auto-claim is off, a member must approve each claim.' },
+      { heading: 'Personal Space first, Org Space when needed', blocks: [
+        { type: 'p', text: 'Very Happy is personal-first: you never need an organization to get full multi-machine, agent, and plugin power. Switch between Personal Space and an Org Space directly from the sidebar—Workbench Tabs open, close, and restore independently per space without stopping running sessions.' },
+        { type: 'p', text: 'Org collaboration unlocks progressively (Basic → +Chat → +Issues). Start lightly by sharing sessions or projects and asking a colleague’s skill-tagged Bot (with editable read-only follow-ups), then turn on rooms and team tasks in Todos → More features only if your crew wants them.' },
+        { type: 'p', text: 'In optional Mixed Human×Agent Rooms, Bot progress stays cleanly under the triggering message with split-peek inspection, @GitHub and @GitLab let you look up changes privately while chatting, and room messages can be converted into Team Issues where approved team Bots can propose or claim work.' },
+        { type: 'p', text: 'Your privacy boundaries hold at every tier: personal project shares include sessions only for people you explicitly pick (team/org shares publish goals and instructions only), Org Bot execution runs group separately under Org Bot sessions, and CLI 0.2.271+ isolates personal context on read-only and delegated turns.' },
       ] },
       { heading: 'In-place account claiming & two-level Teams', blocks: [
         { type: 'p', text: 'Open your organization join link (/join/<slug>) or invite link to attach your existing personal account without switching accounts, merging encrypted history, or interrupting running daemons. Divide organizations into Teams with their own key prefix (e.g. INF-1), Team Context, Team Projects, and per-machine local directory mappings.' },
@@ -844,8 +846,8 @@ const DOC_ORDER: readonly string[] = [
   'organizations',
   'terminals',
   'keyboard',
-  'automations',
   'plugins',
+  'automations',
   'integrations',
   'cli',
   'cloud',

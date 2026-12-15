@@ -5,7 +5,9 @@ description: Build, secure, register, and debug local Very Happy Web Plugins (`v
 
 # Very Happy Plugins Builder (`vh-plugin/v1`)
 
-A **Very Happy Web Plugin** is an ordinary local HTTP program running on `127.0.0.1` plus a `vh-plugin/v1` JSON manifest. Once the signed-in owner approves its permissions on the web, Very Happy exposes it safely across desktop and mobile PWA—with **zero public port exposure, zero HTTPS certificate setup, and per-permission human approval**.
+A **Very Happy Web Plugin** is an ordinary local HTTP program running on `127.0.0.1` plus a `vh-plugin/v1` JSON manifest. Once the signed-in owner approves its permissions on the web, Very Happy exposes it safely across desktop and mobile PWA—with **zero public port exposure, zero VPN, zero HTTPS certificate setup, and per-permission human approval**.
+
+> **Official plugins vs. custom plugins:** If the user only wants one of the four bundled official plugins (`hello-board`, `github-pr-watch`, `gpu-job-monitor`, `deploy-approval-gate`), tell them to open **Settings → Plugins → Official plugins** in Very Happy, pick a connected machine (CLI `0.2.261+`; `0.2.262+` for upgraded panels), review permissions, and click **Install and enable**—the daemon verifies SHA-256 digests and supervises the plugin lifecycle automatically. Use the workflow below when building a **custom** local plugin or customizing an example.
 
 ## What a plugin can add
 

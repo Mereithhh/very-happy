@@ -4,11 +4,12 @@ import {
   Bot,
   Clock,
   FolderKanban,
-  Layers,
+  MonitorSmartphone,
   Puzzle,
-  Share2,
+  Users,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { BRAND, brandText } from '@/app/brand';
 import { usePublicI18n } from '@/i18n/publicI18n';
 import './capabilityAtlas.css';
 
@@ -24,215 +25,233 @@ interface CapabilityEntry {
   command: string;
   docHref: string;
   docLabel: string;
+  subHref?: string;
+  subLabel?: string;
 }
 
 const CAPABILITIES_EN: readonly CapabilityEntry[] = [
   {
-    id: 'agents',
+    id: 'work-anywhere',
     code: '01',
-    Icon: Bot,
-    tag: '6+ AGENTS · NATIVE PARITY',
-    title: 'Every major coding agent in one structured surface',
-    summary: 'Run Claude Code, Codex, Antigravity (agy), Gemini CLI, pi, DeepSeek Harness (dsh), and OpenClaw with structured tool cards, file diffs, live Steer, and crash recovery.',
-    surface: 'Claude SDK · Codex app-server · Antigravity & Gemini ACP · pi RPC · tmux TTY',
+    Icon: MonitorSmartphone,
+    tag: 'WORK ANYWHERE · ZERO CLIENT',
+    title: 'Browser & PWA workbench plus cross-machine CLI attach',
+    summary: 'Skip heavy desktop installs. Live in space-scoped Desktop Workbench Tabs on any browser or mobile PWA, drop into durable tmux TTYs, or attach straight from another computer’s local terminal.',
+    surface: 'Web / PWA Workbench Tabs · durable tmux TTY · 8 MB file handoff · CLI terminal attach',
     highlights: [
-      'One-click install or upgrade for Claude Code, Codex, Gemini CLI, and pi from the Web machine screen—user-level npm, never sudo',
-      'Fork a running conversation mid-turn, edit or retry prompts with attachments, and switch custom API accounts or models per session',
-      'Isolated Git worktree sessions and answerable question cards across supported harnesses',
+      'Desktop-grade multi-tab browser workbench with independent drafts and instant Service Worker updates—no Electron bloat or App Store delay',
+      'Immersive browser terminals plus same-account cross-machine CLI attach (CLI 0.2.273+) with ephemeral per-attach keys and Ctrl+] detach',
+      'Full mobile PWA ergonomics: push notifications, 44px touch targets, hold-to-talk voice composer, and pull-to-reconnect',
+    ],
+    command: 'very-happy terminal list && very-happy terminal attach MACHINE/TERMINAL',
+    docHref: '/docs/terminals',
+    docLabel: 'Explore Web terminals & CLI attach',
+    subHref: '/docs/keyboard',
+    subLabel: 'Keyboard & PWA guide',
+  },
+  {
+    id: 'agents',
+    code: '02',
+    Icon: Bot,
+    tag: '6+ AGENTS · STRUCTURED WORKBENCH',
+    title: 'Every major coding agent in one structured surface',
+    summary: 'Run Claude Code, Codex, Antigravity (agy), and native pi RPC alongside Gemini CLI, DeepSeek Harness (dsh), and OpenClaw—with structured tool diffs, live Steer, point-in-time forking, and crash recovery on supported harnesses.',
+    surface: 'Claude SDK · Codex app-server · Antigravity & Gemini ACP · native pi RPC · tmux TTY',
+    highlights: [
+      'One-click user-level npm install or upgrade for Claude Code, Codex, Gemini CLI, and pi from the Web machine screen—never sudo',
+      'Fork conversations mid-turn or before a selected message (Claude, Codex, agy), edit/retry prompts with attachments, and switch credentials in place',
+      'Isolated Git worktree sessions, /btw side chat, editable drafts, and answerable question cards across supported harnesses',
     ],
     command: 'very-happy spawn --agent agy --dir ~/code/app --prompt "Audit auth flow"',
     docHref: '/docs/sessions',
     docLabel: 'Explore agent conversations',
   },
   {
-    id: 'projects',
-    code: '02',
-    Icon: FolderKanban,
-    tag: 'SHARED CONTEXT · CROSS-MACHINE',
-    title: 'Projects keep parallel sessions on the same page',
-    summary: 'Group conversations, teams, and Web terminals across machines around one goal—with shared instructions written once and an append-only decision and handoff log.',
-    surface: 'Project tree sidebar · shared instructions · decision & handoff log · batch actions',
+    id: 'plugins',
+    code: '03',
+    Icon: Puzzle,
+    tag: 'THE PLUGIN MOAT · SMALL CORE',
+    title: 'Local-to-anywhere Web Plugins keep the core lean',
+    summary: 'Instead of bloating the core with rigid vertical tools, ship useful workflows as permission-gated local plugins—proxied straight from your machine to desktop and mobile PWA with zero VPN or HTTPS setup.',
+    surface: '1-click Official Plugins · sidebar badges · isolated *.p.<host> panels · Needs my decision cards · session widgets',
     highlights: [
-      'Claude Code, Codex, Antigravity, Gemini, and pi receive project instructions automatically and get a quiet one-line delta when instructions change',
-      'Agents record durable decisions, findings, and handoffs without waking idle sessions or touching your Git history',
-      'Desktop-style Shift / Cmd multi-select moves sessions into projects, summarizes, or wraps up batches in one click',
+      'Install 4 SHA-256-verified official plugins in one click from Settings → Plugins (GitHub PR Watch, GPU & Job Monitor, Deploy Approval Gate, Hello Board)—lifecycle supervised by your daemon',
+      'Full-page panels reverse-proxy server → daemon → 127.0.0.1 in an isolated origin, so local scripts and hardware monitors work on your phone outside your network',
+      'Every permission requires explicit human approval; point your coding agent at skills/very-happy-plugins/SKILL.md and docs/plugin-ui.md to build bespoke personal tools in minutes',
     ],
-    command: 'very-happy spawn --project <project-id> --agent codex --dir ~/code/app --prompt "Verify rollback"',
-    docHref: '/docs/projects',
-    docLabel: 'Read the Projects guide',
+    command: '# Settings → Plugins → Official plugins (1-click)  OR:\nvery-happy plugin add ./vh-plugin.json && very-happy plugin doctor <id>',
+    docHref: '/docs/plugins',
+    docLabel: 'Explore the Plugin platform',
   },
   {
     id: 'main-agent',
-    code: '03',
+    code: '04',
     Icon: Clock,
-    tag: 'META-AGENT · BRIEFING INBOX',
-    title: 'Main agent and a Needs-You decision inbox',
-    summary: 'Hand off any conversation, file, terminal, or batch of sessions to your Main agent—and review only failed, waiting, or escalated items on the Briefing board.',
-    surface: '/main-agent · Briefing board · Issues tracker · hold-to-talk voice input',
+    tag: 'ONE PERSON · FULL FLEET',
+    title: 'Parallel Agent Teams, Main agent & Waiting on you inbox',
+    summary: 'Multiply one engineer’s output without patrolling 20 open tabs: delegate up to 32 parallel worktree tasks to Agent Teams, hand work to your Main agent, and decide only on items waiting in Briefing.',
+    surface: 'Agent Teams (32 worktrees) · /main-agent · Briefing inbox · zero-LLM Precheck Automations',
     highlights: [
-      'Six one-click "Hand to Main agent" entry points across Briefing cards, failed automation runs, Issue details, Team headers, notification bars, and file previews',
-      'Main agent inspects sessions, delegates to Teams, tracks built-in Issues and external Todos, and drafts wrap-ups or handoffs',
-      'No-op background checks fold into a single quiet line; only real approvals and decisions ring your badge',
+      'Teams splits one goal across Claude Code, Codex, Antigravity, and pi in isolated Git worktrees, with "Just me & the lead" folding internal chatter',
+      'Six one-click "Hand to Main agent" entry points plus built-in Issues & Todos so routine supervision stays off your plate',
+      'Cron and local auto-fire Automations run shell prechecks first—skipping no-op ticks at zero LLM cost and folding skips into ×N',
     ],
-    command: 'very-happy auto runs --attention   # inspect items waiting for your decision',
+    command: 'very-happy auto create --name triage --cron "*/15 * * * *" --tz UTC --precheck-shell "./has-new.sh" --send-main-agent --prompt "Triage new items"',
     docHref: '/docs/main-agent',
     docLabel: 'See Main agent & briefing',
+    subHref: '/docs/automations',
+    subLabel: 'Automations & prechecks',
   },
   {
-    id: 'artifacts',
-    code: '04',
-    Icon: Layers,
-    tag: 'SANDBOXED PREVIEW · VERSIONED',
-    title: 'Live Artifacts you can preview, version, and share',
-    summary: 'Agents publish interactive HTML widgets, architecture diagrams, SVG/Mermaid visuals, and Markdown reports straight into a sandboxed side panel or public link.',
-    surface: 'artifact_publish MCP · isolated CSP frame · version history · /a/<link> sharing',
+    id: 'projects',
+    code: '05',
+    Icon: FolderKanban,
+    tag: 'CROSS-MACHINE BRAIN · ARTIFACTS',
+    title: 'Personal Global Context, Projects & sandboxed Artifacts',
+    summary: 'Write your personal rules and project decisions once so every machine and agent starts aligned—and turn outputs into live, versioned HTML/SVG/Markdown Artifacts you can inspect on any device.',
+    surface: 'Personal Global Context · Project instructions & log · Artifacts v2 (20 versions · /a/ links)',
     highlights: [
-      'Every harness gets artifact_publish, artifact_get, and artifact_list out of the box—plus the very-happy artifact CLI',
-      'Compare versions side by side in the session panel or full-screen /artifacts library without leaving your phone or browser',
-      'Publish revocable, time-bounded public artifact links (/a/...) rendered inside an isolated origin-locked sandbox',
+      'Cross-machine Personal Global Context + Project Markdown instructions auto-inject across Claude, Codex, Antigravity, Gemini, and pi without touching Git',
+      'Append-only decision and handoff logs keep long-running initiatives coherent without waking idle sessions',
+      'Artifacts v2 renders interactive HTML apps, diagrams, and reports inside an isolated CSP sandbox with revocable /a/ share links',
     ],
     command: 'very-happy artifact publish ./report.html --title "Latency benchmark"',
-    docHref: '/docs/artifacts',
-    docLabel: 'Read the Artifacts guide',
+    docHref: '/docs/projects',
+    docLabel: 'Read Projects & memory',
+    subHref: '/docs/artifacts',
+    subLabel: 'Read Artifacts v2 guide',
   },
   {
-    id: 'sharing',
-    code: '05',
-    Icon: Share2,
-    tag: 'COLLABORATION · AUDITED HANDOVER',
-    title: 'Share a chat, a live terminal, or an entire project',
-    summary: 'Invite teammates on the same server to watch live, reply under their own name, or step into an audited, time-limited Can-operate terminal handover.',
-    surface: 'Read-only /s/ links · named co-chat · Can-operate handover · whole-project grants',
-    highlights: [
-      'Four explicit tiers: expiring read-only snapshot/live link, named Can-send participant, or audited Can-operate shell/approval access',
-      'Share an individual Web terminal (view-only or operate) or an entire Project including its teams, instructions, and future sessions',
-      'Every shared message records sender attribution; revoke any link or grant with one click',
-    ],
-    command: '# In any session, terminal, or project: Share → People or Copy expiring link',
-    docHref: '/docs/sharing',
-    docLabel: 'Read the Sharing guide',
-  },
-  {
-    id: 'automations-plugins',
+    id: 'collaboration',
     code: '06',
-    Icon: Puzzle,
-    tag: 'CRON + PRECHECK · WEB PLUGINS',
-    title: 'Zero-noise Automations and local Web Plugins',
-    summary: 'Schedule cron jobs or trigger runs via local CLI fire with lightweight prechecks—and extend the UI with permission-gated local Web Plugins.',
-    surface: 'very-happy auto · non-zero precheck folding · /plugin/v1 sandboxed panels & cards',
+    Icon: Users,
+    tag: 'OPTIONAL · LIGHTWEIGHT MULTIPLAYER',
+    title: 'Personal Space first—lightweight team space when needed',
+    summary: 'Team features stay strictly out of your way until you opt in. Your private Personal Space never migrates, while sharing links, audited handover, and progressive Org Spaces remain one switch away.',
+    surface: 'Dual-Space isolation · progressive Basic → +Chat → +Issues · /s/ links · audited Can-operate handover',
     highlights: [
-      'Precheck scripts skip no-op ticks (any non-zero exit) before waking an LLM; consecutive skips fold into one ×N row',
-      'Sticky keys continue the same conversation across triggers instead of cluttering your sidebar',
-      'Local programs register sidebar badges, sandboxed *.p.<host> panels, decision cards, and session widgets—start from 4 official plugins or build your own with skills/very-happy-plugins',
+      'Personal sessions, connected machines, and Personal Global Context stay private—Org delegated turns strip personal context automatically',
+      'Start lightly: redacted /s/ read-only links, real-name co-chat, audited Can-operate terminal handover, or ask a teammate’s skill-tagged Bot',
+      'Self-host the exact same MIT Docker stack with OIDC SSO, global model channels, request-tagged feedback export, and non-blocking audit logs',
     ],
-    command: 'very-happy auto create --name triage --cron "*/15 * * * *" --tz UTC --precheck-shell "./has-new.sh" --precheck-output --send-main-agent --prompt "Triage new items"',
-    docHref: '/docs/automations',
-    docLabel: 'Explore Automations & Plugins',
+    command: '# Personal by default; join an Org in place via /join/<slug> or Share → People',
+    docHref: '/docs/organizations',
+    docLabel: 'Explore lightweight Org space',
+    subHref: '/docs/sharing',
+    subLabel: 'Sharing & audited handover',
   },
 ];
 
 const CAPABILITIES_ZH: readonly CapabilityEntry[] = [
   {
-    id: 'agents',
+    id: 'work-anywhere',
     code: '01',
+    Icon: MonitorSmartphone,
+    tag: '极致 WORK ANYWHERE · 无桌面客户端',
+    title: '浏览器与手机 PWA 工作台，叠加快捷跨机 CLI 接入',
+    summary: '不装笨重的本地客户端。任意设备打开 Web/PWA 就是分空间多标签桌面级工作台，随时切入持久 tmux 终端，或从另一台已配对电脑的本地终端直连。',
+    surface: 'Web / PWA 多标签 Workbench · 持久 tmux 终端 · 8 MB 文件直传 · 跨机 CLI terminal attach',
+    highlights: [
+      '浏览器里原生拥有分空间多标签页与独立草稿，Service Worker 秒级更新，彻底摆脱 Electron 绑定与应用商店审核延迟',
+      '支持沉浸式 Web 终端，并在同账号另一台电脑的本地终端直接 very-happy terminal attach（CLI 0.2.273+，单次临时密钥，Ctrl+] 优雅断开）',
+      '移动端 PWA 一等公民体验：主屏推送通知、44px 触控热区、按住说话语音输入与下拉松手重连',
+    ],
+    command: 'very-happy terminal list && very-happy terminal attach MACHINE/TERMINAL',
+    docHref: '/docs/terminals',
+    docLabel: '查看 Web 终端与跨机接入',
+    subHref: '/docs/keyboard',
+    subLabel: '键盘与 PWA 手册',
+  },
+  {
+    id: 'agents',
+    code: '02',
     Icon: Bot,
-    tag: '6+ AGENT · 原生体验对齐',
+    tag: '6+ 编程 AGENT · 统一结构化工作台',
     title: '主流编程 Agent 齐聚同一个结构化工作台',
-    summary: '在同一界面运行 Claude Code、Codex、Antigravity（agy）、Gemini CLI、pi、DeepSeek Harness（dsh）与 OpenClaw，统一呈现工具结果卡、代码 Diff、运行中插话（Steer）与崩溃恢复。',
-    surface: 'Claude SDK · Codex app-server · Antigravity & Gemini ACP · pi RPC · tmux 终端',
+    summary: '在同一界面深度驱动 Claude Code、Codex、Antigravity（agy）与原生 pi RPC，同时覆盖 Gemini CLI、DeepSeek Harness（dsh）与 OpenClaw，统一呈现工具 Diff 卡片，并在受支持运行时提供运行中 Steer、按消息分叉与崩溃恢复。',
+    surface: 'Claude SDK · Codex app-server · Antigravity & Gemini ACP · 原生 pi RPC · tmux 终端',
     highlights: [
       '在网页机器页一键安装或升级 Claude Code、Codex、Gemini CLI 与 pi（用户态 npm，绝不调用 sudo）',
-      '支持会话运行中随时 Fork 分支、带附件编辑或重试提问，以及按会话切换自定义 API 账号与模型',
-      '跨主流 runner 支持独立 Git worktree 隔离会话与可交互问题卡片',
+      '支持运行中 Fork 或指定消息前分叉（Claude / Codex / agy）、带附件编辑重试，以及原地切换模型与 API 凭据',
+      '跨主流运行时支持独立 Git worktree、/btw 侧聊、可编辑草稿与交互式问题卡片',
     ],
     command: 'very-happy spawn --agent agy --dir ~/code/app --prompt "审查登录链路"',
     docHref: '/docs/sessions',
     docLabel: '查看 Agent 会话指南',
   },
   {
-    id: 'projects',
-    code: '02',
-    Icon: FolderKanban,
-    tag: '共享上下文 · 跨机器协同',
-    title: '用项目（Projects）让并行会话共享同一套记忆',
-    summary: '把跨机器的对话、团队和 Web 终端归入同一项目：一次编写项目说明，自动同步给新会话，并用追加式日志沉淀关键决策与交接。',
-    surface: '项目树侧栏 · 共享说明自动注入 · 决策与交接日志 · 批量操作',
+    id: 'plugins',
+    code: '03',
+    Icon: Puzzle,
+    tag: '插件护城河 · 小内核大外延',
+    title: '本地穿透、免 VPN 的 Web 插件让内核永远轻快',
+    summary: '内核专注个人潜能挖掘，所有好用的垂直工具都以本地 Web 插件形态上线——经由 daemon 安全穿透到桌面浏览器与手机 PWA，零 VPN、零公网端口、零证书配置。',
+    surface: '一键官方插件 · 侧栏角标 · 独立源 *.p.<host> 面板 · 手机决策卡 · 会话顶栏挂件',
     highlights: [
-      'Claude Code、Codex、Antigravity、Gemini 与 pi 新建会话自动注入项目说明，说明更新时下一轮静默附带一行变更提示',
-      'Agent 可记录跨会话 decision / handoff，绝不唤醒空闲会话，也不触碰你的代码分支与 Git 历史',
-      '桌面级 Shift / ⌘ 多选可一键批量移入项目、汇总进展或收尾交接',
+      '在「设置 → 插件」一键安装 4 个 SHA-256 校验官方插件（GitHub PR 监控、GPU 与任务监控、发布审批门禁、Hello Board），由 daemon 自动托管启停',
+      '全屏面板通过 server → daemon → 127.0.0.1 在独立沙箱源渲染，出门在外用手机也能直接操作家里或公司机器上的本地工具',
+      '每项权限均须登录真人逐条审批；让 Agent 加载 skills/very-happy-plugins/SKILL.md 与 docs/plugin-ui.md，几分钟现写专属个人工具',
     ],
-    command: 'very-happy spawn --project <project-id> --agent codex --dir ~/code/app --prompt "验证回滚路径"',
-    docHref: '/docs/projects',
-    docLabel: '阅读项目指南',
+    command: '# 设置 → 插件 → 官方插件一键安装，或手动登记自定义本地插件：\nvery-happy plugin add ./vh-plugin.json && very-happy plugin doctor <id>',
+    docHref: '/docs/plugins',
+    docLabel: '深入了解插件平台',
   },
   {
     id: 'main-agent',
-    code: '03',
+    code: '04',
     Icon: Clock,
-    tag: '全局主 AGENT · 决策汇报板',
-    title: '主 Agent 总控与「需要我决策」收件箱',
-    summary: '把任意对话、文件、终端或多选会话一键交给主 Agent 跟进；后台任务与团队平时安静运行，只有失败、超时或待拍板事项才进入汇报板。',
-    surface: '/main-agent 全屏页 · 汇报板 · 内置 Issues 与外部待办 · 按住说话语音输入',
+    tag: '一人军团 · 极高杠杆',
+    title: '并行 Agent Teams、主 Agent 与「需要我决策」收件箱',
+    summary: '把一个人的产出放大十倍，且告别巡视几十个标签页：Agent Teams 在最多 32 个隔离 worktree 并行推进，主 Agent 统筹收尾，只有需要拍板的事才进入汇报板。',
+    surface: 'Agent Teams（32 worktree）· /main-agent · 决策汇报板 · 零成本预检 Automations',
     highlights: [
-      '汇报板卡片、失败自动化记录、Issue 详情、团队页头、通知落地条与文件预览内置 6 处「交给主 agent」快捷入口',
-      '主 Agent 可跨机器巡检会话、委派 Teams、创建与跟进 Issues / 待办，并生成收尾总结或交接文档',
-      '无事发生的巡检唤醒自动折叠为单行记录，只有真正需要你审批或拍板时才点亮徽标',
+      'Teams 跨 Claude Code、Codex、Antigravity 与 pi 并行拆解目标，「只看我和负责人」折叠内部流转噪音',
+      '全站 6 处「交给主 agent」快捷入口叠加内置 Issues 与待办，让繁琐巡检不再占用注意力',
+      'Cron 与本地事件触发 Automations 支持前置检查脚本：无事可做零大模型成本静默折叠为 ×N',
     ],
-    command: 'very-happy auto runs --attention   # 查看当前等你拍板的运行项',
+    command: 'very-happy auto create --name triage --cron "*/15 * * * *" --tz UTC --precheck-shell "./has-new.sh" --send-main-agent --prompt "梳理新事项"',
     docHref: '/docs/main-agent',
     docLabel: '了解主 Agent 与汇报板',
+    subHref: '/docs/automations',
+    subLabel: '自动化与前置检查',
   },
   {
-    id: 'artifacts',
-    code: '04',
-    Icon: Layers,
-    tag: '沙箱实时预览 · 多版本对比',
-    title: 'Artifacts v2：实时预览、版本回溯与公开分享',
-    summary: 'Agent 生成的交互式 HTML 面板、架构图、SVG / Mermaid 图表与 Markdown 报告可直接呈现在右侧沙箱面板中，并一键生成可撤销的分享链接。',
-    surface: 'artifact_publish MCP · 独立源 CSP 沙箱 · 多版本历史 · /a/<link> 公开页',
+    id: 'projects',
+    code: '05',
+    Icon: FolderKanban,
+    tag: '跨机大脑 · 实时产物',
+    title: '个人全局上下文、项目记忆与沙箱 Artifacts',
+    summary: '个人规则与项目决定写一次，自动注入所有机器和 Agent；把输出直接发布为可交互、可对比多版本的沙箱 HTML/SVG/Markdown 产物，任意屏幕随时查看。',
+    surface: 'Personal Global Context · 项目说明与决策日志 · Artifacts v2（20 版本 · /a/ 链接）',
     highlights: [
-      '所有受管 Agent 原生内置 artifact_publish / get / list 工具，并配套 very-happy artifact CLI',
-      '在会话侧栏或 /artifacts 全屏库中随时切换历史版本，手机端同样自适应浏览',
-      '支持生成带有效期的公开只读链接（/a/...），在严格隔离的沙箱域名中安全渲染',
+      '跨机 Personal Global Context 与项目 Markdown 说明自动注入 Claude、Codex、Antigravity、Gemini 与 pi，不触碰 Git 历史',
+      '追加式 decision / handoff 日志沉淀长期脉络，绝不唤醒空闲会话',
+      'Artifacts v2 在严格隔离的 CSP 沙箱中实时渲染交互页与架构图，支持一键生成可撤销的 /a/ 公开链接',
     ],
     command: 'very-happy artifact publish ./report.html --title "延迟基准测试报告"',
-    docHref: '/docs/artifacts',
-    docLabel: '阅读 Artifacts 指南',
+    docHref: '/docs/projects',
+    docLabel: '阅读项目与共享记忆',
+    subHref: '/docs/artifacts',
+    subLabel: '阅读 Artifacts v2 指南',
   },
   {
-    id: 'sharing',
-    code: '05',
-    Icon: Share2,
-    tag: '多人协作 · 受审终端接手',
-    title: '把单条对话、实时终端或整个项目分享给同伴',
-    summary: '可发给任何人限时只读链接，也可授权同服成员实名参与对话，或在限定时间内接手操作你的终端与文件（全程留痕可随时收回）。',
-    surface: '/s/ 只读脱敏链接 · 实名同聊（Can send）· 限时接管（Can operate）· 整项目共享',
-    highlights: [
-      '四档清晰权限：可过期只读链接、实名发消息协同、限时受审的终端/文件/审批接管，以及整个项目（含团队与后续新增会话）共享',
-      '服务端对公开分享链接自动剥离思考过程与敏感凭据，并记录每条协作消息的真实发送方身份',
-      '随时一键撤销任意分享链接或协作者权限，立即断开访问',
-    ],
-    command: '# 在任意会话、终端或项目页点击：分享 → 指定成员 或 复制限时只读链接',
-    docHref: '/docs/sharing',
-    docLabel: '阅读分享与接手指南',
-  },
-  {
-    id: 'automations-plugins',
+    id: 'collaboration',
     code: '06',
-    Icon: Puzzle,
-    tag: '定时前置检查 · 本地 WEB 插件',
-    title: '零噪音自动化（Automations）与本地 Web 插件',
-    summary: '用 Cron 或本机命令触发 Agent 与脚本，靠轻量 Precheck 在无事可做时零成本跳过；还能把你机器上的程序接入侧栏徽标、独立面板与决策卡。',
-    surface: 'very-happy auto · 非零预检静默折叠 · /plugin/v1 逐权限审批沙箱面板',
+    Icon: Users,
+    tag: '按需轻协作 · 个人优先',
+    title: '个人空间永远私密，需要组队时轻量切入',
+    summary: '团队功能退居第二幕、绝不打扰个人工作流。私密个人空间零迁移；需要时一键生成脱敏链接、发起受审终端接手，或按需启用渐进式轻量组织空间。',
+    surface: 'Personal / Org 双空间隔离 · 渐进式 Basic → +Chat → +Issues · /s/ 链接 · 受审终端接管',
     highlights: [
-      '前置检查（Precheck）非零退出时绝不唤醒大模型，连续跳过自动折叠为一行 ×N 记录',
-      'Sticky Key 让多次触发自动续接同一个长会话，不把侧栏刷满碎片对话',
-      'Web Plugins v1 支持侧栏徽标、独立子域沙箱面板、决策卡与会话小组件——内置 4 个官方插件并附带 skills/very-happy-plugins 让 Agent 几分钟现写插件',
+      '个人会话、已连接机器与 Personal Global Context 默认严格隔离，组织委派回合自动剥离个人上下文',
+      '按需使用脱敏 /s/ 只读链接、同服实名共聊、限时留痕 Can operate 接管，或按技能 @队友的 Bot',
+      '同样一套 MIT Docker 镜像支持企业自托管：OIDC 单点登录、全局模型渠道、请求打标反馈导出与非阻塞审计旁路',
     ],
-    command: 'very-happy auto create --name triage --cron "*/15 * * * *" --tz UTC --precheck-shell "./has-new.sh" --precheck-output --send-main-agent --prompt "梳理新事项"',
-    docHref: '/docs/automations',
-    docLabel: '查看自动化与插件指南',
+    command: '# 默认纯个人空间；需要协作时通过 /join/<slug> 原地加入组织，或在会话点「分享」',
+    docHref: '/docs/organizations',
+    docLabel: '了解轻量组织空间',
+    subHref: '/docs/sharing',
+    subLabel: '实时分享与终端接手',
   },
 ];
 
@@ -247,17 +266,17 @@ export function CapabilityAtlas() {
     <section className="cap-atlas" id="capabilities" aria-labelledby="cap-atlas-title">
       <header className="cap-atlas-head">
         <div>
-          <div className="eyebrow">{zh ? '全栈能力图谱 // 远不止远程终端' : 'CAPABILITY ATLAS // FAR BEYOND A REMOTE SHELL'}</div>
+          <div className="eyebrow">{zh ? '能力架构 // 小内核 · 插件护城河 · 轻协作' : 'CAPABILITY ATLAS // SMALL CORE · PLUGIN MOAT · OPTIONAL TEAM'}</div>
           <h2 id="cap-atlas-title">
-            {zh ? '从单次对话到多机自动化' : 'From one prompt to autonomous fleets.'}
+            {zh ? '内核专注个人潜能' : 'Built for extreme personal leverage.'}
             <br />
-            <span>{zh ? '一套界面全部打通' : 'Built into one console.'}</span>
+            <span>{zh ? '好用的能力以插件生长' : 'Extended by local-to-anywhere plugins.'}</span>
           </h2>
         </div>
         <p>
           {zh
-            ? '过去几个月的密集迭代已将 Very Happy 打磨为完整的 Agent 操作系统：支持 6+ 主流 Agent 原生能力、项目共享记忆、主 Agent 汇报收件箱、实时产物沙箱、多人接手协作与本地插件扩展。'
-            : 'Months of rapid shipping turned Very Happy into a complete operating surface for coding agents: native parity across 6+ harnesses, shared project memory, a Main agent decision inbox, live sandboxed Artifacts, audited team handover, and local Web plugins.'}
+            ? '我们拒绝把工作台做成笨重的桌面客户端或企业套件：内核把跨机多 Agent、无客户端 Work Anywhere 与跨机记忆做到极致，垂直工具统一通过本地直通 Web 插件上线，团队协作仅作为零打扰的第二幕按需开启。'
+            : 'No heavy desktop client and no bloated enterprise suite: a calm core built to maximize one engineer’s leverage across every machine and screen, a local-to-anywhere Web Plugin moat for specialized tools, and lightweight team spaces only when you ask for them.'}
         </p>
       </header>
 
@@ -293,7 +312,7 @@ export function CapabilityAtlas() {
           </div>
           <div className="cap-atlas-detail-body">
             <h3>{current.title}</h3>
-            <p className="cap-atlas-summary">{current.summary}</p>
+            <p className="cap-atlas-summary">{brandText(current.summary, BRAND)}</p>
             <div className="cap-atlas-surface mono">{current.surface}</div>
             <ul className="cap-atlas-points">
               {current.highlights.map((point) => (
@@ -305,9 +324,9 @@ export function CapabilityAtlas() {
               <Link className="cap-atlas-cta" to={current.docHref}>
                 {current.docLabel} <ArrowRight size={15} />
               </Link>
-              {current.id === 'automations-plugins' && (
-                <Link className="cap-atlas-sublink" to="/docs/plugins">
-                  {zh ? '同时查看 Web Plugins 指南' : 'Also read Web Plugins'} <ArrowRight size={14} />
+              {current.subHref && current.subLabel && (
+                <Link className="cap-atlas-sublink" to={current.subHref}>
+                  {current.subLabel} <ArrowRight size={14} />
                 </Link>
               )}
             </div>

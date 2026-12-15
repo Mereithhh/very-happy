@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="544" viewBox="0 0 1200 544" role="img" aria-labelledby="vh-hero-title vh-hero-desc">
-  <title id="vh-hero-title">Very Happy — Every machine. Every agent. Anywhere.</title>
-  <desc id="vh-hero-desc">An open-source Web and PWA console connecting Claude Code, Codex, Antigravity, Gemini CLI, pi, DeepSeek Harness, parallel Agent Teams, live Artifacts, and durable tmux terminals across all your computers.</desc>
+  <title id="vh-hero-title">Very Happy — Your personal workbench for every machine &amp; coding agent.</title>
+  <desc id="vh-hero-desc">An open-source Web and PWA workbench built for extreme personal leverage and work-anywhere freedom—zero desktop client, multi-machine coding agents, durable tmux terminals, and local-to-anywhere Web Plugins.</desc>
   <defs>
     <pattern id="console-grid" width="36" height="36" patternUnits="userSpaceOnUse">
       <path d="M36 0H0V36" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"/>
     </pattern>
     <clipPath id="window-clip">
-      <rect x="456" y="54" width="696" height="424" rx="14"/>
+      <rect x="456" y="48" width="696" height="434" rx="14"/>
     </clipPath>
     <style>
       .sans { font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -28,7 +28,7 @@
   <rect x="0.75" y="0.75" width="1198.5" height="542.5" rx="19.25" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.5"/>
 
   <!-- Left narrative column -->
-  <g transform="translate(52, 50)" class="sans">
+  <g transform="translate(50, 48)" class="sans">
     <!-- Brand lockup: reverse-video ^_^ block + Very Happy -->
     <g transform="translate(0, 0)">
       <g transform="scale(0.375)">
@@ -36,149 +36,174 @@
         <path fill="#07130f" d="M13.08 47L28 26.12L42.92 47L33.08 47L28 39.88L22.92 47ZM53.08 47L68 26.12L82.92 47L73.08 47L68 39.88L62.92 47ZM35 63.5L61 63.5L61 70.5L35 70.5Z"/>
       </g>
       <text x="48" y="25" fill="#ecede8" font-size="20" font-weight="600" letter-spacing="-0.4">Very Happy</text>
-      <rect x="166" y="7" width="148" height="22" rx="11" fill="#20201e" stroke="#ffffff" stroke-opacity="0.12"/>
-      <circle cx="179" cy="18" r="3.5" fill="#56b8a7" class="live-pulse"/>
-      <text x="190" y="22" fill="#b2b4ad" font-size="9.5" class="mono" letter-spacing="0.8">MIT OPEN SOURCE</text>
+      <rect x="164" y="7" width="194" height="22" rx="11" fill="#20201e" stroke="#ffffff" stroke-opacity="0.12"/>
+      <circle cx="177" cy="18" r="3.5" fill="#56b8a7" class="live-pulse"/>
+      <text x="188" y="21.5" fill="#b2b4ad" font-size="9" class="mono" letter-spacing="0.7">WEB / PWA · NO CLIENT</text>
     </g>
 
     <!-- Headline -->
-    <text x="0" y="102" fill="#ecede8" font-size="48" font-weight="600" letter-spacing="-1.8">Every machine.</text>
-    <text x="0" y="154" fill="#b2b4ad" font-size="48" font-weight="600" letter-spacing="-1.8">Every agent.</text>
-    <text x="0" y="206" fill="#9a9d95" font-size="48" font-weight="600" letter-spacing="-1.8">Anywhere.</text>
+    <text x="0" y="98" fill="#ecede8" font-size="45" font-weight="600" letter-spacing="-1.6">Your workbench.</text>
+    <text x="0" y="148" fill="#b2b4ad" font-size="45" font-weight="600" letter-spacing="-1.6">Every agent.</text>
+    <text x="0" y="198" fill="#9a9d95" font-size="45" font-weight="600" letter-spacing="-1.6">Work anywhere.</text>
 
     <!-- Concise value proposition -->
-    <text x="0" y="246" fill="#b2b4ad" font-size="14.5">One Web &amp; mobile PWA console for all your</text>
-    <text x="0" y="268" fill="#b2b4ad" font-size="14.5">coding agents, parallel Teams, shared Projects,</text>
-    <text x="0" y="290" fill="#b2b4ad" font-size="14.5">live Artifacts, and durable tmux terminals.</text>
+    <text x="0" y="236" fill="#b2b4ad" font-size="14">Maximum personal leverage in any browser or</text>
+    <text x="0" y="257" fill="#b2b4ad" font-size="14">phone PWA. Small, calm core—infinitely</text>
+    <text x="0" y="278" fill="#b2b4ad" font-size="14">extensible with local-to-anywhere Web Plugins.</text>
 
-    <!-- Supported agent fabric -->
-    <g transform="translate(0, 316)" class="mono">
-      <text x="0" y="12" fill="#9a9d95" font-size="9.5" letter-spacing="1.2">FIRST-CLASS AGENT FABRIC</text>
-      <rect x="0" y="22" width="364" height="58" rx="8" fill="#1a1a19" stroke="#ffffff" stroke-opacity="0.09"/>
-      <text x="14" y="44" fill="#ecede8" font-size="11.5">Claude Code · Codex · Antigravity (agy)</text>
-      <text x="14" y="66" fill="#b2b4ad" font-size="11.5">Gemini CLI · pi · DeepSeek · OpenClaw · TTY</text>
+    <!-- Supported agent & plugin fabric -->
+    <g transform="translate(0, 304)" class="mono">
+      <text x="0" y="11" fill="#9a9d95" font-size="9" letter-spacing="1.1">SMALL CORE · INFINITE PLUGINS</text>
+      <rect x="0" y="20" width="368" height="64" rx="8" fill="#1a1a19" stroke="#ffffff" stroke-opacity="0.09"/>
+      <text x="13" y="42" fill="#ecede8" font-size="11">Claude · Codex · Antigravity · pi · tmux</text>
+      <text x="13" y="64" fill="#75c8b9" font-size="10.5">1-Click Plugins · Zero-VPN Panels · Global Context</text>
     </g>
 
     <!-- Ink primary CTA + self-host pill -->
-    <g transform="translate(0, 408)">
+    <g transform="translate(0, 404)">
       <rect x="0" y="0" width="212" height="42" rx="8" fill="#ecede8"/>
       <text x="18" y="26" fill="#151515" font-size="12.5" font-weight="600">Explore live workspace  ↗</text>
-      <rect x="224" y="0" width="140" height="42" rx="8" fill="#1a1a19" stroke="#ffffff" stroke-opacity="0.16"/>
-      <text x="240" y="25" fill="#ecede8" font-size="11" class="mono">Cloud / Docker</text>
+      <rect x="224" y="0" width="144" height="42" rx="8" fill="#1a1a19" stroke="#ffffff" stroke-opacity="0.16"/>
+      <text x="242" y="25" fill="#ecede8" font-size="11" class="mono">Cloud / Docker</text>
     </g>
   </g>
 
-  <!-- Right authentic Console workspace window -->
+  <!-- Right authentic Console workbench window -->
   <g>
-    <rect x="455" y="53" width="698" height="426" rx="15" fill="#151515" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1.5"/>
+    <rect x="455" y="47" width="698" height="436" rx="15" fill="#151515" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1.5"/>
     <g clip-path="url(#window-clip)" class="sans">
-      <!-- Window chrome bar -->
-      <rect x="456" y="54" width="696" height="34" fill="#0b0b0a"/>
-      <line x1="456" y1="88" x2="1152" y2="88" stroke="#ffffff" stroke-opacity="0.09"/>
-      <circle cx="474" cy="71" r="3.5" fill="#2a2a27"/>
-      <circle cx="486" cy="71" r="3.5" fill="#2a2a27"/>
-      <circle cx="498" cy="71" r="3.5" fill="#56b8a7"/>
-      <text x="514" y="75" fill="#b2b4ad" font-size="10" class="mono">veryhappy.dev · 3 machines online</text>
-      <text x="1136" y="75" fill="#9a9d95" font-size="9.5" text-anchor="end" class="mono">⌘K SEARCH · PWA</text>
+      <!-- Workbench Tab Bar (shows browser-native Desktop Workbench Tabs) -->
+      <rect x="456" y="48" width="696" height="36" fill="#0b0b0a"/>
+      <line x1="456" y1="84" x2="1152" y2="84" stroke="#ffffff" stroke-opacity="0.09"/>
+      <circle cx="474" cy="66" r="3.5" fill="#2a2a27"/>
+      <circle cx="486" cy="66" r="3.5" fill="#2a2a27"/>
+      <circle cx="498" cy="66" r="3.5" fill="#56b8a7"/>
 
-      <!-- Sidebar (surface-sidebar #0b0b0a) with labelled entries and Project tree -->
-      <rect x="456" y="88" width="192" height="390" fill="#0b0b0a"/>
-      <line x1="648" y1="88" x2="648" y2="478" stroke="#ffffff" stroke-opacity="0.09"/>
+      <!-- Active Tab 1 -->
+      <rect x="514" y="54" width="160" height="24" rx="6" fill="#1a1a19" stroke="#ffffff" stroke-opacity="0.12"/>
+      <circle cx="526" cy="66" r="3" fill="#56b8a7" class="live-pulse"/>
+      <text x="536" y="69.5" fill="#ecede8" font-size="9.5" font-weight="600">Release 1.0 · Lead</text>
 
-      <!-- New session split button -->
-      <rect x="468" y="100" width="168" height="30" rx="6" fill="#20201e" stroke="#ffffff" stroke-opacity="0.12"/>
-      <text x="480" y="119" fill="#ecede8" font-size="11" font-weight="600">+  New session</text>
-      <text x="622" y="119" fill="#9a9d95" font-size="10" text-anchor="end">▾</text>
+      <!-- Tab 2: Plugin Panel -->
+      <rect x="680" y="54" width="128" height="24" rx="6" fill="#141413" stroke="#ffffff" stroke-opacity="0.06"/>
+      <text x="692" y="69.5" fill="#75c8b9" font-size="9.5" class="mono">◈ PR Watch</text>
 
-      <!-- Pinned capability rows -->
-      <text x="474" y="150" fill="#b2b4ad" font-size="10.5">Main agent &amp; briefing</text>
-      <rect x="614" y="138" width="20" height="16" rx="8" fill="#e6b450" fill-opacity="0.18"/>
-      <text x="624" y="150" fill="#e6b450" font-size="9.5" text-anchor="middle" class="mono">2</text>
+      <!-- Tab 3: Remote tmux TTY -->
+      <rect x="814" y="54" width="124" height="24" rx="6" fill="#141413" stroke="#ffffff" stroke-opacity="0.06"/>
+      <text x="826" y="69.5" fill="#9a9d95" font-size="9.5" class="mono">&gt;_ gpu-box</text>
 
-      <text x="474" y="172" fill="#b2b4ad" font-size="10.5">Issues &amp; Agent board</text>
-      <text x="474" y="194" fill="#b2b4ad" font-size="10.5">Projects &amp; Teams</text>
-      <text x="474" y="216" fill="#9a9d95" font-size="10.5">Automations · Plugins ▾</text>
+      <text x="1138" y="69.5" fill="#9a9d95" font-size="9" text-anchor="end" class="mono">⌘K · 3 MACHINES</text>
 
-      <line x1="468" y1="230" x2="636" y2="230" stroke="#ffffff" stroke-opacity="0.08"/>
+      <!-- Sidebar (surface-sidebar #0b0b0a) -->
+      <rect x="456" y="84" width="194" height="398" fill="#0b0b0a"/>
+      <line x1="650" y1="84" x2="650" y2="482" stroke="#ffffff" stroke-opacity="0.09"/>
+
+      <!-- Space Switcher pill (Personal Space first) -->
+      <rect x="468" y="94" width="170" height="26" rx="6" fill="#1a1a19" stroke="#ffffff" stroke-opacity="0.1"/>
+      <circle cx="480" cy="107" r="3" fill="#56b8a7"/>
+      <text x="490" y="110.5" fill="#ecede8" font-size="10" font-weight="600">Personal Space</text>
+      <text x="628" y="110.5" fill="#9a9d95" font-size="9" text-anchor="end">▾</text>
+
+      <!-- Pinned workspace rows -->
+      <text x="474" y="140" fill="#b2b4ad" font-size="10">Main agent &amp; briefing</text>
+      <rect x="616" y="129" width="20" height="15" rx="7.5" fill="#e6b450" fill-opacity="0.18"/>
+      <text x="626" y="140" fill="#e6b450" font-size="9" text-anchor="middle" class="mono">2</text>
+
+      <text x="474" y="160" fill="#b2b4ad" font-size="10">Projects &amp; Teams</text>
+      <text x="474" y="180" fill="#9a9d95" font-size="10">Global Context · Auto</text>
+
+      <line x1="468" y1="193" x2="638" y2="193" stroke="#ffffff" stroke-opacity="0.08"/>
+
+      <!-- Plugins group in Sidebar (THE MOAT) -->
+      <text x="472" y="210" fill="#75c8b9" font-size="8.5" class="mono" letter-spacing="0.9">PLUGINS · 1-CLICK LOCAL</text>
+      <text x="474" y="229" fill="#ecede8" font-size="10">◈  GitHub PR Watch</text>
+      <rect x="616" y="218" width="20" height="15" rx="7.5" fill="#56b8a7" fill-opacity="0.18"/>
+      <text x="626" y="229" fill="#56b8a7" font-size="9" text-anchor="middle" class="mono">3</text>
+      <text x="474" y="248" fill="#b2b4ad" font-size="10">◈  GPU &amp; Job Monitor</text>
+      <text x="474" y="267" fill="#b2b4ad" font-size="10">◈  Deploy Approval Gate</text>
+
+      <line x1="468" y1="280" x2="638" y2="280" stroke="#ffffff" stroke-opacity="0.08"/>
 
       <!-- Project tree -->
-      <text x="472" y="250" fill="#ecede8" font-size="10.5" font-weight="600">▾  Release 1.0</text>
-      <text x="632" y="250" fill="#9a9d95" font-size="9" text-anchor="end" class="mono">PROJECT</text>
+      <text x="472" y="298" fill="#ecede8" font-size="10" font-weight="600">▾  Release 1.0</text>
+      <text x="634" y="298" fill="#9a9d95" font-size="8.5" text-anchor="end" class="mono">PROJECT</text>
 
       <!-- Selected Team Lead row -->
-      <rect x="466" y="260" width="172" height="44" rx="6" fill="#20201e"/>
-      <rect x="466" y="268" width="2.5" height="28" rx="1.25" fill="#56b8a7"/>
-      <text x="478" y="278" fill="#ecede8" font-size="10.5" font-weight="600">Auth &amp; billing team</text>
-      <text x="478" y="294" fill="#9a9d95" font-size="9" class="mono">dev-box · lead · 3 active</text>
-      <circle cx="626" cy="275" r="3.5" fill="#56b8a7" class="live-pulse"/>
+      <rect x="466" y="307" width="174" height="42" rx="6" fill="#20201e"/>
+      <rect x="466" y="314" width="2.5" height="28" rx="1.25" fill="#56b8a7"/>
+      <text x="478" y="325" fill="#ecede8" font-size="10" font-weight="600">Auth &amp; billing team</text>
+      <text x="478" y="340" fill="#9a9d95" font-size="8.5" class="mono">dev-box · 3 worktrees</text>
+      <circle cx="628" cy="322" r="3.5" fill="#56b8a7" class="live-pulse"/>
 
       <!-- Parallel member rows -->
-      <text x="484" y="322" fill="#b2b4ad" font-size="10">├─ API migration</text>
-      <text x="484" y="336" fill="#9a9d95" font-size="8.5" class="mono">   worktree · codex</text>
+      <text x="482" y="366" fill="#b2b4ad" font-size="9.5">├─ API · codex</text>
+      <text x="482" y="384" fill="#b2b4ad" font-size="9.5">├─ E2E · agy (forkable)</text>
+      <text x="482" y="402" fill="#b2b4ad" font-size="9.5">└─ UI · claude</text>
 
-      <text x="484" y="358" fill="#b2b4ad" font-size="10">├─ E2E verification</text>
-      <text x="484" y="372" fill="#9a9d95" font-size="8.5" class="mono">   worktree · agy</text>
+      <!-- Terminal row with CLI attach -->
+      <text x="474" y="432" fill="#b2b4ad" font-size="9.5">▸  gpu-box (tmux)</text>
+      <text x="474" y="446" fill="#9a9d95" font-size="8.2" class="mono">web + cli terminal attach</text>
 
-      <text x="484" y="394" fill="#b2b4ad" font-size="10">└─ Mobile layout</text>
-      <text x="484" y="408" fill="#9a9d95" font-size="8.5" class="mono">   worktree · claude</text>
-
-      <!-- Terminal row -->
-      <text x="474" y="438" fill="#b2b4ad" font-size="10">▸  prod-logs (tmux)</text>
-      <text x="474" y="452" fill="#9a9d95" font-size="8.5" class="mono">build-srv · tmux · live</text>
-
-      <!-- Main conversation and Team Lead canvas (bg-0 #151515) -->
-      <rect x="649" y="88" width="503" height="390" fill="#151515"/>
-      <!-- Session header -->
-      <text x="668" y="112" fill="#ecede8" font-size="12" font-weight="600">Release 1.0  ›  Auth &amp; billing team</text>
-      <rect x="920" y="98" width="116" height="20" rx="10" fill="#20201e" stroke="#ffffff" stroke-opacity="0.1"/>
-      <text x="978" y="112" fill="#b2b4ad" font-size="9" text-anchor="middle" class="mono">Just me &amp; lead</text>
-      <rect x="1044" y="98" width="92" height="20" rx="10" fill="#20201e" stroke="#ffffff" stroke-opacity="0.1"/>
-      <text x="1090" y="112" fill="#b2b4ad" font-size="9" text-anchor="middle" class="mono">Share · Live</text>
-      <line x1="649" y1="126" x2="1152" y2="126" stroke="#ffffff" stroke-opacity="0.09"/>
+      <!-- Main conversation canvas (bg-0 #151515) -->
+      <rect x="651" y="84" width="501" height="398" fill="#151515"/>
+      <!-- Session header with Plugin Session Widget chip -->
+      <text x="668" y="109" fill="#ecede8" font-size="11.5" font-weight="600">Release 1.0  ›  Auth &amp; billing</text>
+      <rect x="862" y="95" width="152" height="20" rx="10" fill="#167d70" fill-opacity="0.2" stroke="#56b8a7" stroke-opacity="0.4"/>
+      <text x="938" y="108.5" fill="#75c8b9" font-size="8.8" text-anchor="middle" class="mono">◈ PR #142 · CI green</text>
+      <rect x="1022" y="95" width="114" height="20" rx="10" fill="#20201e" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="1079" y="108.5" fill="#b2b4ad" font-size="8.8" text-anchor="middle" class="mono">Just me &amp; lead</text>
+      <line x1="651" y1="123" x2="1152" y2="123" stroke="#ffffff" stroke-opacity="0.09"/>
 
       <!-- User message bubble (message-user-bg #242c31) -->
-      <rect x="748" y="140" width="386" height="36" rx="14" fill="#242c31"/>
-      <text x="764" y="162" fill="#e2eaf0" font-size="11">Split API, UI, and E2E across the team and publish a report.</text>
+      <rect x="748" y="137" width="388" height="36" rx="14" fill="#242c31"/>
+      <text x="764" y="159" fill="#e2eaf0" font-size="10.8">Split API, UI, and E2E across 3 worktrees and publish a report.</text>
 
-      <!-- Folded internal traffic pill (Just me and the lead) -->
-      <rect x="668" y="188" width="466" height="24" rx="6" fill="#1a1a19" stroke="#ffffff" stroke-opacity="0.08"/>
-      <text x="680" y="204" fill="#9a9d95" font-size="9.5" class="mono">▾ 3 worktree teammates · codex, claude, agy · 18 tool calls</text>
+      <!-- Folded internal traffic pill -->
+      <rect x="668" y="185" width="468" height="24" rx="6" fill="#1a1a19" stroke="#ffffff" stroke-opacity="0.08"/>
+      <text x="680" y="201" fill="#9a9d95" font-size="9.2" class="mono">▾ 3 worktrees · codex, agy, claude · Personal Global Context active</text>
 
       <!-- Structured tool and diff card -->
-      <rect x="668" y="222" width="466" height="64" rx="8" fill="#1a1a19" stroke="#ffffff" stroke-opacity="0.09"/>
-      <text x="682" y="242" fill="#ecede8" font-size="10.5" font-weight="600">✓  All 3 worktrees verified · 142 tests passing</text>
-      <text x="682" y="260" fill="#75c8b9" font-size="9.5" class="mono">+ packages/api/billing.ts (+48 -12)   + e2e/checkout.spec.ts (+64 -0)</text>
-      <text x="682" y="276" fill="#9a9d95" font-size="9" class="mono">Shared project decision #14 recorded · zero merge conflicts</text>
+      <rect x="668" y="219" width="468" height="64" rx="8" fill="#1a1a19" stroke="#ffffff" stroke-opacity="0.09"/>
+      <text x="682" y="239" fill="#ecede8" font-size="10.5" font-weight="600">✓  All 3 worktrees verified · 142 tests passing</text>
+      <text x="682" y="257" fill="#75c8b9" font-size="9.2" class="mono">+ packages/api/billing.ts (+48 -12)   + e2e/checkout.spec.ts (+64 -0)</text>
+      <text x="682" y="273" fill="#9a9d95" font-size="8.8" class="mono">Decision #14 logged · GPU Monitor plugin: 42% VRAM</text>
 
       <!-- Artifacts v2 sandbox card -->
-      <rect x="668" y="298" width="310" height="72" rx="8" fill="#1a1a19" stroke="#ffffff" stroke-opacity="0.14"/>
-      <text x="682" y="318" fill="#9a9d95" font-size="9" class="mono" letter-spacing="0.8">ARTIFACT V2 · SANDBOXED HTML · v2</text>
-      <text x="682" y="338" fill="#ecede8" font-size="11.5" font-weight="600">Billing latency &amp; rollout report</text>
-      <text x="682" y="356" fill="#75c8b9" font-size="9.5" class="mono">Open side preview ↗   ·   Share /a/ link</text>
+      <rect x="668" y="295" width="308" height="72" rx="8" fill="#1a1a19" stroke="#ffffff" stroke-opacity="0.14"/>
+      <text x="682" y="315" fill="#9a9d95" font-size="8.8" class="mono" letter-spacing="0.8">ARTIFACT V2 · SANDBOXED HTML · v2</text>
+      <text x="682" y="335" fill="#ecede8" font-size="11.2" font-weight="600">Billing latency &amp; rollout report</text>
+      <text x="682" y="353" fill="#75c8b9" font-size="9.2" class="mono">Open side preview ↗   ·   Share /a/ link</text>
 
-      <!-- Composer (surface-raised #20201e) -->
-      <rect x="668" y="420" width="310" height="42" rx="12" fill="#20201e" stroke="#ffffff" stroke-opacity="0.12"/>
-      <text x="684" y="445" fill="#9a9d95" font-size="10.5">Steer, @mention files, or hand to Main agent…</text>
+      <!-- Composer -->
+      <rect x="668" y="422" width="308" height="42" rx="12" fill="#20201e" stroke="#ffffff" stroke-opacity="0.12"/>
+      <text x="684" y="447" fill="#9a9d95" font-size="10.2">Steer, fork, @mention files, or hand to Main agent…</text>
     </g>
   </g>
 
-  <!-- Overlapping Mobile PWA Briefing card -->
-  <g transform="translate(996, 286)" class="sans">
-    <rect x="0" y="0" width="176" height="214" rx="22" fill="#0b0b0a" stroke="#ffffff" stroke-opacity="0.24" stroke-width="1.5"/>
-    <rect x="8" y="10" width="160" height="194" rx="15" fill="#151515"/>
-    <rect x="64" y="17" width="48" height="4" rx="2" fill="#2a2a27"/>
-    <text x="20" y="42" fill="#9a9d95" font-size="8.5" class="mono" letter-spacing="0.8">PHONE PWA · BRIEFING</text>
-    <text x="20" y="60" fill="#ecede8" font-size="11" font-weight="600">Needs your decision</text>
-    <rect x="18" y="72" width="140" height="82" rx="8" fill="#1a1a19" stroke="#ffffff" stroke-opacity="0.1"/>
-    <text x="27" y="89" fill="#e6b450" font-size="8.5" class="mono">● WAITING ON YOU</text>
-    <text x="27" y="106" fill="#ecede8" font-size="9.5" font-weight="600">Approve staging cutover?</text>
-    <text x="27" y="121" fill="#9a9d95" font-size="8.2">3 green · report ready</text>
-    <rect x="27" y="132" width="58" height="14" rx="4" fill="#ecede8"/>
-    <text x="56" y="142" fill="#151515" font-size="8" font-weight="600" text-anchor="middle">Approve</text>
-    <circle cx="24" cy="184" r="3.5" fill="#56b8a7" class="live-pulse"/>
-    <text x="34" y="187" fill="#b2b4ad" font-size="8" class="mono">LIVE SYNC · TMUX + SDK</text>
+  <!-- Overlapping Mobile PWA Briefing & Plugin Card -->
+  <g transform="translate(992, 274)" class="sans">
+    <rect x="0" y="0" width="182" height="226" rx="22" fill="#0b0b0a" stroke="#ffffff" stroke-opacity="0.24" stroke-width="1.5"/>
+    <rect x="8" y="10" width="166" height="206" rx="15" fill="#151515"/>
+    <rect x="67" y="17" width="48" height="4" rx="2" fill="#2a2a27"/>
+    <text x="20" y="41" fill="#9a9d95" font-size="8.2" class="mono" letter-spacing="0.8">PHONE PWA · ZERO VPN</text>
+    <text x="20" y="59" fill="#ecede8" font-size="11" font-weight="600">Needs your decision</text>
+
+    <!-- Plugin Decision Card -->
+    <rect x="18" y="70" width="146" height="86" rx="8" fill="#1a1a19" stroke="#56b8a7" stroke-opacity="0.3"/>
+    <text x="27" y="87" fill="#75c8b9" font-size="8" class="mono">◈ PLUGIN · DEPLOY GATE</text>
+    <text x="27" y="104" fill="#ecede8" font-size="9.5" font-weight="600">Approve v2.14 staging?</text>
+    <text x="27" y="119" fill="#9a9d95" font-size="8">HMAC callback · dev-box</text>
+    <rect x="27" y="130" width="60" height="16" rx="4" fill="#ecede8"/>
+    <text x="57" y="141" fill="#151515" font-size="8" font-weight="600" text-anchor="middle">Approve</text>
+    <rect x="93" y="130" width="52" height="16" rx="4" fill="#20201e" stroke="#ffffff" stroke-opacity="0.14"/>
+    <text x="119" y="141" fill="#b2b4ad" font-size="8" text-anchor="middle">Reject</text>
+
+    <!-- Bottom sync telemetry -->
+    <rect x="18" y="166" width="146" height="24" rx="6" fill="#1a1a19"/>
+    <circle cx="29" cy="178" r="3" fill="#56b8a7" class="live-pulse"/>
+    <text x="38" y="181" fill="#b2b4ad" font-size="7.8" class="mono">LOCAL TOOLS · ANY SCREEN</text>
   </g>
 
   <!-- Honest architectural footer -->
-  <text x="1152" y="526" fill="#9a9d95" font-size="9" text-anchor="end" class="mono" letter-spacing="1.1">MIT OPEN SOURCE · HOSTED CLOUD OR SELF-HOSTED DOCKER · SERVER-TRUSTED RELAY</text>
+  <text x="1152" y="526" fill="#9a9d95" font-size="9" text-anchor="end" class="mono" letter-spacing="1.05">MIT OPEN SOURCE · NO DESKTOP CLIENT · LOCAL-TO-ANYWHERE PLUGINS · SERVER-TRUSTED RELAY</text>
 </svg>
