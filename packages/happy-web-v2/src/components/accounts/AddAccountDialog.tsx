@@ -36,6 +36,7 @@ import {
     isValidEnvName,
     baseUrlHost,
     parseModelList,
+    type AgentProfileSummary,
     type CodexProviderOption,
     type LoginStatus,
 } from '@/sync/agentProfiles';
@@ -61,7 +62,7 @@ export function offeredAccountKinds(agent: string, kinds: readonly string[]): Ki
     return (AGENT_ACCOUNT_KINDS[agent] ?? []).filter((k) => kinds.includes(k)) as Kind[];
 }
 
-export function AddAccountDialog({ open, onOpenChange, machineId, machineName, agent = 'claude', kinds, codexProviders = [], relogin, dshBaseUrl = false }: {
+export function AddAccountDialog({ open, onOpenChange, machineId, machineName, agent = 'claude', kinds, codexProviders = [], relogin, dshBaseUrl = false, recovery }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     machineId: string;
@@ -76,14 +77,18 @@ export function AddAccountDialog({ open, onOpenChange, machineId, machineName, a
     relogin?: { accountId: string; label: string; kind: string } | null;
     /** B-957: the daemon keeps a DeepSeek account's Base URL (AGENT_PROFILE_FEATURE_DSH_BASE_URL). */
     dshBaseUrl?: boolean;
+    /** Machine login failed. Only offer an in-place switch after a successful API check. */
+    recovery?: { model?: string; onVerified: (account: AgentProfileSummary) => void };
 }) {
     const { t } = useTranslation();
+    const saveGeneration = useRef(0);
     const titleRef = useRef<HTMLHeadingElement>(null);
     const offered = offeredAccountKinds(agent, kinds);
     const reloginKind: Kind = relogin?.kind === 'codex-chatgpt' ? 'codex-chatgpt' : 'claude-subscription';
     const initialKind: Kind = relogin ? reloginKind : offered[0] ?? 'claude-subscription';
     const [kind, setKind] = useState<Kind>(initialKind);
-    const [label, setLabel] = useState(relogin?.label ?? '');
+    const initialLabel = relogin?.label ?? (recovery ? 'Claude API' : '');
+    const [label, setLabel] = useState(initialLabel);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     // subscription
@@ -93,7 +98,7 @@ export function AddAccountDialog({ open, onOpenChange, machineId, machineName, a
     loginRef.current = login;
     // api
     const [baseUrl, setBaseUrl] = useState('');
-    const [models, setModels] = useState('');
+    const [models, setModels] = useState(recovery?.model ?? '');
     const [keySource, setKeySource] = useState<KeySource>('file');
     const [keyPath, setKeyPath] = useState('');
     const [keyEnv, setKeyEnv] = useState('');
@@ -106,13 +111,14 @@ export function AddAccountDialog({ open, onOpenChange, machineId, machineName, a
     useEffect(() => {
         if (!open) return;
         setKind(initialKind);
-        setLabel(relogin?.label ?? '');
+        setLabel(initialLabel);
         setError(null); setBusy(false); setLogin(null); setCode('');
-        setBaseUrl(''); setModels(''); setKeySource('file'); setKeyPath(''); setKeyValue('');
+        setBaseUrl(''); setModels(recovery?.model ?? ''); setKeySource('file'); setKeyPath(''); setKeyValue('');
         setProvider(codexProviders[0]?.id ?? CUSTOM_PROVIDER); setWireApi('responses');
         setKeyEnv(codexProviders[0]?.envKey ?? '');
+        return () => { saveGeneration.current++; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [open, relogin?.accountId, agent]);
+    }, [open, relogin?.accountId, agent, machineId]);
 
     // A config.toml provider names the variable its key lives in: offer it for the env source.
     const chooseProvider = (next: string) => {
@@ -143,6 +149,7 @@ export function AddAccountDialog({ open, onOpenChange, machineId, machineName, a
 
     const close = (next: boolean) => {
         if (!next) {
+            saveGeneration.current++;
             const running = loginRef.current;
             if (running && !isLoginTerminal(running.state)) void agentProfileLoginCancel(machineId, running.loginId);
             setKeyValue('');
@@ -192,6 +199,7 @@ export function AddAccountDialog({ open, onOpenChange, machineId, machineName, a
         const key = keyInput();
         if (!key || !apiReady) return;
         setBusy(true); setError(null);
+        const generation = ++saveGeneration.current;
         const result = await agentProfileAdd(machineId, kind === 'codex-provider' && providerFields
             ? { agent: 'codex', kind: 'codex-provider', ...providerFields, key }
             : kind === 'dsh-api' && dshFields
@@ -202,6 +210,7 @@ export function AddAccountDialog({ open, onOpenChange, machineId, machineName, a
                     : kind === 'agy-api' && geminiFields
                         ? { agent: 'agy', kind: 'agy-api', ...geminiFields, key }
                         : { agent: 'claude', kind: 'claude-api', label: label.trim(), baseUrl: baseUrl.trim(), models: parseModelList(models), key });
+        if (generation !== saveGeneration.current) return;
         setBusy(false);
         if (!result.ok) { setError(accountErrorText(result, t)); return; }
         setKeyValue('');
@@ -209,6 +218,7 @@ export function AddAccountDialog({ open, onOpenChange, machineId, machineName, a
         if (account.status === 'ok') toast.success(t('accounts.addedOk', { label: account.label }));
         else toast.show(t('accounts.addedUnverified', { label: account.label, detail: account.statusDetail ?? account.status }), 'error');
         onOpenChange(false);
+        if (account.status === 'ok' && account.kind === 'claude-api') recovery?.onVerified(account);
     }
 
     const kindText: Record<Kind, [string, string]> = {

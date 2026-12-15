@@ -263,6 +263,7 @@ export async function switchSessionAccount(input: {
     working: boolean;
     /** API model change on the same account: shorter confirm */
     modelOnly?: boolean;
+    canSwitch?: () => boolean;
 }, t: T): Promise<boolean> {
     const { facts, target } = input;
     const plan = planAccountSwitch(facts.profile, target, input.model, facts.agent);
@@ -276,6 +277,7 @@ export async function switchSessionAccount(input: {
     if (!ok) return false;
     // Loaded on use: the RPC layer (apiSocket) stays out of the composer's import graph.
     const { agentProfileBind } = await import('@/sync/agentProfileOps');
+    if (input.canSwitch && !input.canSwitch()) return false;
     const result = await agentProfileBind(facts.machineId, { sessionId: input.sessionId, accountId: plan.accountId, ...(plan.model ? { model: plan.model } : {}) });
     if (!result.ok) { toast.error(t('accounts.switchFailed', { error: accountErrorText(result, t) })); return false; }
     // 「换回原账号」 on a history-rejected event needs what ran before this switch.
@@ -299,7 +301,7 @@ export function useSessionAccount(sessionId: string, machine: Parameters<typeof 
     const session = useSession(sessionId);
     const machineId = (session?.metadata as { machineId?: string } | null | undefined)?.machineId ?? '';
     const facts = sessionAccountFacts(session, machine);
-    useSyncExternalStore(subscribePending, () => pendingSwitches.get(sessionId));
+    useSyncExternalStore(subscribePending, () => pendingSwitches.get(sessionId), () => undefined);
     const restarting = pendingSwitchFor(sessionId, facts?.profile);
     const stale = !restarting && pendingSwitches.has(sessionId);
     useEffect(() => { if (stale) notePendingSwitch(sessionId, null); }, [stale, sessionId]);

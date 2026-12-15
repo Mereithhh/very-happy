@@ -27,6 +27,7 @@ import { runCodexHandoff } from './codexHandoffRun';
 import { isSharedWithMe } from '@/app/sessionAccess';
 import { toast } from '@/ui/Toast';
 import { AccountEventBlock } from './AccountEventBlock';
+import { ClaudeLoginRecovery } from './ClaudeLoginRecovery';
 import { accountEventKind, machineLoginCardApplies } from './sessionAccount';
 import { AUTO_UPDATED_EVENT_KIND, parseAutoUpdatedLine, parseRestartedOnRequestLine, RESTARTED_ON_REQUEST_EVENT_KIND } from '@/app/autoRestartPolicy';
 import { LONG_CONTEXT_FALLBACK_EVENT_KIND, LONG_CONTEXT_INTERRUPTED_EVENT_KIND, LONG_CONTEXT_REFUSED_EVENT_KIND, suggestionOptionLocalId } from '@slopus/happy-wire';
@@ -396,6 +397,7 @@ function ClaudeAuthFailedBlock({ sessionId }: { sessionId: string }) {
     return (
         <div className="msg msg--event">
             <span className="msg-event-line msg-event-line--error"><AlertTriangle size={13} />{t('session.chat.claudeAuthFailed')}</span>
+            <ClaudeLoginRecovery sessionId={sessionId} />
             <MachineAuthLink sessionId={sessionId} />
         </div>
     );
@@ -445,7 +447,7 @@ function AgentEventBlock({ message, sessionId, continueOffer = false }: { messag
     // B-850c (wire v2): an account-bound session's auth failure is the account's, not the machine login's.
     const authCard = machineLoginCardApplies(session?.metadata)
         ? <ClaudeAuthFailedBlock sessionId={sessionId} />
-        : <AccountEventBlock sessionId={sessionId} kind="auth-failed" message="" />;
+        : <div className="msg msg--event"><span className="msg-event-line">{t('session.chat.pastClaudeAuth')}</span></div>;
     const ev = message.event;
     let label: string;
     let subtle = false;

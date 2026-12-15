@@ -5,7 +5,7 @@ const validId = (id: unknown): id is string =>
 
 // Machine-local, encrypted RPCs only. A lookup never creates a copy, even
 // after a daemon restart. Keep the result accessible across socket changes.
-export function registerClaudeCopies(manager: RpcHandlerManager) {
+export function registerForkCopies(manager: RpcHandlerManager, engine: 'claude' | 'codex') {
     const copies = new Map<string, Promise<unknown>>();
     async function lookup(id: string) {
         const result = copies.get(id);
@@ -19,7 +19,7 @@ export function registerClaudeCopies(manager: RpcHandlerManager) {
             clearTimeout(timer);
         }
     }
-    manager.registerHandler('claude-fork-result', ({ forkRequestId }) => {
+    manager.registerHandler(`${engine}-fork-result`, ({ forkRequestId }) => {
         if (!validId(forkRequestId)) throw new Error('Invalid fork request');
         return lookup(forkRequestId);
     });
@@ -28,10 +28,10 @@ export function registerClaudeCopies(manager: RpcHandlerManager) {
             const id = params?.forkRequestId;
             if (id === undefined) return copy(params);
             if (!validId(id) || copies.has(id)) throw new Error('Invalid or duplicate fork request');
-            if (copies.size >= 32) throw new Error('Too many recent Claude forks');
+            if (copies.size >= 32) throw new Error('Too many recent forks');
             const result = copy(params).then(
                 value => ({ ...value, forkRequestId: id }),
-                error => ({ error: error instanceof Error ? error.message : 'Claude copy failed', forkRequestId: id }),
+                error => ({ error: error instanceof Error ? error.message : 'History copy failed', forkRequestId: id }),
             );
             copies.set(id, result);
             setTimeout(() => copies.delete(id), 4 * 60_000).unref();

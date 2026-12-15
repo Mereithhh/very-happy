@@ -30,27 +30,31 @@ export class ForkFailure extends Error {
 }
 
 type RpcResult = { type?: string; error?: string; errorMessage?: string; points?: { uuid?: string; itemId?: string; text?: string }[] } | null;
-const claudeCopies = new Set(['claude-fork-session', 'claude-fork-completed-turns', 'claude-rewind-before-message']);
+const receiptMethods = new Map([
+    ...['claude-fork-session', 'claude-fork-completed-turns', 'claude-rewind-before-message'].map(method => [method, 'claude-fork-result'] as const),
+    ...['codex-fork-thread', 'codex-fork-completed-turns', 'codex-rewind-before-message'].map(method => [method, 'codex-fork-result'] as const),
+]);
 const lostReply = /timeout|timed out|disconnect|closed|no ack|machine unavailable|multiple machine connections/i;
 type CopyReply = { type?: string; forkRequestId?: string; error?: string };
 
 async function rpc(machineId: string, method: string, args: Record<string, string>): Promise<unknown> {
     const call = (name: string, params: Record<string, string>, timeoutMs = 120_000) =>
         apiSocket.machineRPC<CopyReply, Record<string, string>>(machineId, name, params, { timeoutMs, diagnosticAttemptId: newConnectionAttempt() });
-    const forkRequestId = claudeCopies.has(method) ? globalThis.crypto?.randomUUID?.() : undefined;
+    const lookup = receiptMethods.get(method);
+    const forkRequestId = lookup ? globalThis.crypto?.randomUUID?.() : undefined;
     const deadline = Date.now() + 180_000;
-    let original: unknown = new Error('Claude history copy timed out');
+    let original: unknown = new Error('History copy timed out');
     try {
         const response = await call(method, forkRequestId ? { ...args, forkRequestId } : args);
         // Old daemons ignore the extra field and send the final reply directly.
-        if (!forkRequestId) return response;
-        if (response?.forkRequestId !== undefined && response.forkRequestId !== forkRequestId) throw new Error('Unexpected Claude copy response');
+        if (!forkRequestId || !lookup) return response;
+        if (response?.forkRequestId !== undefined && response.forkRequestId !== forkRequestId) throw new Error('Unexpected history copy response');
         if (response?.type !== 'pending') return response;
-        if (response.forkRequestId !== forkRequestId) throw new Error('Missing Claude copy receipt');
+        if (response.forkRequestId !== forkRequestId) throw new Error('Missing history copy receipt');
     } catch (error) {
         if (!(error instanceof Error) || !lostReply.test(error.message)) throw error;
-        if (method === 'claude-list-rewind-points') return call(method, args);
-        if (!forkRequestId) throw error;
+        if (method === 'claude-list-rewind-points' || method === 'codex-list-rewind-points') return call(method, args);
+        if (!forkRequestId || !lookup) throw error;
         original = error;
     }
 
@@ -60,7 +64,7 @@ async function rpc(machineId: string, method: string, args: Record<string, strin
     for (let i = 0; i < 45 && Date.now() < deadline; i++) {
         let result: CopyReply;
         try {
-            result = await call('claude-fork-result', { forkRequestId }, Math.min(20_000, Math.max(1, deadline - Date.now())));
+            result = await call(lookup, { forkRequestId }, Math.min(20_000, Math.max(1, deadline - Date.now())));
             failures = 0;
         } catch (error) {
             if (error instanceof Error && lostReply.test(error.message) && ++failures < 3) continue;

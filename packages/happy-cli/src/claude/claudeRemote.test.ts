@@ -618,7 +618,7 @@ describe('claudeRemote', () => {
         expect(inputEnded).toBe(true);
         expect(nextMessage).toHaveBeenCalledTimes(1);
         expect(onReady).toHaveBeenCalledOnce();
-        expect(onCompletionEvent).toHaveBeenCalledWith(expect.stringContaining('could not refresh its OAuth session'));
+        expect(onCompletionEvent).toHaveBeenCalledWith(expect.stringContaining('could not authenticate'));
         expect(onThinkingChange.mock.calls.map(([thinking]) => thinking)).toEqual([true, false]);
     });
 
@@ -1276,7 +1276,7 @@ describe('claudeRemote', () => {
             expect(onReady).toHaveBeenCalledTimes(1);
             expect(onReady).toHaveBeenCalledWith(undefined);
             expect(onAuthFailure).toHaveBeenCalledWith('authentication_failed');
-            expect(onCompletionEvent).toHaveBeenCalledWith(expect.stringContaining('could not refresh its OAuth session'));
+            expect(onCompletionEvent).toHaveBeenCalledWith(expect.stringContaining('could not authenticate'));
             expect(nextMessage).toHaveBeenCalledTimes(1);
         });
     });

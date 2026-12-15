@@ -232,7 +232,17 @@ export function resolveClaudeAccount(sessionId: string, deps: ClaudeAccountDeps)
         profile: { id, label, kind, status: 'active', ...(model ? { model } : {}) },
         env: buildApiModelEnv(record, model),
         unset: ACCOUNT_STRIPPED_ENV_KEYS,
-        settings: { apiKeyHelper: helper },
+        // User/project settings.env wins over process.env. Pin the verified
+        // endpoint together with its helper in --settings, keeping any old
+        // provider's headers and credentials out of this session only.
+        settings: {
+            apiKeyHelper: helper,
+            env: {
+                ...Object.fromEntries(ACCOUNT_CREDENTIAL_STRIPPED_ENV_KEYS.map(key => [key, ''])),
+                ANTHROPIC_BASE_URL: record.baseUrl,
+                CLAUDE_CODE_OAUTH_TOKEN: UNAVAILABLE_PLACEHOLDER_TOKEN,
+            },
+        },
         ...(shouldPinModel ? { pinnedModel: model } : {}),
         ...(envKeyCopy ? { envKeyCopy } : {}),
     };
@@ -252,6 +262,7 @@ export function applyAccountEnv(env: Record<string, string | undefined>, r: Excl
 export function overridingUserSettings(userSettings: unknown, kind: string): string[] {
     if (!userSettings || typeof userSettings !== 'object') return [];
     const s = userSettings as { env?: unknown; apiKeyHelper?: unknown };
+    if (kind === 'claude-api') return []; // The account's flag settings override user env.
     const hits: string[] = [];
     if (kind === 'claude-subscription' && typeof s.apiKeyHelper === 'string' && s.apiKeyHelper) hits.push('apiKeyHelper');
     if (s.env && typeof s.env === 'object') {

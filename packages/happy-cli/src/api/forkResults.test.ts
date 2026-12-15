@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { registerClaudeCopies } from './claudeForkResults';
+import { registerForkCopies } from './forkResults';
 import { RpcHandlerManager } from './rpc/RpcHandlerManager';
 
 function setup() {
@@ -7,7 +7,7 @@ function setup() {
     const handlers = new Map<string, (args: any) => Promise<any>>();
     vi.spyOn(manager, 'registerHandler').mockImplementation((method, handler) => { handlers.set(method, async args => handler(args)); });
     const copy = vi.fn(async () => ({ type: 'success', newClaudeSessionId: 'copy' }));
-    registerClaudeCopies(manager)('claude-fork-completed-turns', copy);
+    registerForkCopies(manager, 'claude')('claude-fork-completed-turns', copy);
     return { copy, start: handlers.get('claude-fork-completed-turns')!, lookup: handlers.get('claude-fork-result')! };
 }
 
