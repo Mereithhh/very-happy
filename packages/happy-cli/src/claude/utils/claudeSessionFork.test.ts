@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -10,7 +10,7 @@ import {
     forkSession,
     forkCompletedTurns,
     findUnfinishedTurn,
-    completeLines,
+    completeBytes,
     forkAndTruncateSession,
     ForkTruncateUuidNotFoundError,
     ForkSourceMissingError,
@@ -283,7 +283,24 @@ describe('claudeSessionFork', () => {
         }
         const jsonl = (entries: object[]) => entries.map((e) => JSON.stringify(e)).join('\n') + '\n';
 
+        it('cuts at the byte offset without decoding a large closed middle of a live transcript', async () => {
+            const large = jsonl([done[0], assistant('a0', 'tool_use', '文件🌍'.repeat(300_000)), done[1]]);
+            const original = large + jsonl([user('u2', '运行中'), user('u3', '追加')]) + '{"type":';
+            const path = await writeRaw(original);
+            const parse = vi.spyOn(JSON, 'parse');
+            let result;
+            try {
+                result = await forkCompletedTurns(projectDir, sourceId);
+                expect(parse.mock.calls.some(([row]) => row.length > 1_000_000)).toBe(false);
+            } finally { parse.mockRestore(); }
+            expect(result.excludedPrompts).toEqual(['运行中', '追加']);
+            if (!('newClaudeSessionId' in result)) throw new Error('expected a copy');
+            expect(await readFile(join(projectDir, result.newClaudeSessionId + '.jsonl'), 'utf8')).toBe(large);
+            expect(await readFile(path, 'utf8')).toBe(original);
+        });
+
         it('drops a torn last line but keeps a complete one still missing its newline', () => {
+            const completeLines = (raw: string) => completeBytes(Buffer.from(raw)).toString().split('\n').filter(Boolean);
             const a = JSON.stringify(user('u1', 'hi'));
             const b = JSON.stringify(assistant('a1', 'end_turn'));
             expect(completeLines(`${a}\n${b}\n`)).toEqual([a, b]);
@@ -321,7 +338,7 @@ describe('claudeSessionFork', () => {
         });
 
         it('an interrupt, a local command and a compaction each close the turn before', () => {
-            const lines = (entries: object[]) => entries.map((e) => JSON.stringify(e));
+            const lines = (entries: object[]) => Buffer.from(jsonl(entries));
             const tail = [user('u9', 'next'), assistant('a9', 'tool_use')];
             for (const closer of [
                 user('i1', '[Request interrupted by user for tool use]'),
@@ -331,11 +348,11 @@ describe('claudeSessionFork', () => {
                 assistant('e1', 'stop_sequence'),
             ]) {
                 const all = lines([user('u1', 'a'), assistant('a1', 'tool_use'), closer, ...tail]);
-                expect(findUnfinishedTurn(all)).toEqual({ start: 3, prompts: ['next'] });
+                expect(findUnfinishedTurn(all)).toEqual({ start: lines([user('u1', 'a'), assistant('a1', 'tool_use'), closer]).length, prompts: ['next'] });
             }
             // tool_use / pause_turn stops do not close a turn; sidechain answers never do.
             const open = lines([...done, user('u2', 'go'), assistant('a2', 'pause_turn'), { ...assistant('s2', 'end_turn'), isSidechain: true }]);
-            expect(findUnfinishedTurn(open)).toEqual({ start: 2, prompts: ['go'] });
+            expect(findUnfinishedTurn(open)).toEqual({ start: lines(done).length, prompts: ['go'] });
             expect(findUnfinishedTurn(lines(done))).toBeNull();
         });
 

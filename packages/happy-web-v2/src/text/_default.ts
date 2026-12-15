@@ -3903,6 +3903,12 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec15i: {
+                title: 'More reliable Claude forks',
+                summary: 'A brief disconnect during a copy can now recover the same branch.',
+                running: 'Forking a long, running session skips parsing older replies and keeps the current prompt as a draft.',
+                launch: 'If launch confirmation is delayed, Very Happy checks for the exact branch before reporting an uncertain result.',
+            },
             dec15h: {
                 title: 'More room for your terminal',
                 summary: 'Hide the toolbar and history, or keep working in the same terminal from your local CLI.',

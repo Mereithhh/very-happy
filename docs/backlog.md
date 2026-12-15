@@ -145,6 +145,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1077 | Claude 长会话分叉减少整份历史解析，连接中断后按原请求取回副本 | bug | 12-15 反馈 | done | [spec](../specs/2026-12-claude-copy-recovery.md) |
 | B-1076 | 终端沉浸模式与同账号 CLI 接入已有终端 | ux | 用户反馈 12-05 | done | [spec](../specs/2026-12-terminal-attach.md) |
 | B-1075 | Antigravity 按消息分叉，核对原生历史后预填草稿，侧栏支持整段分叉 | ux | 12-15 反馈 | done | [spec](../specs/2026-12-agy-point-fork.md) |
 | B-1074 | 分叉等待超时、更新刷新丢失新会话输入 | bug | 12-15 反馈 | done | [spec](../specs/2026-12-fork-and-update.md) |

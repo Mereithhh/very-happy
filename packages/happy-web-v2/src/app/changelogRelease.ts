@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-15-claude-copy-recovery',
+    cliVersion: '0.2.274',
+    date: '2026-12-15',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec15i.title',
+    summaryKey: 'changelog.releases.dec15i.summary',
+    itemKeys: ['changelog.releases.dec15i.running', 'changelog.releases.dec15i.launch'],
+  },
+  {
     id: '2026-12-15-terminal-attach',
     cliVersion: '0.2.273',
     date: '2026-12-15',

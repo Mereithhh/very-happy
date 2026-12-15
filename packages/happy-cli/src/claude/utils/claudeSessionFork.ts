@@ -14,7 +14,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { rename, readFile, unlink, writeFile } from "node:fs/promises";
+import { rename, open, unlink, writeFile } from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -102,28 +102,67 @@ export async function forkSession(projectDir: string, sourceClaudeSessionId: str
     const src = jsonlPath(projectDir, sourceClaudeSessionId);
     // B-860: Claude may be appending to the source right now — copy only the
     // lines it has finished writing, never a torn last line.
-    const lines = completeLines(await readSource(src));
-    const newId = await writeFork(projectDir, lines);
+    const bytes = await readSource(src);
+    const newId = await writeFork(projectDir, bytes);
     logger.debug(`[CLAUDE FORK] Forked ${sourceClaudeSessionId} -> ${newId}`);
     return newId;
 }
 
-async function readSource(src: string): Promise<string> {
-    try {
-        return await readFile(src, 'utf-8');
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new ForkSourceMissingError(src);
-        throw error;
+// A network mount can time out on open/read/write. Only retry private,
+// unpublished work. In particular, never repeat a rename with an unknown result.
+async function beforePublish<T>(work: () => Promise<T>): Promise<T> {
+    try { return await work(); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ETIMEDOUT') throw error;
+        return work();
     }
 }
 
-/** Write `lines` as a new session file under a fresh UUID; atomic, so a half copy is never resumable. */
-async function writeFork(projectDir: string, lines: readonly string[]): Promise<string> {
+// Take one byte snapshot. Do not chase a live writer, or build a transcript-
+// sized UTF-16 string, an array of lines and a second joined string to write it.
+async function readSource(src: string): Promise<Buffer> {
+    const file = await beforePublish(() => open(src, 'r')).catch(error => {
+        if (error.code === 'ENOENT') throw new ForkSourceMissingError(src);
+        throw error;
+    });
+    try {
+        const { size } = await beforePublish(() => file.stat());
+        const bytes = Buffer.allocUnsafe(size);
+        for (let at = 0; at < size;) {
+            const { bytesRead } = await beforePublish(() => file.read(bytes, at, Math.min(size - at, 1024 * 1024), at));
+            if (!bytesRead) throw new Error('Claude history shrank during copy');
+            at += bytesRead;
+        }
+        return completeBytes(bytes);
+    } finally {
+        await file.close();
+    }
+}
+
+export function completeBytes(bytes: Buffer): Buffer {
+    const tail = bytes.lastIndexOf(10) + 1;
+    if (tail === bytes.length) return bytes;
+    try { JSON.parse(bytes.toString('utf8', tail)); return bytes; }
+    catch { return bytes.subarray(0, tail); }
+}
+
+async function writeFork(projectDir: string, bytes: Buffer): Promise<string> {
     const newId = randomUUID();
     const destination = jsonlPath(projectDir, newId);
-    const temporary = `${destination}.tmp-${process.pid}`;
+    const temporary = destination + '.tmp-' + process.pid;
+    const file = await open(temporary, 'wx');
     try {
-        await writeFile(temporary, lines.length > 0 ? lines.join('\n') + '\n' : '', { encoding: 'utf-8', flag: 'wx' });
+        try {
+            // Retrying a positional write overwrites the same bytes even when
+            // the filesystem completed a timed-out request in the background.
+            for (let at = 0; at < bytes.length;) {
+                const { bytesWritten } = await beforePublish(() => file.write(bytes, at, Math.min(bytes.length - at, 1024 * 1024), at));
+                if (!bytesWritten) throw new Error('Could not write Claude history');
+                at += bytesWritten;
+            }
+            if (bytes.length && bytes[bytes.length - 1] !== 10) await file.write('\n', bytes.length);
+        } finally {
+            await file.close();
+        }
         await rename(temporary, destination);
     } catch (error) {
         await unlink(temporary).catch(() => undefined);
@@ -132,18 +171,18 @@ async function writeFork(projectDir: string, lines: readonly string[]): Promise<
     return newId;
 }
 
-/**
- * B-860: the lines of a JSONL another process may still be appending to.
- * The last segment has no newline yet; it is kept only when it already
- * parses (the writer just has not added the newline) — a torn write is not.
- */
-export function completeLines(raw: string): string[] {
-    const lines = raw.split('\n');
-    const tail = lines.pop() ?? '';
-    if (tail.trim()) {
-        try { JSON.parse(tail); lines.push(tail); } catch { /* still being written */ }
+function* records(bytes: Buffer, reverse = false) {
+    let at = reverse ? bytes.length : 0;
+    while (reverse ? at > 0 : at < bytes.length) {
+        const end = reverse ? at - Number(bytes[at - 1] === 10) : bytes.indexOf(10, at);
+        const start = reverse ? (end ? bytes.lastIndexOf(10, end - 1) + 1 : 0) : at;
+        at = reverse ? start : end < 0 ? bytes.length : end + 1;
+        if (end === start) continue;
+        let entry: any;
+        try { entry = JSON.parse(bytes.toString('utf8', start, end < 0 ? bytes.length : end)); }
+        catch { continue; }
+        yield { start, entry };
     }
-    return lines.filter((line) => line.length > 0);
 }
 
 const INTERRUPTED_PROMPT = /^\[Request interrupted by user(?: for tool use)?\]$/i;
@@ -171,38 +210,31 @@ function endsTurn(entry: any): boolean {
  * on a closed turn. Only meaningful while the session is known to be running:
  * an idle transcript can end without a closing entry (a turn that died).
  */
-export function findUnfinishedTurn(lines: readonly string[]): { start: number; prompts: string[] } | null {
+export function findUnfinishedTurn(bytes: Buffer): { start: number; prompts: string[] } | null {
     let start = -1;
     const prompts: string[] = [];
-    for (let i = lines.length - 1; i >= 0; i--) {
-        let entry: any;
-        try { entry = JSON.parse(lines[i]); } catch { continue; }
+    for (const { start: offset, entry } of records(bytes, true)) {
         if (endsTurn(entry)) break;
         const text = userPromptText(entry);
         if (text === null || typeof entry.uuid !== 'string') continue;
-        start = i;
-        prompts.unshift(text);
+        start = offset;
+        prompts.push(text);
     }
-    return start < 0 ? null : { start, prompts };
+    return start < 0 ? null : { start, prompts: prompts.reverse() };
 }
 
-/** Whether `lines` hold a conversation worth resuming, i.e. at least one prompt (B-851 rules). */
-function conversationOf(lines: readonly string[]): { conversation: boolean; prompt: boolean } {
+function conversationOf(bytes: Buffer): { conversation: boolean; prompt: boolean } {
     let conversation = false;
-    let prompt = false;
-    for (const line of lines) {
-        let entry: any;
-        try { entry = JSON.parse(line); } catch { continue; }
-        // Even a prior image-only prompt is history: never silently discard it.
+    for (const { entry } of records(bytes)) {
         if (entry?.isSidechain || entry?.isMeta || entry?.isSynthetic || (entry?.type !== 'user' && entry?.type !== 'assistant')) continue;
         conversation = true;
         const content = entry.message?.content;
         if (entry.type === 'user' && (typeof content === 'string'
             || (Array.isArray(content) && content.length > 0 && !content.some((block: any) => block?.type === 'tool_result')))) {
-            prompt = true;
+            return { conversation, prompt: true };
         }
     }
-    return { conversation, prompt };
+    return { conversation, prompt: false };
 }
 
 export type CompletedTurnsFork =
@@ -217,9 +249,9 @@ export type CompletedTurnsFork =
  */
 export async function forkCompletedTurns(projectDir: string, sourceClaudeSessionId: string): Promise<CompletedTurnsFork> {
     const src = jsonlPath(projectDir, sourceClaudeSessionId);
-    const lines = completeLines(await readSource(src));
-    const unfinished = findUnfinishedTurn(lines);
-    const kept = unfinished ? lines.slice(0, unfinished.start) : lines;
+    const bytes = await readSource(src);
+    const unfinished = findUnfinishedTurn(bytes);
+    const kept = unfinished ? bytes.subarray(0, unfinished.start) : bytes;
     const excludedPrompts = unfinished?.prompts ?? [];
     const history = conversationOf(kept);
     if (!history.conversation) return { startFresh: true, excludedPrompts };
@@ -331,21 +363,8 @@ export async function listClaudeRewindPoints(
     claudeSessionId: string,
 ): Promise<ClaudeRewindPoint[]> {
     const path = jsonlPath(projectDir, claudeSessionId);
-    let raw: string;
-    try {
-        raw = await readFile(path, 'utf-8');
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-            throw new ForkSourceMissingError(path);
-        }
-        throw error;
-    }
-
     const points: ClaudeRewindPoint[] = [];
-    for (const line of raw.split('\n')) {
-        if (line.length === 0) continue;
-        let parsed: any;
-        try { parsed = JSON.parse(line); } catch { continue; }
+    for (const { entry: parsed } of records(await readSource(path))) {
         const content = userPromptText(parsed);
         if (content === null) continue;
         if (typeof parsed.uuid !== 'string' || parsed.uuid.length === 0) continue;
@@ -370,19 +389,17 @@ export async function forkBeforeUserMessage(
 ): Promise<string | null> {
     const src = jsonlPath(projectDir, sourceClaudeSessionId);
     // B-860: the source may be mid-turn; a torn last line is not history yet.
-    const lines = completeLines(await readSource(src));
+    const bytes = await readSource(src);
     let cut = -1;
-    for (let i = 0; i < lines.length; i++) {
-        let entry: any;
-        try { entry = JSON.parse(lines[i]); } catch { continue; }
+    for (const { start, entry } of records(bytes)) {
         if (userPromptText(entry) !== null && entry.uuid === cutBeforeUuid) {
             if (hasPromptAttachments(entry)) throw new Error('Cannot edit and rerun a message with attachments');
-            cut = i;
+            cut = start;
             break;
         }
     }
     if (cut < 0) throw new ForkTruncateUuidNotFoundError(cutBeforeUuid, src);
-    const kept = lines.slice(0, cut);
+    const kept = bytes.subarray(0, cut);
     const history = conversationOf(kept);
     if (!history.conversation) return null;
     if (!history.prompt) throw new Error('Cannot safely rewind: earlier history has no user prompt');
