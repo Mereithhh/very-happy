@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { Message } from '@/sync/typesMessage';
-import { buildLeafRows, type HeldAnswer } from './chatTurns';
+import { buildLeafRows, isFinishedThought, type HeldAnswer } from './chatTurns';
 import { MessageView } from './MessageView';
 import { ToolGroupView } from './ToolGroupView';
 import { SubagentNavigationContext, useSubagentNavigation } from './subagentNavigation';
@@ -18,16 +18,13 @@ export function ActivityMessages({ messages, sessionId, stalled = false, aborted
 }) {
     const inheritedNavigation = useSubagentNavigation();
     const rows = useMemo(() => buildLeafRows(messages, null, 'completed-terminal', false), [messages]);
-    return <SubagentNavigationContext.Provider value={subagentNavigation ?? inheritedNavigation}>{rows.map((row, index) => {
+    return <SubagentNavigationContext.Provider value={subagentNavigation ?? inheritedNavigation}>{rows.map(row => {
         if (row.type === 'toolgroup') {
             return <ToolGroupView key={row.key} tools={row.tools} collapseCompleted stalled={stalled} abortedAt={abortedAt} />;
         }
         const held = answer?.id === row.message.id ? answer : null;
-        // A finished turn's answer may already have been lifted out of this
-        // list. A missing duration alone cannot identify the live thought.
-        const thinkingComplete = row.message.kind === 'agent-text' && row.message.isThinking === true
-            && (stalled || index < rows.length - 1);
-        return <MessageView thinkingComplete={thinkingComplete} key={row.key} message={row.message} sessionId={sessionId}
+        return <MessageView key={row.key} message={row.message} sessionId={sessionId}
+            thinkingComplete={isFinishedThought(row, rows, !stalled)}
             showMeta={held?.showMeta ?? false} showActions={held?.showActions ?? false}
             optionsActive={held?.optionsActive ?? false} thinkingDurationMs={row.thinkingDurationMs} />;
     })}</SubagentNavigationContext.Provider>;

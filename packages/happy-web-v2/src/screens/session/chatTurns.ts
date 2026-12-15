@@ -60,6 +60,14 @@ export type ChatRow = LeafRow | ({ type: 'compaction'; key: string } & Compactio
     runs: TestRun[];
 };
 
+// A finished turn's answer can be lifted out of its activity. A missing
+// duration alone cannot tell us which thought is still streaming. Use the
+// ordered rows, including when pagination starts in the middle of a turn.
+export function isFinishedThought(row: ChatRow, rows: readonly ChatRow[], live: boolean): boolean {
+    return row.type === 'message' && row.message.kind === 'agent-text' && row.message.isThinking === true
+        && (!live || row !== rows[rows.length - 1]);
+}
+
 /**
  * 把「紧邻在一条 user-text 之前的一串 `file` 事件」摘出来挂到那条消息上（B-355）。
  *

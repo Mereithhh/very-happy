@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Message } from '@/sync/typesMessage';
-import { buildChatRows, buildLeafRows, extractUserAttachments } from './chatTurns';
+import { buildChatRows, buildLeafRows, extractUserAttachments, isFinishedThought } from './chatTurns';
 
 const user = (id: string, createdAt: number): Message => ({
     kind: 'user-text', id, localId: null, createdAt, text: id,
@@ -25,6 +25,16 @@ const tool = (id: string, createdAt: number, state: 'running' | 'completed' = 'c
 });
 
 describe('buildChatRows', () => {
+    it('does not reopen a standalone thought on a partial page or after a previous answer', () => {
+        for (const prefix of [[], [user('first', 1), agent('answer', 2)]]) {
+            const rows = buildChatRows([...prefix, agent('old', 3, true), user('next', 4)], true);
+            const previous = rows.find(row => row.type === 'message' && row.message.id === 'old')!;
+            expect(isFinishedThought(previous, rows, true)).toBe(true);
+        }
+        const partial = buildChatRows([agent('streaming', 5, true)], true);
+        expect(isFinishedThought(partial[0], partial, true)).toBe(false);
+    });
+
     it('B-883b: the 1M fallback notice stays visible above the answer; an explicit-1M refusal is the turn\'s failure', () => {
         const event = (id: string, createdAt: number, kind: string): Message => ({
             kind: 'agent-event', id, createdAt, event: { type: 'message', message: 'notice', kind },
