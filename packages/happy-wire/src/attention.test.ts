@@ -17,7 +17,9 @@ import {
     attentionPushKind,
     attentionResolveState,
     isAttentionActive,
+    isStaleWrapperAttentionItem,
     ownerBoardPostToRest,
+    STALE_WRAPPER_ATTENTION_KEY,
 } from './attention';
 
 const twoOptions = [{ id: 'A', label: 'Ship now', recommended: true }, { id: 'B', label: 'Wait a day' }];
@@ -42,6 +44,11 @@ describe('attention item wire schemas', () => {
         expect(attentionPushKind({ kind: 'decision', inferred: true })).toBeNull();
         expect(attentionPushKind({ kind: 'answer', replyToId: 'q1', inferred: true })).toBeNull();
         expect(attentionPushKind({ kind: 'decision', inferred: false })).toBe('attention');
+        // B-1079: stale-wrapper CLI upgrade notices are maintenance and never push.
+        expect(isStaleWrapperAttentionItem({ key: STALE_WRAPPER_ATTENTION_KEY, source: 'automation' })).toBe(true);
+        expect(isStaleWrapperAttentionItem({ key: STALE_WRAPPER_ATTENTION_KEY, source: 'lead' })).toBe(false);
+        expect(attentionPushKind({ kind: 'todo', key: STALE_WRAPPER_ATTENTION_KEY, source: 'automation' })).toBeNull();
+        expect(attentionPushKind({ kind: 'todo', key: STALE_WRAPPER_ATTENTION_KEY, source: 'lead' })).toBe('attention');
     });
 
     it('tags board-sent owner messages by localId', () => {

@@ -50,7 +50,7 @@ daemon 本身看不到 wrapper 的内存队列、待审批、后台 shell。唯�
 
 - 旧 wrapper（≥ v0.2.167 的 UI Claude/Codex 会话）：已有 check-in，直接受益。
 - 本版之后的 wrapper：快照只要满足「静止」（下表 1–6）就上报，不再要求休眠专属条件（spawn 来源、keep-awake、resumable），从而 teams / automation 会话也能被评估；同时上报能力 `auto-restart-v1`。休眠判定仍由 `decideDaemonHibernation` 全量执行，行为不变。
-- pi：本版起 pi wrapper 也做同样的上报（flavor `acp`，休眠规则天然拒绝 `unsupported-flavor`，只用于自动重启）。
+- pi / agy / dsh / gemini（B-852 / B-1079）：daemon 拉起的可恢复 ACP 会话统一上报 `auto-restart-v1` 能力并运行空闲 check-in（非 claude/codex flavor 会被休眠规则 `unsupported-flavor` 拒绝，只用于空闲自动重启）。
 
 ### 2. 安全条件（全部满足才重启；任一未知即视为不满足）
 
@@ -68,7 +68,7 @@ daemon 本身看不到 wrapper 的内存队列、待审批、后台 shell。唯�
 | 5 | 没有后台任务 / 子 agent / 定时唤醒 | 快照 `backgroundTasks`（Claude 后台 shell + 子 agent；Codex 子线程）+ daemon 后台租约 + `scheduledWakeups` | `background-tasks` / `scheduled-wakeup` |
 | 6 | 最近 **N = 10 分钟**没有用户输入或 agent 活动 | 快照 `lastActivityAt` | `recent-activity` |
 | 7 | automation 没有进行中的 run（空闲 send/sticky 目标可以重启） | `automationRunner.hasSession` | `automation-running` |
-| 8 | 能保住历史：flavor ∈ {claude, codex, acp}，且 `resumePrecheck` 通过（有 backend id、目录在、Claude transcript 在盘上） | **server 上的 metadata**（与 `restartSessionImpl` 同源）+ 本地磁盘；daemon 本地那份是 spawn webhook 时的快照，常常还没有 `claudeSessionId`（实测踩到） | `unsupported-flavor` / `not-resumable` |
+| 8 | 能保住历史：flavor ∈ {claude, codex, acp, agy, dsh, gemini}，且 `resumePrecheck` 通过（有 backend id、目录在、Claude transcript 在盘上） | **server 上的 metadata**（与 `restartSessionImpl` 同源）+ 本地磁盘；daemon 本地那份是 spawn webhook 时的快照，常常还没有 `claudeSessionId`（实测踩到） | `unsupported-flavor` / `not-resumable` |
 | 9 | wrapper 不在退出中 | 快照 `exiting` | `exiting` |
 | 10 | 机器级错峰：同时最多 1 个自动重启，两次之间 ≥ 15 s | 调度器 | `machine-busy` |
 | 11 | 该 session 不在失败退避期、未放弃 | 调度器 | `backoff` / `gave-up` |
@@ -159,7 +159,7 @@ daemon 重启时给新 wrapper 带 `HAPPY_AUTO_RESTARTED_FROM=<旧版本>`；新
 
 起因：dev-sg 上两个 0.2.181 wrapper（其中一个是团队 Lead）是 `manual / no-report`，三周没人重启；修复只在会话里的横幅上提示，Owner 看不见也不知道该不该点（B-909 报告第 2 条）。
 
-**卡片**（`daemon/staleWrapperNotice.ts`）：调度器第一次把会话判成可重启的 `manual`（`no-report`、`no-check-in`；`local-terminal`/`assistant` 等 daemon 重启不了的不出卡）时回调 `onStuck`，daemon 用账号 token 在该会话下 upsert 一条 attention item：`key: stale-wrapper`、`kind: todo`、`source: automation`，标题写会话名、当前版本、目标版本。推送走 attention 已有的 `pushOnce`（`pushedAt`，每条最多一次，遵守同一套推送设置：webhook 事件过滤、在线抑制）。去重以 server 为准：daemon 重启后再判到同一会话，查到已开着的卡只更新标题（不再推）；Owner 自己关掉的卡（`resolvedBy: owner`）不再重开。会话追上版本 / 退出时 `onUnstuck` 关卡（`done` / `superseded`）。
+**卡片与降噪（B-911 / B-1079）**：调度器第一次把会话判成可重启的 `manual`（`no-report`、`no-check-in`；`local-terminal`/`assistant` 等 daemon 重启不了的不出卡）时回调 `onStuck`，daemon 用账号 token 在该会话下 upsert 一条 attention item：`key: stale-wrapper`、`kind: todo`、`source: automation`，标题写会话名、当前版本、目标版本。**B-1079 降噪收口**：该类卡片属于低优先维护提醒——① `attentionPushKind` 返回 `null`（永不发手机/桌面推送）；② Web `isItemWaitingOnOwner` 排除该类卡片，不再计入侧栏「等我处理」或「更多 → 项目」红点；③ 主 Agent 汇报板 `MainAgentInbox` 将全部活跃 `stale-wrapper` 卡片默认折叠进单一「旧版会话可升级（N）」`<details>` 分组，提供「全部空闲后重启」与「全部忽略」批量动作，并保留单条展开操作。去重以 server 为准：daemon 重启后再判到同一会话，查到已开着的卡只更新标题；Owner 自己关掉的卡（`resolvedBy: owner`）不再重开。会话追上版本 / 退出时 `onUnstuck` 关卡（`done` / `superseded`）。
 
 **本轮结束后重启**：Web 卡片按钮调 machine RPC `restart-session { sessionId, whenIdle: true }`；daemon 不立即重启，放进空闲重启队列（`daemon/idleRestart.ts`），卡片转 `in_progress`。daemon 用 `daemonState.autoRestart.idleRestart: true` 声明支持；旧 daemon 会忽略 `whenIdle` 直接重启，所以 Web 只在看到这一位时才显示按钮。
 

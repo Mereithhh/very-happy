@@ -78,6 +78,9 @@ describe('briefing board rules', () => {
         expect(pushPresentation({ kind: 'answer', title: 'Dev-A', replyToId: 'q' })).toEqual({ kind: 'question', title: '负责人回答了你的问题', body: 'Dev-A' });
         expect(pushPresentation({ kind: 'answer', title: 'x', replyToId: null })).toBeNull();
         expect(pushPresentation({ kind: 'report', title: 'x', replyToId: null })).toBeNull();
+        // B-1079: stale-wrapper maintenance cards never push.
+        expect(pushPresentation({ kind: 'todo', title: 'Stale CLI', replyToId: null, key: 'stale-wrapper', source: 'automation' })).toBeNull();
+        expect(pushPresentation({ kind: 'todo', title: 'Real todo', replyToId: null, key: 'other', source: 'automation' })?.title).toBe('等你处理 · Real todo');
     });
 
     it('caps answered items at two per session, keeping everything else', () => {

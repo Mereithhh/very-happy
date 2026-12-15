@@ -387,6 +387,7 @@ describe('B-911 stuck wrappers (manual / no-report, no-check-in) are announced o
         const { scheduler, live } = setup({ onStuck, onUnstuck }, {
             team: { live: true, wrapperVersion: '0.2.181', flavor: 'claude', capabilities: ['agent-hibernation-v1'], spawnedBy: 'teams' },
             term: { live: true, wrapperVersion: '0.2.181', flavor: 'claude', startedBy: 'terminal' },
+            main: { live: true, wrapperVersion: '0.2.181', flavor: 'agy', capabilities: ['auto-restart-v1'], variant: 'assistant' },
         });
         scheduler.sweep();
         scheduler.sweep();
@@ -396,6 +397,9 @@ describe('B-911 stuck wrappers (manual / no-report, no-check-in) are announced o
         expect(onStuck.mock.calls[0][2]).toMatchObject({ wrapperVersion: '0.2.181' });
         // A terminal session is manual too, but the daemon can never restart it: no card.
         expect(onStuck.mock.calls.map(c => c[0])).not.toContain('term');
+        // B-1079: assistant (main agent) sessions are manual too, never auto-restarted and never post a card.
+        expect(onStuck.mock.calls.map(c => c[0])).not.toContain('main');
+        expect(scheduler.statuses().main).toMatchObject({ state: 'manual', reason: 'assistant', target: '0.2.190' });
         // Caught up (restarted onto the daemon's version) → unstuck once.
         live.team = { ...live.team, wrapperVersion: '0.2.190' };
         scheduler.sweep();

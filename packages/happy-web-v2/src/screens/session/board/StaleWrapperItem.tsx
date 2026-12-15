@@ -12,17 +12,17 @@
  */
 import { useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import type { AttentionItem } from '@slopus/happy-wire';
+import { isStaleWrapperAttentionItem, STALE_WRAPPER_ATTENTION_KEY, type AttentionItem } from '@slopus/happy-wire';
 import { t } from '@/text';
 import { toast } from '@/ui';
 import { useMachine, useSession } from '@/sync/storage';
 import { machineRestartSession } from '@/sync/ops';
 import { useAttentionStore } from '@/sync/attentionStore';
 
-export const STALE_WRAPPER_ITEM_KEY = 'stale-wrapper';
+export const STALE_WRAPPER_ITEM_KEY = STALE_WRAPPER_ATTENTION_KEY;
 
 export function isStaleWrapperItem(item: Pick<AttentionItem, 'key' | 'source'>): boolean {
-    return item.key === STALE_WRAPPER_ITEM_KEY && item.source === 'automation';
+    return isStaleWrapperAttentionItem(item);
 }
 
 /** The daemon queues `restart-session { whenIdle }` (B-911); older daemons would restart at once. */

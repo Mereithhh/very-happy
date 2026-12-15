@@ -11,7 +11,7 @@
  * before they had a session and are not acknowledged. They have no session to
  * count, so they are a plain number (same Web-merge as automation runs, Q8).
  */
-import { isAttentionActive, type AttentionItem } from '@slopus/happy-wire';
+import { isAttentionActive, isStaleWrapperAttentionItem, type AttentionItem } from '@slopus/happy-wire';
 import { useEffect, useMemo } from 'react';
 import { loadNeedsYouItems, useAttentionStore } from './attentionStore';
 import { sync } from './sync';
@@ -30,8 +30,13 @@ export interface NeedsYou {
     issueRuns: number;
 }
 
+/**
+ * B-1079: daemon stale-wrapper CLI upgrade notices are low-priority maintenance
+ * (folded inside Main Agent Inbox and shown as an in-session banner), so they
+ * never count toward「等我处理」or inflate sidebar「更多 → 项目」badges.
+ */
 export function isItemWaitingOnOwner(item: AttentionItem): boolean {
-    return item.needsOwner && isAttentionActive(item.state);
+    return item.needsOwner && isAttentionActive(item.state) && !isStaleWrapperAttentionItem(item);
 }
 
 export function needsYouOf(

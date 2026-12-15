@@ -92,6 +92,40 @@ export async function resolveItem(item: AttentionItem, copy: BoardCopy): Promise
     }
 }
 
+/** B-1079: resolve a batch of cards (e.g. folded stale-wrapper maintenance items) with at most one failure toast. */
+export async function resolveItemsBatch(items: readonly AttentionItem[], copy: BoardCopy): Promise<{ ok: number; failed: number }> {
+    if (items.length === 0) return { ok: 0, failed: 0 };
+    const now = Date.now();
+    for (const item of items) {
+        optimistic(item, { state: 'resolved', resolvedBy: 'owner', resolvedAt: now, updatedAt: now });
+    }
+    let ok = 0;
+    let failCount = 0;
+    let relogin = false;
+    const failedSessions = new Set<string>();
+    const results = await Promise.allSettled(items.map(async (item) => {
+        const { item: next } = await respondToAttentionItem(item.id, { action: 'resolve' });
+        useAttentionStore.getState().apply(next);
+    }));
+    results.forEach((res, idx) => {
+        if (res.status === 'fulfilled') {
+            ok += 1;
+            return;
+        }
+        failCount += 1;
+        const item = items[idx]!;
+        useAttentionStore.getState().apply(item);
+        failedSessions.add(item.sessionId);
+        if (isReloginRequired(res.reason)) relogin = true;
+    });
+    if (failCount > 0) {
+        if (relogin) toast.action(copy.reloginRequired, () => { window.location.assign('/settings/account'); });
+        else toast.error(copy.actionFailed);
+        for (const sid of failedSessions) void loadAttentionItems(sid);
+    }
+    return { ok, failed: failCount };
+}
+
 export async function followUp(item: AttentionItem, copy: BoardCopy): Promise<void> {
     quoteMessage(item.sessionId, followUpQuote(item, copy.followUpPrefix));
     await reopenForFollowUp(item, copy);

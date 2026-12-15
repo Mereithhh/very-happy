@@ -255,7 +255,10 @@ const PUSH_TITLE: Record<string, string> = {
 };
 
 /** Push text for an item, or null when it never pushes (§6.2). */
-export function pushPresentation(item: Pick<AttentionRow, 'kind' | 'title' | 'replyToId'> & { inferred?: boolean }, options?: { notify?: boolean }): { kind: 'attention' | 'question'; title: string; body: string } | null {
+export function pushPresentation(
+    item: Pick<AttentionRow, 'kind' | 'title' | 'replyToId'> & { inferred?: boolean; key?: string | null; source?: string | null },
+    options?: { notify?: boolean },
+): { kind: 'attention' | 'question'; title: string; body: string } | null {
     const kind = attentionPushKind(item, options);
     if (!kind) return null;
     // B-924: a notified report (the main agent's brief) is its own title.

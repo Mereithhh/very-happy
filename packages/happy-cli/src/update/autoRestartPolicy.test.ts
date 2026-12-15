@@ -12,6 +12,8 @@ import {
     AUTO_RESTART_BACKOFF_MS,
     AUTO_RESTART_MIN_GAP_MS,
     AUTO_RESTART_QUIET_MS,
+    acpHasResumeId,
+    acpSupportsAutoRestart,
     autoRestartNextCheck,
     autoUpdatedEventText,
     decideAutoRestart,
@@ -78,7 +80,7 @@ describe('B-852 decideAutoRestart — every safety condition (spec §2)', () => 
         ['wrapper exiting', { report: report({ exiting: true }) }, 'exiting'],
         ['local terminal mode', { report: report({ uiSession: false }) }, 'local-terminal'],
         ['assistant variant', { report: report({ variant: 'assistant' }) }, 'assistant'],
-        ['gemini', { report: report({ flavor: 'gemini' }) }, 'unsupported-flavor'],
+        ['opencode', { report: report({ flavor: 'opencode' }) }, 'unsupported-flavor'],
         ['conversation not on disk', { resumable: false }, 'not-resumable'],
         ['B-856 upgrade queued for this daemon', { upgradePending: '0.2.191' }, 'upgrade-pending'],
         ['wrapper thinking', { report: report({ thinking: true }) }, 'turn-active'],
@@ -101,12 +103,29 @@ describe('B-852 decideAutoRestart — every safety condition (spec §2)', () => 
             expect(decideAutoRestart(input(overrides))).toEqual({ ok: false, reason });
         });
     }
-    it('teams / automation spawn origin, keep-awake and pi are fine when idle', () => {
+    it('teams / automation spawn origin, keep-awake and resumable ACP runners (pi, agy, dsh, gemini) are fine when idle', () => {
         expect(decideAutoRestart(input({ report: report({ spawnedBy: 'teams' }) }))).toEqual({ ok: true });
         expect(decideAutoRestart(input({ report: report({ tags: ['automation'] }) }))).toEqual({ ok: true });
         expect(decideAutoRestart(input({ report: report({ keepAwake: true }) }))).toEqual({ ok: true });
         expect(decideAutoRestart(input({ report: report({ flavor: 'acp' }) }))).toEqual({ ok: true });
+        expect(decideAutoRestart(input({ report: report({ flavor: 'agy' }) }))).toEqual({ ok: true });
+        expect(decideAutoRestart(input({ report: report({ flavor: 'dsh' }) }))).toEqual({ ok: true });
+        expect(decideAutoRestart(input({ report: report({ flavor: 'gemini' }) }))).toEqual({ ok: true });
         expect(decideAutoRestart(input({ report: report({ flavor: 'codex' }) }))).toEqual({ ok: true });
+    });
+    it('B-1079: acpSupportsAutoRestart and acpHasResumeId cover daemon-spawned pi, agy, dsh, gemini', () => {
+        for (const agent of ['pi', 'agy', 'dsh', 'gemini']) {
+            expect(acpSupportsAutoRestart(agent, 'daemon')).toBe(true);
+            expect(acpSupportsAutoRestart(agent, 'terminal')).toBe(false);
+        }
+        expect(acpSupportsAutoRestart('opencode', 'daemon')).toBe(false);
+        expect(acpHasResumeId('pi', { piSessionId: 'p1' })).toBe(true);
+        expect(acpHasResumeId('agy', { agySessionId: 'a1' })).toBe(true);
+        expect(acpHasResumeId('dsh', { dshSessionId: 'd1' })).toBe(true);
+        expect(acpHasResumeId('gemini', { geminiSessionId: 'g1' })).toBe(true);
+        expect(acpHasResumeId('agy', { piSessionId: 'p1' })).toBe(false);
+        expect(acpHasResumeId('agy', {})).toBe(false);
+        expect(acpHasResumeId('opencode', { agySessionId: 'a1' })).toBe(false);
     });
     it('an attempt for an older target does not count against the new one', () => {
         expect(decideAutoRestart(input({ attempt: { target: '0.2.189', attempts: 2, notBefore: NOW + 1 } }))).toEqual({ ok: true });
@@ -158,6 +177,10 @@ describe('B-852 published status', () => {
         expect(wrapperReportsIdle({ flavor: 'codex', capabilities: ['agent-hibernation-v1'], tags: ['automation'] })).toBe(false);
         expect(wrapperReportsIdle({ flavor: 'claude', capabilities: ['agent-hibernation-v1', 'auto-restart-v1'], spawnedBy: 'teams' })).toBe(true);
         expect(wrapperReportsIdle({ flavor: 'acp', capabilities: ['auto-restart-v1'] })).toBe(true);
+        expect(wrapperReportsIdle({ flavor: 'agy', capabilities: ['auto-restart-v1'] })).toBe(true);
+        expect(wrapperReportsIdle({ flavor: 'dsh', capabilities: ['auto-restart-v1'] })).toBe(true);
+        expect(wrapperReportsIdle({ flavor: 'gemini', capabilities: ['auto-restart-v1'] })).toBe(true);
+        expect(wrapperReportsIdle({ flavor: 'agy', capabilities: [] })).toBe(false);
         expect(wrapperReportsIdle({ flavor: 'acp', capabilities: [] })).toBe(false);
         expect(wrapperReportsIdle({ flavor: 'claude', capabilities: null })).toBe(false);
         expect(wrapperReportsIdle({ flavor: 'claude', capabilities: ['auto-restart-v1'], variant: 'assistant' })).toBe(false);
