@@ -158,6 +158,14 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-15-agy-fork-menu',
+    date: '2026-12-15',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec15g.title',
+    summaryKey: 'changelog.releases.dec15g.summary',
+    itemKeys: ['changelog.releases.dec15g.scope', 'changelog.releases.dec15g.sidebar'],
+  },
+  {
     id: '2026-12-15-fork-update',
     date: '2026-12-15',
     buildVersion: __APP_VERSION__,

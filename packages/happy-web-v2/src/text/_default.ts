@@ -792,6 +792,7 @@ export const en = {
         forkSubtitle: 'Continue in a new session with the same context',
         duplicateAction: 'Duplicate from message…',
         duplicateSubtitle: 'Rewind to a chosen point and try again',
+        forkEntire: 'Fork entire session',
         forkFromHere: 'Fork from here',
         duplicateSheetTitle: 'Choose a rewind point',
         duplicateSheetSubtitle: 'The new session keeps the chosen turn complete (your message and the agent’s response) and drops every prompt after it.',
@@ -808,7 +809,7 @@ export const en = {
         forkErrorGeneric: 'Failed to fork the session.',
         // B-851: why a fork could not start
         forkStarting: 'Forking…',
-        forkUnsupported: 'Only Claude and Codex sessions can be forked.',
+        forkUnsupported: 'This fork option is unavailable for this session.',
         forkErrorOutdated: 'The very-happy CLI on this machine is too old to fork. Update the CLI and try again.',
         forkErrorUnreachable: 'Could not reach very-happy on this machine. Check that the machine is online; if it is, update the CLI and try again.',
         forkErrorNoHistory: 'Nothing to fork yet: the agent has not answered in this session.',
@@ -3902,6 +3903,12 @@ export const en = {
                 model: 'The Codex picker now includes gpt-6.3-astra. Your current choice stays the same.',
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
+            },
+            dec15g: {
+                title: 'Fork an Antigravity session',
+                summary: 'Open the ⋯ menu under your message and choose Fork entire session.',
+                scope: 'The new session includes the conversation after that message too. Claude and Codex still offer Fork from here.',
+                sidebar: 'You can also fork from the session menu in the sidebar.',
             },
             dec15f: {
                 title: 'Safer updates and session forks',

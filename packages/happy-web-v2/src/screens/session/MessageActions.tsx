@@ -25,6 +25,7 @@ import { DeliverOnResumeHint, SendFailedActions, SendingIndicator, SentFlash } f
 import type { TurnSendStatus } from './sendStatusModel';
 import { RewindFailure, rewindConversation } from './conversationRewind';
 import { ForkFailure, forkFromMessage, messageForkTarget } from './forkFlow';
+import { sessionForkItem } from './useSessionFork';
 import { forkReasonText, isForkableFlavor } from './forkModel';
 import { canRetryMessage, canRewindMessage, isCodexTurnFollower, supportsAttachmentReuse } from './rewindSupport';
 import { sessionCodexGoal } from '@/sync/codexGoal';
@@ -116,7 +117,10 @@ function EditableMessageActions({ text, sessionId, userMessage, createdAt, hasAt
     const deleteTitle = codexSession ? copy.deleteTitleCodex : copy.deleteTitle;
     const deleteHint = codexSession ? copy.deleteHintCodex : copy.deleteHint;
     // B-851: 「从这里分叉」 — Claude and Codex; a blocked fork explains itself under the row.
-    const canFork = inRouter && !!userMessage && !!session && !send && !session.share && !isMirrorSession(session) && isForkableFlavor(session.metadata?.flavor);
+    const ownPrompt = inRouter && !!userMessage && !!session && !send && !session.share && !isMirrorSession(session);
+    const canFork = ownPrompt && isForkableFlavor(session.metadata?.flavor);
+    const wholeOnly = ownPrompt && session.metadata?.flavor === 'agy' && userMessage.seq != null
+        && !userMessage.inputState && !userMessage.cancelReason;
 
     // Grow with the text, like the bubble it replaces.
     useLayoutEffect(() => {
@@ -315,7 +319,8 @@ function EditableMessageActions({ text, sessionId, userMessage, createdAt, hasAt
                         }}
                     ><MessageSquarePlus size={14} aria-hidden /><span>{t('session.chat.annotations.annotate')}</span></button>}
                     {!send && answer && <ModelFeedbackButtons sessionId={sessionId} message={answer} />}
-                    {canFork ? <ForkActions session={session} message={userMessage} hasAttachments={hasAttachments} onNote={setForkNote} menu={menu} /> : menu()}
+                    {canFork ? <ForkActions session={session} message={userMessage} hasAttachments={hasAttachments} onNote={setForkNote} menu={menu} />
+                        : wholeOnly ? <AgyForkAction session={session} menu={menu} /> : menu()}
                     {follower && !send && <span className="msg-action msg-action--hint" role="note" aria-label={copy.followerHint} title={copy.followerHint}><Info size={14} aria-hidden /></span>}
                 </div>}
                 {send?.state === 'failed'
@@ -330,6 +335,14 @@ function EditableMessageActions({ text, sessionId, userMessage, createdAt, hasAt
             </div>}
         {forkNote && mode === 'idle' && <p role="alert" className="msg-edit-error msg-fork-note">{forkNote}</p>}
     </>;
+}
+
+// Antigravity clones the whole session. Never send a cut point or mark
+// the child as forked from this particular message.
+function AgyForkAction({ session, menu }: { session: Session; menu: (fork?: MenuItemDef) => ReactNode }) {
+    const { t, lang } = useTranslation();
+    const item = sessionForkItem(session, useNavigate(), t, lang);
+    return menu(item ? { ...item, label: t('session.forkEntire') } : undefined);
 }
 
 /** B-851: 「从这里分叉」 — a blocked or failed fork explains itself under the row (`onNote`). */

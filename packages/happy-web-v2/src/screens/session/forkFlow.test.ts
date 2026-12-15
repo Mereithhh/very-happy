@@ -233,3 +233,36 @@ describe('slow and unacknowledged forks', () => {
         expect(calls.filter(c => c.method === 'spawn-happy-session')).toHaveLength(1);
     });
 });
+
+describe('Antigravity fork menus', () => {
+    it('checks ownership again on click and allows only one native fork across menus', async () => {
+        const { sessionForkItem } = await import('./useSessionFork');
+        const { toast } = await import('@/ui/Toast');
+        vi.spyOn(toast, 'show').mockImplementation(() => undefined as never);
+        const row = { ...parent, metadata: { ...parent.metadata!, flavor: 'agy', agySessionId: 'native' } } as Session;
+        const navigate = vi.fn();
+        const item = () => sessionForkItem(row, navigate, ((key: string) => key) as never, 'en')!;
+        const first = item();
+        const second = item();
+        expect(first.label).toBe('session.forkAction');
+        stubMachine({
+            'prepare-acp-branch': { engine: 'agy', agentProfileId: 'account', newAgySessionId: 'new-native' },
+            'spawn-happy-session': { type: 'success', sessionId: 'branch' },
+        });
+        storage.setState({
+            sessions: { parent: { ...row, share: { role: 'driver', operate: true } } as Session },
+            machines: { m: { active: true, metadata: { cliAvailability: { roleWorkerVersion: 2 } } } as never },
+        });
+        first.onSelect();
+        expect(calls).toHaveLength(0);
+        expect(toast.show).toHaveBeenCalledWith('session.forkUnsupported', 'error');
+        storage.setState({ sessions: { parent: row } });
+        first.onSelect();
+        second.onSelect();
+        await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/session/branch'));
+        expect(navigate).toHaveBeenCalledTimes(1);
+        expect(calls.map(call => call.method)).toEqual(['prepare-acp-branch', 'spawn-happy-session']);
+        expect(calls[1].params).toMatchObject({ agent: 'agy', parentSessionId: 'parent', resumeAgySessionId: 'new-native' });
+        expect(calls[1].params.forkedFromMessageId).toBeUndefined();
+    });
+});
