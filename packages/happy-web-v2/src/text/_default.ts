@@ -792,7 +792,6 @@ export const en = {
         forkSubtitle: 'Continue in a new session with the same context',
         duplicateAction: 'Duplicate from message…',
         duplicateSubtitle: 'Rewind to a chosen point and try again',
-        forkEntire: 'Fork entire session',
         forkFromHere: 'Fork from here',
         duplicateSheetTitle: 'Choose a rewind point',
         duplicateSheetSubtitle: 'The new session keeps the chosen turn complete (your message and the agent’s response) and drops every prompt after it.',
@@ -3906,8 +3905,8 @@ export const en = {
             },
             dec15g: {
                 title: 'Fork an Antigravity session',
-                summary: 'Open the ⋯ menu under your message and choose Fork entire session.',
-                scope: 'The new session includes the conversation after that message too. Claude and Codex still offer Fork from here.',
+                summary: 'Open the ⋯ menu under your message and choose Fork from here.',
+                scope: 'The branch keeps only the conversation before that message. Edit the prefilled prompt before sending. Requires Very Happy CLI 0.2.272 and an Antigravity version with fork points.',
                 sidebar: 'You can also fork from the session menu in the sidebar.',
             },
             dec15f: {

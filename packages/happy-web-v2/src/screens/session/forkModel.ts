@@ -1,3 +1,6 @@
+import { isMirrorSession } from '@/assistant/assistantSession';
+import { isSharedWithMe } from '@/app/sessionAccess';
+import { isOrgBotSessionTags } from '@/utils/tags';
 import type { Session } from '@/sync/storageTypes';
 import type { SimpleTranslationKey } from '@/text';
 import { getSessionForkSource, type ForkSource } from '@/utils/sessionFork';
@@ -17,6 +20,15 @@ export type ForkBlock = 'unsupported' | 'noHistory' | 'offline';
 
 export function isForkableFlavor(flavor: string | null | undefined): boolean {
     return (flavor ?? 'claude') === 'claude' || flavor === 'codex';
+}
+
+export function canBranch(session: Session | null | undefined): session is Session {
+    if (!session || isSharedWithMe(session) || isMirrorSession(session)) return false;
+    const meta = session.metadata;
+    if (meta?.flavor === 'agy' || meta?.flavor === 'dsh') {
+        return !isOrgBotSessionTags(meta.tags) && meta.variant !== 'assistant' && !meta.teamOperationId && !meta.issue?.id;
+    }
+    return isForkableFlavor(meta?.flavor);
 }
 
 export function sessionForkBlock(

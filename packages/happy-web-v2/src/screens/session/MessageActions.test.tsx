@@ -316,19 +316,18 @@ describe('B-851 fork from here', () => {
         mocks.flavor = 'claude'; render();
         expect(forkButton()).toBeNull();
     });
-    it('labels an Antigravity prompt as a whole session copy, never a point rewind', () => {
+    it('offers point forks only on personal Antigravity prompts', () => {
         mocks.flavor = 'agy';
         renderRouted();
-        expect(forkButton()).toBeNull();
-        expect(button('session.forkEntire')).toBeDefined();
+        expect(forkButton()).not.toBeNull();
         mocks.shared = true;
         renderRouted();
-        expect(host.querySelector('[aria-label="session.forkEntire"]')).toBeNull();
+        expect(forkButton()).toBeNull();
         mocks.shared = false;
-        for (const extra of [{ variant: 'assistant' }, { teamOperationId: 'team' }, { issue: { id: 'issue' } }]) {
+        for (const extra of [{ tags: ['org-room'] }, { variant: 'assistant' }, { teamOperationId: 'team' }, { issue: { id: 'issue' } }]) {
             mocks.extra = extra;
             renderRouted();
-            expect(host.querySelector('[aria-label="session.forkEntire"]')).toBeNull();
+            expect(forkButton()).toBeNull();
         }
     });
     it('explains a blocked fork under the row instead of doing nothing', async () => {

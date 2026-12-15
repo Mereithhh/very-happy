@@ -7,6 +7,8 @@
  */
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
+import { AgyReplay, MISSING_POINT, type AgyPrompts } from './agyForkPoint';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { sanitizeAgentSessionId } from './acpSessionResume';
@@ -54,13 +56,24 @@ export async function forkAgySession(
     cwd: string,
     options: ForkAgySessionOptions = {},
 ): Promise<{ newAgySessionId: string }> {
+    const result = await copyAgy(agySessionId, cwd, options);
+    if ('startFresh' in result) throw new Error(MISSING_POINT);
+    return result;
+}
+
+export function forkAgyBefore(agySessionId: string, cwd: string, prompts: AgyPrompts, options: ForkAgySessionOptions = {}) {
+    return copyAgy(agySessionId, cwd, options, prompts);
+}
+
+async function copyAgy(agySessionId: string, cwd: string, options: ForkAgySessionOptions, prompts?: AgyPrompts):
+    Promise<{ newAgySessionId: string } | { startFresh: true }> {
     const safeSourceId = sanitizeAgentSessionId(agySessionId);
     if (!safeSourceId) {
         throw new Error(`Invalid Antigravity session id for fork: ${agySessionId}`);
     }
     const command = options.command ?? process.env.HAPPY_AGY_PATH ?? 'agy';
     const args = options.args ?? ['acp', '--process-per-session'];
-    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timeoutMs = options.timeoutMs ?? (prompts ? 60_000 : DEFAULT_TIMEOUT_MS);
     const spawnFn = options.spawnFn ?? ((cmd, cmdArgs, opts) => spawn(cmd, [...cmdArgs], opts));
     const env = envWithLocalBin(options.env ?? process.env);
     const hasApiKey = Boolean(env.GEMINI_API_KEY?.trim());
@@ -70,19 +83,19 @@ export async function forkAgySession(
     }
     const restoreAuthCache = hasApiKey ? snapshotAgyAuthStateCacheForApiKey(authCachePath) : null;
 
-    return await new Promise<{ newAgySessionId: string }>((resolve, reject) => {
+    return await new Promise<{ newAgySessionId: string } | { startFresh: true }>((resolve, reject) => {
         let settled = false;
         let stdoutBuf = '';
         let stderrTail = '';
         let child: ChildProcessWithoutNullStreams;
 
-        const finish = (outcome: { ok: true; id: string } | { ok: false; error: Error }) => {
+        const finish = (outcome: { ok: true; id: string | null } | { ok: false; error: Error }) => {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
             restoreAuthCache?.();
             if (child) killChildQuietly(child);
-            if (outcome.ok) resolve({ newAgySessionId: outcome.id });
+            if (outcome.ok) resolve(outcome.id === null ? { startFresh: true } : { newAgySessionId: outcome.id });
             else reject(outcome.error);
         };
 
@@ -106,21 +119,54 @@ export async function forkAgySession(
             }
         };
 
+        const request = { sessionId: safeSourceId, cwd, mcpServers: [] };
+        const decoder = new StringDecoder('utf8');
+        let loading: { id: string; replay: AgyReplay } | undefined;
+        let expected: string | undefined;
+        const begin = () => {
+            if (!prompts) return sendRpc(3, 'session/fork', request);
+            loading = { id: safeSourceId, replay: new AgyReplay() };
+            sendRpc(4, 'session/load', request);
+        };
+        const rejectPoint = () => finish({ ok: false, error: new Error(MISSING_POINT) });
+
         child.stderr.on('data', (chunk: Buffer | string) => {
             stderrTail = (stderrTail + chunk.toString()).slice(-1000);
         });
 
         child.stdout.on('data', (chunk: Buffer | string) => {
-            stdoutBuf += chunk.toString();
+            stdoutBuf += typeof chunk === 'string' ? chunk : decoder.write(chunk);
             const lines = stdoutBuf.split('\n');
             stdoutBuf = lines.pop() ?? '';
             for (const raw of lines) {
                 const line = raw.trim();
                 if (!line) continue;
-                let msg: { id?: unknown; result?: Record<string, unknown>; error?: { message?: string; code?: number } };
+                let msg: { method?: string; params?: { sessionId?: string; update?: Parameters<AgyReplay['add']>[0] }; id?: unknown; result?: Record<string, unknown>; error?: { message?: string; code?: number } };
                 try {
                     msg = JSON.parse(line);
                 } catch {
+                    continue;
+                }
+                if (settled) return;
+                if (loading && msg.method === 'session/update' && msg.params?.sessionId === loading.id && msg.params.update) {
+                    loading.replay.add(msg.params.update);
+                    continue;
+                }
+                if (prompts && (msg.id === 4 || msg.id === 5)) {
+                    if (!loading || msg.error || msg.result?.sessionId !== loading.id) return rejectPoint();
+                    const { replay, id } = loading;
+                    loading = undefined;
+                    if (msg.id === 5) {
+                        if (!expected || replay.digest() !== expected) return rejectPoint();
+                        return finish({ ok: true, id });
+                    }
+                    let point;
+                    try { point = replay.point(prompts); } catch { return rejectPoint(); }
+                    if (!point) return finish({ ok: true, id: null });
+                    expected = point.digest;
+                    sendRpc(3, 'session/fork', {
+                        ...request, _meta: { jetbrains: { air: { fork: { version: 1, messageId: point.messageId } } } },
+                    });
                     continue;
                 }
                 if (msg.id === 1) {
@@ -140,14 +186,14 @@ export async function forkAgySession(
                             : (methods.includes('oauth-personal') ? 'oauth-personal' : methods[0]);
                         sendRpc(2, 'authenticate', { methodId });
                     } else {
-                        sendRpc(3, 'session/fork', { sessionId: safeSourceId, cwd, mcpServers: [] });
+                        begin();
                     }
                 } else if (msg.id === 2) {
                     if (msg.error) {
                         finish({ ok: false, error: new Error(`Antigravity ACP authenticate failed: ${msg.error.message || JSON.stringify(msg.error)}`) });
                         return;
                     }
-                    sendRpc(3, 'session/fork', { sessionId: safeSourceId, cwd, mcpServers: [] });
+                    begin();
                 } else if (msg.id === 3) {
                     if (msg.error) {
                         finish({ ok: false, error: new Error(`Antigravity session/fork failed: ${msg.error.message || JSON.stringify(msg.error)}`) });
@@ -157,6 +203,13 @@ export async function forkAgySession(
                     if (!forkedId || forkedId === safeSourceId) {
                         finish({ ok: false, error: new Error('Antigravity session/fork returned an invalid or empty sessionId') });
                         return;
+                    }
+                    if (prompts) {
+                        // Old agents may ignore the extension and give us the entire chat.
+                        // Never spawn until a replay proves this is the exact prefix.
+                        loading = { id: forkedId, replay: new AgyReplay() };
+                        sendRpc(5, 'session/load', { ...request, sessionId: forkedId });
+                        continue;
                     }
                     finish({ ok: true, id: forkedId });
                     return;

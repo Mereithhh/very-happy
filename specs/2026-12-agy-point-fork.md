@@ -1,0 +1,9 @@
+# B-1075 — Branch before an Antigravity prompt
+
+Owner-only regular sessions. The header and sidebar keep the whole-session operation. A confirmed user prompt offers Fork from here. The selected text becomes an editable draft, never an automatic send. Pending, cancelled and attached prompts cannot start a point fork. The source, directory and files are unchanged.
+
+The Web client invokes a distinct machine RPC `agy-rewind-before-message` with the VH session id, directory, native source id, original server sequence and local id when present. The daemon validates ownership context, directory, engine, native id and original account as for a whole fork. It resolves the prompt from the decrypted log and ordered native replay, never by the UI render id. Match the source prompt and preceding prompts in order. Reject ambiguous or missing boundaries. A first native prompt starts a fresh session with the original account. For later prompts, use the last native agent message before the prompt as the ACP fork point.
+
+Antigravity ACP 1.5.30 was probed using a local two-turn fixture. The client loads the source, sends session/fork with _meta.jetbrains.air.fork version 1 and messageId, and reloads the distinct child to check its replay against the exact expected prefix. A full copy returned by an older runner must never be launched as a point fork. No source mutation, replayed tool execution, or fallback to a whole fork. The web opens the child with default permissions and records both parent and message lineage. Unverified copies remain local to the runner.
+
+Deploy the common machine deadline to both relays and server/Web before publishing CLI 0.2.272. Old Web clients retain whole forks. An old machine cannot silently treat this request as a whole fork. It reports an unavailable method and needs an update. The reverse rollout can restore the previous server image and CLI pin independently. No database or stored protocol migration.

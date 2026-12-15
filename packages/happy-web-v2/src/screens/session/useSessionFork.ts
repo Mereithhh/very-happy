@@ -2,16 +2,14 @@ import { Modal } from '@/modal';
 import { supportsAgentRoles } from '@/utils/agentAvailability';
 import { useNavigate, type NavigateFunction } from 'react-router-dom';
 import { GitFork } from 'lucide-react';
-import { isMirrorSession } from '@/assistant/assistantSession';
 import { getAppRoot } from '@/app/appBack';
-import { isSharedWithMe } from '@/app/sessionAccess';
 import { useTranslation } from '@/i18n/useTranslation';
 import type { Session } from '@/sync/storageTypes';
 import { storage, useSession } from '@/sync/storage';
 import { toast } from '@/ui/Toast';
 import type { MenuItemDef } from '@/ui';
 import { branchAcp, ForkFailure, forkWholeSession, sessionRunningNow } from './forkFlow';
-import { forkReasonText, isForkableFlavor, sessionForkBlock } from './forkModel';
+import { canBranch, forkReasonText, sessionForkBlock } from './forkModel';
 
 /**
  * Start a whole-session fork with the B-851/B-860 toasts and navigation, or
@@ -24,15 +22,6 @@ import { forkReasonText, isForkableFlavor, sessionForkBlock } from './forkModel'
 export function useStartSessionFork(sessionId: string): ((opts?: { running?: boolean; draft?: string }) => void) | null {
     const { t, lang } = useTranslation();
     return forkAction(useSession(sessionId), useNavigate(), t, lang);
-}
-
-function canBranch(session: Session | null | undefined): session is Session {
-    if (!session || isSharedWithMe(session) || isMirrorSession(session)) return false;
-    const meta = session.metadata;
-    if (meta?.flavor === 'agy' || meta?.flavor === 'dsh') {
-        return meta.variant !== 'assistant' && !meta.teamOperationId && !meta.issue?.id;
-    }
-    return isForkableFlavor(meta?.flavor);
 }
 
 // Read the live session on selection. A sidebar menu can outlive its row,
@@ -71,8 +60,7 @@ function forkAction(row: Session | null | undefined, navigate: NavigateFunction,
         })()
             .then((fork) => {
                 if (!fork) return;
-                const root = getAppRoot();
-                navigate(`${root === '/' ? '' : root}/session/${encodeURIComponent(fork.id)}`);
+                navigate(forkSessionPath(fork.id));
                 if (fork.partial) {
                     toast.show(t(fork.prefilled ? 'session.forkRunningNoticePrefilled' : 'session.forkRunningNotice'), 'info', { sticky: true });
                 }
@@ -105,4 +93,9 @@ export function sessionForkItem(session: Session | null | undefined, navigate: N
         icon: GitFork,
         onSelect: () => start({ running }),
     };
+}
+
+export function forkSessionPath(id: string): string {
+    const root = getAppRoot();
+    return `${root === '/' ? '' : root}/session/${encodeURIComponent(id)}`;
 }

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { forkAgySession } from './agyFork';
+import { forkAgyBefore, forkAgySession } from './agyFork';
 import { resolveAgyAuthStateCachePath } from './agyRunner';
 
 function createFakeAcpChild(onMessage: (msg: any, reply: (obj: unknown) => void, child: any) => void) {
@@ -145,5 +145,42 @@ describe('forkAgySession (B-1031)', () => {
         } finally {
             rmSync(home, { recursive: true, force: true });
         }
+    });
+});
+
+describe('Antigravity point fork and read-back', () => {
+    const replay = ['first', 'answer one', 'second', 'answer two'];
+    function machine(ignored = false, authenticate = false) {
+        const seen: any[] = [];
+        return { seen, spawnFn: () => createFakeAcpChild((msg, reply) => {
+            seen.push(msg);
+            const ok = (result: unknown) => reply({ id: msg.id, result });
+            if (msg.method === 'initialize') return ok({ authMethods: authenticate ? [{ id: 'oauth-personal' }] : [] });
+            if (msg.method === 'authenticate') return ok({});
+            if (msg.method === 'session/fork') return ok({ sessionId: 'branch' });
+            const { sessionId } = msg.params;
+            const lines = sessionId === 'branch' && !ignored ? replay.slice(0, 2) : replay;
+            lines.forEach((text, i) => reply({ method: 'session/update', params: { sessionId, update: {
+                sessionUpdate: i % 2 ? 'agent_message_chunk' : 'user_message_chunk',
+                ...(i % 2 ? { messageId: 'step-' + i } : {}), content: { type: 'text', text },
+            } } }));
+            ok({ sessionId });
+        }) };
+    }
+    const prompts = { fromStart: true, texts: ['first', 'second'] };
+    it.each([true, false])('cuts at the preceding agent message and checks the child, auth=%s', async auth => {
+        const fake = machine(false, auth);
+        expect(await forkAgyBefore('source', '/repo', prompts, fake)).toEqual({ newAgySessionId: 'branch' });
+        expect(fake.seen.slice(-3).map(m => m.method)).toEqual(['session/load', 'session/fork', 'session/load']);
+        expect(fake.seen.at(-2).params._meta.jetbrains.air.fork).toEqual({ version: 1, messageId: 'step-1' });
+        expect(fake.seen.at(-1).params.sessionId).toBe('branch');
+    });
+    it('rejects an older runtime silently returning a full copy', async () => {
+        await expect(forkAgyBefore('source', '/repo', prompts, machine(true))).rejects.toThrow('No verified');
+    });
+    it('starts empty before the first prompt, without invoking a full fork', async () => {
+        const fake = machine();
+        expect(await forkAgyBefore('source', '/repo', { ...prompts, texts: ['first'] }, fake)).toEqual({ startFresh: true });
+        expect(fake.seen.map(m => m.method)).toEqual(['initialize', 'session/load']);
     });
 });

@@ -85,6 +85,7 @@ const RPC_METRIC_METHODS = new Set([
     'claude-fork-completed-turns',
     'codex-fork-completed-turns',
     'prepare-acp-branch',
+    'agy-rewind-before-message',
     'claude-fork-session',
     'claude-list-rewind-points',
     'codex-duplicate-thread',

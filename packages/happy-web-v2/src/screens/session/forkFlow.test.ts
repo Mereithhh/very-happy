@@ -266,3 +266,32 @@ describe('Antigravity fork menus', () => {
         expect(calls[1].params.forkedFromMessageId).toBeUndefined();
     });
 });
+
+describe('Antigravity Fork from here', () => {
+    const source = { ...parent, metadata: { ...parent.metadata!, flavor: 'agy', agySessionId: 'native' } } as Session;
+    const message = { ...prompt('row', 7, 'edit me'), localId: 'local', displaySeq: 10 } as const;
+    beforeEach(() => { storage.setState({ sessions: { parent: source } }); });
+    it.each([true, false])('uses server order and opens the verified branch as a draft, fresh=%s', async fresh => {
+        stubMachine({
+            'agy-rewind-before-message': { engine: 'agy', agentProfileId: 'original', beforeSeq: 7,
+                ...(fresh ? { startFresh: true } : { newAgySessionId: 'copy' }) },
+            'spawn-happy-session': { type: 'success', sessionId: 'branch' },
+        });
+        await flow.forkAgyFromMessage(source, message as never);
+        expect(calls.map(c => c.method)).toEqual(['agy-rewind-before-message', 'spawn-happy-session']);
+        expect(calls[0].params).toMatchObject({ beforeSeq: '7', localId: 'local', agySessionId: 'native', sessionId: 'parent' });
+        expect(calls[1].params).toMatchObject({ parentSessionId: 'parent', forkedFromMessageId: 'row', agentProfileId: 'original', permissionMode: 'default' });
+        expect(calls[1].params.resumeAgySessionId).toBe(fresh ? undefined : 'copy');
+        expect(storage.getState().sessions.branch.draft).toBe('edit me');
+    });
+    it.each([
+        [{ error: 'Method not found' }, 'outdated'],
+        [{ error: 'No verified Antigravity fork point' }, 'missingPoint'],
+        [{ engine: 'agy', agentProfileId: null, newAgySessionId: 'whole' }, 'missingPoint'],
+        [{ engine: 'agy', agentProfileId: null, beforeSeq: 7, newAgySessionId: 'native' }, 'failed'],
+    ] as const)('never falls back or launches on an unverified copy %s', async (answer, kind) => {
+        stubMachine({ 'agy-rewind-before-message': answer });
+        await expect(flow.forkAgyFromMessage(source, message as never)).rejects.toMatchObject({ kind });
+        expect(calls.map(c => c.method)).toEqual(['agy-rewind-before-message']);
+    });
+});

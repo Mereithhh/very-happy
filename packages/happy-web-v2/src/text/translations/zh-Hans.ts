@@ -1004,7 +1004,6 @@ export const zhHans: TranslationStructure = {
         forkSubtitle: '在相同上下文中开启新会话继续',
         duplicateAction: '从消息处复制…',
         duplicateSubtitle: '回到选定位置重新尝试',
-        forkEntire: '分叉整个会话',
         forkFromHere: '从这里分叉',
         duplicateSheetTitle: '选择回退点',
         duplicateSheetSubtitle: '新会话将保留所选轮次完整内容（你的消息与智能体的回复），并丢弃其后的所有消息。',
@@ -4056,8 +4055,8 @@ export const zhHans: TranslationStructure = {
             },
             dec15g: {
                 title: '分叉 Antigravity 会话',
-                summary: '在自己发的消息下点 ⋯，选择“分叉整个会话”。',
-                scope: '分支会保留这条消息之后的对话。Claude 和 Codex 仍可选择“从这里分叉”。',
+                summary: '在自己发的消息下点 ⋯，选择“从这里分叉”。',
+                scope: '新会话只保留该消息之前的上下文，原文会填入输入框，改好后再发送。需要 Very Happy CLI 0.2.272 和支持按消息分叉的 Antigravity。',
                 sidebar: '也可以在侧栏打开会话菜单，选择“分叉会话”。',
             },
             dec15f: {

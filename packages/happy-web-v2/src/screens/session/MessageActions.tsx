@@ -3,7 +3,6 @@ import { Fragment, isValidElement, useId, useLayoutEffect, useRef, useState, typ
 import { Copy, Ellipsis, GitFork, Info, MessageSquarePlus, Pencil, Quote, RotateCcw, TextQuote, Trash2 } from 'lucide-react';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
 import type { Session } from '@/sync/storageTypes';
-import { isMirrorSession } from '@/assistant/assistantSession';
 import { ActionContextMenu, ActionDropdownMenu, Spinner, toast, type MenuItemDef } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
 import { CopyButton } from '@/ui/CopyButton';
@@ -24,9 +23,9 @@ import { MessageTime } from './MessageTime';
 import { DeliverOnResumeHint, SendFailedActions, SendingIndicator, SentFlash } from './SendStatusView';
 import type { TurnSendStatus } from './sendStatusModel';
 import { RewindFailure, rewindConversation } from './conversationRewind';
-import { ForkFailure, forkFromMessage, messageForkTarget } from './forkFlow';
-import { sessionForkItem } from './useSessionFork';
-import { forkReasonText, isForkableFlavor } from './forkModel';
+import { ForkFailure, forkAgyFromMessage, forkFromMessage, messageForkTarget } from './forkFlow';
+import { forkSessionPath } from './useSessionFork';
+import { canBranch, forkReasonText, isForkableFlavor } from './forkModel';
 import { canRetryMessage, canRewindMessage, isCodexTurnFollower, supportsAttachmentReuse } from './rewindSupport';
 import { sessionCodexGoal } from '@/sync/codexGoal';
 import './messageActions.css';
@@ -116,11 +115,8 @@ function EditableMessageActions({ text, sessionId, userMessage, createdAt, hasAt
     const codexSession = session?.metadata?.flavor === 'codex';
     const deleteTitle = codexSession ? copy.deleteTitleCodex : copy.deleteTitle;
     const deleteHint = codexSession ? copy.deleteHintCodex : copy.deleteHint;
-    // B-851: 「从这里分叉」 — Claude and Codex; a blocked fork explains itself under the row.
-    const ownPrompt = inRouter && !!userMessage && !!session && !send && !session.share && !isMirrorSession(session);
-    const canFork = ownPrompt && isForkableFlavor(session.metadata?.flavor);
-    const wholeOnly = ownPrompt && session.metadata?.flavor === 'agy' && userMessage.seq != null
-        && !userMessage.inputState && !userMessage.cancelReason;
+    const canFork = inRouter && !!userMessage && !send && canBranch(session)
+        && (isForkableFlavor(session.metadata?.flavor) || session.metadata?.flavor === 'agy');
 
     // Grow with the text, like the bubble it replaces.
     useLayoutEffect(() => {
@@ -319,8 +315,7 @@ function EditableMessageActions({ text, sessionId, userMessage, createdAt, hasAt
                         }}
                     ><MessageSquarePlus size={14} aria-hidden /><span>{t('session.chat.annotations.annotate')}</span></button>}
                     {!send && answer && <ModelFeedbackButtons sessionId={sessionId} message={answer} />}
-                    {canFork ? <ForkActions session={session} message={userMessage} hasAttachments={hasAttachments} onNote={setForkNote} menu={menu} />
-                        : wholeOnly ? <AgyForkAction session={session} menu={menu} /> : menu()}
+                    {canFork ? <ForkActions session={session} message={userMessage} hasAttachments={hasAttachments} onNote={setForkNote} menu={menu} /> : menu()}
                     {follower && !send && <span className="msg-action msg-action--hint" role="note" aria-label={copy.followerHint} title={copy.followerHint}><Info size={14} aria-hidden /></span>}
                 </div>}
                 {send?.state === 'failed'
@@ -337,14 +332,6 @@ function EditableMessageActions({ text, sessionId, userMessage, createdAt, hasAt
     </>;
 }
 
-// Antigravity clones the whole session. Never send a cut point or mark
-// the child as forked from this particular message.
-function AgyForkAction({ session, menu }: { session: Session; menu: (fork?: MenuItemDef) => ReactNode }) {
-    const { t, lang } = useTranslation();
-    const item = sessionForkItem(session, useNavigate(), t, lang);
-    return menu(item ? { ...item, label: t('session.forkEntire') } : undefined);
-}
-
 /** B-851: 「从这里分叉」 — a blocked or failed fork explains itself under the row (`onNote`). */
 function ForkActions({ session, message, hasAttachments, onNote, menu }: {
     menu: (fork: MenuItemDef, busy: boolean) => ReactNode;
@@ -355,12 +342,15 @@ function ForkActions({ session, message, hasAttachments, onNote, menu }: {
     const [forking, setForking] = useState(false);
     const start = () => {
         if (forking) return;
-        const target = messageForkTarget(session, message, hasAttachments);
+        const target = session.metadata?.flavor === 'agy'
+            ? (hasAttachments ? 'attachments' : message.inputState || message.cancelReason || message.seq == null ? 'pending' : null)
+            : messageForkTarget(session, message, hasAttachments);
         if (typeof target === 'string') { onNote(forkReasonText(t, target)); return; }
         onNote(null);
         setForking(true);
-        forkFromMessage(session, target, message.text)
-            .then((id) => navigate(`/session/${encodeURIComponent(id)}`))
+        const branch = target ? forkFromMessage(session, target, message.text) : forkAgyFromMessage(session, message);
+        branch
+            .then((id) => navigate(forkSessionPath(id)))
             .catch((cause) => {
                 const failure = cause instanceof ForkFailure ? cause : new ForkFailure('failed', String(cause));
                 onNote(forkReasonText(t, failure.kind, failure.message));
