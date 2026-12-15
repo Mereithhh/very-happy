@@ -3899,6 +3899,12 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec15e: {
+                title: 'Earlier thinking stays folded when a new turn starts',
+                summary: 'Keep your place while reading a previous reply.',
+                thinking: 'Only the latest thinking block in the active turn opens automatically. You can still expand or collapse it yourself.',
+                divider: 'The divider under elapsed time now runs straight across the conversation.',
+            },
             dec15d: {
                 title: 'Keep Bot sessions together',
                 summary: 'Find organization Bot runs in the sidebar without losing track of your own conversations.',

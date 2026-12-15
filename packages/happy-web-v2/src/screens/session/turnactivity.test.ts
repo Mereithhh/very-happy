@@ -9,6 +9,7 @@ describe('turn activity timeline', () => {
     it('uses a horizontal elapsed divider without any vertical activity rail', () => {
         const activityRule = styles.match(/\.ta\s*{([^}]*)}/s)?.[1] ?? '';
         const headRule = styles.match(/\.ta-head\s*{([^}]*)}/s)?.[1] ?? '';
+        expect(styles).toMatch(/\.ta-head\.vh-disclosure-trigger\s*{[^}]*border-radius:\s*0;/s);
         expect(activityRule).not.toContain('border-left');
         expect(activityRule).not.toContain('padding-left');
         expect(headRule).toContain('border-bottom: 1px solid var(--line)');

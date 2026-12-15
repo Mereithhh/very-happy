@@ -18,12 +18,16 @@ export function ActivityMessages({ messages, sessionId, stalled = false, aborted
 }) {
     const inheritedNavigation = useSubagentNavigation();
     const rows = useMemo(() => buildLeafRows(messages, null, 'completed-terminal', false), [messages]);
-    return <SubagentNavigationContext.Provider value={subagentNavigation ?? inheritedNavigation}>{rows.map(row => {
+    return <SubagentNavigationContext.Provider value={subagentNavigation ?? inheritedNavigation}>{rows.map((row, index) => {
         if (row.type === 'toolgroup') {
             return <ToolGroupView key={row.key} tools={row.tools} collapseCompleted stalled={stalled} abortedAt={abortedAt} />;
         }
         const held = answer?.id === row.message.id ? answer : null;
-        return <MessageView key={row.key} message={row.message} sessionId={sessionId}
+        // A finished turn's answer may already have been lifted out of this
+        // list. A missing duration alone cannot identify the live thought.
+        const thinkingComplete = row.message.kind === 'agent-text' && row.message.isThinking === true
+            && (stalled || index < rows.length - 1);
+        return <MessageView thinkingComplete={thinkingComplete} key={row.key} message={row.message} sessionId={sessionId}
             showMeta={held?.showMeta ?? false} showActions={held?.showActions ?? false}
             optionsActive={held?.optionsActive ?? false} thinkingDurationMs={row.thinkingDurationMs} />;
     })}</SubagentNavigationContext.Provider>;
