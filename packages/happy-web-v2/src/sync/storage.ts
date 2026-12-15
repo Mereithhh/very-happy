@@ -16,7 +16,7 @@ import type { ProjectFilesList } from "./projectFiles";
 import { applySendStateUpdate, createReducer, isDroppedBySeq, reducer, ReducerState, type SendStateUpdate } from "./reducer/reducer";
 import { Message } from "./typesMessage";
 import { currentRunningTool } from "./runningTool";
-import { orderInterrupts } from "./interruptOrder";
+import { interruptsTurn, orderInterrupts } from "./interruptOrder";
 import { compareMessagesNewestFirst, sortIncomingBySeq } from "./messageOrder";
 
 /**
@@ -709,7 +709,8 @@ export const storage = create<StorageState>()((set, get) => {
                             latestUsage: { ...existingSessionMessages.reducerState.latestUsage }
                         };
                     }
-                } else if (existingSessionMessages && oldSession?.metadata?.flavor !== newSession.metadata?.flavor) {
+                } else if (existingSessionMessages &&
+                    interruptsTurn(oldSession?.metadata?.flavor) !== interruptsTurn(newSession.metadata?.flavor)) {
                     // The transcript can arrive before session metadata.
                     updatedSessionMessages[session.id] = {
                         ...existingSessionMessages,
