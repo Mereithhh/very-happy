@@ -24,7 +24,7 @@
   line-height: var(--conversation-leading);
   color: var(--text-dim);
   padding: 2px 0;
-  width: 100%;
+  min-width: 0;
   text-align: left;
   min-height: calc(var(--chat-space) * 8);
   padding-inline: 0;
@@ -43,11 +43,16 @@
   white-space: nowrap;
 }
 .tg-elapsed {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: var(--chat-space);
   margin-left: auto;
   font-size: var(--chat-fs-caption);
+  white-space: nowrap;
+}
+.tg-elapsed > svg {
+  flex: none;
 }
 
 .tg-elapsed--live {
@@ -83,6 +88,7 @@
   display: flex;
   flex-direction: column;
   gap: calc(var(--chat-space) * 2);
+  min-width: 0;
 }
 /* Sub-agent pointer row extras (B-260): a neutral machine glyph instead of a
  * lying "done" dot, and an always-visible one-line process summary that stays
@@ -109,6 +115,7 @@
   display: flex;
   flex-direction: column;
   gap: calc(var(--chat-space) * 2);
+  min-width: 0;
 }
 /* B-145: detail 从 toggle 按钮里挪出来做兄弟节点（可点路径不能是嵌套 button），
    所以外面加一层 flex 让两者仍在同一行；toggle 只占它自己的内容宽度。 */

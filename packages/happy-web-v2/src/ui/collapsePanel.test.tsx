@@ -29,4 +29,13 @@ describe('B-612 CollapsePanel markup', () => {
         expect(block).toMatch(/\.vh-collapse-inner \{[^}]*min-height: 0;[^}]*overflow: clip;/);
         expect(block).toMatch(/prefers-reduced-motion: reduce\)\s*\{\s*\.vh-collapse \{\s*transition: none;/);
     });
+
+    it('css: constrains the implicit grid column and inner box so nowrap children truncate instead of overflowing', () => {
+        const css = readFileSync(new URL('../styles/base.css', import.meta.url), 'utf8');
+        const collapseRule = css.match(/(?:^|\n)\.vh-collapse\s*\{([^}]*)\}/)?.[1] ?? '';
+        const innerRule = css.match(/(?:^|\n)\.vh-collapse-inner\s*\{([^}]*)\}/)?.[1] ?? '';
+        expect(collapseRule).toContain('grid-template-columns: minmax(0, 1fr);');
+        expect(collapseRule).toContain('min-width: 0;');
+        expect(innerRule).toContain('min-width: 0;');
+    });
 });
