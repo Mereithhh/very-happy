@@ -106,6 +106,13 @@ export function appendLocalEntries(incoming: LocalNotifEntry[]): LocalNotifEntry
     return appended;
 }
 
+export function clearLocalEntries(): void {
+    cachedRaw = undefined;
+    cachedEntries = [];
+    store.delete(ENTRIES_KEY);
+    emit();
+}
+
 export function markLocalRead(id: string): void {
     const entries = getLocalEntries();
     if (!entries.some((e) => e.id === id && !e.read)) return;

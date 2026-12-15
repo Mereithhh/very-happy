@@ -5,6 +5,7 @@
  * number, and the device-local "mark unread" overlay belongs to that account.
  */
 import { applyAppBadge, type BadgeNavigatorLike } from './appBadge';
+import { clearLocalEntries } from '@/sync/localNotificationStore';
 import { clearAllUnreadMarks } from '@/sync/notificationUnreadMarksStore';
 
 export function clearNotificationStateOnLogout(
@@ -14,6 +15,11 @@ export function clearNotificationStateOnLogout(
 ): void {
     try {
         applyAppBadge(nav, 0); // clearAppBadge + SW count 0
+    } catch {
+        /* never block sign-out */
+    }
+    try {
+        clearLocalEntries();
     } catch {
         /* never block sign-out */
     }

@@ -209,7 +209,8 @@ export type OrgAgentHandoffArtifact = z.infer<typeof OrgAgentHandoffArtifactSche
 export const OrgAgentHandoffCreateSchema = z.object({
     toAgentId: z.string().trim().min(1).max(128).optional(),
     toHandle: z.string().trim().min(1).max(64).optional(),
-    teamId: z.string().trim().min(1).max(128).optional(),
+    // Omitted selects a common team. Explicit null preserves a teamless request across follow-ups.
+    teamId: z.string().trim().min(1).max(128).nullable().optional(),
     fromSessionId: z.string().trim().min(1).max(128).optional(),
     originActorId: z.string().trim().min(1).max(128).optional(),
     callerTier: z.enum(['readonly', 'owner_gated', 'autonomous']).optional(),

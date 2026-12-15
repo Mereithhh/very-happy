@@ -1,6 +1,10 @@
 # B-1070 · 组织协作与跨账号执行
 
-状态 Final · 2026-12-15 · [backlog](../docs/backlog.md)
+状态 Shipped · 2026-12-15 · [c93a76e71](https://github.com/Mereithhh/very-happy/commit/c93a76e71f2d28cd4ca21241690e30b56d9531f4) · [CLI v0.2.270](https://github.com/Mereithhh/very-happy/tree/v0.2.270) · [backlog](../docs/backlog.md)
+
+## 发布验证
+
+[主分支检查](https://github.com/Mereithhh/very-happy/actions/runs/49384132980)和[生产切换](https://github.com/Mereithhh/very-happy/actions/runs/49386638623)通过。已验证迁移、浏览器更新、两台执行机间的只读调用及公开 GitHub PR 查询。跨账号执行使用隔离环境，私库读权限、真人跨机交付和真实外部回调仍需独立试用。
 
 ## 修复前基线 9fd1a64d4
 - teamStore.completeOrgAgentHandoff 只写交接记录和临时事件，worker.finishDispatch 无文本也报成功。升群直接绑定私人会话，orgStore 的群访问规则会扩大可见范围。
@@ -63,3 +67,10 @@ pnpm -C packages/happy-web-v2 exec vitest run src/screens/orgs/OrgTodosPanel.tes
 - 参考 [Orca 的会话编排](https://github.com/stablyai/orca/blob/main/skill-guides/orchestration.md) 与 [Mira 的空间权限](https://mira.pro/docs/team)。以调用人和授权范围区分执行会话，群的可见性独立于成员的操作权。平台查询只在本地展示，不默认导入外部工单。
 - 群任务和直接交接共同占用同一个 Bot 的并发名额，按创建时间和 ID 分页找能接单的任务。同一执行机相同目录的写任务排队，目录别名和嵌套在本地检查。超时先停进程，写目录锁保留到退出。执行机轮询时可释放 35 分钟无更新的孤立名额。
 - 更换执行策略、暂停、删除或移出团队时撤销受影响的请求。恢复授权后需要重新发起。旧提问由服务端和 CLI 共同降为只读，旧私聊转群的自动绑定仅在会话和目标 Bot 精确匹配时解除。执行端版本从 0.2.270 开始支持 v4。
+
+## B-1071 · 试用反馈
+
+- 个人与组织分享入口并列。个人授权沿用原有账号授权弹窗，项目包括已有及后续加入的会话。组织项目只共享项目目标与指令。选择个人不会默认授予全组织访问。
+- 非群聊已完成且有共享答复的请求，发起人可编辑上一轮问题与共享答复的摘录，向同一 Bot 只读追问。问题和背景都应用 GitHub、GitLab 私人查询拦截。复用 createHandoff，绑定原 Bot ID、原团队，每轮重新鉴权与审批。不自动传递原始会话、机器、附件、权限或执行轨迹。
+- 对应接收人收到审批、需要输入和结果的即时提示。尊重 notify=false，兼容未标记的旧审批事件。前台提示按本机账号和组织关闭，不影响通知中心。离线提示走现有设备订阅。通知不含问题、答复或私人会话 ID。退出或登录过期时清空本机通知条目，保留设备偏好。
+- 无新增存储。创建请求时 teamId 省略仍自动匹配团队，显式 null 固定为无团队，不享受后来加入的团队免审。旧客户端无需升级。旧服务端会拒绝 null，不能回退重发。服务端和 Web 同镜像先上线，CLI 无需变更。
