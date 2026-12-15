@@ -1,5 +1,5 @@
 import { VERY_HAPPY_DISCOVERY as BUILTIN_TODO_DISCOVERY } from '@/skill/discovery';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CHANGE_TITLE_INSTRUCTION } from '@/gemini/constants';
 import {
@@ -50,6 +50,10 @@ describe('buildCodexTurnPrompt', () => {
         expect(prompt).toBe('continue');
     });
 
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
+
     it('can re-inject Happy append prompt without title instruction after a thread reset', () => {
         const prompt = buildCodexTurnPrompt({
             message: 'start fresh',
@@ -64,6 +68,46 @@ describe('buildCodexTurnPrompt', () => {
             '<options><option>Yes</option></options>\n\n' +
             'start fresh',
         );
+    });
+
+    it('suppresses change_title and skill discovery when VH_ORG_READONLY=1', () => {
+        vi.stubEnv('VH_ORG_READONLY', '1');
+        const prompt = buildCodexTurnPrompt({
+            message: 'answer this org question',
+            mode: {},
+            includeAppendSystemPrompt: true,
+            includeTitleInstruction: true,
+        });
+
+        expect(prompt).toBe('answer this org question');
+        expect(prompt).not.toContain('change_title');
+        expect(prompt).not.toContain('very-happy skill');
+    });
+
+    it('suppresses change_title and skill discovery when VH_ORG_DELEGATED=1', () => {
+        vi.stubEnv('VH_ORG_DELEGATED', '1');
+        const prompt = buildCodexTurnPrompt({
+            message: 'handle colleague handoff',
+            mode: {},
+            includeAppendSystemPrompt: true,
+            includeTitleInstruction: true,
+        });
+
+        expect(prompt).toBe('handle colleague handoff');
+        expect(prompt).not.toContain('change_title');
+        expect(prompt).not.toContain('very-happy skill');
+    });
+
+    it('honors explicit suppressPersonalPrompts override', () => {
+        const prompt = buildCodexTurnPrompt({
+            message: 'hello',
+            mode: {},
+            includeAppendSystemPrompt: false,
+            includeTitleInstruction: true,
+            suppressPersonalPrompts: true,
+        });
+
+        expect(prompt).toBe('hello');
     });
 });
 

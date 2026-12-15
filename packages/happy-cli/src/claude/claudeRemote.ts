@@ -15,7 +15,7 @@ import { QUERY_RECYCLE_NOTICE, queryRecycleReason } from './utils/remoteQueryRec
 import { PushableAsyncIterable } from "@/utils/PushableAsyncIterable";
 import { getProjectPath } from "./utils/path";
 import { awaitFileExist } from "@/modules/watcher/awaitFileExist";
-import { systemPrompt } from "./utils/systemPrompt";
+import { resolveClaudeSystemPrompt } from "./utils/systemPrompt";
 import type { CanUseTool, OnElicitation, OnUserDialog, PermissionResult } from "./sdk/types";
 import { compactOutcomeEvent, readCompactStatus, type ClaudeCompactStatus } from './compactOutcome';
 import type { JsRuntime } from "./runClaude";
@@ -252,8 +252,9 @@ export async function claudeRemote(opts: {
 
     // Everything query() fixes at creation, from ONE mode. The cold path and
     // the warm Query both come through here — see claudePrewarm.ts.
-    const happySystemPrompt = opts.extraSystemPrompt ? `${systemPrompt}\n\n${opts.extraSystemPrompt}` : systemPrompt;
     const buildSdkOptions = (creationMode: EnhancedMode, io: { settingsPath: string; abort?: AbortSignal }): QueryOptions => {
+        const baseHappySystemPrompt = resolveClaudeSystemPrompt();
+        const happySystemPrompt = [baseHappySystemPrompt, opts.extraSystemPrompt].filter(Boolean).join('\n\n');
         const effectiveMcpProfile = creationMode.mcpProfile ?? parsedRemoteArgs.mcpProfile ?? 'full';
         const nativeClean = effectiveMcpProfile === 'none';
         const mergedAdditionalDirs = [...new Set([
@@ -273,9 +274,9 @@ export async function claudeRemote(opts: {
             model: creationMode.model,
             fallbackModel: creationMode.fallbackModel ?? parsedRemoteArgs.fallbackModel,
             customSystemPrompt: creationMode.customSystemPrompt
-                ? (nativeClean ? creationMode.customSystemPrompt : creationMode.customSystemPrompt + '\n\n' + happySystemPrompt)
+                ? (nativeClean || !happySystemPrompt ? creationMode.customSystemPrompt : creationMode.customSystemPrompt + '\n\n' + happySystemPrompt)
                 : undefined,
-            appendSystemPrompt: nativeClean
+            appendSystemPrompt: nativeClean || !happySystemPrompt
                 ? creationMode.appendSystemPrompt
                 : (creationMode.appendSystemPrompt ? creationMode.appendSystemPrompt + '\n\n' + happySystemPrompt : happySystemPrompt),
             allowedTools: nativeClean

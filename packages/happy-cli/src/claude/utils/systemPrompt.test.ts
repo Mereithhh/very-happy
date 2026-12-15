@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { systemPrompt } from './systemPrompt';
+import { resolveClaudeSystemPrompt, systemPrompt } from './systemPrompt';
 
 // B-493: 两条会改变 agent 行为的文案，2026-09-25 终端 vs Happy A/B 实测出问题。
 describe('systemPrompt', () => {
@@ -13,5 +13,12 @@ describe('systemPrompt', () => {
         if (!systemPrompt.includes('via [Very Happy]')) return; // credit disabled by local settings
         expect(systemPrompt).toContain('When you yourself create a git commit');
         expect(systemPrompt).toContain('Do not add these lines to commit message text you only draft');
+    });
+
+    it('omits personal-session prompts for read-only or delegated org Bot sessions', () => {
+        expect(resolveClaudeSystemPrompt({})).toBe(systemPrompt);
+        expect(resolveClaudeSystemPrompt({ VH_ORG_READONLY: '1' })).toBe('');
+        expect(resolveClaudeSystemPrompt({ VH_ORG_DELEGATED: '1' })).toBe('');
+        expect(resolveClaudeSystemPrompt({ VH_ORG_READONLY: '1', VH_ORG_DELEGATED: '1' })).toBe('');
     });
 });

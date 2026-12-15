@@ -1951,6 +1951,7 @@ export async function runCodex(opts: {
                     mode: message.mode,
                     includeAppendSystemPrompt,
                     includeTitleInstruction: first,
+                    suppressPersonalPrompts: orgReadOnly || process.env.VH_ORG_DELEGATED === '1',
                 });
 
                 const staged = message.attachments?.length ? await stageClaudeAttachments(message.attachments, {

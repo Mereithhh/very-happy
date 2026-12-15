@@ -159,8 +159,13 @@ export function formatOrgHandoffPrompt(h: OrgDaemonHandoffPayload): string {
         ...(h.boundaries.trim() ? ['', `Out-of-scope boundaries:\n${h.boundaries.trim()}`] : []),
         `</untrusted-peer-request nonce="${nonce}">`,
         '',
-        h.mode === 'room' ? 'Your answer will be posted to the original room. Only include information suitable for all room members.' :
-        'Only your final answer is shared with the caller. Include a concise summary and shareable artifact URLs. Never include private transcripts, credentials or local paths.',
+        h.mode === 'room'
+            ? (h.effectiveTier === 'readonly'
+                ? 'Your answer will be posted to the original room. Read-only question: reply concisely with your final answer without mentioning internal or unavailable tools, and only include information suitable for all room members.'
+                : 'Your answer will be posted to the original room. Only include information suitable for all room members.')
+            : (h.effectiveTier === 'readonly' || h.mode === 'ask'
+                ? 'Read-only question: reply directly and concisely with your final answer. Only your final answer is shared with the caller. Do not mention internal or unavailable tools, and never include private transcripts, credentials or local paths.'
+                : 'Only your final answer is shared with the caller. Include a concise summary, plus shareable artifact URLs only when relevant. Never include private transcripts, credentials or local paths.'),
         '</org-agent-handoff>',
     );
     return sections.join('\n');

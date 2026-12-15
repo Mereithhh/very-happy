@@ -1,5 +1,5 @@
 import { isManagedEngine, prepareManagedEngine } from '@/assistant/sessionRuntime';
-import { VERY_HAPPY_DISCOVERY } from '@/skill/discovery';
+import { isOrgPersonalPromptSuppressed, VERY_HAPPY_DISCOVERY } from '@/skill/discovery';
 import { dshHintContext, loadDshWrapperAccount, MACHINE_DSH_ACCOUNT, type DshWrapperAccount } from '@/agentProfiles/dshAccount';
 import { loadGeminiWrapperAccount, MACHINE_GEMINI_ACCOUNT, type GeminiWrapperAccount } from '@/agentProfiles/geminiAccount';
 import { SPAWN_ACCOUNT_ENV } from '@/agentProfiles/store';
@@ -2076,7 +2076,7 @@ export async function runAcp(opts: {
         // prompt still starts with it — a project prefix or the todo note turned pi's /compact into
         // a chat message the model answered with a summary, and nothing was compacted.
         const { prompt, slashCommand } = await buildAcpPrompt(batch.message, {
-          todoNoteSent: todoDiscoverySent, todoNote: VERY_HAPPY_DISCOVERY, decorate: (m) => projectInjector.decorate(m),
+          todoNoteSent: todoDiscoverySent || isOrgPersonalPromptSuppressed(), todoNote: VERY_HAPPY_DISCOVERY, decorate: (m) => projectInjector.decorate(m),
         });
         const attachments = batch.attachments ?? [];
         const staged = attachments.length ? await stageClaudeAttachments(attachments, {

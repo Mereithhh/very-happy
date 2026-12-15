@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { OrgDaemonDispatchPayload } from '@slopus/happy-wire';
+import type { OrgDaemonDispatchPayload, OrgDaemonHandoffPayload } from '@slopus/happy-wire';
 import { encodeBase64, encrypt } from '@/api/encryption';
 import { deletePersistedSessions, persistSession } from '@/persistence';
 import {
@@ -15,6 +15,7 @@ import {
     roomBinding,
     extractAssistantTextFromRecord,
     extractLatestTurnReplyFromRecords,
+    formatOrgHandoffPrompt,
     formatOrgRoomDispatchPrompt,
     isSilentSkipReply,
 } from './worker';
@@ -789,5 +790,67 @@ describe('organization execution policy', () => {
             expect(() => orgMode(engine, 'readonly')).toThrow('cannot enforce');
         }
         expect(orgMode('codex', 'owner_gated')).toBe('default');
+    });
+});
+
+function sampleHandoff(over: Partial<OrgDaemonHandoffPayload> = {}): OrgDaemonHandoffPayload {
+    return {
+        handoffId: 'ho-1',
+        orgId: 'org-1',
+        orgSlug: 'acme',
+        teamId: null,
+        teamName: null,
+        fromAccountId: 'acc-1',
+        fromName: 'Alex',
+        originActorId: 'actor-1',
+        fromSessionId: null,
+        toAgentId: 'ag-1',
+        agentHandle: 'docs-bot',
+        agentDisplayName: 'Docs Bot',
+        harness: 'codex',
+        model: null,
+        directory: null,
+        allowedDirectories: [],
+        allowedTools: [],
+        worktreePolicy: 'auto',
+        effectiveTier: 'readonly',
+        systemInstructions: '',
+        mode: 'ask',
+        intent: 'How does authentication work?',
+        verifiedFacts: '',
+        artifacts: [],
+        expectedOutput: '',
+        boundaries: '',
+        delegated: true,
+        ...over,
+    };
+}
+
+describe('formatOrgHandoffPrompt', () => {
+    it('keeps read-only and ask handoffs focused on a concise answer without asking for artifact URLs', () => {
+        const askPrompt = formatOrgHandoffPrompt(sampleHandoff({ mode: 'ask', effectiveTier: 'readonly' }));
+        expect(askPrompt).toContain('Read-only question: reply directly and concisely with your final answer.');
+        expect(askPrompt).toContain('Do not mention internal or unavailable tools');
+        expect(askPrompt).not.toContain('shareable artifact URLs');
+
+        const readonlyDelegatePrompt = formatOrgHandoffPrompt(sampleHandoff({ mode: 'delegate', effectiveTier: 'readonly' }));
+        expect(readonlyDelegatePrompt).toContain('Read-only question: reply directly and concisely with your final answer.');
+        expect(readonlyDelegatePrompt).not.toContain('shareable artifact URLs');
+    });
+
+    it('makes shareable artifact URLs conditional on non-readonly delegated handoffs', () => {
+        const prompt = formatOrgHandoffPrompt(sampleHandoff({ mode: 'delegate', effectiveTier: 'owner_gated' }));
+        expect(prompt).toContain('plus shareable artifact URLs only when relevant');
+        expect(prompt).toContain('Never include private transcripts, credentials or local paths.');
+    });
+
+    it('keeps room-mode privacy guidance and adds read-only conciseness when readonly', () => {
+        const readonlyRoom = formatOrgHandoffPrompt(sampleHandoff({ mode: 'room', effectiveTier: 'readonly' }));
+        expect(readonlyRoom).toContain('Your answer will be posted to the original room.');
+        expect(readonlyRoom).toContain('without mentioning internal or unavailable tools');
+        expect(readonlyRoom).not.toContain('shareable artifact URLs');
+
+        const writableRoom = formatOrgHandoffPrompt(sampleHandoff({ mode: 'room', effectiveTier: 'owner_gated' }));
+        expect(writableRoom).toContain('Your answer will be posted to the original room. Only include information suitable for all room members.');
     });
 });
