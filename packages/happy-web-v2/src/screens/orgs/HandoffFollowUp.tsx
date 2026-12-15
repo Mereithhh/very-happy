@@ -54,7 +54,7 @@ function FollowUpForm({ h, zh, stale, cancel, onSent }: {
             setBusy(false);
         }
     };
-    return <div className="org-follow-up">
+    return <div className="org-follow-up" data-vh-transient-draft={question || context !== sharedExchange(h.intent, h.resultSummary!, zh) ? '' : undefined}>
         <Input autoFocus maxLength={2000} disabled={busy} value={question} onChange={e => setQuestion(e.target.value)}
             onKeyDown={e => {
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }

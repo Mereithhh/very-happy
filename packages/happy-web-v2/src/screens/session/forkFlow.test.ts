@@ -195,3 +195,41 @@ describe('ACP branch ownership', () => {
         expect(calls).toHaveLength(1);
     });
 });
+
+describe('slow and unacknowledged forks', () => {
+    const source = { kind: 'claude' as const, machineId: 'm', directory: '/repo', sessionId: 'parent', claudeSessionId: parent.metadata!.claudeSessionId! };
+    const copy = '44444444-4444-4444-8444-444444444444';
+    beforeEach(() => storage.setState({ sessions: { parent } }));
+    it('coalesces identical message forks and allows slow copies past the normal 30s deadline', async () => {
+        stubMachine({
+            'claude-list-rewind-points': { type: 'success', points: [{ uuid: 'u-first', text: 'first' }, { uuid: 'u-second', text: 'second' }] },
+            'claude-rewind-before-message': { type: 'success', newClaudeSessionId: copy },
+            'spawn-happy-session': { type: 'success', sessionId: 'branch' },
+        });
+        const target = flow.messageForkTarget(parent, prompt('b', 3, 'second') as never, false);
+        const fork = () => flow.forkFromMessage(parent, target as never, 'second');
+        expect(await Promise.all([fork(), fork()])).toEqual(['branch', 'branch']);
+        expect(calls.map(c => c.method)).toEqual(['claude-list-rewind-points', 'claude-rewind-before-message', 'spawn-happy-session']);
+        expect(vi.mocked(apiSocket.machineRPC).mock.calls[1][3]?.timeoutMs).toBeGreaterThan(90_000);
+    });
+
+    it.each(['operation has timed out', 'Machine unavailable', 'Multiple machine connections'])(
+        'adopts only the exact copy after a lost launch reply without sending twice (%s)', async error => {
+            stubMachine({ 'claude-fork-session': { type: 'success', newClaudeSessionId: copy }, 'spawn-happy-session': new Error(error) });
+            vi.mocked(sync.refreshSessions).mockImplementation(async () => {
+                storage.getState().applySessions(['adopted', 'unrelated', 'shared'].map(id => ({ ...parent, id,
+                    ...(id === 'shared' ? { share: { role: 'viewer' } } : {}),
+                    metadata: { ...parent.metadata!, parentSessionId: 'parent', claudeSessionId: id === 'unrelated' ? 'other' : copy },
+                } as Session)));
+            });
+            const open = () => flow.forkWholeSession(parent, source, false);
+            await expect(Promise.all([open(), open()])).resolves.toMatchObject([{ id: 'adopted' }, { id: 'adopted' }]);
+            expect(calls.filter(c => c.method === 'spawn-happy-session')).toHaveLength(1);
+        });
+
+    it('does not infer a successful launch from a different session or replay on timeout', async () => {
+        stubMachine({ 'claude-fork-session': { type: 'success', newClaudeSessionId: copy }, 'spawn-happy-session': new Error('operation has timed out') });
+        await expect(flow.forkWholeSession(parent, source, false)).rejects.toMatchObject({ kind: 'unconfirmed' });
+        expect(calls.filter(c => c.method === 'spawn-happy-session')).toHaveLength(1);
+    });
+});

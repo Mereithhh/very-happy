@@ -1,3 +1,4 @@
+import { rpcCallTimeout } from './app/api/socket/rpcDeadline';
 import fastify from 'fastify';
 import { attachSocketDiagnostics } from './utils/socketDiagnostics';
 import { Server, type Socket } from 'socket.io';
@@ -228,7 +229,7 @@ export async function startRelayServer(env: NodeJS.ProcessEnv = process.env, opt
                 return;
             }
             try {
-                const responses = await io.to(machineRoom(machineId)).timeout(RPC_TIMEOUT_MS).emitWithAck('rpc-request', {
+                const responses = await io.to(machineRoom(machineId)).timeout(rpcCallTimeout(data.method)).emitWithAck('rpc-request', {
                     method: data.method,
                     params: data.params,
                 });

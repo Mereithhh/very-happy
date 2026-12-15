@@ -2,7 +2,7 @@
 import './zodJitless';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { registerSW } from 'virtual:pwa-register';
+import { hasTransientDraft } from './app/draftFlush';
 
 import '@fontsource/ibm-plex-sans/400.css';
 import '@fontsource/ibm-plex-sans/600.css';
@@ -44,9 +44,8 @@ import { installChunkRecovery } from './app/chunkRecovery';
 import { startSessionListPrefetch } from './sync/sessionListPrefetch';
 import { ChunkFailure } from './app/ChunkFailure';
 import { flushPendingDrafts } from './app/draftFlush';
-import { installStaleBundleReload, prepareForUpdateReload, recoverChunkLoad } from './app/staleBundleReload.ts';
+import { checkForUpdateAfterReconnect, installStaleBundleReload, reloadForUpdate, recoverChunkLoad } from './app/staleBundleReload.ts';
 import { installSwUpdateReload } from './app/swUpdateReload';
-import { markProgrammaticReload } from './app/programmaticReload.ts';
 import { shouldUsePublicRoot } from './app/rootSelection.ts';
 import { applyBrandToDocument, BRAND } from './app/brand.ts';
 import { dismissPrepaintSplash } from './app/prepaintSplash.ts';
@@ -56,41 +55,28 @@ import { languageReady } from './text';
 // and their lazy chunks load. PwaInstallPrompt consumes the retained event.
 installPwaPromptCapture();
 
-// The generated registerSW.js does not reload an already-open page after an
-// update. The update-aware client does. Keep autoUpdate during the migration:
-// its skipWaiting + clientsClaim settings also let already-installed, older
-// versions move to this worker without user intervention.
-navigator.serviceWorker?.addEventListener('controllerchange', () => markProgrammaticReload());
-// B-823: …and the reload onto the new shell does not depend on workbox-window
-// having seen the new worker arrive (swUpdateReload.ts).
+// Register natively. Workbox window's autoUpdate client also calls reload
+// on activation, bypassing both the update prompt and the draft flush.
 installSwUpdateReload({
   container: navigator.serviceWorker,
   controlledAtBoot: Boolean(navigator.serviceWorker?.controller),
-  beforeReload: () => { prepareForUpdateReload(); markProgrammaticReload(); },
-  reload: () => window.location.reload(),
+  defer: () => hasTransientDraft() || (!document.hidden && Boolean(localStorage.getItem('auth_credentials'))),
+  onDeferred: checkForUpdateAfterReconnect,
+  reload: reloadForUpdate,
 });
-registerSW({
-  immediate: true,
-  onRegisteredSW: (_swUrl, registration) => {
-    if (registration?.waiting) markProgrammaticReload();
-    registration?.addEventListener('updatefound', () => {
-      const worker = registration.installing;
-      worker?.addEventListener('statechange', () => {
-        // Mark before activation: Workbox's autoUpdate listener reloads on
-        // `activated`, which can precede controllerchange in some WebKit runs.
-        if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-          markProgrammaticReload();
-        }
-      });
-    });
-    // A cold PWA launch should check now, not at the browser's unspecified
-    // update cadence. Best-effort and intentionally not awaited by bootstrap.
-    void registration?.update().catch(() => {});
-  },
-  onRegisterError: (error) => {
-    console.warn('[pwa] service worker registration failed', error);
-  },
-});
+if (import.meta.env.PROD && navigator.serviceWorker) {
+  void navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js')
+    .then(registration => registration.update())
+    .catch(error => console.warn('[pwa] service worker registration or update failed', error));
+}
+
+// Mobile browsers can freeze a page before its debounce fires. Never restore
+// account drafts after logout (credentials and the draft store are purged).
+const flushSignedIn = () => {
+  if (localStorage.getItem('auth_credentials')) flushPendingDrafts();
+};
+window.addEventListener('pagehide', flushSignedIn);
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushSignedIn(); });
 
 // Do not suppress the failed import: React/router must render its recoverable
 // boundary instead of receiving undefined from Vite's import wrapper.

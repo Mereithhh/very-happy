@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { composerDraftWriter } from '@/app/draftFlush';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 const detail = readFileSync(new URL('./SessionDetailScreen.tsx', import.meta.url), 'utf8');
@@ -13,6 +14,27 @@ describe('session composer draft isolation', () => {
     });
 
     it('flushes a sub-debounce draft when that composer unmounts', () => {
-        expect(input).toContain('updateSessionDraft(sessionId, draftRef.current || null)');
+        expect(input).toContain('useEffect(() => () => {\n        flushDraft();');
+        expect(input).toContain('saveDraft(sessionId, next);');
+        expect(input).toContain('codeQuery(draftRef.current, !lookupEnabled.current)');
+    });
+
+    it('an idle tab never clears an edited draft, including after another tab saves', () => {
+        const write = vi.fn();
+        const idle = composerDraftWriter('session', '', write);
+        const active = composerDraftWriter('session', '', write);
+        active('session', 'last character');
+        idle('session', '');
+        active('session', 'last character');
+        expect(write.mock.calls).toEqual([['session', 'last character']]);
+    });
+
+    it('saves on pending-id promotion and accepts the same text again after sending', () => {
+        const write = vi.fn();
+        const save = composerDraftWriter('pending', 'text', write);
+        save('real', 'text');
+        save('real', '', true);
+        save('real', 'text');
+        expect(write.mock.calls).toEqual([['real', 'text'], ['real', null], ['real', 'text']]);
     });
 });

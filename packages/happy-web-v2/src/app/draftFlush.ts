@@ -26,3 +26,29 @@ export function flushPendingDrafts(): void {
         try { flush(); } catch { /* keep flushing the rest */ }
     }
 }
+
+// Lazy composers register their in-memory stash without pulling all of the
+// file and image processing code into the public startup bundle.
+let hasParkedFiles = () => false;
+export function registerParkedFiles(check: () => boolean): void {
+    hasParkedFiles = check;
+}
+
+/** Inputs which cannot be restored must not be copied to persistent storage
+ * just to install an update. Includes portals and secondary chat panes. */
+export function hasTransientDraft(): boolean {
+    return hasParkedFiles() || (typeof document !== 'undefined' && !!document.querySelector('[data-vh-transient-draft]'));
+}
+
+/** A mounted composer normally has a single id, except when a pending
+ * conversation acquires its real id without remounting. */
+export function composerDraftWriter(sessionId: string, initial: string, write: (id: string, text: string | null) => void) {
+    let lastId = sessionId;
+    let saved = initial;
+    return (id: string, next: string, force = false) => {
+        if (!force && lastId === id && saved === next) return;
+        write(id, next || null);
+        lastId = id;
+        saved = next;
+    };
+}

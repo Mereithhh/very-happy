@@ -40,7 +40,7 @@ import {
     useMachine,
     storage,
 } from '@/sync/storage';
-import { registerDraftFlush } from '@/app/draftFlush';
+import { composerDraftWriter, registerDraftFlush } from '@/app/draftFlush';
 import { useTranslation } from '@/i18n/useTranslation';
 import {
     getAvailableModels,
@@ -291,12 +291,14 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     const ime = useImeGuard();
     const [text, setText] = useState(session?.draft ?? pending?.initialDraft ?? '');
     const draftRef = useRef(text);
+    const [saveDraft] = useState(() => composerDraftWriter(sessionId, text,
+        (id, value) => storage.getState().updateSessionDraft(id, value)));
     draftRef.current = text;
     const accountForLookup = storage.getState().profile?.id;
     const lookup = useCodeLookup(text, (lang ?? '').startsWith('zh'), accountForLookup, sessionId, () => {
         draftRef.current = '';
         setText('');
-        storage.getState().updateSessionDraft(sessionId, null);
+        saveDraft(sessionId, '', true);
     });
     const [sending, setSending] = useState(false);
     const showSending = useDelayedFlag(sending, SEND_SPINNER_DELAY_MS);
@@ -919,26 +921,23 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
         requestAnimationFrame(() => taRef.current?.focus());
     }), [sessionId]);
 
-    // persist draft (debounced via storage's own normalization)
-    useEffect(() => {
-        const id = setTimeout(() => {
-            if (!pendingRef.current?.isGone?.()) storage.getState().updateSessionDraft(sessionId, codeQuery(text, !lookup.enabled) ? null : text);
-        }, 400);
-        return () => clearTimeout(id);
-    }, [text, sessionId, lookup.enabled]);
-
-    // B-516: a discarded pending page must not get its draft written back by
-    // the flushes below after discard() cleared its keys.
+    // An idle tab must not save its stale copy over another tab on hide or
+    // pagehide. All save paths compare the latest text with this tab's last
+    // local save. The lookup preference can change after mounting.
+    const lookupEnabled = useRef(lookup.enabled);
+    lookupEnabled.current = lookup.enabled;
     const pendingRef = useRef(pending);
     pendingRef.current = pending;
     const flushDraft = () => {
         if (pendingRef.current?.isGone?.()) return;
-        if (codeQuery(draftRef.current, !lookup.enabled)) {
-            storage.getState().updateSessionDraft(sessionId, null);
-            return;
-        }
-        storage.getState().updateSessionDraft(sessionId, draftRef.current || null);
+        const next = codeQuery(draftRef.current, !lookupEnabled.current) ? '' : draftRef.current;
+        saveDraft(sessionId, next);
     };
+    useEffect(() => {
+        const id = setTimeout(flushDraft, 400);
+        return () => clearTimeout(id);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- flushDraft reads refs
+    }, [text, sessionId, lookup.enabled]);
 
     // Route switches remount the composer by session id. Flush the latest
     // value before unmount so a sub-debounce draft stays with its own session.
@@ -1087,7 +1086,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
             }
             draftRef.current = '';
             setText('');
-            storage.getState().updateSessionDraft(sessionId, null);
+            saveDraft(sessionId, '', true);
             requestAnimationFrame(() => taRef.current?.focus());
             return;
         }
@@ -1099,14 +1098,14 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
         if (routeBtw(value)) {
             setText('');
             draftRef.current = '';
-            storage.getState().updateSessionDraft(sessionId, null);
+            saveDraft(sessionId, '', true);
             return;
         }
         // B-915: `/wrapup` / `/handoff` never reach the conversation as text either.
         if (routeBuiltinAction(value)) {
             setText('');
             draftRef.current = '';
-            storage.getState().updateSessionDraft(sessionId, null);
+            saveDraft(sessionId, '', true);
             return;
         }
         // Owner 10-30: `/compact` goes as the bare command (canonical, without the
@@ -1172,7 +1171,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                 // Clear the submitted draft in the same transaction. A late write
                 // after the frame could overwrite a freshly remounted composer's
                 // draft for this session.
-                storage.getState().updateSessionDraft(sessionId, null);
+                saveDraft(sessionId, '', true);
             }
             const makeItem = (): QueuedMessage => ({
                 id: randomUUID(),
@@ -1799,7 +1798,8 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     // B-601: no safe-area padding here — `.sd-foot` (session.css) owns the
     // home-indicator gap; a second one doubled the band under the composer.
     return (
-        <div className="ci">
+        <div className="ci" data-vh-transient-draft={sending || processingAttachments || attachments.length || editingId
+            || queued.some(item => item.attachments?.length) || codeQuery(text, !lookup.enabled) ? '' : undefined}>
             {lookup.panel}
             <EditedDraftChips drafts={pendingDrafts} />
             {!pending && <ChatAnnotationsTray sessionId={sessionId} />}

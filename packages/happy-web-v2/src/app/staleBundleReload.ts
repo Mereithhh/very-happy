@@ -35,7 +35,7 @@
  */
 import { createChunkRecovery } from './chunkRecovery';
 import { markProgrammaticReload } from '@/app/programmaticReload';
-import { flushPendingDrafts } from '@/app/draftFlush';
+import { flushPendingDrafts, hasTransientDraft } from '@/app/draftFlush';
 import { getPendingUpdate, setPendingUpdate } from '@/app/pendingUpdate';
 import { decideUpdate } from '@/app/updatePromptPolicy';
 import { createReconnectUpdateCheck } from '@/app/reconnectUpdateCheck';
@@ -142,7 +142,7 @@ async function checkOnce(own: string, force = false): Promise<void> {
       setPendingUpdate({ entry: server });
       return;
     }
-    await applyUpdate(server, now);
+    await applyUpdate(server, now, true);
   } finally {
     checking = false;
   }
@@ -157,37 +157,43 @@ async function checkOnce(own: string, force = false): Promise<void> {
  * Flush synchronously first, then leave the receipt that tells the next boot to
  * say what happened.
  */
-export function prepareForUpdateReload(): void {
+let navigatingUntil = 0;
+export function reloadForUpdate(): void {
+  // controllerchange and an awaited handover may finish in the same tick.
+  // Allow a fresh attempt if the browser cancels the navigation.
+  if (Date.now() < navigatingUntil) return;
+  navigatingUntil = Date.now() + 8000;
   flushPendingDrafts();
   try { sessionStorage.setItem(UPDATED_NOTICE_KEY, '1'); } catch { /* private mode */ }
+  markProgrammaticReload();
+  window.location.reload();
 }
 
 
 /**
- * Take the new shell. Stamps the loop guard first so a genuinely broken deploy
- * cannot reload forever, refreshes the service worker registration so the next
- * navigation is served from the new precache, and flushes drafts on the way out.
+ * Hand over to the new worker with a bounded wait. Stamp the loop guard
+ * only once it is safe to navigate, then flush the latest drafts.
  */
-export async function applyUpdate(serverEntry: string, now = Date.now()): Promise<void> {
+export async function applyUpdate(serverEntry: string, now = Date.now(), background = false): Promise<void | false> {
+  if (deferRefresh(serverEntry, background)) return false;
+  await withTimeout(handOverToNewShell(), SW_HANDOVER_BUDGET_MS);
+  // The tab may have come back or the user may have started typing while
+  // the registration was updating. Do not stamp a reload we never made.
+  if (deferRefresh(serverEntry, background)) return false;
   try {
     sessionStorage.setItem(RELOAD_GUARD_KEY, serializeStaleBundleReloadGuard({
       entry: serverEntry,
       attemptedAt: now,
     }));
   } catch { /* private mode — the reload matters more than the guard */ }
-  // B-356: hand the page over to the new worker BEFORE reloading. The reload
-  // does NOT "already fetch the new shell" — index.html is precached and every
-  // navigation is answered by the controlling worker, so reloading while the
-  // old one is still in charge returns the old shell (and, since the guard is
-  // now stamped, hides the update for ten minutes).
-  // B-328 still applies: `registration.update()` fetches over the network and
-  // once hung forever, leaving the button on "Refreshing…". Hence two bounds —
-  // takeNewServiceWorker bounds the wait for control, withTimeout bounds the
-  // whole handover — so the reload always happens.
-  await withTimeout(handOverToNewShell(), SW_HANDOVER_BUDGET_MS);
-  prepareForUpdateReload();
-  markProgrammaticReload(); // don't let the unload guard block the update
-  window.location.reload();
+  reloadForUpdate();
+}
+
+function deferRefresh(entry: string, background: boolean): boolean {
+  const blocked = hasTransientDraft();
+  if (!blocked && (!background || document.hidden)) return false;
+  setPendingUpdate({ entry, blocked });
+  return true;
 }
 
 /** How long to wait for the incoming worker to claim this page. */
@@ -220,22 +226,20 @@ export function withTimeout(work: Promise<unknown>, budgetMs: number): Promise<v
 
 /** Manual check (Settings → Diagnostics "check for update" button).
  *  'updated' = a newer shell exists — a guarded reload has been triggered. */
-export async function checkForUpdateNow(): Promise<'current' | 'updated' | 'unknown'> {
+export async function checkForUpdateNow(): Promise<'current' | 'updated' | 'unknown' | 'blocked'> {
   const own = ownEntryName();
   if (!own) return 'unknown'; // dev server / unexpected shell
   const server = await serverEntryName();
   if (!server) return 'unknown';
   if (server === own) return 'current';
   await withTimeout(handOverToNewShell(), SW_HANDOVER_BUDGET_MS);
-  // Manual check = explicit user intent: bypass the reload-loop guard window
-  // but still stamp it so the automatic path stays throttled.
-  sessionStorage.setItem(RELOAD_GUARD_KEY, serializeStaleBundleReloadGuard({
-    entry: server,
-    attemptedAt: Date.now(),
-  }));
-  prepareForUpdateReload();
-  markProgrammaticReload(); // explicit user intent — no leave-site dialog
-  setTimeout(() => window.location.reload(), 600); // let the toast paint first
+  if (deferRefresh(server, false)) return 'blocked';
+  // Allow the toast to paint, then recheck and flush at navigation time.
+  setTimeout(() => {
+    if (deferRefresh(server, false)) return;
+    sessionStorage.setItem(RELOAD_GUARD_KEY, serializeStaleBundleReloadGuard({ entry: server, attemptedAt: Date.now() }));
+    reloadForUpdate();
+  }, 600);
   return 'updated';
 }
 
@@ -268,7 +272,7 @@ export function installStaleBundleReload(): void {
     // Going to the background is the moment an offered update can be taken
     // without anyone watching it happen.
     const waiting = getPendingUpdate();
-    if (waiting) void applyUpdate(waiting.entry);
+    if (waiting) void applyUpdate(waiting.entry, Date.now(), true);
   });
   setInterval(() => {
     if (!document.hidden) void checkOnce(own);

@@ -21,7 +21,7 @@ export type RecoveryResult = 'reloading' | 'unavailable' | 'blocked';
 export function createChunkRecovery(deps: {
   entry(): Promise<string | null>;
   storage(): Pick<Storage, 'getItem' | 'setItem'>;
-  apply(entry: string): Promise<void>;
+  apply(entry: string): Promise<void | false>;
 }) {
   let pending: Promise<RecoveryResult> | undefined;
   let running = false;
@@ -37,8 +37,7 @@ export function createChunkRecovery(deps: {
         if (!manual && deps.storage().getItem(key) === entry) return 'blocked';
         deps.storage().setItem(key, entry);
       } catch { if (!manual) return 'blocked'; }
-      await deps.apply(entry);
-      return 'reloading';
+      return (await deps.apply(entry)) === false ? 'blocked' : 'reloading';
     };
     running = true;
     pending = run().catch((): RecoveryResult => 'unavailable').finally(() => { running = false; });

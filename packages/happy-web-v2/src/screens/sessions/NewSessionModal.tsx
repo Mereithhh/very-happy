@@ -366,7 +366,9 @@ export function NewSessionModal({
     className: "ns-backdrop vh-dialog-overlay",
     onClose,
     children: (
-      <div className="ns-card vh-dialog vh-dialog--tall" role="dialog" aria-modal="true" aria-labelledby="ns-dialog-title" onClick={(e) => e.stopPropagation()}>
+      <div className="ns-card vh-dialog vh-dialog--tall"
+        data-vh-transient-draft={initialCommand || firstFiles.processing || firstFiles.attachments.length ? '' : undefined}
+        role="dialog" aria-modal="true" aria-labelledby="ns-dialog-title" onClick={(e) => e.stopPropagation()}>
         <DialogHead title={t('newSessionModal.chatTitle')} titleId="ns-dialog-title" onClose={onClose} />
 
         {online.length === 0 ? (

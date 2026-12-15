@@ -161,7 +161,9 @@ export function HandoffDialog({ sessionId, onClose }: { sessionId: string; onClo
 
     return (
         <DialogBackdrop className="ns-backdrop vh-dialog-overlay" onClose={onClose}>
-            <div className="ns-card vh-dialog hof-card" role="dialog" aria-modal="true" aria-labelledby="handoff-dialog-title" onClick={(e) => e.stopPropagation()}>
+            <div className="ns-card vh-dialog hof-card"
+                data-vh-transient-draft={note || botIntent || botFacts || busy ? '' : undefined}
+                role="dialog" aria-modal="true" aria-labelledby="handoff-dialog-title" onClick={(e) => e.stopPropagation()}>
                 <DialogHead title={kind === 'bot' ? (zh ? '请同事的 Bot 帮忙' : 'Ask a teammate’s bot') : t('wrapup.dialogTitle')} titleId="handoff-dialog-title" description={source ? getSessionName(source) : undefined} onClose={onClose} />
 
                 {orgs.length > 0 && (

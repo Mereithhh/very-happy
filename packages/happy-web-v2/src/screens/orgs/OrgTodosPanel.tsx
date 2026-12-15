@@ -500,7 +500,8 @@ export function OrgTodosPanel({
 
             {/* Inline Quick Bot Handoff */}
             {showNewHandoff && (
-                <div className="org-b1041-card" data-todo-create-handoff-form>
+                <div className="org-b1041-card" data-todo-create-handoff-form
+                    data-vh-transient-draft={hoIntent || hoFacts || sendingHo ? '' : undefined}>
                     {discoverable.length === 0 ? <div className="org-actions">
                         {!stale.bots && <span className="org-faint">{zh ? '还没有向你开放的 Bot。可以请同事在调用范围中添加你，或先试问自己的 Bot。' : 'No bots are available to you yet. Ask an owner for access or try your own bot.'}</span>}
                         {onOpenPeople && <Button size="sm" onClick={onOpenPeople}>{zh ? '设置我的 Bot' : 'Set up my bot'}</Button>}

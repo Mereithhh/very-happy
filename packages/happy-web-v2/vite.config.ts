@@ -24,9 +24,7 @@ export default defineConfig({
     startupPreload(),
     VitePWA({
       registerType: 'autoUpdate',
-      // main.tsx imports virtual:pwa-register explicitly. The generated
-      // registerSW.js only registers the worker; it cannot reload an open PWA
-      // when a new worker takes control.
+      // The app registers the worker natively so activation cannot bypass draft protection.
       injectRegister: false,
       includeAssets: ['favicon.png', 'favicon.ico', 'apple-touch-icon.png'],
       manifest: {
