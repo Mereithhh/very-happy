@@ -4,6 +4,8 @@ import { Session } from '@/sync/storageTypes';
 import { t } from '@/text';
 import { buildResumeCommand, buildResumeCommandBlock, ResumeCommandBlock } from './resumeCommand';
 import { worktreeBranchLabel } from './worktree';
+import { isOrgBotSessionTags } from './tags';
+import { codingAgentLabel } from '@/sync/agentStatus';
 
 export type SessionState = 'disconnected' | 'thinking' | 'waiting' | 'permission_required';
 
@@ -81,8 +83,16 @@ export function useSessionStatus(session: Session): SessionStatus {
  * Returns the last segment of the path, or 'unknown' if no path is available.
  */
 export function getSessionName(session: Session): string {
-    if (session.metadata?.summary) {
+    if (session.metadata?.summary?.text?.trim()) {
         return session.metadata.summary.text;
+    }
+    if (isOrgBotSessionTags(session.metadata?.tags)) {
+        const path = session.metadata?.path?.trim();
+        const seg = path ? path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() : undefined;
+        const isTempDir = !seg || /^vh-(?:bot|room)-/i.test(seg) || seg === 'tmp';
+        if (!isTempDir) return `${t('session.orgBotPrefix')} · ${seg}`;
+        if (session.metadata?.flavor) return `${t('session.orgBotPrefix')} · ${codingAgentLabel(session.metadata.flavor)}`;
+        return t('session.orgBotSession');
     }
     return t('session.newChat');
 }

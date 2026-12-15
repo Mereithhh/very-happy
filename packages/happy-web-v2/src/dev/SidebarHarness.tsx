@@ -154,7 +154,7 @@ function seed() {
   const lens = params.get('lens');
   if (lens === 'project' || lens === 'tag' || lens === 'none') storage.getState().applyLocalSettings({ sidebarView: 'list', sidebarGrouping: lens });
   const scene = params.get('scene') as SceneKind | null;
-  if (scene === 'atlas' || scene === 'solo' || scene === 'fresh' || scene === 'crowded') {
+  if (scene === 'atlas' || scene === 'solo' || scene === 'fresh' || scene === 'crowded' || scene === 'org-bot') {
     const data = sidebarTreeScene(scene, now);
     storage.getState().applySessions(data.sessions);
     setTeamNavigationDevOverride(data.teams);

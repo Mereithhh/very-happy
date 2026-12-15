@@ -11,15 +11,22 @@
 import type { ProjectMemberView, ProjectView, TeamOperation, TeamState } from '@slopus/happy-wire';
 import type { Session } from '@/sync/storageTypes';
 
-export type SceneKind = 'atlas' | 'solo' | 'fresh' | 'crowded';
+export type SceneKind = 'atlas' | 'solo' | 'fresh' | 'crowded' | 'org-bot';
 
-interface FakeOpts { thinking?: boolean; tags?: string[]; permission?: boolean; agoMin?: number }
+interface FakeOpts { thinking?: boolean; tags?: string[]; permission?: boolean; agoMin?: number; path?: string; flavor?: 'claude' | 'codex' | 'pi'; noSummary?: boolean }
 
 function fakeSession(id: string, title: string, now: number, opts: FakeOpts = {}): Session {
   const ts = now - (opts.agoMin ?? 1) * 60_000;
   return {
     id, seq: 1, createdAt: ts, updatedAt: ts, active: true, activeAt: ts,
-    metadata: { path: '/home/dev/atlas', flavor: 'claude', host: 'devbox', machineId: 'm1', summary: { text: title, updatedAt: ts }, ...(opts.tags ? { tags: opts.tags } : {}) } as unknown as Session['metadata'],
+    metadata: {
+      path: opts.path ?? '/home/dev/atlas',
+      flavor: opts.flavor ?? 'claude',
+      host: 'devbox',
+      machineId: 'm1',
+      ...(opts.noSummary ? {} : { summary: { text: title, updatedAt: ts } }),
+      ...(opts.tags ? { tags: opts.tags } : {}),
+    } as unknown as Session['metadata'],
     metadataVersion: 1,
     agentState: opts.permission ? ({ requests: { r1: { tool: 'Bash', createdAt: now - 5 * 60_000 } } } as unknown as Session['agentState']) : null,
     agentStateVersion: 1,
@@ -56,6 +63,28 @@ export function sidebarTreeScene(kind: SceneKind, now = Date.now()): {
     fakeSession('paper', '论文阅读笔记', now, { tags: ['docs'], agoMin: 50 }),
   ];
   if (kind === 'solo') return { sessions: loose, teams: [], projects: [], members: [], unread: [] };
+  if (kind === 'org-bot') {
+    const orgBots = [
+      fakeSession('bot-1', '回答部署手册问题', now, { tags: ['org-room'], agoMin: 1, flavor: 'codex', path: '/tmp/vh-bot-a1b2c3', thinking: true }),
+      fakeSession('bot-2', '', now, { tags: ['org-room'], agoMin: 5, flavor: 'codex', path: '/tmp/vh-bot-d4e5f6', noSummary: true }),
+      fakeSession('bot-3', '', now, { tags: ['org-room', 'P1'], agoMin: 12, flavor: 'claude', path: '/home/dev/payments-api', noSummary: true }),
+    ];
+    return {
+      sessions: [
+        fakeSession('timeout', '排查退款回调超时', now, { tags: ['P0'], agoMin: 4 }),
+        fakeSession('migrate', '迁移脚本草稿', now, { tags: ['api'], agoMin: 20 }),
+        ...loose,
+        ...orgBots,
+      ],
+      teams: [],
+      projects: [project('pj-atlas', 'Atlas 支付重构', now)],
+      members: [
+        { projectId: 'pj-atlas', sessionId: 'timeout', via: 'explicit', machineId: null, createdAt: now } as ProjectMemberView,
+        { projectId: 'pj-atlas', sessionId: 'migrate', via: 'explicit', machineId: null, createdAt: now } as ProjectMemberView,
+      ],
+      unread: ['timeout'],
+    };
+  }
   const crowded = kind === 'crowded';
   const sessions = [
     crowded

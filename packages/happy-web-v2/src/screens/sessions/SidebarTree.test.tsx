@@ -50,7 +50,7 @@ const { ThemeProvider } = await import('@/ui/theme');
 const { Sidebar } = await import('./Sidebar');
 const { useSessionSelect } = await import('./sessionSelect');
 const { planSidebarOrder } = await import('./sidebarOrder');
-const { COLLAPSED_GROUPS_STORAGE_KEY } = await import('./sidebarCollapsedGroups');
+const { COLLAPSED_GROUPS_STORAGE_KEY, resetCollapsedGroupsForTest } = await import('./sidebarCollapsedGroups');
 const pristine = storage.getState();
 
 // B-828: the 能力 rows now re-measure once the list is mounted; happy-dom has no
@@ -69,6 +69,7 @@ beforeEach(async () => {
   await setLanguage('zh-Hans');
   storage.setState(pristine, true);
   localStorage.removeItem(COLLAPSED_GROUPS_STORAGE_KEY);
+  resetCollapsedGroupsForTest();
 });
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
@@ -461,5 +462,66 @@ describe('B-1027 多选 like a desktop file list (the real rows)', () => {
     const el = await mount('atlas', 'none', `/session/${ids[0]}`);
     await act(async () => { click(rows(el)[2], { shiftKey: true }); });
     expect(useSessionSelect.getState().picked.map((p) => p.id)).toEqual([ids[0], ids[1], ids[2]]);
+  });
+});
+
+describe('Org Bot execution sessions section', () => {
+  it('groups org-room sessions separately from 不在项目中, collapsed by default, and expands on toggle with clean fallback titles', async () => {
+    const el = await mount('org-bot', 'project', '/');
+    const shape = treeShape(el);
+    expect(shape).toContain('-1|不在项目中4');
+    expect(shape).toContain('-1|组织 Bot 会话3');
+    // Collapsed by default: none of the 3 org Bot sessions are rendered in the personal list
+    expect(shape).not.toContain('0|回答部署手册问题');
+    expect(shape).not.toContain('0|组织 Bot · Codex');
+    expect(shape).not.toContain('0|组织 Bot · payments-api');
+
+    const section = list(el).querySelector<HTMLElement>('[data-org-bot-section]')!;
+    expect(section).not.toBeNull();
+    const toggle = section.querySelector<HTMLButtonElement>('[data-tree-toggle]')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    // Expand by clicking toggle
+    await act(async () => { toggle.click(); });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const expandedShape = treeShape(el);
+    expect(expandedShape).toContain('0|回答部署手册问题');
+    expect(expandedShape).toContain('0|组织 Bot · Codex');
+    expect(expandedShape).toContain('0|组织 Bot · payments-api');
+    // Redundant `org-room` tag chip is hidden inside the Org Bot section while user tags (P1) remain
+    const botRows = [...list(el).querySelectorAll<HTMLElement>('.sb-row')].filter((r) =>
+      ['回答部署手册问题', '组织 Bot · Codex', '组织 Bot · payments-api'].includes(r.querySelector('.sb-row-title')?.textContent ?? ''),
+    );
+    expect(botRows).toHaveLength(3);
+    for (const r of botRows) {
+      const chipTexts = [...r.querySelectorAll('.vh-tag')].map((c) => c.textContent?.trim());
+      expect(chipTexts).not.toContain('org-room');
+    }
+    const p1Row = botRows.find((r) => r.querySelector('.sb-row-title')?.textContent === '组织 Bot · payments-api')!;
+    expect([...p1Row.querySelectorAll('.vh-tag')].map((c) => c.textContent?.trim())).toContain('P1');
+  });
+
+  it('auto-expands the Org Bot section when a session inside it is currently selected', async () => {
+    const el = await mount('org-bot', 'project', '/session/bot-2');
+    const toggle = list(el).querySelector<HTMLButtonElement>('[data-org-bot-section] [data-tree-toggle]')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(treeShape(el)).toContain('0|组织 Bot · Codex');
+  });
+
+  it('auto-expands the Org Bot section when a session inside it needs attention (unread)', async () => {
+    const el = await mount('org-bot', 'project', '/');
+    expect(list(el).querySelector<HTMLButtonElement>('[data-org-bot-section] [data-tree-toggle]')!.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => { storage.getState().markSessionUnread('bot-2'); });
+    expect(list(el).querySelector<HTMLButtonElement>('[data-org-bot-section] [data-tree-toggle]')!.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('keeps org Bot sessions out of personal list in 最近 (none) lens too', async () => {
+    const el = await mount('org-bot', 'none', '/');
+    const sec = list(el).querySelector<HTMLElement>('[data-org-bot-section]')!;
+    expect(sec).not.toBeNull();
+    expect(sec.querySelector<HTMLButtonElement>('.sb-section-toggle')!.getAttribute('aria-expanded')).toBe('false');
+    const titles = [...list(el).querySelectorAll('.sb-row-title')].map((n) => n.textContent);
+    expect(titles).toContain('正则写法速查');
+    expect(titles).not.toContain('回答部署手册问题');
   });
 });

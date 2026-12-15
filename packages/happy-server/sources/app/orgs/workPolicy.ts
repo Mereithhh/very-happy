@@ -47,7 +47,8 @@ export async function mayRun(tx: Tx, work: OrgRoomDispatch | OrgAgentHandoff) {
         accountId: caller, orgId: work.orgId, status: 'active', team: { archivedAt: null },
         ...(teamId ? { teamId } : {}),
     }, select: { teamId: true } });
-    const shared = teams.map(t => t.teamId).filter(id => agent.teamMemberships.some(m => m.teamId === id));
+    // A direct, teamless request must not pick up another team's authorization at claim or completion.
+    const shared = direct && !room && !teamId ? [] : teams.map(t => t.teamId).filter(id => agent.teamMemberships.some(m => m.teamId === id));
     if (teamId && !shared.length) return false;
     if (teamId && !await tx.orgTeamMember.findFirst({ where: { accountId: owner, status: 'active', teamId } })) return false;
     if (room && !await roomReader(room, owner, tx)) return false;

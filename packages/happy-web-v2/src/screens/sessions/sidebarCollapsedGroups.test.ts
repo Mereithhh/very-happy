@@ -14,15 +14,18 @@ import {
   withTemporaryExpanded,
   resetCollapsedGroupsForTest,
   setGroupCollapsed,
+  groupRowStatus,
   summarizeGroup,
   withGroupCollapsed,
 } from './sidebarCollapsedGroups';
 
 describe('collapse state (B-580)', () => {
-  it('defaults: only 已完成 starts folded; explicit choices win', () => {
+  it('defaults: only 已完成 and org-bot-sessions start folded; explicit choices win', () => {
     expect(isGroupCollapsed({}, 'completed')).toBe(true);
+    expect(isGroupCollapsed({}, 'org-bot-sessions')).toBe(true);
     expect(isGroupCollapsed({}, 'workspace:a')).toBe(false);
     expect(isGroupCollapsed({ completed: false }, 'completed')).toBe(false);
+    expect(isGroupCollapsed({ 'org-bot-sessions': false }, 'org-bot-sessions')).toBe(false);
     expect(isGroupCollapsed({ 'tag:x': true }, 'tag:x')).toBe(true);
   });
 
@@ -73,6 +76,10 @@ describe('store persistence (B-580)', () => {
 });
 
 describe('summarizeGroup (B-580)', () => {
+  it('counts a pending item once even if the agent has gone idle', () => {
+    expect(summarizeGroup([groupRowStatus('idle', true, true), groupRowStatus('offline', false, true)]))
+      .toEqual({ input: 1, running: 0, unread: 1 });
+  });
   it('counts waiting / running (+background) / unread, ignores the rest', () => {
     expect(summarizeGroup(['input', 'running', 'background', 'unread', 'unread', null, 'offline', 'unknown'])).toEqual({ input: 1, running: 2, unread: 2 });
   });

@@ -340,10 +340,10 @@ function OrgWelcome({ zh, orgName, role, firstRoomName, onOpenRoom, onAsk, onOpe
     const actions = [
         { icon: Layers, go: onOpenShared, id: 'shared',
             title: zh ? '共享会话与项目' : 'Share sessions and projects',
-            hint: zh ? '选择会话只读分享，或把项目共享给组织或团队。共享项目不会自动公开私人会话。' : 'Share a session read-only or share a project. A project does not publish your private sessions.' },
+            hint: zh ? '可指定个人。个人项目授权包含会话，组织或团队项目只共享目标和指令。' : 'Share with a person, team or organization. Personal project grants include sessions. Team and organization projects share goals and instructions only.' },
         { icon: CheckSquare, go: onAsk, id: 'todos',
             title: zh ? '请同事的 Bot 帮忙' : 'Ask a teammate’s Bot',
-            hint: zh ? '按擅长的事情找 Bot，直接提问。从私人会话发出的问题，回复也会回到那里。' : 'Search by skill and ask a question. Replies also return to the private session you asked from.' },
+            hint: zh ? '按能力找 Bot，点提醒查看回复并追问。在「更多功能」可关闭弹窗。' : 'Find a bot by skill. Open its notification to read and follow up. Turn off pop-ups under More features.' },
         { icon: User, go: onOpenPeople, id: 'people',
             title: zh ? '配置并调试我的 Bot' : 'Configure and test my Bot',
             hint: zh ? '填写能力、选择可分享的文档，预览同事调用时的上下文。' : 'Describe capabilities, choose documents and preview delegated context.' },

@@ -779,6 +779,8 @@ export const en = {
         completedChanges: ({ count }: { count: number }) => count === 1 ? '1 file changed' : `${count} files changed`,
         viewDiff: 'View diff',
         newChat: 'New chat',
+        orgBotPrefix: 'Org Bot',
+        orgBotSession: 'Org Bot session',
         setTitle: 'Set title',
         renameTitle: 'Rename session',
         // B-798 P1-8: a link to a session this account cannot see
@@ -2586,6 +2588,7 @@ export const en = {
         lensRecent: 'Recent',
         notInProject: 'Not in a project',
         chatsArea: 'Chats',
+        orgBotSessions: 'Org Bot sessions',
         projectHint: 'Put related chats in a project so they share goals and notes.',
         projectHintDismiss: 'Dismiss',
         groupUnassignedByFolder: 'Group by folder',
@@ -3895,6 +3898,13 @@ export const en = {
                 model: 'The Codex picker now includes gpt-6.3-astra. Your current choice stays the same.',
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
+            },
+            dec15c: {
+                title: 'Follow up with a teammate’s Bot',
+                summary: 'Read formatted replies and share directly with people from your organization workspace.',
+                ask: 'Follow up on a completed direct request. Edit the previous exchange and send a read-only question under current permissions.',
+                alerts: 'Open an alert to review a request or reply. Disable pop-ups per organization in Todos → More features.',
+                people: 'Personal project grants include current and future sessions. Team and organization shares publish goals and instructions only.',
             },
             dec15b: {
                 code: 'Use @GitHub or @GitLab to check code and reviews privately. Update the CLI to 0.2.270 or later for organization tasks and read-only questions.',

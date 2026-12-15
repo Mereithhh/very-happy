@@ -10,6 +10,10 @@ Choose **Ask a teammate’s bot**, find a Bot by skill, and type a question. A q
 
 Sending a question from Todos opens that request. From a session, choose **Track**. The status follows approval, pickup and completion. Online reply notifications open the same request, even outside the latest 100 items. Only the sender and Bot owner can retrieve it. Private source sessions with an available encryption key also receive the reply. A shared source session receives a notice only. If a notification was missed, open **Todos** to check progress and results.
 
+Choose **Follow up** on your completed direct request. Review or clear the previous question and answer excerpt (up to 4,000 characters). A new read-only question goes to the same Bot under current permissions and approval rules. The Bot owner’s execution session stays private.
+
+Pop-ups on this device can be turned off for each organization under **Todos → More features**. Notifications stay in the inbox. Device notifications require a subscription and are suppressed while the account is active.
+
 Open **Todos → More features** when you need more tools. Each browser remembers your selection separately for each account and organization.
 
 | Level | What you can do |
@@ -20,9 +24,9 @@ Open **Todos → More features** when you need more tools. Each browser remember
 
 Returning to Basic hides advanced shortcuts. Links, access controls, queued work and pending approvals stay intact. To stop intake, pause the Bot or freeze external requests in Security.
 
-In **Shared**, choose one of your own sessions. Confirming gives the whole organization read access to past and future messages. Sharing a project is a separate action.
+In **Shared**, choose one of your own sessions. Choose **Share with a person** for individual grants. Confirming **Share read-only with org** gives the whole organization read access to past and future messages. Sharing a project is a separate action.
 
-Under **Shared projects**, search for one of your personal projects. Choose a team you belong to or the entire organization, then check the audience and project name before confirming. The project becomes an organization project. The selected audience sees the goal and instructions. Private sessions and your local folder mappings remain private.
+Under **Shared projects**, search for one of your personal projects. The default **Specific people** grants access to current and future sessions and terminals, project instructions and logs. It can include recipients outside the organization. For project goals and instructions only, choose a team you belong to or the entire organization, then check the audience and project name before confirming. The project becomes an organization project. The selected audience sees the goal and instructions. Private sessions and your local folder mappings remain private.
 
 In **People & Bots**, describe the problems your Bot solves and add searchable capability tags. Choose a machine, permitted callers, permissions and documents. Use **Test Bot** to inspect delegated instructions and context for the selected scope. A read-only test runs on your machine and consumes a model turn. The test opens its own progress page. Finished replies remain under **Todos → Done**.
 

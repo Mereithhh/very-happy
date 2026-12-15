@@ -23,9 +23,9 @@ describe('dispatch feedback wiring', () => {
     it('a batch import marks its sessions 「新」', () => {
         expect(src('screens/sessions/ImportHistoryModal.tsx')).toContain('if (summary.failed > 0 || !summary.singleSessionId) markFresh(');
     });
-    it('AppLayout gives the toast a navigator and clears 「新」 on open', () => {
+    it('AppRoot supplies navigation to all toasts and AppLayout clears 「新」 on open', () => {
         const layout = src('screens/AppLayout.tsx');
-        expect(layout).toContain('useEffect(() => setDispatchNavigator(navigate), [navigate]);');
+        expect(src('app/AppRoot.tsx')).toContain('useEffect(() => setDispatchNavigator(to => { void router.navigate(to); }), []);');
         expect(layout).toContain('useEffect(() => { noteDispatchRoute(location.pathname, routeTerminalMirror); }, [location.pathname, routeTerminalMirror]);');
         expect(layout).toContain('state.terminals.find((tm) => tm.id === routeTerminalId)?.mirrorSessionId ?? null');
     });

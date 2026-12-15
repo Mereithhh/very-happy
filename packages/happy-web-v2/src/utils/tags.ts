@@ -49,6 +49,14 @@ export const PRIORITY_TAG = 'priority';
 export const PRIORITY_LEVELS = [0, 1, 2] as const;
 export type PriorityLevel = (typeof PRIORITY_LEVELS)[number];
 
+/** Tag applied by the daemon to org-room / org-handoff Bot execution sessions (`spawnedBy: 'org-room'`). */
+export const ORG_BOT_SESSION_TAG = 'org-room';
+
+/** True when a session or row carries the `org-room` spawn-origin tag. */
+export function isOrgBotSessionTags(tags: readonly string[] | undefined): boolean {
+  return !!tags && tags.some((tag) => tag.trim().toLowerCase() === ORG_BOT_SESSION_TAG);
+}
+
 export function priorityTag(level: PriorityLevel): string {
   return `P${level}`;
 }

@@ -128,6 +128,14 @@ describe('webhook tokens are only deleted when corrupt (review #2)', () => {
 });
 
 describe('dispatchDeviceEventPush → Web Push', () => {
+    it('omits unrelated private session IDs from the final handoff payload', async () => {
+        state.kvValue = new TextEncoder().encode(JSON.stringify({ seen: { privateSession: Date.now() - 50 } }));
+        const data = { kind: 'org_handoff', url: '/org/demo?tab=todos&handoffId=h' };
+        await dispatchDeviceEventPush({ userId: 'u', title: 'Reply ready', body: 'Open', data });
+        const [, payload] = sendWebPushSpy.mock.calls[0];
+        expect(payload.data).toEqual(data);
+        expect(payload.seen).toBeUndefined();
+    });
     it('terminal events get a terminal Topic and no fake sessionId', async () => {
         await dispatchDeviceEventPush({ userId: 'u', title: 'T', body: 'B', data: { kind: 'completed', url: '/terminal/m?tid=t1' } });
         const [, payload, opts] = sendWebPushSpy.mock.calls[0];
