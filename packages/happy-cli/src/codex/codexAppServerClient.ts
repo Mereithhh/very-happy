@@ -17,6 +17,8 @@ import { execSync, type ChildProcess } from 'node:child_process';
 import { spawn as crossSpawn } from 'cross-spawn';
 import { createInterface, type Interface as ReadlineInterface } from 'node:readline';
 import { logger } from '@/ui/logger';
+import { codexVersionAtLeast } from '@slopus/happy-wire';
+import { readForkHistory } from './forkHistory';
 import { contentLogMetadata, errorLogMetadata } from '@/utils/contentLogMetadata';
 import type {
     CodexModel,
@@ -359,7 +361,7 @@ export class CodexAppServerClient {
         return { env, args: codexProcessProviderArgs(this.accountOverrides) };
     }
 
-    constructor(sandboxConfig?: SandboxConfig) {
+    constructor(sandboxConfig?: SandboxConfig, private readonly forkDeadline?: number) {
         this.sandboxConfig = sandboxConfig;
     }
 
@@ -1392,6 +1394,25 @@ export class CodexAppServerClient {
         includeTurns?: boolean;
     }): Promise<ReadConversationResponse> {
         await this.ensureConnected();
+        // Earlier list implementations do not support an explicit full item view.
+        if (this.forkDeadline && opts.includeTurns !== false && codexVersionAtLeast(this.serverVersion, '0.130.0')) {
+            let first = true;
+            try {
+                const thread = await readForkHistory(opts.threadId, async params => {
+                    const result = await this.request('thread/turns/list', params);
+                    first = false;
+                    return result;
+                });
+                return { thread };
+            } catch (error) {
+                // Only an older server with no list method can fall back. A
+                // partial page is never mixed with a second snapshot.
+                const code = jsonRpcErrorCodeOf(error);
+                const unknownMethod = code === -32601 || (code === -32600 && error instanceof Error
+                    && /unknown variant .thread\/turns\/list/i.test(error.message));
+                if (!first || !unknownMethod) throw error;
+            }
+        }
         const params: ReadConversationParams = {
             threadId: opts.threadId,
             includeTurns: opts.includeTurns ?? true,
@@ -2132,7 +2153,9 @@ export class CodexAppServerClient {
     }
 
     private request(method: string, params?: unknown, timeoutMs?: number): Promise<unknown> {
-        const timeout = timeoutMs ?? CodexAppServerClient.REQUEST_TIMEOUT_MS;
+        const remaining = this.forkDeadline === undefined ? undefined : this.forkDeadline - Date.now();
+        if (remaining !== undefined && remaining <= 0) return Promise.reject(new Error(`${method} timed out before dispatch`));
+        const timeout = timeoutMs ?? remaining ?? CodexAppServerClient.REQUEST_TIMEOUT_MS;
         return new Promise((resolve, reject) => {
             if (!this.process?.stdin?.writable) {
                 reject(new Error(`Cannot send ${method}: stdin not writable`));

@@ -75,6 +75,7 @@ describe('ApiMachineClient Codex fork RPCs', () => {
         expect(result).toEqual({ type: 'success', newCodexThreadId: 'thread-forked' });
         expect(codexClientMethods.connect).toHaveBeenCalledOnce();
         expect(codexClientMethods.forkThread).toHaveBeenCalledWith({
+            excludeTurns: true,
             threadId: 'thread-source',
             cwd: '/tmp/project',
         });
@@ -198,4 +199,28 @@ describe('ApiMachineClient Codex fork RPCs', () => {
             }],
         });
     });
+});
+
+it('recovers a long Codex copy on the original machine without starting another native fork', async () => {
+    vi.useFakeTimers();
+    try {
+        vi.clearAllMocks();
+        const { ApiMachineClient } = await import('./apiMachine');
+        const client = new ApiMachineClient('token', machineClient());
+        client.setRPCHandlers({ spawnSession: vi.fn(), stopSession: vi.fn(), requestShutdown: vi.fn() });
+        const handlers = handlersFrom(client);
+        const receipt = { forkRequestId: '44444444-4444-4444-8444-444444444444' };
+        codexClientMethods.forkThread.mockImplementationOnce(() => new Promise(resolve =>
+            setTimeout(() => resolve({ threadId: 'copy' }), 35_000)));
+        const reply = handlers.get('machine-1:codex-fork-thread')!({ ...receipt, directory: '/repo', codexThreadId: 's' });
+        await vi.advanceTimersByTimeAsync(4_000);
+        expect(await reply).toEqual({ type: 'pending', ...receipt });
+        expect(await handlers.get('machine-1:claude-fork-result')!(receipt)).toMatchObject({ type: 'missing' });
+        await vi.advanceTimersByTimeAsync(31_000);
+        expect(await handlers.get('machine-1:codex-fork-result')!(receipt)).toEqual({ type: 'success', newCodexThreadId: 'copy', ...receipt });
+        expect(codexClientMethods.forkThread).toHaveBeenCalledOnce();
+        codexClientMethods.connect.mockRejectedValueOnce(new Error('initialize timed out'));
+        await expect(handlers.get('machine-1:codex-fork-thread')!({ directory: '/repo', codexThreadId: 's' })).rejects.toThrow('initialize timed out');
+        expect(codexClientMethods.disconnect).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
 });

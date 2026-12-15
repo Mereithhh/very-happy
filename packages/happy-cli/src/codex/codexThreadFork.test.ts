@@ -60,7 +60,7 @@ describe('codexThreadFork', () => {
         });
 
         expect(result).toEqual({ type: 'success', newCodexThreadId: 'thread-forked' });
-        expect(client.forkThread).toHaveBeenCalledWith({ threadId: 'thread-source', cwd: '/tmp/project' });
+        expect(client.forkThread).toHaveBeenCalledWith({ threadId: 'thread-source', cwd: '/tmp/project', excludeTurns: true });
         expect(client.rollbackThread).not.toHaveBeenCalled();
         expect(client.injectItems).not.toHaveBeenCalled();
     });
@@ -117,7 +117,7 @@ it('before-message forks through the previous turn (Codex ≥ 0.154 paginated th
     };
     expect(await forkCodexBeforeUserMessage(client, { threadId: source.id, cwd: '/project', cutBeforeItemId: 'user-2' }))
         .toEqual({ type: 'success', newCodexThreadId: 'fork' });
-    expect(client.forkThread).toHaveBeenCalledWith({ threadId: source.id, cwd: '/project', lastTurnId: 'turn-1' });
+    expect(client.forkThread).toHaveBeenCalledWith({ excludeTurns: true, threadId: source.id, cwd: '/project', lastTurnId: 'turn-1' });
     expect(client.rollbackThread).not.toHaveBeenCalled();
     expect(source).toEqual(threadWithTurns);
     expect(client.injectItems).not.toHaveBeenCalled();
@@ -219,7 +219,7 @@ describe('B-860: forking a running Codex thread', () => {
         expect(await forkCodexCompletedTurns(client, { threadId: source.id, cwd: '/project' }))
             .toEqual({ type: 'success', newCodexThreadId: 'fork', excludedPrompts: ['run the long task', 'steered note'] });
         // Never `lastTurnId` of the running turn: a running Codex refuses that fork.
-        expect(client.forkThread).toHaveBeenCalledWith({ threadId: source.id, cwd: '/project', lastTurnId: 'turn-2' });
+        expect(client.forkThread).toHaveBeenCalledWith({ excludeTurns: true, threadId: source.id, cwd: '/project', lastTurnId: 'turn-2' });
         expect(client.rollbackThread).not.toHaveBeenCalled();
     });
 
@@ -229,7 +229,7 @@ describe('B-860: forking a running Codex thread', () => {
         const client = clientFor(source, 2);
         expect(await forkCodexCompletedTurns(client, { threadId: source.id, cwd: '/project' }))
             .toEqual({ type: 'success', newCodexThreadId: 'fork', excludedPrompts: [] });
-        expect(client.forkThread).toHaveBeenCalledWith({ threadId: source.id, cwd: '/project' });
+        expect(client.forkThread).toHaveBeenCalledWith({ excludeTurns: true, threadId: source.id, cwd: '/project' });
     });
 
     it('first turn running: startFresh without creating a fork', async () => {

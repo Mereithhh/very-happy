@@ -84,10 +84,10 @@ describe('Api server error handling', () => {
     });
 
     describe('getOrCreateSession', () => {
-        it('reuses the same encrypted fork registration after a stalled first request within the daemon deadline', async () => {
+        it.each(['claude', 'codex'] as const)('reuses the same encrypted %s fork registration after a stalled first request within the daemon deadline', async flavor => {
             const client = await ApiClient.create({ token: 'test', encryption: { type: 'dataKey', machineKey: new Uint8Array(32), publicKey: new Uint8Array(32) } });
             mockPost.mockRejectedValueOnce({ code: 'ECONNABORTED' }).mockResolvedValueOnce({ data: { session: { id: 'child', metadata: 'data' } } });
-            const metadata = { ...testMetadata, parentSessionId: 'parent', startedBy: 'daemon' as const, flavor: 'claude' as const };
+            const metadata = { ...testMetadata, parentSessionId: 'parent', startedBy: 'daemon' as const, flavor };
             expect(await client.getOrCreateSession({ tag: 'one-child', metadata, state: null })).toMatchObject({ id: 'child' });
             expect(mockPost).toHaveBeenCalledTimes(2);
             const [first, retry] = mockPost.mock.calls;

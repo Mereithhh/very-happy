@@ -21,6 +21,7 @@ type CodexForkClient = {
         sandbox?: any;
         mcpServers?: Record<string, unknown>;
         lastTurnId?: string;
+        excludeTurns?: boolean;
     }) => Promise<{ threadId: string; thread: Thread }>;
     rollbackThread: (opts: { threadId: string; numTurns: number }) => Promise<{ thread: Thread }>;
     injectItems: (opts: { threadId: string; items: unknown[] }) => Promise<unknown>;
@@ -121,6 +122,7 @@ export async function forkCodexThread(
 ): Promise<CodexForkResult> {
     const forked = await client.forkThread({
         threadId: opts.threadId,
+        ...(!opts.cutAfterItemId ? { excludeTurns: true } : {}),
         ...(opts.cwd ? { cwd: opts.cwd } : {}),
         ...(opts.model ? { model: opts.model } : {}),
         ...(opts.approvalPolicy ? { approvalPolicy: opts.approvalPolicy } : {}),
@@ -128,6 +130,7 @@ export async function forkCodexThread(
         ...(opts.mcpServers ? { mcpServers: opts.mcpServers } : {}),
     });
 
+    if (!forked.threadId || forked.threadId === opts.threadId) throw new Error('Codex did not create an independent fork');
     if (opts.cutAfterItemId) {
         const cutTurn = findCutTurn(forked.thread, opts.cutAfterItemId);
         if (!cutTurn) {
@@ -190,8 +193,8 @@ async function forkThroughTurns(
     kept: readonly ThreadTurn[],
 ): Promise<CodexForkResult> {
     const expected = kept.map(firstItemId);
-    const forked = await client.forkThread({ threadId: opts.threadId, cwd: opts.cwd, lastTurnId: kept[kept.length - 1].id });
-    if (forked.threadId === opts.threadId) throw new Error('Codex did not create an independent fork');
+    const forked = await client.forkThread({ threadId: opts.threadId, cwd: opts.cwd, excludeTurns: true, lastTurnId: kept[kept.length - 1].id });
+    if (!forked.threadId || forked.threadId === opts.threadId) throw new Error('Codex did not create an independent fork');
     let { thread } = await client.readThread({ threadId: forked.threadId, includeTurns: true });
     const extra = (thread.turns ?? []).length - expected.length;
     if (extra > 0) ({ thread } = await client.rollbackThread({ threadId: forked.threadId, numTurns: extra }));

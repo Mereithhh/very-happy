@@ -54,7 +54,7 @@ describe('B-850a wrapper account', () => {
         // one-shots (title generator, board analyzer) carry the same helper
         expect(accountClaudeSettings()).toEqual(b.settings);
         const args = oneShotArgs(accountClaudeSettings());
-        expect(JSON.parse(args[args.indexOf('--settings') + 1])).toEqual({ apiKeyHelper: b.settings.apiKeyHelper, disableAllHooks: true });
+        expect(JSON.parse(args[args.indexOf('--settings') + 1])).toEqual({ ...b.settings, disableAllHooks: true });
         loadWrapperAccount(dir, 'free', undefined, {});
         expect(accountClaudeSettings()).toEqual({});
     });

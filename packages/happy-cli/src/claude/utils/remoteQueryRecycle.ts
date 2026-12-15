@@ -26,9 +26,8 @@ const AUTH_FAILURE_RESULT_TEXT = /Failed to authenticate|OAuth session expired/i
 
 export const QUERY_RECYCLE_NOTICE: Record<QueryRecycleReason, string> = {
     authentication_failed:
-        '⚠️ Claude Code could not refresh its OAuth session. This agent process was ended so your next message '
-        + 'starts a fresh one that re-reads the credentials on this machine; if it fails again, run `claude` '
-        + 'on the machine to log in again.',
+        '⚠️ Claude Code could not authenticate. Verify the configured API key or sign in again. '
+        + 'The next message starts a new process with the updated credentials.',
 };
 
 /**

@@ -93,9 +93,9 @@ export async function forkProviderConversation(source: ForkSource, opts: { runni
         const result = await forkAgySession(source.agySessionId, source.directory)
         return { resumeAgySessionId: result.newAgySessionId }
     }
-    const client = new CodexAppServerClient()
-    await client.connect()
+    const client = new CodexAppServerClient(undefined, Date.now() + 165_000)
     try {
+        await client.connect()
         if (!opts.running) {
             const result = await forkCodexThread(client, { threadId: source.codexThreadId, cwd: source.directory })
             return { resumeCodexThreadId: result.newCodexThreadId }

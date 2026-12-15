@@ -223,6 +223,29 @@ describe('slow and unacknowledged forks', () => {
         expect(methods).toEqual(['claude-fork-completed-turns', 'claude-fork-result', 'spawn-happy-session']);
         expect(storage.getState().sessions.branch.draft).toBe('second');
     });
+    it.each(['pending', 'disconnect'])('recovers a running Codex copy by receipt after %s and spawns once', async first => {
+        const methods: string[] = [];
+        let receipt: unknown;
+        vi.spyOn(apiSocket, 'machineRPC').mockImplementation(async (_m, method, args: any) => {
+            methods.push(method);
+            if (method === 'codex-fork-completed-turns') {
+                receipt = args.forkRequestId;
+                expect(receipt).toBeTruthy();
+                if (first === 'disconnect') throw new Error('socket has been disconnected');
+                return { type: 'pending', forkRequestId: receipt } as never;
+            }
+            if (method === 'codex-fork-result') {
+                expect(args).toEqual({ forkRequestId: receipt });
+                return { type: 'success', forkRequestId: receipt, newCodexThreadId: copy, excludedPrompts: ['second'] } as never;
+            }
+            expect(args.resumeCodexThreadId).toBe(copy);
+            return { type: 'success', sessionId: 'branch' } as never;
+        });
+        const fork = () => flow.forkWholeSession(parent, { kind: 'codex', machineId: 'm', directory: '/repo', sessionId: 'parent', codexThreadId: 'original' }, true);
+        await expect(Promise.all([fork(), fork()])).resolves.toMatchObject([{ id: 'branch', partial: true }, { id: 'branch' }]);
+        expect(methods).toEqual(['codex-fork-completed-turns', 'codex-fork-result', 'spawn-happy-session']);
+        expect(storage.getState().sessions.branch.draft).toBe('second');
+    });
     it.each([{ error: 'Method not found' }, { type: 'success', newClaudeSessionId: copy, forkRequestId: 'unrelated' }])(
         'never replays a copy or adopts an unknown receipt', async response => {
             stubMachine({ 'claude-fork-session': new Error('operation has timed out'), 'claude-fork-result': response });

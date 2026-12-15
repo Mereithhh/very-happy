@@ -33,7 +33,7 @@ import { encodeBase64, decodeBase64, encrypt, decrypt } from './encryption';
 import { prepareClipboardHistoryText, prepareClipboardText } from '@/clipboard/limits';
 import { backoff, delay } from '@/utils/time';
 import { isRateQuotaCode, pauseForRateQuota } from './stateWriteRetry';
-import { registerClaudeCopies } from './claudeForkResults';
+import { registerForkCopies } from './forkResults';
 import { RpcHandlerManager } from './rpc/RpcHandlerManager';
 import { answerSocketRequest, describeSocketAckDrop } from './socketAck';
 import { CLI_ALIAS, CLI_TERMINAL_METHOD, CliTerminalLeases } from '@/terminal/cliAttach';
@@ -190,10 +190,11 @@ function requireNonEmptyString(value: unknown, name: string): string {
     return value;
 }
 
-async function withCodexAppServerClient<T>(handler: (client: CodexAppServerClient) => Promise<T>): Promise<T> {
-    const client = new CodexAppServerClient();
-    await client.connect();
+async function withCodexAppServerClient<T>(handler: (client: CodexAppServerClient) => Promise<T>, receipt?: unknown): Promise<T> {
+    // Inline clients have a 90 s relay deadline. New Web polls a 180 s receipt.
+    const client = new CodexAppServerClient(undefined, Date.now() + (receipt ? 165_000 : 80_000));
     try {
+        await client.connect();
         return await handler(client);
     } finally {
         await client.disconnect();
@@ -1101,7 +1102,8 @@ export class ApiMachineClient {
             return prepareAcpBranch(sessionId, params.engine, directory);
         });
 
-        const registerCopy = registerClaudeCopies(this.rpcHandlerManager);
+        const registerCopy = registerForkCopies(this.rpcHandlerManager, 'claude');
+        const registerCodexCopy = registerForkCopies(this.rpcHandlerManager, 'codex');
         registerCopy('claude-fork-session', async (params: any) => {
             const { directory, claudeSessionId } = params || {};
             if (typeof directory !== 'string' || directory.length === 0) {
@@ -1272,14 +1274,14 @@ export class ApiMachineClient {
             return { type: 'success', sessionId: result.sessionId };
         });
 
-        this.rpcHandlerManager.registerHandler('codex-fork-thread', async (params: any) => {
+        registerCodexCopy('codex-fork-thread', async (params: any) => {
             const directory = requireNonEmptyString(params?.directory, 'directory');
             const codexThreadId = requireNonEmptyString(params?.codexThreadId, 'codexThreadId');
 
             const result = await withCodexAppServerClient((client) => forkCodexThread(client, {
                 threadId: codexThreadId,
                 cwd: directory,
-            }));
+            }), params.forkRequestId);
             return result;
         });
 
@@ -1341,13 +1343,13 @@ export class ApiMachineClient {
                 : { type: 'success', newClaudeSessionId };
         });
 
-        this.rpcHandlerManager.registerHandler('codex-rewind-before-message', async (params: any) => {
+        registerCodexCopy('codex-rewind-before-message', async (params: any) => {
             const directory = requireNonEmptyString(params?.directory, 'directory');
             const codexThreadId = requireNonEmptyString(params?.codexThreadId, 'codexThreadId');
             const cutBeforeItemId = requireNonEmptyString(params?.cutBeforeItemId, 'cutBeforeItemId');
             return withCodexAppServerClient((client) => forkCodexBeforeUserMessage(client, {
                 threadId: codexThreadId, cwd: directory, cutBeforeItemId,
-            }));
+            }), params.forkRequestId);
         });
 
         // B-860: fork a RUNNING session — the completed turns only; the turn in
@@ -1367,10 +1369,10 @@ export class ApiMachineClient {
             }
         });
 
-        this.rpcHandlerManager.registerHandler('codex-fork-completed-turns', async (params: any) => {
+        registerCodexCopy('codex-fork-completed-turns', async (params: any) => {
             const directory = requireNonEmptyString(params?.directory, 'directory');
             const codexThreadId = requireNonEmptyString(params?.codexThreadId, 'codexThreadId');
-            return withCodexAppServerClient((client) => forkCodexCompletedTurns(client, { threadId: codexThreadId, cwd: directory }));
+            return withCodexAppServerClient((client) => forkCodexCompletedTurns(client, { threadId: codexThreadId, cwd: directory }), params.forkRequestId);
         });
 
         // Register stop daemon handler

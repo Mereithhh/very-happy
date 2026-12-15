@@ -803,7 +803,7 @@ export const en = {
         forkErrorOffline: 'This machine is offline. Fork is only available while the machine that owns the session is online.',
         forkErrorMissingUuid: 'The chosen rewind point is no longer present in the source session — try forking without truncation.',
         forkErrorMissingMetadata: 'Missing session metadata required to fork.',
-        forkErrorTimeout: 'Reading or copying history timed out. Your original session is intact. Check the machine connection before retrying.',
+        forkErrorTimeout: 'Reading or copying history timed out. Your original session is intact. Try again later.',
         forkErrorUnconfirmed: 'No launch confirmation. Check recent sessions for the new branch before trying again.',
         forkErrorGeneric: 'Failed to fork the session.',
         // B-851: why a fork could not start
@@ -953,7 +953,9 @@ export const en = {
                 nextPrompt: 'Next message of yours',
             },
             processFailed: 'The agent process exited unexpectedly',
-            claudeAuthFailed: 'Claude Code could not authenticate in this session. The agent process was ended; your next message starts a fresh one.',
+            pastClaudeAuth: 'Claude could not authenticate for this turn.',
+            addClaudeApi: 'Add API account',
+            claudeAuthFailed: 'Claude authentication failed. Update the machine credentials or use another account to continue this session.',
             claudeAuthOpenMachine: 'Check machine login status',
             restart: 'Restart',
             restarting: 'Restarting…',
@@ -3902,6 +3904,12 @@ export const en = {
                 model: 'The Codex picker now includes gpt-6.3-astra. Your current choice stays the same.',
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
+            },
+            dec16a: {
+                title: 'Long Codex sessions and Claude sign-in recovery',
+                summary: 'Codex transfers less history when copying. Claude sessions now offer account recovery in place.',
+                copy: 'After a brief disconnect, the app looks up the original Codex copy instead of creating another one.',
+                login: 'If machine login fails, add and verify an API account, then confirm the switch to keep your history and machine defaults.',
             },
             dec15i: {
                 title: 'More reliable Claude forks',

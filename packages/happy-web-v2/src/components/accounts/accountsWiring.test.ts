@@ -53,7 +53,7 @@ describe('B-850c accounts wiring', () => {
 
     it('switching goes through agent-profile-bind after the confirm', () => {
         const account = src('screens/session/sessionAccount.ts');
-        expect(account).toContain("if (!ok) return false;\n    // Loaded on use: the RPC layer (apiSocket) stays out of the composer's import graph.\n    const { agentProfileBind } = await import('@/sync/agentProfileOps');\n    const result = await agentProfileBind(");
+        expect(account).toContain("if (!ok) return false;\n    // Loaded on use: the RPC layer (apiSocket) stays out of the composer's import graph.\n    const { agentProfileBind } = await import('@/sync/agentProfileOps');\n    if (input.canSwitch && !input.canSwitch()) return false;\n    const result = await agentProfileBind(");
     });
 
     it('bind treats `{ bound: true, error }` as written (restart failed), not as an RPC failure', () => {

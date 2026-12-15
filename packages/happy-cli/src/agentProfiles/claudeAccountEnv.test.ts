@@ -77,6 +77,10 @@ describe('B-850a Claude account resolution', () => {
         expect(r.env).toMatchObject({ ANTHROPIC_BASE_URL: 'https://hub', ANTHROPIC_MODEL: 'kimi', CLAUDE_CODE_SUBAGENT_MODEL: 'kimi', CLAUDE_CODE_NO_MODEL_FALLBACK: '1', CLAUDE_CODE_MAX_CONTEXT_TOKENS: '262144' });
         expect(r.settings.apiKeyHelper).toBe(buildApiKeyHelper('/usr/bin/node', '/keys/hub'));
         expect(String(r.settings.apiKeyHelper)).not.toContain('hub-key');
+        expect(r.settings.env).toMatchObject({ ANTHROPIC_BASE_URL: 'https://hub',
+            ANTHROPIC_AUTH_TOKEN: '', ANTHROPIC_API_KEY: '', ANTHROPIC_CUSTOM_HEADERS: '',
+            CLAUDE_CODE_OAUTH_TOKEN: UNAVAILABLE_PLACEHOLDER_TOKEN });
+        expect(overridingUserSettings({ env: { ANTHROPIC_BASE_URL: 'old' } }, 'claude-api')).toEqual([]);
         expect(r.pinnedModel).toBe('kimi');
         expect(r.profile.model).toBe('kimi');
         expect(r.unset).toEqual(ACCOUNT_STRIPPED_ENV_KEYS);

@@ -50,12 +50,13 @@ export function AccountUnavailableBanner({ sessionId, machine }: { sessionId: st
     </div>;
 }
 
-export function SwitchAccountDialog({ sessionId, facts, onClose, openSettings, openMachine }: {
+export function SwitchAccountDialog({ sessionId, facts, onClose, openSettings, openMachine, canSwitch }: {
     sessionId: string;
     facts: SessionAccountFacts;
     onClose: () => void;
     openSettings: (relogin?: string) => void;
     openMachine: () => void;
+    canSwitch?: () => boolean;
 }) {
     const { t } = useTranslation();
     const section = buildAccountSection(facts, t, { openSettings, openMachine });
@@ -64,7 +65,7 @@ export function SwitchAccountDialog({ sessionId, facts, onClose, openSettings, o
         if (target === undefined) return;
         onClose();
         // An unavailable account runs no turns, so there is none to interrupt.
-        await switchSessionAccount({ sessionId, facts, target, working: false }, t);
+        await switchSessionAccount({ sessionId, facts, target, working: false, ...(canSwitch ? { canSwitch } : {}) }, t);
     };
     return <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
         <Dialog.Portal>

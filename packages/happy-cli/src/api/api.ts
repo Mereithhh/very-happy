@@ -60,7 +60,7 @@ export class ApiClient {
     state: AgentState | null
   }): Promise<Session | null> {
 
-    const fork = opts.metadata.startedBy === 'daemon' && !!opts.metadata.parentSessionId && opts.metadata.flavor === 'claude';
+    const fork = opts.metadata.startedBy === 'daemon' && !!opts.metadata.parentSessionId && (opts.metadata.flavor === 'claude' || opts.metadata.flavor === 'codex');
     // Resolve encryption key
     let dataEncryptionKey: Uint8Array | null = null;
     let encryptionKey: Uint8Array;

@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-16-session-recovery',
+    cliVersion: '0.2.275',
+    date: '2026-12-16',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec16a.title',
+    summaryKey: 'changelog.releases.dec16a.summary',
+    itemKeys: ['changelog.releases.dec16a.copy', 'changelog.releases.dec16a.login'],
+  },
+  {
     id: '2026-12-15-claude-copy-recovery',
     cliVersion: '0.2.274',
     date: '2026-12-15',
