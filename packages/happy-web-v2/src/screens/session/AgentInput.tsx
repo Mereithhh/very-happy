@@ -40,7 +40,7 @@ import {
     useMachine,
     storage,
 } from '@/sync/storage';
-import { registerDraftFlush } from '@/app/draftFlush';
+import { composerDraftWriter, registerDraftFlush } from '@/app/draftFlush';
 import { useTranslation } from '@/i18n/useTranslation';
 import {
     getAvailableModels,
@@ -291,13 +291,14 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     const ime = useImeGuard();
     const [text, setText] = useState(session?.draft ?? pending?.initialDraft ?? '');
     const draftRef = useRef(text);
-    const savedDraftRef = useRef(text);
+    const [saveDraft] = useState(() => composerDraftWriter(sessionId, text,
+        (id, value) => storage.getState().updateSessionDraft(id, value)));
     draftRef.current = text;
     const accountForLookup = storage.getState().profile?.id;
     const lookup = useCodeLookup(text, (lang ?? '').startsWith('zh'), accountForLookup, sessionId, () => {
-        savedDraftRef.current = draftRef.current = '';
+        draftRef.current = '';
         setText('');
-        storage.getState().updateSessionDraft(sessionId, null);
+        saveDraft(sessionId, '', true);
     });
     const [sending, setSending] = useState(false);
     const showSending = useDelayedFlag(sending, SEND_SPINNER_DELAY_MS);
@@ -930,9 +931,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     const flushDraft = () => {
         if (pendingRef.current?.isGone?.()) return;
         const next = codeQuery(draftRef.current, !lookupEnabled.current) ? '' : draftRef.current;
-        if (next === savedDraftRef.current) return;
-        storage.getState().updateSessionDraft(sessionId, next || null);
-        savedDraftRef.current = next;
+        saveDraft(sessionId, next);
     };
     useEffect(() => {
         const id = setTimeout(flushDraft, 400);
@@ -1085,9 +1084,9 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                 toast.show(pending.blockedHint ?? t('pendingSession.notAccepted'), 'info');
                 return;
             }
-            savedDraftRef.current = draftRef.current = '';
+            draftRef.current = '';
             setText('');
-            storage.getState().updateSessionDraft(sessionId, null);
+            saveDraft(sessionId, '', true);
             requestAnimationFrame(() => taRef.current?.focus());
             return;
         }
@@ -1098,15 +1097,15 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
         // A draft-card request is 「发：…」 / 「Send it…」 — never /btw or /compact.
         if (routeBtw(value)) {
             setText('');
-            savedDraftRef.current = draftRef.current = '';
-            storage.getState().updateSessionDraft(sessionId, null);
+            draftRef.current = '';
+            saveDraft(sessionId, '', true);
             return;
         }
         // B-915: `/wrapup` / `/handoff` never reach the conversation as text either.
         if (routeBuiltinAction(value)) {
             setText('');
-            savedDraftRef.current = draftRef.current = '';
-            storage.getState().updateSessionDraft(sessionId, null);
+            draftRef.current = '';
+            saveDraft(sessionId, '', true);
             return;
         }
         // Owner 10-30: `/compact` goes as the bare command (canonical, without the
@@ -1166,13 +1165,13 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
             // new draft or attach another file while the request is in flight.
             takenAttachments = sendFiles ? take() : undefined;
             if (!request) {
-                savedDraftRef.current = draftRef.current = '';
+                draftRef.current = '';
                 setText('');
                 draftTaken = true;
                 // Clear the submitted draft in the same transaction. A late write
                 // after the frame could overwrite a freshly remounted composer's
                 // draft for this session.
-                storage.getState().updateSessionDraft(sessionId, null);
+                saveDraft(sessionId, '', true);
             }
             const makeItem = (): QueuedMessage => ({
                 id: randomUUID(),
