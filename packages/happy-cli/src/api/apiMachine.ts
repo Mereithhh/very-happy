@@ -1065,6 +1065,18 @@ export class ApiMachineClient {
         // Claude UUID. The caller then spawns a fresh Happy session with
         // `resumeClaudeSessionId` set so `claude --resume <newUuid>`
         // continues the conversation.
+        // A separate method prevents an old daemon silently ignoring the cut.
+        this.rpcHandlerManager.registerHandler('agy-rewind-before-message', async (params: any) => {
+            const sessionId = requireNonEmptyString(params?.sessionId, 'sessionId');
+            const directory = requireNonEmptyString(params?.directory, 'directory');
+            const nativeId = requireNonEmptyString(params?.agySessionId, 'agySessionId');
+            const seq = Number(params?.beforeSeq);
+            const { prepareAcpBranch } = await import('@/agent/acp/branch');
+            return prepareAcpBranch(sessionId, 'agy', directory, {
+                seq, nativeId, ...(params.localId ? { localId: requireNonEmptyString(params.localId, 'localId') } : {}),
+            });
+        });
+
         this.rpcHandlerManager.registerHandler('prepare-acp-branch', async (params: any) => {
             const sessionId = requireNonEmptyString(params?.sessionId, 'sessionId');
             const directory = requireNonEmptyString(params?.directory, 'directory');

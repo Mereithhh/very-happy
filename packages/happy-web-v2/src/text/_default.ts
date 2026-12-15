@@ -808,7 +808,7 @@ export const en = {
         forkErrorGeneric: 'Failed to fork the session.',
         // B-851: why a fork could not start
         forkStarting: 'Forking…',
-        forkUnsupported: 'Only Claude and Codex sessions can be forked.',
+        forkUnsupported: 'This fork option is unavailable for this session.',
         forkErrorOutdated: 'The very-happy CLI on this machine is too old to fork. Update the CLI and try again.',
         forkErrorUnreachable: 'Could not reach very-happy on this machine. Check that the machine is online; if it is, update the CLI and try again.',
         forkErrorNoHistory: 'Nothing to fork yet: the agent has not answered in this session.',
@@ -3902,6 +3902,12 @@ export const en = {
                 model: 'The Codex picker now includes gpt-6.3-astra. Your current choice stays the same.',
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
+            },
+            dec15g: {
+                title: 'Fork an Antigravity session',
+                summary: 'Open the ⋯ menu under your message and choose Fork from here.',
+                scope: 'The branch keeps only the conversation before that message. Edit the prefilled prompt before sending. Requires Very Happy CLI 0.2.272 and an Antigravity version with fork points.',
+                sidebar: 'You can also fork from the session menu in the sidebar.',
             },
             dec15f: {
                 title: 'Safer updates and session forks',

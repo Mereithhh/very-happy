@@ -4,6 +4,7 @@ const COPY_METHODS = new Set([
     'claude-list-rewind-points', 'claude-rewind-before-message', 'claude-fork-session', 'claude-fork-completed-turns',
     'codex-list-rewind-points', 'codex-rewind-before-message', 'codex-fork-thread', 'codex-fork-completed-turns',
     'prepare-acp-branch',
+    'agy-rewind-before-message',
 ]);
 
 export function rpcCallTimeout(scopedMethod: string): number {

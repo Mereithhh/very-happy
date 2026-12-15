@@ -424,12 +424,12 @@ function requirePersisted(sessionId: string): PersistedSession {
  * The newest `limit` messages of a session, decrypted, in ascending seq order.
  * Undecryptable entries come back with `body: null`.
  */
-export async function readSessionLog(sessionId: string, persisted: PersistedSession, limit: number, beforeSeq = 2147483647): Promise<LogEntry[]> {
+export async function readSessionLog(sessionId: string, persisted: PersistedSession, limit: number, beforeSeq: number | { after: number } = 2147483647): Promise<LogEntry[]> {
     const token = await bearerToken()
     const response = await axios.get(
         `${configuration.serverUrl}/v3/sessions/${encodeURIComponent(sessionId)}/messages`,
         {
-            params: { before_seq: beforeSeq, limit },
+            params: { ...(typeof beforeSeq === 'number' ? { before_seq: beforeSeq } : { after_seq: beforeSeq.after }), limit },
             headers: {
                 'Authorization': `Bearer ${token}`,
                 'X-Happy-Client': `${SESSION_OPS_CLIENT}/${configuration.currentCliVersion}`,
@@ -440,7 +440,7 @@ export async function readSessionLog(sessionId: string, persisted: PersistedSess
     const messages: Array<{ seq: number; localId?: string | null; createdAt?: unknown; senderAuth?: unknown; content: { t: string; c: string } }> =
         Array.isArray(response.data?.messages) ? response.data.messages : []
     // `before_seq` returns newest-first — flip to chronological order.
-    messages.reverse()
+    if (typeof beforeSeq === 'number') messages.reverse()
     const key = decodeBase64(persisted.encryptionKey)
     return messages.map((message) => {
         const localId = typeof message.localId === 'string' ? message.localId : null

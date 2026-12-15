@@ -145,6 +145,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1075 | Antigravity 按消息分叉，核对原生历史后预填草稿，侧栏支持整段分叉 | ux | 12-15 反馈 | done | [spec](../specs/2026-12-agy-point-fork.md) |
 | B-1074 | 分叉等待超时、更新刷新丢失新会话输入 | bug | 12-15 反馈 | done | [spec](../specs/2026-12-fork-and-update.md) |
 | B-1073 | 打断时上一轮的回复和耗时串到其他问题，旧思考误展开，耗时分隔线两端上翘 | bug | 12-15 反馈 | done | interruptOrder.test.ts、reducer.ts、activityThinking.test.tsx、turnactivity.css |
 | B-1072 | 组织 Bot 会话归组、只读与委派上下文隔离、窄屏工具耗时 | ux | 12-15 试用 | done | [spec](../specs/2026-12-org-collaboration.md) |

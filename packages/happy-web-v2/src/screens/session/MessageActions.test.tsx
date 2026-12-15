@@ -4,13 +4,13 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserTextMessage } from '@/sync/typesMessage';
 
-const mocks = vi.hoisted(() => ({ send: vi.fn(), rewind: vi.fn(), flavor: 'claude' as string | undefined, capabilities: undefined as string[] | undefined, codexGoal: undefined as unknown, followers: undefined as string[] | undefined, enterToSend: true }));
+const mocks = vi.hoisted(() => ({ send: vi.fn(), rewind: vi.fn(), extra: {} as Record<string, unknown>, shared: false, flavor: 'claude' as string | undefined, capabilities: undefined as string[] | undefined, codexGoal: undefined as unknown, followers: undefined as string[] | undefined, enterToSend: true }));
 vi.mock('@/sync/sync', () => ({ sync: { sendMessage: mocks.send } }));
 vi.mock('@/sync/apiSocket', () => ({ apiSocket: {} }));
 vi.mock('@/sync/storage', () => ({
     // B-722: DeliverOnResumeHint selects from the store (no session → nothing to say).
     storage: Object.assign((select: (state: unknown) => unknown) => select({ sessionMessages: {}, sessions: {} }), { getState: () => ({ sessionMessages: {}, machines: {} }) }),
-    useSession: () => ({ metadata: { flavor: mocks.flavor, capabilities: mocks.capabilities, codexTurnFollowers: mocks.followers }, agentState: { codexGoal: mocks.codexGoal } }),
+    useSession: () => ({ id: 'parent', share: mocks.shared ? { role: 'driver' } : undefined, metadata: { ...mocks.extra, flavor: mocks.flavor, capabilities: mocks.capabilities, codexTurnFollowers: mocks.followers }, agentState: { codexGoal: mocks.codexGoal } }),
     useSetting: () => mocks.enterToSend,
 }));
 vi.mock('@/i18n/useTranslation', () => ({ useTranslation: () => ({ lang: 'en', t: (key: string) => key }) }));
@@ -40,6 +40,8 @@ beforeEach(() => {
     mocks.send.mockResolvedValue({ id: 'receipt' });
     mocks.rewind.mockResolvedValue(undefined);
     mocks.flavor = 'claude';
+    mocks.extra = {};
+    mocks.shared = false;
     mocks.capabilities = undefined;
     mocks.codexGoal = undefined;
     mocks.followers = undefined;
@@ -313,6 +315,20 @@ describe('B-851 fork from here', () => {
         expect(forkButton()).toBeNull();
         mocks.flavor = 'claude'; render();
         expect(forkButton()).toBeNull();
+    });
+    it('offers point forks only on personal Antigravity prompts', () => {
+        mocks.flavor = 'agy';
+        renderRouted();
+        expect(forkButton()).not.toBeNull();
+        mocks.shared = true;
+        renderRouted();
+        expect(forkButton()).toBeNull();
+        mocks.shared = false;
+        for (const extra of [{ tags: ['org-room'] }, { variant: 'assistant' }, { teamOperationId: 'team' }, { issue: { id: 'issue' } }]) {
+            mocks.extra = extra;
+            renderRouted();
+            expect(forkButton()).toBeNull();
+        }
     });
     it('explains a blocked fork under the row instead of doing nothing', async () => {
         renderRouted();

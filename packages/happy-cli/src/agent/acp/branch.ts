@@ -4,7 +4,8 @@ import { readPersistedSessions } from '@/persistence';
 import { extractVisibleAssistantText, readSessionEnvelope } from '@/sessionProtocol/reader';
 import { readSessionLog, readSessionMetadata } from '@/sessions/sessionOps';
 import { userPromptText, type LogEntry } from '@/sessions/turnState';
-import { forkAgySession } from './agyFork';
+import { promptsThrough, MISSING_POINT, type AgyCut } from './agyForkPoint';
+import { forkAgyBefore, forkAgySession } from './agyFork';
 
 export type ContextLine = { role: 'user' | 'assistant'; text: string };
 
@@ -36,7 +37,7 @@ export function completedContext(log: LogEntry[]): ContextLine[] {
     return lines.slice(-12);
 }
 
-export async function prepareAcpBranch(id: string, engine: 'agy' | 'dsh', directory: string) {
+export async function prepareAcpBranch(id: string, engine: 'agy' | 'dsh', directory: string, cut?: AgyCut) {
     const persisted = readPersistedSessions()[id];
     if (!persisted?.metadata || persisted.orgEnv || persisted.metadata.path !== directory || persisted.metadata.flavor !== engine) {
         throw new Error('Branch source does not match this machine, directory or agent');
@@ -56,6 +57,20 @@ export async function prepareAcpBranch(id: string, engine: 'agy' | 'dsh', direct
     if (account.unavailable || (meta.agentProfile?.id ?? null) !== (account.profile?.id ?? null)) {
         throw new Error('Cannot fork Antigravity without the original account');
     }
-    const { newAgySessionId } = await forkAgySession(meta.agySessionId, directory, { env: { ...process.env, ...account.childEnv } });
+    const env = { ...process.env, ...account.childEnv };
+    if (cut) {
+        if (cut.nativeId !== meta.agySessionId || !Number.isSafeInteger(cut.seq) || cut.seq < 1 || cut.seq >= 2147483647) {
+            throw new Error(MISSING_POINT);
+        }
+        // A cancellation tombstone can arrive after a queued prompt was stored.
+        const [log, following] = await Promise.all([
+            readSessionLog(id, persisted, 500, cut.seq + 1),
+            readSessionLog(id, persisted, 500, { after: cut.seq }),
+        ]);
+        const prompts = promptsThrough(log, cut, !!meta.parentSessionId, following);
+        const copy = await forkAgyBefore(meta.agySessionId, directory, prompts, { env });
+        return { engine, newAgySessionId: undefined, ...copy, beforeSeq: cut.seq, agentProfileId: meta.agentProfile?.id ?? null } as const;
+    }
+    const { newAgySessionId } = await forkAgySession(meta.agySessionId, directory, { env });
     return { engine, newAgySessionId, agentProfileId: meta.agentProfile?.id ?? null } as const;
 }

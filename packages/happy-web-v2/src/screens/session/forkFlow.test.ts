@@ -233,3 +233,65 @@ describe('slow and unacknowledged forks', () => {
         expect(calls.filter(c => c.method === 'spawn-happy-session')).toHaveLength(1);
     });
 });
+
+describe('Antigravity fork menus', () => {
+    it('checks ownership again on click and allows only one native fork across menus', async () => {
+        const { sessionForkItem } = await import('./useSessionFork');
+        const { toast } = await import('@/ui/Toast');
+        vi.spyOn(toast, 'show').mockImplementation(() => undefined as never);
+        const row = { ...parent, metadata: { ...parent.metadata!, flavor: 'agy', agySessionId: 'native' } } as Session;
+        const navigate = vi.fn();
+        const item = () => sessionForkItem(row, navigate, ((key: string) => key) as never, 'en')!;
+        const first = item();
+        const second = item();
+        expect(first.label).toBe('session.forkAction');
+        stubMachine({
+            'prepare-acp-branch': { engine: 'agy', agentProfileId: 'account', newAgySessionId: 'new-native' },
+            'spawn-happy-session': { type: 'success', sessionId: 'branch' },
+        });
+        storage.setState({
+            sessions: { parent: { ...row, share: { role: 'driver', operate: true } } as Session },
+            machines: { m: { active: true, metadata: { cliAvailability: { roleWorkerVersion: 2 } } } as never },
+        });
+        first.onSelect();
+        expect(calls).toHaveLength(0);
+        expect(toast.show).toHaveBeenCalledWith('session.forkUnsupported', 'error');
+        storage.setState({ sessions: { parent: row } });
+        first.onSelect();
+        second.onSelect();
+        await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/session/branch'));
+        expect(navigate).toHaveBeenCalledTimes(1);
+        expect(calls.map(call => call.method)).toEqual(['prepare-acp-branch', 'spawn-happy-session']);
+        expect(calls[1].params).toMatchObject({ agent: 'agy', parentSessionId: 'parent', resumeAgySessionId: 'new-native' });
+        expect(calls[1].params.forkedFromMessageId).toBeUndefined();
+    });
+});
+
+describe('Antigravity Fork from here', () => {
+    const source = { ...parent, metadata: { ...parent.metadata!, flavor: 'agy', agySessionId: 'native' } } as Session;
+    const message = { ...prompt('row', 7, 'edit me'), localId: 'local', displaySeq: 10 } as const;
+    beforeEach(() => { storage.setState({ sessions: { parent: source } }); });
+    it.each([true, false])('uses server order and opens the verified branch as a draft, fresh=%s', async fresh => {
+        stubMachine({
+            'agy-rewind-before-message': { engine: 'agy', agentProfileId: 'original', beforeSeq: 7,
+                ...(fresh ? { startFresh: true } : { newAgySessionId: 'copy' }) },
+            'spawn-happy-session': { type: 'success', sessionId: 'branch' },
+        });
+        await flow.forkAgyFromMessage(source, message as never);
+        expect(calls.map(c => c.method)).toEqual(['agy-rewind-before-message', 'spawn-happy-session']);
+        expect(calls[0].params).toMatchObject({ beforeSeq: '7', localId: 'local', agySessionId: 'native', sessionId: 'parent' });
+        expect(calls[1].params).toMatchObject({ parentSessionId: 'parent', forkedFromMessageId: 'row', agentProfileId: 'original', permissionMode: 'default' });
+        expect(calls[1].params.resumeAgySessionId).toBe(fresh ? undefined : 'copy');
+        expect(storage.getState().sessions.branch.draft).toBe('edit me');
+    });
+    it.each([
+        [{ error: 'Method not found' }, 'outdated'],
+        [{ error: 'No verified Antigravity fork point' }, 'missingPoint'],
+        [{ engine: 'agy', agentProfileId: null, newAgySessionId: 'whole' }, 'missingPoint'],
+        [{ engine: 'agy', agentProfileId: null, beforeSeq: 7, newAgySessionId: 'native' }, 'failed'],
+    ] as const)('never falls back or launches on an unverified copy %s', async (answer, kind) => {
+        stubMachine({ 'agy-rewind-before-message': answer });
+        await expect(flow.forkAgyFromMessage(source, message as never)).rejects.toMatchObject({ kind });
+        expect(calls.map(c => c.method)).toEqual(['agy-rewind-before-message']);
+    });
+});

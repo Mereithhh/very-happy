@@ -588,6 +588,8 @@ export async function runAcp(opts: {
   delete process.env.HAPPY_IMPORT_TITLE;
   const forkedFromSessionId = process.env.HAPPY_FORKED_FROM_SESSION_ID?.trim() || undefined;
   delete process.env.HAPPY_FORKED_FROM_SESSION_ID;
+  const forkedFromMessageId = process.env.HAPPY_FORKED_FROM_MESSAGE_ID?.trim();
+  delete process.env.HAPPY_FORKED_FROM_MESSAGE_ID;
   const forkAgySessionId = process.env.HAPPY_FORK_AGY_SESSION_ID?.trim() || undefined;
   delete process.env.HAPPY_FORK_AGY_SESSION_ID;
 
@@ -597,6 +599,7 @@ export async function runAcp(opts: {
     ...issueSessionMetadata(),
     ...(importTitle ? { summary: { text: importTitle, updatedAt: Date.now() } } : {}),
     ...(forkedFromSessionId ? { parentSessionId: forkedFromSessionId } : {}),
+    ...(forkedFromSessionId && forkedFromMessageId ? { forkedFromMessageId } : {}),
     machineId: settings.machineId,
     startedBy: opts.startedBy,
     sandbox: settings.sandboxConfig,

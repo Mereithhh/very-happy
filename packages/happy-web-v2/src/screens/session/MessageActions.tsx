@@ -3,7 +3,6 @@ import { Fragment, isValidElement, useId, useLayoutEffect, useRef, useState, typ
 import { Copy, Ellipsis, GitFork, Info, MessageSquarePlus, Pencil, Quote, RotateCcw, TextQuote, Trash2 } from 'lucide-react';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
 import type { Session } from '@/sync/storageTypes';
-import { isMirrorSession } from '@/assistant/assistantSession';
 import { ActionContextMenu, ActionDropdownMenu, Spinner, toast, type MenuItemDef } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
 import { CopyButton } from '@/ui/CopyButton';
@@ -24,8 +23,9 @@ import { MessageTime } from './MessageTime';
 import { DeliverOnResumeHint, SendFailedActions, SendingIndicator, SentFlash } from './SendStatusView';
 import type { TurnSendStatus } from './sendStatusModel';
 import { RewindFailure, rewindConversation } from './conversationRewind';
-import { ForkFailure, forkFromMessage, messageForkTarget } from './forkFlow';
-import { forkReasonText, isForkableFlavor } from './forkModel';
+import { ForkFailure, forkAgyFromMessage, forkFromMessage, messageForkTarget } from './forkFlow';
+import { forkSessionPath } from './useSessionFork';
+import { canBranch, forkReasonText, isForkableFlavor } from './forkModel';
 import { canRetryMessage, canRewindMessage, isCodexTurnFollower, supportsAttachmentReuse } from './rewindSupport';
 import { sessionCodexGoal } from '@/sync/codexGoal';
 import './messageActions.css';
@@ -115,8 +115,8 @@ function EditableMessageActions({ text, sessionId, userMessage, createdAt, hasAt
     const codexSession = session?.metadata?.flavor === 'codex';
     const deleteTitle = codexSession ? copy.deleteTitleCodex : copy.deleteTitle;
     const deleteHint = codexSession ? copy.deleteHintCodex : copy.deleteHint;
-    // B-851: 「从这里分叉」 — Claude and Codex; a blocked fork explains itself under the row.
-    const canFork = inRouter && !!userMessage && !!session && !send && !session.share && !isMirrorSession(session) && isForkableFlavor(session.metadata?.flavor);
+    const canFork = inRouter && !!userMessage && !send && canBranch(session)
+        && (isForkableFlavor(session.metadata?.flavor) || session.metadata?.flavor === 'agy');
 
     // Grow with the text, like the bubble it replaces.
     useLayoutEffect(() => {
@@ -342,12 +342,15 @@ function ForkActions({ session, message, hasAttachments, onNote, menu }: {
     const [forking, setForking] = useState(false);
     const start = () => {
         if (forking) return;
-        const target = messageForkTarget(session, message, hasAttachments);
+        const target = session.metadata?.flavor === 'agy'
+            ? (hasAttachments ? 'attachments' : message.inputState || message.cancelReason || message.seq == null ? 'pending' : null)
+            : messageForkTarget(session, message, hasAttachments);
         if (typeof target === 'string') { onNote(forkReasonText(t, target)); return; }
         onNote(null);
         setForking(true);
-        forkFromMessage(session, target, message.text)
-            .then((id) => navigate(`/session/${encodeURIComponent(id)}`))
+        const branch = target ? forkFromMessage(session, target, message.text) : forkAgyFromMessage(session, message);
+        branch
+            .then((id) => navigate(forkSessionPath(id)))
             .catch((cause) => {
                 const failure = cause instanceof ForkFailure ? cause : new ForkFailure('failed', String(cause));
                 onNote(forkReasonText(t, failure.kind, failure.message));

@@ -82,7 +82,8 @@ import { useIssuesSync } from '@/sync/issuesSync';
 import { failedRunsNeedingYou, waitingOnMeCount } from '@/screens/issues/issuesModel';
 import { issuesCopyFor } from '@/screens/issues/issuesCopy';
 import { attentionSessionIds } from '@/screens/automations/automationPresentation';
-import { buildSessionMenu, sessionMenuAvailability } from '@/app/sessionMenu';
+import { sessionForkItem } from '@/screens/session/useSessionFork';
+import { buildSessionMenu, sessionMenuAvailability, withSessionTools } from '@/app/sessionMenu';
 import { openHandoffDialog, startWrapup } from '@/app/sessionWrapup';
 import { copySessionLink, copySessionTitle, leaveSessionProject, leaveTerminalProject, stopSessionTurn } from '@/app/sessionMenuActions';
 import { sessionProjectMenu, terminalProjectMenu } from '@/screens/projects/projectChoice';
@@ -2584,7 +2585,8 @@ const SidebarRow = memo(function SidebarRow({
   // Same gate as the session header ⋯ (terminals: rename / tags / priority / close as before).
   const avail = s ? sessionMenuAvailability(s, { running: execution === 'running' || execution === 'background', mirror: isMirrorSession(s) }) : null;
   const onCopyTitle = () => void copySessionTitle(row.title, zh);
-  const menuItems = row.share ? [...sharedMenuItems, ...buildSessionMenu({ t, zh, onCopyTitle, onCopyLink: () => void copySessionLink(row.href, zh) })] : buildSessionMenu({
+  const fork = !row.share && !isTerminal ? sessionForkItem(s, navigate, t, lang) : null;
+  const baseItems = row.share ? [...sharedMenuItems, ...buildSessionMenu({ t, zh, onCopyTitle, onCopyLink: () => void copySessionLink(row.href, zh) })] : buildSessionMenu({
     t,
     zh,
     isTerminal,
@@ -2615,6 +2617,8 @@ const SidebarRow = memo(function SidebarRow({
     onStop: !isTerminal && s && avail?.stop ? () => void stopSessionTurn(s.id, t('session.chat.stopFailed')) : undefined,
     onArchive: isTerminal || avail?.archive ? () => void onArchiveOrClose() : undefined,
   });
+
+  const menuItems = fork ? withSessionTools(baseItems, [fork]) : baseItems;
 
   // B-586: opt-in sibling of archive for a web-created worktree session (plain
   // archive never deletes). The flow inspects, double-confirms dirty work and

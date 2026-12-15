@@ -379,9 +379,9 @@ it('waits for a slow native fork without replaying or extending unrelated RPCs',
     const target = { id: 'daemon', timeout: vi.fn((_ms: number) => ({ emitWithAck: emit })) };
     const io = { in: () => ({ timeout: () => ({ fetchSockets: async () => [target] }) }) };
     rpcHandler('account-1', socket, io as any);
-    for (const method of ['codex-rewind-before-message', 'claude-fork-completed-turns', 'spawn-happy-session', 'open-terminal', 'not-a-fork']) {
+    for (const method of ['codex-rewind-before-message', 'claude-fork-completed-turns', 'agy-rewind-before-message', 'spawn-happy-session', 'open-terminal', 'not-a-fork']) {
         await handlers.get('rpc-call')!({ method: 'machine:' + method, params: 'opaque' }, vi.fn());
     }
-    expect(target.timeout.mock.calls.map(([ms]) => ms)).toEqual([90_000, 90_000, 40_000, 30_000, 30_000]);
-    expect(emit).toHaveBeenCalledTimes(5);
+    expect(target.timeout.mock.calls.map(([ms]) => ms)).toEqual([90_000, 90_000, 90_000, 40_000, 30_000, 30_000]);
+    expect(emit).toHaveBeenCalledTimes(6);
 });

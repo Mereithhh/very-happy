@@ -1019,7 +1019,7 @@ export const zhHans: TranslationStructure = {
         forkErrorUnconfirmed: '未收到分叉结果，请先在最近会话里查看是否已创建，避免重复分叉。',
         forkErrorGeneric: '分叉会话失败。',
         forkStarting: '正在分叉…',
-        forkUnsupported: '只有 Claude 和 Codex 会话可以分叉。',
+        forkUnsupported: '当前会话不支持此分叉方式。',
         forkErrorOutdated: '这台机器上的 very-happy CLI 版本太旧，不支持分叉：升级 CLI 后可用。',
         forkErrorUnreachable: '连不上这台机器上的 very-happy：先确认机器在线；在线的话，升级 CLI 后再试。',
         forkErrorNoHistory: '还没有可分叉的内容：Agent 还没在这个会话里回复过。',
@@ -4052,6 +4052,12 @@ export const zhHans: TranslationStructure = {
                 model: 'Codex 模型列表新增 gpt-6.3-astra，保留你原来的模型选择。',
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
+            },
+            dec15g: {
+                title: '分叉 Antigravity 会话',
+                summary: '在自己发的消息下点 ⋯，选择“从这里分叉”。',
+                scope: '新会话只保留该消息之前的上下文，原文会填入输入框，改好后再发送。需要 Very Happy CLI 0.2.272 和支持按消息分叉的 Antigravity。',
+                sidebar: '也可以在侧栏打开会话菜单，选择“分叉会话”。',
             },
             dec15f: {
                 title: '更新时保留输入，长会话分叉更可靠',

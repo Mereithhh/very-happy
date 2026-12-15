@@ -9,7 +9,7 @@ import type { UserTextMessage } from '@/sync/typesMessage';
 import type { ForkSource } from '@/utils/sessionFork';
 import { isAgentWorkLive } from '@/sync/agentLiveness';
 import { isHeartbeatFresh } from '@/sync/heartbeatLease';
-import { forkFailureKind, forkPrefill, resolveForkPoint, sessionForkBlock, type ForkPoint, type ForkReason } from './forkModel';
+import { canBranch, forkFailureKind, forkPrefill, resolveForkPoint, sessionForkBlock, type ForkPoint, type ForkReason } from './forkModel';
 import { getRewindTarget, rewindPermissionMode, type RewindTarget } from './messageActionsModel';
 import { createCompletedTurnsFork, createRewindBranch, createSessionFork } from './rewindOperation';
 
@@ -194,19 +194,48 @@ async function forkPrompt(parent: Session, target: RewindTarget, text: string): 
     }
 }
 
-/** Whole-session only. ACP has no API for rewinding to a particular message. */
+/** Keep whole-session ACP forks separate from the opt-in message cut. */
 export function branchAcp(parent: Session, zh: boolean, draft?: string): Promise<WholeFork> {
     return wholeFork(['acp', parent.id, zh, draft], () => prepareAcp(parent, zh, draft));
 }
 
-async function prepareAcp(parent: Session, zh: boolean, draft?: string): Promise<WholeFork> {
-    const { machineId, path: directory, flavor: engine } = parent.metadata ?? {};
+export function forkAgyFromMessage(parent: Session, message: UserTextMessage): Promise<string> {
+    return messageFork(['agy', parent.id, message.seq], async () => {
+        const current = storage.getState().sessions[parent.id];
+        if (!canBranch(current) || current.metadata?.flavor !== 'agy' || !current.metadata.agySessionId
+            || current.metadata.agySessionId !== parent.metadata?.agySessionId || !message.seq || message.inputState || message.cancelReason) {
+            throw new ForkFailure('missingPoint', 'No verified Antigravity fork point');
+        }
+        if (!machineOnline(current.metadata.machineId ?? '')) throw new ForkFailure('offline', 'Machine offline');
+        try {
+            return (await prepareAcp(current, false, message.text, message)).id;
+        } catch (error) {
+            if (error instanceof ForkFailure) throw error;
+            const detail = error instanceof Error ? error.message : String(error);
+            if (/No verified Antigravity fork point|fork point message/.test(detail)) throw new ForkFailure('missingPoint', detail);
+            throw new ForkFailure(forkFailureKind(detail, machineOnline(current.metadata.machineId ?? '')), detail);
+        }
+    });
+}
+
+async function prepareAcp(parent: Session, zh: boolean, draft?: string, cut?: UserTextMessage): Promise<WholeFork> {
+    const { machineId, path: directory, flavor: engine, agySessionId } = parent.metadata ?? {};
     if (!machineId || !directory || (engine !== 'agy' && engine !== 'dsh')) throw new ForkFailure('noHistory', 'No source');
-    const branch = await rpc(machineId, 'prepare-acp-branch', { sessionId: parent.id, directory, engine }) as
-        | { engine: 'agy'; newAgySessionId: string; agentProfileId: string | null }
-        | { engine: 'dsh'; recent: HandoffMessage[]; agentProfileId: string | null };
-    if (branch?.engine !== engine) throw new ForkFailure('failed', 'Invalid branch response');
-    if (branch.engine === 'agy' && (!branch.newAgySessionId || branch.newAgySessionId === parent.metadata?.agySessionId)) {
+    const branch = await rpc(machineId, cut ? 'agy-rewind-before-message' : 'prepare-acp-branch', {
+        sessionId: parent.id, directory, engine,
+        ...(cut ? { agySessionId: agySessionId!, beforeSeq: String(cut.seq), ...(cut.localId ? { localId: cut.localId } : {}) } : {}),
+    }) as
+        | { engine: 'agy'; newAgySessionId?: string; agentProfileId: string | null; beforeSeq?: number; startFresh?: boolean }
+        | { engine: 'dsh'; recent: HandoffMessage[]; agentProfileId: string | null }
+        | { error: string };
+    if (branch && 'error' in branch) throw new Error(branch.error);
+    if (branch?.engine !== engine || (branch.agentProfileId !== null && typeof branch.agentProfileId !== 'string')) {
+        throw new ForkFailure('failed', 'Invalid branch response');
+    }
+    if (cut && (branch.engine !== 'agy' || branch.beforeSeq !== cut.seq)) throw new ForkFailure('missingPoint', 'Unconfirmed fork point');
+    const fresh = !!cut && branch.engine === 'agy' && branch.startFresh === true;
+    if (branch.engine === 'agy' && (fresh ? branch.newAgySessionId !== undefined
+        : !branch.newAgySessionId?.trim() || branch.newAgySessionId === agySessionId)) {
         throw new ForkFailure('failed', 'Antigravity did not create a separate session');
     }
     if (branch.engine === 'dsh' && !branch.recent?.length) throw new ForkFailure('noHistory', 'No completed exchanges');
@@ -218,7 +247,8 @@ async function prepareAcp(parent: Session, zh: boolean, draft?: string): Promise
     const result = await spawnFork({
         source: 'fork', machineId, directory, agent: engine, parentSessionId: parent.id,
         agentProfileId: branch.agentProfileId,
-        ...(branch.engine === 'agy' ? { resumeAgySessionId: branch.newAgySessionId } : {}),
+        ...(cut ? { forkedFromMessageId: cut.id } : {}),
+        ...(branch.engine === 'agy' && !fresh ? { resumeAgySessionId: branch.newAgySessionId } : {}),
         permissionMode: 'default', approvedNewDirectoryCreation: false,
     });
     if (result.type !== 'success') throw new ForkFailure('failed', result.type === 'error' ? result.errorMessage : 'Cannot start a new session');

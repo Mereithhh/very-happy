@@ -1,16 +1,15 @@
 import { Modal } from '@/modal';
 import { supportsAgentRoles } from '@/utils/agentAvailability';
-import { useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, type NavigateFunction } from 'react-router-dom';
 import { GitFork } from 'lucide-react';
-import { isMirrorSession } from '@/assistant/assistantSession';
-import { isSharedWithMe } from '@/app/sessionAccess';
+import { getAppRoot } from '@/app/appBack';
 import { useTranslation } from '@/i18n/useTranslation';
-import { useMachine, useSession } from '@/sync/storage';
+import type { Session } from '@/sync/storageTypes';
+import { storage, useSession } from '@/sync/storage';
 import { toast } from '@/ui/Toast';
 import type { MenuItemDef } from '@/ui';
 import { branchAcp, ForkFailure, forkWholeSession, sessionRunningNow } from './forkFlow';
-import { forkReasonText, isForkableFlavor, sessionForkBlock } from './forkModel';
+import { canBranch, forkReasonText, sessionForkBlock } from './forkModel';
 
 /**
  * Start a whole-session fork with the B-851/B-860 toasts and navigation, or
@@ -22,26 +21,35 @@ import { forkReasonText, isForkableFlavor, sessionForkBlock } from './forkModel'
  */
 export function useStartSessionFork(sessionId: string): ((opts?: { running?: boolean; draft?: string }) => void) | null {
     const { t, lang } = useTranslation();
-    const navigate = useNavigate();
-    const session = useSession(sessionId);
-    const machine = useMachine(session?.metadata?.machineId ?? '');
-    const busy = useRef(false);
-    if (!session || isSharedWithMe(session) || isMirrorSession(session)) return null;
-    const flavor = session.metadata?.flavor;
-    const acp = flavor === 'agy' || flavor === 'dsh';
-    if (!acp && !isForkableFlavor(flavor)) return null;
-    if (acp && (session.metadata?.variant === 'assistant' || session.metadata?.teamOperationId || session.metadata?.issue?.id)) return null;
+    return forkAction(useSession(sessionId), useNavigate(), t, lang);
+}
+
+// Read the live session on selection. A sidebar menu can outlive its row,
+// and many message menus can target the same session.
+const busy = new Set<string>();
+type Translate = ReturnType<typeof useTranslation>['t'];
+function forkAction(row: Session | null | undefined, navigate: NavigateFunction, t: Translate, lang: string) {
+    if (!canBranch(row)) return null;
     const zh = lang.startsWith('zh');
-    const state = sessionForkBlock(session, { machineOnline: machine?.active === true });
-    return ({ running, draft } = {}) => {
+    return ({ running, draft }: { running?: boolean; draft?: string } = {}) => {
+        const { sessions, machines } = storage.getState();
+        const session = sessions[row.id];
+        if (!canBranch(session) || session.metadata?.flavor !== row.metadata?.flavor) {
+            toast.show(forkReasonText(t, 'unsupported'), 'error');
+            return;
+        }
+        const machine = machines[session.metadata?.machineId ?? ''];
+        const flavor = session.metadata?.flavor;
+        const acp = flavor === 'agy' || flavor === 'dsh';
+        const state = sessionForkBlock(session, { machineOnline: machine?.active === true });
         if (acp && !machine?.active) { toast.show(forkReasonText(t, 'offline'), 'error'); return; }
         if (acp && !supportsAgentRoles(machine?.metadata)) {
             toast.show(zh ? '请先升级这台机器的 Very Happy CLI。' : 'Update Very Happy CLI on this machine first.', 'error');
             return;
         }
         if (!acp && typeof state === 'string') { toast.show(forkReasonText(t, state), 'error', { sticky: true }); return; }
-        if (busy.current) return;
-        busy.current = true;
+        if (busy.has(session.id)) return;
+        busy.add(session.id);
         void (async () => {
             if (flavor === 'dsh' && !await Modal.confirm(zh
                 ? '新会话沿用原目录和账号，共用文件。仅复制最近最多 6 轮已完成对话的文字到草稿，不含附件和工具记录。检查后手动发送。'
@@ -52,7 +60,7 @@ export function useStartSessionFork(sessionId: string): ((opts?: { running?: boo
         })()
             .then((fork) => {
                 if (!fork) return;
-                navigate(`/session/${encodeURIComponent(fork.id)}`);
+                navigate(forkSessionPath(fork.id));
                 if (fork.partial) {
                     toast.show(t(fork.prefilled ? 'session.forkRunningNoticePrefilled' : 'session.forkRunningNotice'), 'info', { sticky: true });
                 }
@@ -61,7 +69,7 @@ export function useStartSessionFork(sessionId: string): ((opts?: { running?: boo
                 const failure = error instanceof ForkFailure ? error : new ForkFailure('failed', String(error));
                 toast.show(forkReasonText(t, failure.kind, failure.message), 'error', { sticky: true });
             })
-            .finally(() => { busy.current = false; });
+            .finally(() => { busy.delete(session.id); });
     };
 }
 
@@ -72,13 +80,22 @@ export function useStartSessionFork(sessionId: string): ((opts?: { running?: boo
  */
 export function useSessionForkItem(sessionId: string, running: boolean): MenuItemDef | null {
     const { t, lang } = useTranslation();
-    const start = useStartSessionFork(sessionId);
-    const contextOnly = useSession(sessionId)?.metadata?.flavor === 'dsh';
+    return sessionForkItem(useSession(sessionId), useNavigate(), t, lang, running);
+}
+
+export function sessionForkItem(session: Session | null | undefined, navigate: NavigateFunction, t: Translate, lang: string, running?: boolean): MenuItemDef | null {
+    const start = forkAction(session, navigate, t, lang);
     if (!start) return null;
+    const contextOnly = session?.metadata?.flavor === 'dsh';
     return {
         key: 'fork',
         label: contextOnly ? (lang.startsWith('zh') ? '带上文新建对话' : 'New chat with context') : t('session.forkAction'),
         icon: GitFork,
         onSelect: () => start({ running }),
     };
+}
+
+export function forkSessionPath(id: string): string {
+    const root = getAppRoot();
+    return `${root === '/' ? '' : root}/session/${encodeURIComponent(id)}`;
 }
