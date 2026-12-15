@@ -10,7 +10,12 @@
  * Spec: specs/2026-10-settings-search-and-sidebar-groups.md.
  */
 import { useSyncExternalStore } from 'react';
-import type { AgentExecution } from '@/sync/agentStatus';
+import { agentStatusSignal, type AgentExecution } from '@/sync/agentStatus';
+
+// A board item can still require a response after the agent stops working.
+export function groupRowStatus(execution: AgentExecution, attention: boolean, unread: boolean) {
+  return attention ? 'input' as const : agentStatusSignal(execution, unread);
+}
 
 export const COLLAPSED_GROUPS_STORAGE_KEY = 'vh:sidebar-collapsed-groups:v1';
 /** Workspace keys churn over months; keep only the most recent choices. */

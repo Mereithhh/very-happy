@@ -23,23 +23,31 @@
  * unkeyed-on-top semantics.
  */
 import { orderKeyBetween } from '@/sync/boardTaskOps';
+import { isOrgBotRow, type SidebarTagRow } from './sidebarOrgBot';
 import { priorityLevel } from '@/utils/tags';
 
 export type SidebarMove = -1 | 1 | 'top';
 
-/** Priority tags outrank manual order, so menu moves stay in the row's band. */
+// The recent lens partitions the list by section, then by priority. Neither
+// boundary can be crossed by writing manual order, even during a live drag.
+function sameBand(a: SidebarTagRow, b: SidebarTagRow): boolean {
+  return isOrgBotRow(a) === isOrgBotRow(b) && priorityLevel(a.tags) === priorityLevel(b.tags);
+}
+
+export function canDropSidebarRow(rows: readonly SidebarTagRow[], from: number, to: number): boolean {
+  return from !== to && !!rows[from] && !!rows[to] && sameBand(rows[from], rows[to]);
+}
+
 export function sidebarMoveTarget(
-  rows: readonly { tags?: string[] }[],
+  rows: readonly SidebarTagRow[],
   from: number,
   move: SidebarMove,
 ): number | null {
   const row = rows[from];
   if (!row) return null;
-  const level = priorityLevel(row.tags);
-  const sameBand = (index: number) => rows[index] && priorityLevel(rows[index].tags) === level;
-  if (move !== 'top') return sameBand(from + move) ? from + move : null;
+  if (move !== 'top') return canDropSidebarRow(rows, from, from + move) ? from + move : null;
   let target = from;
-  while (sameBand(target - 1)) target--;
+  while (target > 0 && sameBand(row, rows[target - 1])) target--;
   return target === from ? null : target;
 }
 

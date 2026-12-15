@@ -14,6 +14,7 @@ import {
   withTemporaryExpanded,
   resetCollapsedGroupsForTest,
   setGroupCollapsed,
+  groupRowStatus,
   summarizeGroup,
   withGroupCollapsed,
 } from './sidebarCollapsedGroups';
@@ -75,6 +76,10 @@ describe('store persistence (B-580)', () => {
 });
 
 describe('summarizeGroup (B-580)', () => {
+  it('counts a pending item once even if the agent has gone idle', () => {
+    expect(summarizeGroup([groupRowStatus('idle', true, true), groupRowStatus('offline', false, true)]))
+      .toEqual({ input: 1, running: 0, unread: 1 });
+  });
   it('counts waiting / running (+background) / unread, ignores the rest', () => {
     expect(summarizeGroup(['input', 'running', 'background', 'unread', 'unread', null, 'offline', 'unknown'])).toEqual({ input: 1, running: 2, unread: 2 });
   });

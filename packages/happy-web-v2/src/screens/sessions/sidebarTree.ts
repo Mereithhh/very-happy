@@ -1,6 +1,7 @@
 import type { ProjectMemberView, ProjectView, TeamState } from '@slopus/happy-wire';
 import { groupRowsByProject } from './sidebarProjectGroups';
 import { sessionPlacementResolver } from '@/app/sessionPlacement';
+import { isOrgBotRow, type SidebarTagRow } from './sidebarOrgBot';
 import type { WorkspaceRowLike } from './sidebarWorkspaceGroups';
 import { teamSessionMembership, type TeamNavigationEntry } from './teamNavigation';
 import { isOrgBotSessionTags, ORG_BOT_SESSION_TAG } from '@/utils/tags';
@@ -81,7 +82,7 @@ export interface SidebarTree<T> {
   projectBadgeTotal: number;
 }
 
-type TreeRow = WorkspaceRowLike & { ts?: number; teamHistoryLink?: boolean; tags?: string[] };
+type TreeRow = WorkspaceRowLike & SidebarTagRow & { ts?: number };
 
 /**
  * Projects in the project lens's order (first appearance in the ordered list,
@@ -115,7 +116,7 @@ export function buildSidebarTree<T extends TreeRow>(input: {
   const membership = teamSessionMembership(liveTeams);
   const inProject = new Set(projects.flatMap((g) => g.rows.map((r) => r.key)));
   const looseRows = rows.filter((r) => !inProject.has(r.key));
-  const isOrgBotLoose = (r: T) => !r.teamHistoryLink && !(r.sessionId && membership.has(r.sessionId)) && isOrgBotSessionTags(r.tags);
+  const isOrgBotLoose = (r: T) => isOrgBotRow(r) && !(r.sessionId && membership.has(r.sessionId));
   const orgBotRows = looseRows.filter(isOrgBotLoose);
   const personalLooseRows = looseRows.filter((r) => !isOrgBotLoose(r));
   const teamIds = new Set<string>();

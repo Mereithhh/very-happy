@@ -28,7 +28,7 @@ import { priorityLevel, setPriorityLevel, sortByPriority } from '@/utils/tags';
 import { sidebarListEmpty, visibleSidebarSessions } from './sidebarRows';
 import { useWakeExpiryTick } from '@/app/useWakeExpiryTick';
 import { groupRowsByProject, foldersOfRows, legacyGroupModeFor, resolveSidebarGrouping, showTagGroupingBackNotice, type SidebarGrouping } from './sidebarProjectGroups';
-import { buildSidebarTree, entryDepth, isOrgBotSessionTags, listShowsRow, ORG_BOT_GROUP_ID, ORG_BOT_SESSION_TAG, orgBotDefaultOpen, ownerChipResolver, projectDefaultOpen, teamDefaultOpen, teamRowRole, teamsFirst, teamTreeGroupId, treeKeyAction, UNASSIGNED_GROUP_ID } from './sidebarTree';
+import { buildSidebarTree, entryDepth, listShowsRow, ORG_BOT_GROUP_ID, ORG_BOT_SESSION_TAG, orgBotDefaultOpen, ownerChipResolver, projectDefaultOpen, teamDefaultOpen, teamRowRole, teamsFirst, teamTreeGroupId, treeKeyAction, UNASSIGNED_GROUP_ID } from './sidebarTree';
 import { groupRowsByTag } from './sidebarTagGroups';
 import { applyLocalMembership, projectsApi, refreshProjects, useProjects, type ProjectsSnapshot } from '@/sync/projects';
 import { toast } from '@/ui/Toast';
@@ -64,7 +64,8 @@ import { AttachTmuxModal } from './AttachTmuxModal';
 import { ImportHistoryModal, type ImportHistoryAgent } from './ImportHistoryModal';
 import { RenameModal } from './RenameModal';
 import { splitPinnedRows } from './sidebarPins';
-import { sortRowsByManualOrder, mergeLegacyPinned, planSidebarOrder, pruneEntries, placeSidebarRow, sidebarMoveTarget, type SidebarMove } from './sidebarOrder';
+import { isOrgBotRow } from './sidebarOrgBot';
+import { canDropSidebarRow, sortRowsByManualOrder, mergeLegacyPinned, planSidebarOrder, pruneEntries, placeSidebarRow, sidebarMoveTarget, type SidebarMove } from './sidebarOrder';
 import {
   resolveSidebarSort,
   sortRowsByRecent,
@@ -120,6 +121,7 @@ import {
   nearestScrollTop,
   planReveal,
   setGroupCollapsed,
+  groupRowStatus,
   summarizeGroup,
   withTemporaryExpanded,
   useCollapsedGroups,
@@ -928,10 +930,9 @@ export function Sidebar({ hidden = false, rootPath = '/' }: { hidden?: boolean; 
   // In the 最近 (none) lens, keep org Bot execution sessions in their own collapsible trailing group so they never flood personal chats.
   const recentSections = useMemo<SidebarSection[] | null>(() => {
     if (groupMode !== 'none' || !listRows) return null;
-    const isOrgBot = (r: Row) => r.kind === 'session' && !r.share && !r.teamHistoryLink && isOrgBotSessionTags(r.tags);
-    const orgBotRows = listRows.filter(isOrgBot);
+    const orgBotRows = listRows.filter(isOrgBotRow);
     if (orgBotRows.length === 0) return null;
-    const personalRows = listRows.filter((r) => !isOrgBot(r));
+    const personalRows = listRows.filter((r) => !isOrgBotRow(r));
     const currentSession = currentSessionId ? decodeURIComponent(currentSessionId) : undefined;
     const badge = orgBotRows.filter(needsYou).length;
     const current = !!currentSession && orgBotRows.some((r) => r.sessionId === currentSession);
@@ -1068,6 +1069,12 @@ export function Sidebar({ hidden = false, rootPath = '/' }: { hidden?: boolean; 
         if (clientY > r.top + r.height / 2) idx++;
         else break; // DOM order — midpoints are monotone
       }
+      const visible = rowsRef.current;
+      if (!visible || !canDropSidebarRow(visible, visible.findIndex(r => r.key === key), idx)) {
+        state.drop = null;
+        setDropLineY(null);
+        return;
+      }
       state.drop = idx;
       const listRect = list.getBoundingClientRect();
       const yOf = (el: HTMLElement, edge: 'top' | 'bottom') =>
@@ -1116,7 +1123,7 @@ export function Sidebar({ hidden = false, rootPath = '/' }: { hidden?: boolean; 
       const drop = state.drop;
       setDragKey(null);
       setDropLineY(null);
-      if (!state.active || drop === null) return;
+      if (!state.active) return;
       // The release lands on a row button — swallow the click it would
       // produce so a drag never doubles as "open this conversation".
       const swallow = (ce: MouseEvent) => {
@@ -1129,7 +1136,9 @@ export function Sidebar({ hidden = false, rootPath = '/' }: { hidden?: boolean; 
       // dragged row inserted at the drop index. commitSeq materializes /
       // plans the order keys and writes settings once.
       const keys = Array.from(list.querySelectorAll<HTMLElement>('[data-reorderable]'), (el) => el.dataset.dragkey!);
-      if (keys.includes(key)) commitSeq(placeSidebarRow(keys, key, drop), key);
+      const visible = rowsRef.current;
+      if (drop === null || !visible || keys.length !== visible.length || keys.some((k, i) => visible[i].key !== k)) return;
+      if (canDropSidebarRow(visible, keys.indexOf(key), drop)) commitSeq(placeSidebarRow(keys, key, drop), key);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -1332,7 +1341,7 @@ export function Sidebar({ hidden = false, rootPath = '/' }: { hidden?: boolean; 
     const execution = executionByKey.get(r.key) ?? (r.session?.presence === 'online' ? 'idle' : 'offline');
     const unread = (r.kind === 'session' && showsUnreadDot(r.session, unreadIds))
       || (r.kind === 'terminal' && !!r.terminalId && unreadTerminalIds.has(r.terminalId));
-    return agentStatusSignal(execution, rowSignalOf({ attention: attentionKeys.has(r.key), unread }) === 'unread');
+    return groupRowStatus(execution, attentionKeys.has(r.key), unread);
   }, [executionByKey, unreadIds, unreadTerminalIds, attentionKeys]);
 
   // ----- reveal the current row (B-580) -----

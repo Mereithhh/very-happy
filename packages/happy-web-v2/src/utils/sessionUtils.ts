@@ -88,7 +88,7 @@ export function getSessionName(session: Session): string {
     }
     if (isOrgBotSessionTags(session.metadata?.tags)) {
         const path = session.metadata?.path?.trim();
-        const seg = path ? path.replace(/\/+$/, '').split('/').pop() : undefined;
+        const seg = path ? path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() : undefined;
         const isTempDir = !seg || /^vh-(?:bot|room)-/i.test(seg) || seg === 'tmp';
         if (!isTempDir) return `${t('session.orgBotPrefix')} · ${seg}`;
         if (session.metadata?.flavor) return `${t('session.orgBotPrefix')} · ${codingAgentLabel(session.metadata.flavor)}`;

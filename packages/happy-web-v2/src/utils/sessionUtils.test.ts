@@ -67,6 +67,12 @@ describe('getSessionName', () => {
     }))).toBe('Investigate build failure');
   });
 
+  it('never shows a Windows working path as the Bot title', () => {
+    const name = (path: string) => getSessionName(session({ path, host: 'win', tags: ['org-room'] }));
+    expect(name('C:\\Users\\agent\\Temp\\vh-bot-id')).toBe('Org Bot session');
+    expect(name('C:\\work\\demo\\')).toBe('Org Bot · demo');
+  });
+
   it('uses meaningful fallbacks for untitled org-room Bot sessions instead of New chat', () => {
     expect(getSessionName(session({
       host: 'devbox',

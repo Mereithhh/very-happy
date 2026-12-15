@@ -83,6 +83,7 @@ describe('buildSidebarTree', () => {
     const rows = [
       row('p-bot', NOW, ['org-room']),
       row('personal', NOW - 10),
+      { ...row('term', NOW, ['org-room']), kind: 'terminal' as const },
       row('bot-1', NOW - 20, ['org-room']),
       row('bot-2', NOW - 30, ['ORG-ROOM', 'P1']),
     ];
@@ -91,7 +92,7 @@ describe('buildSidebarTree', () => {
       needsYou: (r) => r.key === 'bot-2',
     });
     expect(tree.projects[0].rows.map((r) => r.key)).toEqual(['p-bot']);
-    expect(tree.unassigned!.rows.map((r) => r.key)).toEqual(['personal']);
+    expect(tree.unassigned!.rows.map((r) => r.key)).toEqual(['personal', 'term']);
     expect(tree.orgBotSessions!.id).toBe(ORG_BOT_GROUP_ID);
     expect(tree.orgBotSessions!.rows.map((r) => r.key)).toEqual(['bot-1', 'bot-2']);
     expect(tree.orgBotSessions!.sessions).toBe(2);
