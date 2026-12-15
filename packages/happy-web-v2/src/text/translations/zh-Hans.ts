@@ -1298,6 +1298,7 @@ export const zhHans: TranslationStructure = {
             compactionFailedWith: ({ error }: { error: string }) => `上下文压缩失败：${error}`,
             compactionInterrupted: '上下文压缩未完成',
             compactionHint: '上面的消息仍可查看；智能体之后只基于它们的摘要继续。',
+            turnInterrupted: '已中断',
             activityElapsed: ({ seconds }: { seconds: number }) => {
                 if (seconds < 60) return `耗时 ${seconds} 秒`;
                 const minutes = Math.floor(seconds / 60);
@@ -4048,6 +4049,12 @@ export const zhHans: TranslationStructure = {
                 model: 'Codex 模型列表新增 gpt-6.3-astra，保留你原来的模型选择。',
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
+            },
+            dec15e: {
+                title: '打断后，回复和耗时跟随原问题',
+                summary: '在 Agy 和 DSH 中插话时，上一轮的思考、工具调用和耗时留在那条提问下方。',
+                thinking: '只有当前轮最后一段思考会自动展开，手动展开或收起仍然有效。',
+                divider: '耗时下方的分隔线两端不再上翘。',
             },
             dec15d: {
                 title: '组织 Bot 会话集中显示',

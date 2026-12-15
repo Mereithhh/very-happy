@@ -285,6 +285,10 @@ type SendMessageOptions = {
     reuseAttachments?: ReusableAttachment[];
 };
 
+function hasWindowOpener(sessionId: string, items: MergeItem<NormalizedMessage>[]): boolean {
+    return windowHasTurnStart(itemMessages(items), storage.getState().sessions[sessionId]?.metadata?.flavor);
+}
+
 class Sync {
     private static readonly BACKGROUND_SEND_TIMEOUT_MS = 30_000;
     encryption!: Encryption;
@@ -3236,7 +3240,7 @@ class Sync {
             window.push(...await this.normalizeToItems(encryption, page.messages));
             rows.push(...page.messages);
             hasMore = page.hasMore;
-            if (!shouldExtendInitialWindow({ hasMore, hasTurnStart: windowHasTurnStart(itemMessages(window)), extraPagesFetched })) break;
+            if (!shouldExtendInitialWindow({ hasMore, hasTurnStart: hasWindowOpener(sessionId, window), extraPagesFetched })) break;
             if (!(minSeq > 1)) break;
             beforeSeq = minSeq;
             extraPagesFetched += 1;
@@ -3359,7 +3363,7 @@ class Sync {
                 const decrypted = await encryption.decryptMessages(page);
                 if (decrypted.some((message) => !message || message.content === null)) throw new Error('cached row does not decrypt');
                 items.unshift(...await this.normalizeToItems(encryption, page));
-                if (!shouldExtendInitialWindow({ hasMore: start > 0, hasTurnStart: windowHasTurnStart(itemMessages(items)), extraPagesFetched: extraPages })) break;
+                if (!shouldExtendInitialWindow({ hasMore: start > 0, hasTurnStart: hasWindowOpener(sessionId, items), extraPagesFetched: extraPages })) break;
                 extraPages += 1;
             }
         } catch (error) {
@@ -4666,7 +4670,7 @@ class Sync {
         let olderRows: ApiMessage[] = [];
         let extraPagesFetched = 0;
         while (window.length > 0 && window[0].seq > 1
-            && shouldExtendInitialWindow({ hasMore, hasTurnStart: windowHasTurnStart(itemMessages(window)), extraPagesFetched })) {
+            && shouldExtendInitialWindow({ hasMore, hasTurnStart: hasWindowOpener(sessionId, window), extraPagesFetched })) {
             const page = await this.fetchHistoryPage(sessionId, window[0].seq);
             const older = await this.normalizeToItems(encryption, page.messages);
             hasMore = page.hasMore;

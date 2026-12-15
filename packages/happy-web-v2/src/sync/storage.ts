@@ -16,6 +16,7 @@ import type { ProjectFilesList } from "./projectFiles";
 import { applySendStateUpdate, createReducer, isDroppedBySeq, reducer, ReducerState, type SendStateUpdate } from "./reducer/reducer";
 import { Message } from "./typesMessage";
 import { currentRunningTool } from "./runningTool";
+import { interruptsTurn, orderInterrupts } from "./interruptOrder";
 import { compareMessagesNewestFirst, sortIncomingBySeq } from "./messageOrder";
 
 /**
@@ -23,10 +24,11 @@ import { compareMessagesNewestFirst, sortIncomingBySeq } from "./messageOrder";
  * (B-528). The map keeps hidden messages so a range that narrows (optimistic
  * tombstone → its echo) brings them back on the next rebuild.
  */
-function visibleMessagesNewestFirst(messagesMap: Record<string, Message>, reducerState: ReducerState): Message[] {
-    return Object.values(messagesMap)
+function visibleMessagesNewestFirst(messagesMap: Record<string, Message>, reducerState: ReducerState, flavor?: string | null): Message[] {
+    const visible = Object.values(messagesMap)
         .filter((message) => !isDroppedBySeq(reducerState, message.seq))
         .sort(compareMessagesNewestFirst);
+    return orderInterrupts(visible, reducerState, flavor);
 }
 import { claimLiveStreamKeys } from '@/sync/liveStreamStore';
 import { streamKeysOf } from '@/sync/liveStream';
@@ -689,7 +691,7 @@ export const storage = create<StorageState>()((set, get) => {
                         mergedMessagesMap[message.id] = message;
                     });
 
-                    const messagesArray = visibleMessagesNewestFirst(mergedMessagesMap, existingSessionMessages.reducerState);
+                    const messagesArray = visibleMessagesNewestFirst(mergedMessagesMap, existingSessionMessages.reducerState, newSession?.metadata?.flavor);
 
                     updatedSessionMessages[session.id] = {
                         messages: messagesArray,
@@ -707,6 +709,14 @@ export const storage = create<StorageState>()((set, get) => {
                             latestUsage: { ...existingSessionMessages.reducerState.latestUsage }
                         };
                     }
+                } else if (existingSessionMessages &&
+                    interruptsTurn(oldSession?.metadata?.flavor) !== interruptsTurn(newSession.metadata?.flavor)) {
+                    // The transcript can arrive before session metadata.
+                    updatedSessionMessages[session.id] = {
+                        ...existingSessionMessages,
+                        messages: visibleMessagesNewestFirst(existingSessionMessages.messagesMap,
+                            existingSessionMessages.reducerState, newSession.metadata?.flavor),
+                    };
                 }
             });
 
@@ -832,7 +842,7 @@ export const storage = create<StorageState>()((set, get) => {
                 // History backfill pages arrive newest-first and batched
                 // writes tie on createdAt, so plain createdAt + insertion
                 // order rendered long sessions out of order.
-                const messagesArray = visibleMessagesNewestFirst(mergedMessagesMap, existingSession.reducerState);
+                const messagesArray = visibleMessagesNewestFirst(mergedMessagesMap, existingSession.reducerState, session?.metadata?.flavor);
 
                 // Update session with todos and latestUsage
                 // IMPORTANT: We extract latestUsage from the mutable reducerState and copy it to the Session object
@@ -907,7 +917,7 @@ export const storage = create<StorageState>()((set, get) => {
                     ...state.sessionMessages,
                     [sessionId]: {
                         ...existing,
-                        messages: visibleMessagesNewestFirst(messagesMap, existing.reducerState),
+                        messages: visibleMessagesNewestFirst(messagesMap, existing.reducerState, state.sessions[sessionId]?.metadata?.flavor),
                         messagesMap,
                     },
                 },
@@ -943,7 +953,7 @@ export const storage = create<StorageState>()((set, get) => {
                         messagesMap[message.id] = message;
                     });
 
-                    messages = visibleMessagesNewestFirst(messagesMap, reducerState);
+                    messages = visibleMessagesNewestFirst(messagesMap, reducerState, session?.metadata?.flavor);
                 }
 
                 // Extract latestUsage from reducerState if available and update session

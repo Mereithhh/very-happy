@@ -126,6 +126,8 @@ type TurnUsage = {
     cacheRead?: number;
 };
 
+type TurnMeta = NonNullable<Extract<AgentEvent, { type: 'ready' }>['turnMeta']>;
+
 type ReducerMessage = {
     id: string;
     realID: string | null;
@@ -224,8 +226,10 @@ export type ReducerState = {
     pendingToolResults: Map<string, { result: ToolResultContent; createdAt: number }>;
     /** Root answer and turn-end may be on different history pages, in either order. */
     feedbackTurns: Map<string, {
+        startSeq?: number;
+        activity?: ReducerMessage;
         answer?: ReducerMessage;
-        ends?: Array<TurnEndBoundary & { ids: string[]; completed: boolean }>;
+        ends?: Array<TurnEndBoundary & { ids: string[]; completed: boolean; cancelled: boolean; meta: TurnMeta }>;
         requestIds?: string[];
     }>;
     permissions: Map<string, StoredPermission>; // Store permission details by ID for quick lookup
@@ -554,6 +558,27 @@ function subagentLifecycleFor(state: ReducerState, tool: ToolCall): ToolCallMess
 }
 type ToolCallMessageLifecycle = NonNullable<Extract<Message, { kind: 'tool-call' }>['subagent']>;
 
+// The latest thought or tool can be the only visible trace of an
+// interrupted run. Re-project the old owner too on out-of-order delivery.
+function trackActivity(state: ReducerState, message: ReducerMessage, turnId: string, changed: Set<string>) {
+    const turn = state.feedbackTurns.get(turnId) ?? {};
+    if (turn.activity && compareMessagesNewestFirst(message, turn.activity) >= 0) return;
+    if (turn.activity) changed.add(turn.activity.id);
+    message.turnId = turnId;
+    turn.activity = message;
+    state.feedbackTurns.set(turnId, turn);
+}
+
+function activityResult(state: ReducerState, message: ReducerMessage) {
+    const turn = message.turnId ? state.feedbackTurns.get(message.turnId) : undefined;
+    if (turn?.activity !== message) return {};
+    const end = turn.ends?.at(-1);
+    return {
+        ...(end?.cancelled && { turnCancelled: true }),
+        ...(!turn.answer && end?.meta.totalDurationMs != null && { totalDurationMs: end.meta.totalDurationMs }),
+    };
+}
+
 export function reducer(state: ReducerState, rawMessages: NormalizedMessage[], agentState?: AgentState | null): ReducerResult {
     const messages = sortIncomingBySeq(rawMessages);
     if (ENABLE_LOGGING) {
@@ -571,7 +596,7 @@ export function reducer(state: ReducerState, rawMessages: NormalizedMessage[], a
     let hasReadyEvent = false;
     // Turn-end metadata (cost/duration/turns/usage) from ready events, applied
     // after Phase 1 so it lands on the turn's final agent-text message.
-    const pendingTurnMeta: { createdAt: number; turnMeta: NonNullable<Extract<AgentEvent, { type: 'ready' }>['turnMeta']> }[] = [];
+    const pendingTurnMeta: { createdAt: number; turnMeta: TurnMeta }[] = [];
 
     // B-513: the server echo of one of our optimistic inputs confirms it. Done
     // before tracing: the tracer drops a `file` echo outright (it reuses the
@@ -665,17 +690,16 @@ export function reducer(state: ReducerState, rawMessages: NormalizedMessage[], a
                 });
             }
             state.turnEnds.push({ createdAt: msg.createdAt, seq: msg.seq });
-            // A ready event carrying turn metadata marks turn completion. Defer
-            // stamping until after Phase 1 (which creates the agent-text
-            // messages) so bulk history loads — where all events are handled
-            // before any text is created — still associate correctly. Resolve
-            // by createdAt against the turn's final agent-text message.
+            // Keep metrics with their root turn across incremental and paged
+            // loads. Only untagged legacy results need the Phase 6 fallback.
             if (msg.content.turnMeta) {
                 const { turnId, modelRequestIds } = msg.content.turnMeta;
                 if (turnId && !msg.isSidechain) {
                     const turn = state.feedbackTurns.get(turnId) ?? {};
                     const ends = turn.ends ??= [];
-                    ends.push({ seq: msg.seq, createdAt: msg.createdAt, ids: modelRequestIds ?? [], completed: msg.content.status === 'completed' });
+                    ends.push({ seq: msg.seq, createdAt: msg.createdAt, ids: modelRequestIds ?? [],
+                        completed: msg.content.status === 'completed', cancelled: msg.content.status === 'cancelled', meta: msg.content.turnMeta });
+                    if (turn.activity) changed.add(turn.activity.id);
                     ends.sort((a, b) => compareMessagesNewestFirst(b, a));
                     turn.requestIds = [...new Set(ends.flatMap(end => end.ids).filter(Boolean))].slice(0, 200);
                     if (turn.answer) {
@@ -686,7 +710,9 @@ export function reducer(state: ReducerState, rawMessages: NormalizedMessage[], a
                     state.feedbackTurns.set(turnId, turn);
                 }
                 const { costUsd, totalDurationMs, numTurns, usage } = msg.content.turnMeta;
-                if (costUsd !== undefined || totalDurationMs !== undefined || numTurns !== undefined || usage) {
+                // Only legacy, untagged results use the timestamp fallback. A
+                // cancelled turn must not stamp a different turn's answer.
+                if (!turnId && msg.content.status !== 'cancelled' && (costUsd !== undefined || totalDurationMs !== undefined || numTurns !== undefined || usage)) {
                     pendingTurnMeta.push({ createdAt: msg.createdAt, turnMeta: msg.content.turnMeta });
                 }
             }
@@ -695,6 +721,11 @@ export function reducer(state: ReducerState, rawMessages: NormalizedMessage[], a
 
         // Session protocol turn-start markers are lifecycle-only and should stay invisible.
         if (msg.role === 'event' && msg.content.type === 'message' && msg.content.message === 'Turn started') {
+            if (msg.turn && typeof msg.seq === 'number' && !msg.isSidechain) {
+                const turn = state.feedbackTurns.get(msg.turn) ?? {};
+                turn.startSeq = msg.seq;
+                state.feedbackTurns.set(msg.turn, turn);
+            }
             state.messageIds.set(msg.id, msg.id);
             continue;
         }
@@ -1115,11 +1146,14 @@ export function reducer(state: ReducerState, rawMessages: NormalizedMessage[], a
                         ...(msg.turn && !msg.isSidechain ? { turnId: msg.turn } : {}),
                     };
                     state.messages.set(mid, answer);
-                    if (answer.turnId && !isThinking) {
+                    if (answer.turnId && isThinking) {
+                        trackActivity(state, answer, answer.turnId, changed);
+                    } else if (answer.turnId) {
                         const turn = state.feedbackTurns.get(answer.turnId) ?? {};
                         const previous = turn.answer;
                         if (!previous || compareMessagesNewestFirst(answer, previous) < 0) {
-                            if (previous?.isTurnAnswer || previous?.modelRequestIds?.length) {
+                            if (turn.activity) changed.add(turn.activity.id);
+                            if (previous && (turn.ends?.length || previous.isTurnAnswer || previous.modelRequestIds?.length)) {
                                 delete previous.isTurnAnswer;
                                 delete previous.modelRequestIds;
                                 changed.add(previous.id);
@@ -1252,6 +1286,12 @@ export function reducer(state: ReducerState, rawMessages: NormalizedMessage[], a
                         }
                         changed.add(mid);
 
+                    }
+
+                    if (msg.turn && !msg.isSidechain) {
+                        const toolId = state.toolIdToMessageId.get(c.id);
+                        const tool = toolId ? state.messages.get(toolId) : undefined;
+                        if (tool) trackActivity(state, tool, msg.turn, changed);
                     }
 
                     // Flush a tool-result that arrived before this tool-call
@@ -2011,6 +2051,15 @@ function convertReducerMessageToMessage(reducerMsg: ReducerMessage, state: Reduc
             meta: reducerMsg.meta
         };
     } else if (reducerMsg.role === 'agent' && reducerMsg.text !== null) {
+        // Resolve by turn at projection time, even when history loads the end
+        // before the answer. A thought-only turn still owns its elapsed time.
+        const turn = reducerMsg.turnId ? state.feedbackTurns.get(reducerMsg.turnId) : undefined;
+        const end = turn?.answer === reducerMsg ? turn?.ends?.at(-1) : undefined;
+        const result = end?.meta;
+        const usage = result?.usage ?? reducerMsg.usage;
+        const costUsd = result?.costUsd ?? reducerMsg.costUsd;
+        const totalDurationMs = result?.totalDurationMs ?? reducerMsg.totalDurationMs;
+        const numTurns = result?.numTurns ?? reducerMsg.numTurns;
         return {
             id: reducerMsg.id,
             localId: null,
@@ -2020,10 +2069,11 @@ function convertReducerMessageToMessage(reducerMsg: ReducerMessage, state: Reduc
             kind: 'agent-text',
             text: reducerMsg.text,
             ...(reducerMsg.isThinking && { isThinking: true }),
-            ...(reducerMsg.usage && { usage: reducerMsg.usage }),
-            ...(typeof reducerMsg.costUsd === 'number' && { costUsd: reducerMsg.costUsd }),
-            ...(typeof reducerMsg.totalDurationMs === 'number' && { totalDurationMs: reducerMsg.totalDurationMs }),
-            ...(typeof reducerMsg.numTurns === 'number' && { numTurns: reducerMsg.numTurns }),
+            ...(usage && { usage }),
+            ...(typeof costUsd === 'number' && { costUsd }),
+            ...(typeof totalDurationMs === 'number' && { totalDurationMs }),
+            ...(typeof numTurns === 'number' && { numTurns }),
+            ...(reducerMsg.isThinking ? activityResult(state, reducerMsg) : {}),
             ...(reducerMsg.turnId && { turnId: reducerMsg.turnId }),
             ...(reducerMsg.isTurnAnswer && { isTurnAnswer: true }),
             ...(reducerMsg.modelRequestIds?.length && { modelRequestIds: reducerMsg.modelRequestIds }),
@@ -2050,6 +2100,7 @@ function convertReducerMessageToMessage(reducerMsg: ReducerMessage, state: Reduc
             displayAt: reducerMsg.displayAt,
             kind: 'tool-call',
             tool: { ...reducerMsg.tool },
+            ...activityResult(state, reducerMsg),
             children: childMessages,
             ...(subagentLifecycleFor(state, reducerMsg.tool) ? { subagent: subagentLifecycleFor(state, reducerMsg.tool) } : {}),
             meta: reducerMsg.meta,

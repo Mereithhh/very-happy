@@ -27,7 +27,7 @@ import { TurnActivityView } from './TurnActivityView';
 import { TurnTests } from './TurnTestResults';
 import { TurnDiffRollup } from './TurnDiffRollup';
 import { CompactionDivider } from './CompactionDivider';
-import { buildChatRows, newestTurnOpenerId } from './chatTurns';
+import { buildChatRows, isFinishedThought, newestTurnOpenerId } from './chatTurns';
 import { latestRetryTarget } from './rewindSupport';
 import { reusableAttachmentsFromFileEvents } from './UserAttachments';
 import { useCodexRewindReconcile } from './conversationRewind';
@@ -914,6 +914,7 @@ export function ChatList({
                 showMeta={row.showMeta}
                 showActions={row.showActions}
                 sessionId={sessionId}
+                thinkingComplete={isFinishedThought(row, rows, sessionLive)}
                 thinkingDurationMs={row.thinkingDurationMs}
                 attachments={row.attachments}
                 optionsActive={row.optionsActive}

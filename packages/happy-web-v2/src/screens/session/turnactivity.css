@@ -15,6 +15,11 @@
   font-size: var(--chat-fs-secondary);
   color: var(--text-dim);
 }
+/* The elapsed divider spans the transcript. Rounded button corners
+   would curl both ends of its single bottom border. */
+.ta-head.vh-disclosure-trigger {
+  border-radius: 0;
+}
 .ta-head > .tg-chevron {
   display: block;
   align-self: center;

@@ -186,6 +186,7 @@ function AgentText({
     showActions = true,
     sessionId,
     thinkingDurationMs,
+    thinkingComplete,
     optionsActive = false,
     retryOf,
     retryHasAttachments = false,
@@ -196,6 +197,7 @@ function AgentText({
     showActions?: boolean;
     sessionId: string;
     thinkingDurationMs?: number;
+    thinkingComplete?: boolean;
     optionsActive?: boolean;
     retryOf?: UserTextMessage;
     retryHasAttachments?: boolean;
@@ -210,7 +212,7 @@ function AgentText({
     // moves `activeAt` every 2s and used to re-render every thinking block.
     const sessionThinking = useSessionThinking(sessionId);
     const live =
-        message.isThinking === true &&
+        message.isThinking === true && !thinkingComplete &&
         isLiveThinking({
             sessionThinking,
             thinkingDurationMs,
@@ -599,6 +601,7 @@ type MessageViewProps = {
     showActions?: boolean;
     sessionId: string;
     thinkingDurationMs?: number;
+    thinkingComplete?: boolean;
     /** B-355: `file` events the user sent with this message. */
     attachments?: ToolCallMessage[];
     /** B-520: this answer's `<options>` are the live suggestions (see chatTurns). */
@@ -627,6 +630,7 @@ export const MessageView = memo(function MessageView(props: MessageViewProps) {
     && prev.showMeta === next.showMeta
     && prev.sessionId === next.sessionId
     && prev.thinkingDurationMs === next.thinkingDurationMs
+    && prev.thinkingComplete === next.thinkingComplete
     && prev.optionsActive === next.optionsActive
     && prev.continueOffer === next.continueOffer
     && prev.retryOf === next.retryOf
@@ -641,6 +645,7 @@ function MessageViewBody({
     showActions = true,
     sessionId,
     thinkingDurationMs,
+    thinkingComplete,
     attachments,
     optionsActive = false,
     continueOffer = false,
@@ -659,6 +664,7 @@ function MessageViewBody({
                     showActions={showActions}
                     sessionId={sessionId}
                     thinkingDurationMs={thinkingDurationMs}
+                    thinkingComplete={thinkingComplete}
                     optionsActive={optionsActive}
                     retryOf={retryOf}
                     retryHasAttachments={retryHasAttachments}

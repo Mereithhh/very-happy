@@ -121,6 +121,7 @@ export type AgentTextMessage = MessageOrdering & {
     usage?: MessageUsage;
     costUsd?: number;
     totalDurationMs?: number;
+    turnCancelled?: boolean;
     numTurns?: number;
     /** B-980: session-protocol turn id of the turn this answer ended. */
     turnId?: string;
@@ -144,6 +145,8 @@ export type SubagentLifecycle = {
 };
 
 export type ToolCallMessage = MessageOrdering & {
+    totalDurationMs?: number;
+    turnCancelled?: boolean;
     kind: 'tool-call';
     id: string;
     localId: string | null;

@@ -693,7 +693,12 @@ function normalizeSessionEnvelope(
     const contentUUID = envelope.id;
 
     if (envelope.ev.t === 'turn-start') {
-        return null;
+        if (isSidechain || envelope.role !== 'agent' || !envelope.turn) return null;
+        // Keep the root boundary for input placement, never as a chat row.
+        return {
+            id: messageId, localId, createdAt: messageCreatedAt, role: 'event',
+            isSidechain: false, turn: envelope.turn, content: { type: 'message', message: 'Turn started' },
+        } satisfies NormalizedMessage;
     }
 
     if (envelope.ev.t === 'queue-cancel') {
@@ -892,7 +897,8 @@ function normalizeSessionEnvelope(
                 parentUUID
             }],
             meta,
-            usage: envelope.usage
+            usage: envelope.usage,
+            ...(!isSidechain && envelope.turn ? { turn: envelope.turn } : {}),
         } satisfies NormalizedMessage;
     }
 

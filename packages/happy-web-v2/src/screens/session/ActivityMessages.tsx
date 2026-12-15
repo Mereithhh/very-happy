@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { Message } from '@/sync/typesMessage';
-import { buildLeafRows, type HeldAnswer } from './chatTurns';
+import { buildLeafRows, isFinishedThought, type HeldAnswer } from './chatTurns';
 import { MessageView } from './MessageView';
 import { ToolGroupView } from './ToolGroupView';
 import { SubagentNavigationContext, useSubagentNavigation } from './subagentNavigation';
@@ -24,6 +24,7 @@ export function ActivityMessages({ messages, sessionId, stalled = false, aborted
         }
         const held = answer?.id === row.message.id ? answer : null;
         return <MessageView key={row.key} message={row.message} sessionId={sessionId}
+            thinkingComplete={isFinishedThought(row, rows, !stalled)}
             showMeta={held?.showMeta ?? false} showActions={held?.showActions ?? false}
             optionsActive={held?.optionsActive ?? false} thinkingDurationMs={row.thinkingDurationMs} />;
     })}</SubagentNavigationContext.Provider>;

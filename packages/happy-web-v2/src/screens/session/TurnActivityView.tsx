@@ -131,6 +131,7 @@ function TurnActivityViewImpl({
                     </span>
                 )}
                 <span className="ta-title">
+                    {!live && messages.some(m => (m.kind === 'agent-text' || m.kind === 'tool-call') && m.turnCancelled) && t('session.chat.turnInterrupted') + ' · '}
                     {steps > 0 && (lang.startsWith('zh') ? `${steps} 步 · ` : `${steps} ${steps === 1 ? 'step' : 'steps'} · `)}
                     {/* B-615: a live row with only a draft below it has no
                         persisted step to time yet — no 「0s」. */}
