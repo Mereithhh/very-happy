@@ -779,6 +779,8 @@ export const en = {
         completedChanges: ({ count }: { count: number }) => count === 1 ? '1 file changed' : `${count} files changed`,
         viewDiff: 'View diff',
         newChat: 'New chat',
+        orgBotPrefix: 'Org Bot',
+        orgBotSession: 'Org Bot session',
         setTitle: 'Set title',
         renameTitle: 'Rename session',
         // B-798 P1-8: a link to a session this account cannot see
@@ -2586,6 +2588,7 @@ export const en = {
         lensRecent: 'Recent',
         notInProject: 'Not in a project',
         chatsArea: 'Chats',
+        orgBotSessions: 'Org Bot sessions',
         projectHint: 'Put related chats in a project so they share goals and notes.',
         projectHintDismiss: 'Dismiss',
         groupUnassignedByFolder: 'Group by folder',

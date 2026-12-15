@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   sortRowsByManualOrder,
+  canDropSidebarRow,
   sidebarMoveTarget,
   mergeLegacyPinned,
   planSidebarOrder,
@@ -146,6 +147,17 @@ describe('planSidebarOrder', () => {
 });
 
 describe('sidebarMoveTarget', () => {
+  it('keeps menu moves and drop targets inside the same visible section', () => {
+    const rows = [{ kind: 'terminal', tags: ['org-room'] }, {}, { kind: 'session', tags: ['ORG-ROOM'] }, { kind: 'session', tags: ['org-room'] }];
+    expect(sidebarMoveTarget(rows, 1, 1)).toBeNull();
+    expect(sidebarMoveTarget(rows, 2, -1)).toBeNull();
+    expect(sidebarMoveTarget(rows, 3, 'top')).toBe(2);
+    expect(sidebarMoveTarget(rows, 1, 'top')).toBe(0);
+    expect(canDropSidebarRow(rows, 3, 0)).toBe(false);
+    expect(canDropSidebarRow(rows, 2, 2)).toBe(false);
+    expect(canDropSidebarRow(rows, 3, 2)).toBe(true);
+  });
+
   it('keeps existing priority levels above lower-priority rows', () => {
     const rows = [{ tags: ['P0'] }, { tags: ['P2'] }, {}, {}, {}];
     expect(sidebarMoveTarget(rows, 2, -1)).toBeNull();
