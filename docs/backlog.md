@@ -145,7 +145,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
-| B-1073 | 新一轮开始时已结束轮次的思考误展开，同时间戳多段同时展开，耗时分隔线两端上翘 | bug | 12-15 反馈 | done | `ActivityMessages`、`activityThinking.test.tsx`、`turnactivity.css` |
+| B-1073 | 打断时上一轮的回复和耗时串到其他问题，旧思考误展开，耗时分隔线两端上翘 | bug | 12-15 反馈 | done | interruptOrder.test.ts、reducer.ts、activityThinking.test.tsx、turnactivity.css |
 | B-1072 | 组织 Bot 会话归组、只读与委派上下文隔离、窄屏工具耗时 | ux | 12-15 试用 | done | [spec](../specs/2026-12-org-collaboration.md) |
 | B-1071 | 组织试用反馈 · 定向分享、可关闭的请求提醒、Markdown 结果与只读追问 | ux | 12-15 试用 | done | [spec](../specs/2026-12-org-collaboration.md) |
 | B-1070 | 组织协作默认开箱即用、按需展开进阶功能、Bot 进度与结果直达、Issue 执行审批、跨部门撤权与代码查询 | feat | Owner 12-15 | done | [#1142](https://github.com/Mereithhh/very-happy/pull/1142) · [spec](../specs/2026-12-org-collaboration.md) |

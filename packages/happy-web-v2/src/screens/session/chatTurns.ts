@@ -139,6 +139,11 @@ export function extractUserAttachments(messages: Message[]): {
 
 export function activityDurationSeconds(messages: Message[]): number {
     if (messages.length === 0) return 0;
+    for (const m of messages) {
+        if ((m.kind === 'tool-call' || (m.kind === 'agent-text' && m.isThinking)) && m.totalDurationMs != null) {
+            return Math.max(0, Math.round(m.totalDurationMs / 1000));
+        }
+    }
     const start = Math.min(...messages.map((message) => message.createdAt));
     const end = Math.max(...messages.map((message) => {
         if (message.kind === 'tool-call') {

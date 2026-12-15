@@ -16,6 +16,7 @@
  * while standing still.
  */
 import type { NormalizedMessage } from './typesRaw';
+import { interruptsTurn } from './interruptOrder';
 
 /** Page size for every history request (server default and max are 100 / 500). */
 export const HISTORY_PAGE_SIZE = 100;
@@ -34,8 +35,11 @@ export const INITIAL_TURN_START_PAGES = 2;
  * transcript filters those later; over-counting only costs one fewer extra
  * page, never a wrong window.
  */
-export function windowHasTurnStart(messages: readonly NormalizedMessage[]): boolean {
-    return messages.some((message) => message.role === 'user' && !message.isSidechain);
+export function windowHasTurnStart(messages: readonly NormalizedMessage[], flavor?: string | null): boolean {
+    // An isolated interrupt can precede the previous run's final output.
+    // Use the existing bounded page budget to find its original prompt.
+    return messages.some((message) => message.role === 'user' && !message.isSidechain
+        && !(interruptsTurn(flavor) && message.meta?.delivery === 'steer' && message.meta.sentFrom !== 'session-peer'));
 }
 
 /** Fetch one more page before the first paint? */

@@ -1090,6 +1090,7 @@ export const en = {
             compactionFailedWith: ({ error }: { error: string }) => `Compaction failed: ${error}`,
             compactionInterrupted: 'Compaction did not finish',
             compactionHint: 'Messages above stay visible here; the agent now continues from a summary of them.',
+            turnInterrupted: 'Interrupted',
             activityElapsed: ({ seconds }: { seconds: number }) => {
                 if (seconds < 60) return `Elapsed ${seconds}s`;
                 const minutes = Math.floor(seconds / 60);
@@ -3900,8 +3901,8 @@ export const en = {
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
             dec15e: {
-                title: 'Earlier thinking stays folded when a new turn starts',
-                summary: 'Keep your place while reading a previous reply.',
+                title: 'Interrupted replies stay with the right question',
+                summary: 'When you interrupt an Agy or DSH run, its last activity and elapsed time stay above your follow-up.',
                 thinking: 'Only the latest thinking block in the active turn opens automatically. You can still expand or collapse it yourself.',
                 divider: 'The divider under elapsed time now runs straight across the conversation.',
             },
