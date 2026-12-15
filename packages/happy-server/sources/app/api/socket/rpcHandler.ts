@@ -1,3 +1,4 @@
+import { rpcCallTimeout } from './rpcDeadline';
 import { log } from "@/utils/log";
 import { Server, Socket } from "socket.io";
 import type { RemoteSocket } from "socket.io";
@@ -16,7 +17,7 @@ import { isLocalOrphan } from './socketOrphans';
 // Socket.IO removes the socket from all rooms automatically.
 
 const RPC_ROOM_PREFIX = 'rpc:';
-const RPC_CALL_TIMEOUT_MS = 30_000;
+
 const RPC_PRESENCE_POLL_MS = 2_000;
 // Timeouts for cross-replica fetchSockets during the reconnect grace window.
 // Exponential backoff: 2s → 4s → 8s. Reduces stream pressure under load
@@ -79,6 +80,11 @@ const RPC_METRIC_METHODS = new Set([
     'abort',
     'bash',
     'claude-duplicate-session',
+    'claude-rewind-before-message',
+    'codex-rewind-before-message',
+    'claude-fork-completed-turns',
+    'codex-fork-completed-turns',
+    'prepare-acp-branch',
     'claude-fork-session',
     'claude-list-rewind-points',
     'codex-duplicate-thread',
@@ -263,14 +269,14 @@ export async function routeRpcToRoom(io: Server, room: string, method: string, p
     // when the daemon's pod gets killed mid-call, the cluster adapter's
     // outgoing BROADCAST request is queued waiting for a BROADCAST_ACK
     // that will never come, and the request only times out at the user-
-    // set RPC_CALL_TIMEOUT_MS (30s). Heartbeat-based pod liveness
+    // method deadline. Heartbeat-based pod liveness
     // detection in the adapter takes ~10s and doesn't proactively
     // cancel pending broadcasts. Polling fetchSockets is the only way
     // to detect "the target socket is gone" and abort fast (~2-4s).
     //
     // Requires 2 consecutive empty polls before declaring disconnect
     // to avoid false positives from transient Redis/adapter timeouts.
-    const ackPromise = target.timeout(RPC_CALL_TIMEOUT_MS)
+    const ackPromise = target.timeout(rpcCallTimeout(method))
         .emitWithAck('rpc-request', { method, params });
 
     let presenceAlive = true;

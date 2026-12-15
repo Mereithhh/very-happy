@@ -1178,13 +1178,9 @@ export const storage = create<StorageState>()((set, get) => {
             if (deletedSessionTombstones.has(sessionId)) return state;
             const session = state.sessions[sessionId];
             const normalizedDraft = draft?.trim() ? draft : null;
-            // Keep drafts for branches whose spawn succeeded but whose snapshot
-            // has not arrived. Updating a different composer must not erase them.
-            const allDrafts: Record<string, string> = { ...sessionDrafts };
-            Object.entries(state.sessions).forEach(([id, sess]) => {
-                if (sess.draft) allDrafts[id] = sess.draft;
-                else delete allDrafts[id];
-            });
+            // A different tab can persist or remove a pending draft between
+            // keystrokes. Patch this session only, using the latest snapshot.
+            const allDrafts = loadSessionDrafts();
             if (normalizedDraft) allDrafts[sessionId] = normalizedDraft;
             else delete allDrafts[sessionId];
             sessionDrafts = allDrafts;

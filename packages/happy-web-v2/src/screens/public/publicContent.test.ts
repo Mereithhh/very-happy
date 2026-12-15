@@ -669,10 +669,9 @@ describe('public documentation registry', () => {
     expect(vite).toContain('skipWaiting: true');
     expect(vite).toContain('clientsClaim: true');
     expect(vite).toContain("globPatterns: ['index.html', 'manifest.webmanifest']");
-    expect(main).toContain("import { registerSW } from 'virtual:pwa-register'");
-    expect(main).toContain("addEventListener('controllerchange', () => markProgrammaticReload())");
-    expect(main).toContain("worker.state === 'installed'");
-    expect(main).toContain('immediate: true');
+    expect(main).not.toContain('virtual:pwa-register');
+    expect(main).toContain("navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js')");
+    expect(main).toContain("window.addEventListener('pagehide', flushSignedIn)");
     expect(vite).toContain("handler: 'CacheFirst'");
     expect(vite).not.toContain("orientation: 'portrait'");
   });

@@ -173,14 +173,15 @@ function pairTyped(
  *   flag lags a stopped daemon by the server's ~15 s grace, so while it still
  *   reads online the copy names both causes instead of guessing.
  */
-export function forkFailureKind(message: string, machineOnline: boolean): 'offline' | 'outdated' | 'unreachable' | 'failed' {
+export function forkFailureKind(message: string, machineOnline: boolean): 'offline' | 'outdated' | 'unreachable' | 'failed' | 'timeout' {
+    if (/timed out|timeout/i.test(message)) return 'timeout';
     if (message === 'Method not found' || message.includes('paginated threads do not support thread/rollback')) return 'outdated';
     if (!machineOnline) return 'offline';
     if (message === 'RPC method not available') return 'unreachable';
     return 'failed';
 }
 
-export type ForkReason = ForkBlock | 'attachments' | 'pending' | 'outdated' | 'unreachable' | 'missingPoint' | 'failed';
+export type ForkReason = ForkBlock | 'attachments' | 'pending' | 'outdated' | 'unreachable' | 'missingPoint' | 'failed' | 'timeout' | 'unconfirmed';
 const REASON_KEY = {
     unsupported: 'session.forkUnsupported',
     noHistory: 'session.forkErrorNoHistory',
@@ -190,6 +191,8 @@ const REASON_KEY = {
     outdated: 'session.forkErrorOutdated',
     unreachable: 'session.forkErrorUnreachable',
     missingPoint: 'session.forkErrorMissingPoint',
+    timeout: 'session.forkErrorTimeout',
+    unconfirmed: 'session.forkErrorUnconfirmed',
     failed: 'session.forkErrorGeneric',
 } as const satisfies Record<ForkReason, SimpleTranslationKey>;
 

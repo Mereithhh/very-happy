@@ -2644,6 +2644,7 @@ function WebBuildGroup() {
     try {
       const r = await checkForUpdateNow();
       if (r === 'current') toast.success(t('diagnostics.webBuildCurrent'));
+      else if (r === 'blocked') toast.error(t('changelog.updateDraft'));
       else if (r === 'updated') toast.success(t('diagnostics.webBuildUpdating'));
       else toast.error(t('diagnostics.webBuildCheckFailed'));
     } finally {

@@ -15,7 +15,7 @@
  * Net effect: nobody watches the page reload out from under them, and no tab
  * stays old for longer than it takes to look away.
  */
-export type PendingUpdate = { entry: string };
+export type PendingUpdate = { entry: string; blocked?: boolean };
 
 type Listener = (pending: PendingUpdate | null) => void;
 
@@ -32,7 +32,7 @@ export function subscribePendingUpdate(listener: Listener): () => void {
 }
 
 export function setPendingUpdate(next: PendingUpdate | null): void {
-    if (pending?.entry === next?.entry) return;
+    if (pending?.entry === next?.entry && pending?.blocked === next?.blocked) return;
     pending = next;
     for (const listener of listeners) {
         try { listener(pending); } catch { /* a bad listener must not block the rest */ }

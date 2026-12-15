@@ -117,7 +117,7 @@ export function RoomThreadDrawer({
                 {lookup.panel}
                 <textarea
                     rows={2}
-                    className="org-thread-input"
+                    className="org-thread-input" data-vh-transient-draft={draft ? '' : undefined}
                     data-thread-composer-input
                     value={draft}
                     placeholder={zh ? '回复此话题（Enter 发送）…' : 'Reply in thread (Enter to send)…'}

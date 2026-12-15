@@ -1,7 +1,7 @@
 import { composeHandoffDraft, type HandoffMessage } from './codexHandoff';
 import { apiSocket } from '@/sync/apiSocket';
 import { withRunPicks } from '@/sync/runPicks';
-import { machineSpawnNewSession } from '@/sync/ops';
+import { machineSpawnNewSession, type SpawnSessionOptions, type SpawnSessionResult } from '@/sync/ops';
 import { storage } from '@/sync/storage';
 import { sync } from '@/sync/sync';
 import type { Session } from '@/sync/storageTypes';
@@ -20,7 +20,7 @@ import { createCompletedTurnsFork, createRewindBranch, createSessionFork } from 
  * source session is never touched. Lineage (`parentSessionId`,
  * `forkedFromMessageId`) rides the spawn into the new session's metadata.
  */
-export type ForkFailureKind = ReturnType<typeof forkFailureKind> | 'missingPoint' | 'noHistory';
+export type ForkFailureKind = ReturnType<typeof forkFailureKind> | 'missingPoint' | 'noHistory' | 'unconfirmed';
 export class ForkFailure extends Error {
     constructor(public readonly kind: ForkFailureKind, message: string) {
         super(message);
@@ -30,10 +30,30 @@ export class ForkFailure extends Error {
 
 type RpcResult = { type?: string; error?: string; errorMessage?: string; points?: { uuid?: string; itemId?: string; text?: string }[] } | null;
 const rpc = (machineId: string, method: string, args: Record<string, string>) =>
-    apiSocket.machineRPC<unknown, Record<string, string>>(machineId, method, args, { timeoutMs: 30_000 });
+    apiSocket.machineRPC<unknown, Record<string, string>>(machineId, method, args, { timeoutMs: 120_000 }); // execution + room lookup/reconnect
+
+// Never replay a launch after a transport error. The server can have created
+// the child even when the browser did not receive its acknowledgement.
+async function spawnFork(options: SpawnSessionOptions): Promise<SpawnSessionResult> {
+    const known = new Set(Object.keys(storage.getState().sessions));
+    const result = await machineSpawnNewSession(options);
+    if (result.type !== 'error' || !result.transport || !/timeout|timed out|disconnect|closed|no ack|machine unavailable|multiple machine connections/i.test(result.errorMessage)) return result;
+    const native = options.resumeClaudeSessionId ?? options.resumeCodexThreadId ?? options.resumeAgySessionId;
+    if (native && options.parentSessionId) {
+        try { await sync.refreshSessions(); } catch { /* a live update can already have arrived */ }
+        const matches = Object.values(storage.getState().sessions).filter(({ id, metadata: m, share }) =>
+            !share && !known.has(id) && m?.machineId === options.machineId && m.parentSessionId === options.parentSessionId
+            && m.forkedFromMessageId === options.forkedFromMessageId
+            && m.flavor === options.agent
+            && (options.agent === 'claude' ? m.claudeSessionId : options.agent === 'codex' ? m.codexThreadId : m.agySessionId) === native);
+        if (matches.length === 1) return { type: 'success', sessionId: matches[0].id };
+    }
+    throw new ForkFailure('unconfirmed', result.errorMessage);
+}
+
 const deps = {
     rpc,
-    spawn: machineSpawnNewSession,
+    spawn: spawnFork,
     rememberMode: (sessionId: string, mode: string) => storage.getState().updateSessionPermissionMode(sessionId, mode),
 };
 
@@ -88,12 +108,32 @@ async function settle(parent: Session, newId: string, draft?: string): Promise<v
  */
 export type WholeFork = { id: string; partial: boolean; prefilled: boolean };
 
+// A second click from another pane may arrive after the copy RPC but
+// before launch. Share the entire operation, not just an individual RPC.
+function oncePerFork<T>() {
+    const active = new Map<string, Promise<T>>();
+    return (parts: unknown[], run: () => Promise<T>): Promise<T> => {
+        const key = JSON.stringify(parts);
+        const current = active.get(key);
+        if (current) return current;
+        const operation = run().finally(() => active.delete(key));
+        active.set(key, operation);
+        return operation;
+    };
+}
+const wholeFork = oncePerFork<WholeFork>();
+const messageFork = oncePerFork<string>();
+
 /**
  * `draft` (B-861, side chat 「转成分叉会话」) replaces the running turn's
  * prefill: the user's next step is the side question, while the running
  * prompt keeps running in the source session.
  */
-export async function forkWholeSession(parent: Session, source: ForkSource, running: boolean, draft?: string): Promise<WholeFork> {
+export function forkWholeSession(parent: Session, source: ForkSource, running: boolean, draft?: string): Promise<WholeFork> {
+    return wholeFork([parent.id, running, draft], () => forkWhole(parent, source, running, draft));
+}
+
+async function forkWhole(parent: Session, source: ForkSource, running: boolean, draft?: string): Promise<WholeFork> {
     try {
         const mode = parentPermissionMode(parent, source.kind);
         if (!running) {
@@ -139,7 +179,11 @@ async function findPoint(target: RewindTarget): Promise<string> {
 }
 
 /** The new session keeps everything before `message`; its text is prefilled in the new composer. */
-export async function forkFromMessage(parent: Session, target: RewindTarget, text: string): Promise<string> {
+export function forkFromMessage(parent: Session, target: RewindTarget, text: string): Promise<string> {
+    return messageFork([parent.id, target.messageId, target.pointId], () => forkPrompt(parent, target, text));
+}
+
+async function forkPrompt(parent: Session, target: RewindTarget, text: string): Promise<string> {
     try {
         const pointId = await findPoint(target);
         const id = await createRewindBranch({ ...target, pointId }, parentPermissionMode(parent, target.source.kind), deps);
@@ -151,7 +195,11 @@ export async function forkFromMessage(parent: Session, target: RewindTarget, tex
 }
 
 /** Whole-session only. ACP has no API for rewinding to a particular message. */
-export async function branchAcp(parent: Session, zh: boolean, draft?: string): Promise<WholeFork> {
+export function branchAcp(parent: Session, zh: boolean, draft?: string): Promise<WholeFork> {
+    return wholeFork(['acp', parent.id, zh, draft], () => prepareAcp(parent, zh, draft));
+}
+
+async function prepareAcp(parent: Session, zh: boolean, draft?: string): Promise<WholeFork> {
     const { machineId, path: directory, flavor: engine } = parent.metadata ?? {};
     if (!machineId || !directory || (engine !== 'agy' && engine !== 'dsh')) throw new ForkFailure('noHistory', 'No source');
     const branch = await rpc(machineId, 'prepare-acp-branch', { sessionId: parent.id, directory, engine }) as
@@ -167,7 +215,7 @@ export async function branchAcp(parent: Session, zh: boolean, draft?: string): P
         summary: '', recent: zh ? '最近的对话' : 'Recent conversation', user: zh ? '我' : 'User', assistant: 'DeepSeek',
         outro: draft || (zh ? '接下来请帮我' : 'Next, please '),
     });
-    const result = await machineSpawnNewSession({
+    const result = await spawnFork({
         source: 'fork', machineId, directory, agent: engine, parentSessionId: parent.id,
         agentProfileId: branch.agentProfileId,
         ...(branch.engine === 'agy' ? { resumeAgySessionId: branch.newAgySessionId } : {}),

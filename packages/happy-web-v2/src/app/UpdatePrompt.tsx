@@ -35,7 +35,7 @@ export function UpdatePrompt() {
   if (!pending) return null;
   return (
     <div className="vh-update-prompt" role="status">
-      <span className="vh-update-prompt-text">{t('changelog.updateReady')}</span>
+      <span className="vh-update-prompt-text">{t(pending.blocked ? 'changelog.updateDraft' : 'changelog.updateReady')}</span>
       <button
         type="button"
         className="vh-update-prompt-btn"
@@ -50,7 +50,7 @@ export function UpdatePrompt() {
           // new service worker to take control before reloading, so the button
           // must outlast that whole handover or it flips back mid-update.
           setTimeout(() => setApplying(false), 9000);
-          void applyUpdate(pending.entry);
+          void applyUpdate(pending.entry).then(result => { if (result === false) setApplying(false); });
         }}
       >
         <RefreshCw size={13} aria-hidden />

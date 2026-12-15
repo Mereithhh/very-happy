@@ -1,0 +1,5 @@
+# B-1074 — long forks and safe shell updates
+
+- A message fork may list points, copy and verify the native transcript, then launch the copy. Give only known fork operations a longer execution budget on both RPC routes. The browser also allows for route lookup. Never replay an emitted mutation. Coalesce simultaneous clicks. A lost spawn reply can be reconciled only with one new session on the same machine, parent and exact native copy. No automatic selection from text, time or directory alone.
+- Worker activation updates the cache. The open, signed-in tab uses the existing update offer. Recheck visibility and unsaved input after handover. An unsent first message, private lookup or local attachment defers refresh. Do not persist private queries or files to permit an update. Normal drafts flush synchronously before a navigation. Saving one draft must preserve unrelated drafts already persisted by another tab.
+- No wire format, storage key or permission changes. Older open shells keep their own reload behavior until their first update.

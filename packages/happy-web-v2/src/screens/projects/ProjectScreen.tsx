@@ -147,6 +147,7 @@ function ProjectComposer({ detail, c, onAddFolder }: { detail: ProjectDetailResp
     <div className="pj-composer">
       <textarea
         className="pj-composer-input"
+        data-vh-transient-draft={text ? '' : undefined}
         rows={2}
         value={text}
         placeholder={c.composerPlaceholder(detail.project.name)}

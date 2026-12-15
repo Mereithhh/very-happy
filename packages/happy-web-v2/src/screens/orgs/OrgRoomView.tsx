@@ -1718,7 +1718,7 @@ export function OrgRoomView({
 
                             <textarea
                                 ref={composerRef}
-                                className="org-im-composer-input"
+                                className="org-im-composer-input" data-vh-transient-draft={draft ? '' : undefined}
                                 rows={2}
                                 placeholder={smartPlaceholder}
                                 value={draft}

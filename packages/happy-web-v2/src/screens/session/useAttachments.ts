@@ -1,3 +1,4 @@
+import { registerParkedFiles } from '@/app/draftFlush';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AttachmentPreview } from '@/sync/attachmentTypes';
 import { generateThumbhash } from '@/utils/thumbhash';
@@ -135,6 +136,7 @@ async function fileToPreview(
  * adopts them. In-memory only: a reload loses them, like any Blob URL.
  */
 const attachmentStash = new Map<string, AttachmentPreview[]>();
+registerParkedFiles(() => attachmentStash.size > 0);
 
 /** Park `items` for `key` (replaces an older park; that one's URLs are released). */
 export function stashAttachments(key: string, items: AttachmentPreview[]): void {

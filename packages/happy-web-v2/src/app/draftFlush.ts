@@ -26,3 +26,16 @@ export function flushPendingDrafts(): void {
         try { flush(); } catch { /* keep flushing the rest */ }
     }
 }
+
+// Lazy composers register their in-memory stash without pulling all of the
+// file and image processing code into the public startup bundle.
+let hasParkedFiles = () => false;
+export function registerParkedFiles(check: () => boolean): void {
+    hasParkedFiles = check;
+}
+
+/** Inputs which cannot be restored must not be copied to persistent storage
+ * just to install an update. Includes portals and secondary chat panes. */
+export function hasTransientDraft(): boolean {
+    return hasParkedFiles() || (typeof document !== 'undefined' && !!document.querySelector('[data-vh-transient-draft]'));
+}

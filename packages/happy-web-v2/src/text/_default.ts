@@ -803,6 +803,8 @@ export const en = {
         forkErrorOffline: 'This machine is offline. Fork is only available while the machine that owns the session is online.',
         forkErrorMissingUuid: 'The chosen rewind point is no longer present in the source session — try forking without truncation.',
         forkErrorMissingMetadata: 'Missing session metadata required to fork.',
+        forkErrorTimeout: 'Reading or copying history timed out. Your original session is intact. Check the machine connection before retrying.',
+        forkErrorUnconfirmed: 'No launch confirmation. Check recent sessions for the new branch before trying again.',
         forkErrorGeneric: 'Failed to fork the session.',
         // B-851: why a fork could not start
         forkStarting: 'Forking…',
@@ -3705,6 +3707,7 @@ export const en = {
             `${count} connected ${count === 1 ? 'machine is' : 'machines are'} below v${version}: ${machines}. This command installs the exact release and safely refreshes the daemon.`,
         commandCopied: 'CLI update command copied',
         bundleUpdated: 'Updated to the latest version',
+        updateDraft: 'Send or clear unsaved input before refreshing.',
         updateReady: 'New version — refresh to see what\'s new',
         updateApply: 'Refresh',
         updateApplying: 'Refreshing…',
@@ -3899,6 +3902,12 @@ export const en = {
                 model: 'The Codex picker now includes gpt-6.3-astra. Your current choice stays the same.',
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
+            },
+            dec15f: {
+                title: 'Safer updates and session forks',
+                summary: 'An update can wait while you finish writing.',
+                fork: 'Forking allows more time to copy and verify long histories. If the launch confirmation is lost, Very Happy checks for the new branch before reporting the result.',
+                draft: 'Updates wait for unsent new-session input and attachments. Saving a draft preserves drafts for other sessions across tabs.',
             },
             dec15e: {
                 title: 'Interrupted replies stay with the right question',
