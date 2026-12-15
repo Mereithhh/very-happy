@@ -28,6 +28,8 @@ vi.mock('./encryption', () => ({
     decodeBase64: vi.fn((data: string) => data),
     encodeBase64: vi.fn((data: any) => data),
     decrypt: vi.fn((data: any) => data),
+    getRandomBytes: vi.fn(() => new Uint8Array(32)),
+    libsodiumEncryptForPublicKey: vi.fn(() => new Uint8Array(32)),
     encrypt: vi.fn((data: any) => data)
 }));
 
@@ -82,6 +84,18 @@ describe('Api server error handling', () => {
     });
 
     describe('getOrCreateSession', () => {
+        it('reuses the same encrypted fork registration after a stalled first request within the daemon deadline', async () => {
+            const client = await ApiClient.create({ token: 'test', encryption: { type: 'dataKey', machineKey: new Uint8Array(32), publicKey: new Uint8Array(32) } });
+            mockPost.mockRejectedValueOnce({ code: 'ECONNABORTED' }).mockResolvedValueOnce({ data: { session: { id: 'child', metadata: 'data' } } });
+            const metadata = { ...testMetadata, parentSessionId: 'parent', startedBy: 'daemon' as const, flavor: 'claude' as const };
+            expect(await client.getOrCreateSession({ tag: 'one-child', metadata, state: null })).toMatchObject({ id: 'child' });
+            expect(mockPost).toHaveBeenCalledTimes(2);
+            const [first, retry] = mockPost.mock.calls;
+            expect(first[1]).toBe(retry[1]);
+            expect(first[1].tag).toBe('one-child');
+            expect(first[2].timeout + retry[2].timeout).toBeLessThan(15_000);
+        });
+
         it('should return null when Happy server is unreachable (ECONNREFUSED)', async () => {
             const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 

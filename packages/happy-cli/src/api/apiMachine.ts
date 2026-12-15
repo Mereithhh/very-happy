@@ -33,6 +33,7 @@ import { encodeBase64, decodeBase64, encrypt, decrypt } from './encryption';
 import { prepareClipboardHistoryText, prepareClipboardText } from '@/clipboard/limits';
 import { backoff, delay } from '@/utils/time';
 import { isRateQuotaCode, pauseForRateQuota } from './stateWriteRetry';
+import { registerClaudeCopies } from './claudeForkResults';
 import { RpcHandlerManager } from './rpc/RpcHandlerManager';
 import { answerSocketRequest, describeSocketAckDrop } from './socketAck';
 import { CLI_ALIAS, CLI_TERMINAL_METHOD, CliTerminalLeases } from '@/terminal/cliAttach';
@@ -1100,7 +1101,8 @@ export class ApiMachineClient {
             return prepareAcpBranch(sessionId, params.engine, directory);
         });
 
-        this.rpcHandlerManager.registerHandler('claude-fork-session', async (params: any) => {
+        const registerCopy = registerClaudeCopies(this.rpcHandlerManager);
+        registerCopy('claude-fork-session', async (params: any) => {
             const { directory, claudeSessionId } = params || {};
             if (typeof directory !== 'string' || directory.length === 0) {
                 throw new Error('directory is required');
@@ -1326,7 +1328,7 @@ export class ApiMachineClient {
             }
         });
 
-        this.rpcHandlerManager.registerHandler('claude-rewind-before-message', async (params: any) => {
+        registerCopy('claude-rewind-before-message', async (params: any) => {
             const directory = requireNonEmptyString(params?.directory, 'directory');
             const claudeSessionId = requireNonEmptyString(params?.claudeSessionId, 'claudeSessionId');
             const cutBeforeUuid = requireNonEmptyString(params?.cutBeforeUuid, 'cutBeforeUuid');
@@ -1353,7 +1355,7 @@ export class ApiMachineClient {
         // the new composer. Separate names: an old daemon must answer `Method
         // not found`, not silently copy the half-written turn. The source
         // session is only read, never paused or interrupted.
-        this.rpcHandlerManager.registerHandler('claude-fork-completed-turns', async (params: any) => {
+        registerCopy('claude-fork-completed-turns', async (params: any) => {
             const directory = requireNonEmptyString(params?.directory, 'directory');
             const claudeSessionId = requireNonEmptyString(params?.claudeSessionId, 'claudeSessionId');
             if (!UUID_RE.test(claudeSessionId)) throw new Error('claudeSessionId must be a valid UUID');

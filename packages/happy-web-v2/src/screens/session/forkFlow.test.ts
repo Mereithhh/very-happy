@@ -200,6 +200,51 @@ describe('slow and unacknowledged forks', () => {
     const source = { kind: 'claude' as const, machineId: 'm', directory: '/repo', sessionId: 'parent', claudeSessionId: parent.metadata!.claudeSessionId! };
     const copy = '44444444-4444-4444-8444-444444444444';
     beforeEach(() => storage.setState({ sessions: { parent } }));
+    it.each(['pending', 'disconnect'])('recovers a running Claude copy by receipt after %s and spawns once', async first => {
+        const methods: string[] = [];
+        let receipt: unknown;
+        vi.spyOn(apiSocket, 'machineRPC').mockImplementation(async (_m, method, args: any) => {
+            methods.push(method);
+            if (method === 'claude-fork-completed-turns') {
+                receipt = args.forkRequestId;
+                expect(receipt).toBeTruthy();
+                if (first === 'disconnect') throw new Error('socket has been disconnected');
+                return { type: 'pending', forkRequestId: receipt } as never;
+            }
+            if (method === 'claude-fork-result') {
+                expect(args).toEqual({ forkRequestId: receipt });
+                return { type: 'success', forkRequestId: receipt, newClaudeSessionId: copy, excludedPrompts: ['second'] } as never;
+            }
+            expect(args.resumeClaudeSessionId).toBe(copy);
+            return { type: 'success', sessionId: 'branch' } as never;
+        });
+        const fork = () => flow.forkWholeSession(parent, source, true);
+        await expect(Promise.all([fork(), fork()])).resolves.toMatchObject([{ id: 'branch', partial: true }, { id: 'branch' }]);
+        expect(methods).toEqual(['claude-fork-completed-turns', 'claude-fork-result', 'spawn-happy-session']);
+        expect(storage.getState().sessions.branch.draft).toBe('second');
+    });
+    it.each([{ error: 'Method not found' }, { type: 'success', newClaudeSessionId: copy, forkRequestId: 'unrelated' }])(
+        'never replays a copy or adopts an unknown receipt', async response => {
+            stubMachine({ 'claude-fork-session': new Error('operation has timed out'), 'claude-fork-result': response });
+            await expect(flow.forkWholeSession(parent, source, false)).rejects.toMatchObject({ kind: 'timeout' });
+            expect(calls.map(c => c.method)).toEqual(['claude-fork-session', 'claude-fork-result']);
+        });
+    it('never adopts a row after the daemon confirmed a timed-out wrapper was stopped', async () => {
+        const error = 'Agent process did not report its session within 25s and was stopped';
+        stubMachine({ 'claude-fork-session': { type: 'success', newClaudeSessionId: copy }, 'spawn-happy-session': { error } });
+        vi.mocked(sync.refreshSessions).mockImplementation(async () => {
+            storage.getState().applySessions([{ ...parent, id: 'stopped', metadata: { ...parent.metadata!, parentSessionId: 'parent', claudeSessionId: copy } }]);
+        });
+        await expect(flow.forkWholeSession(parent, source, false)).rejects.toMatchObject({ kind: 'failed', message: error });
+        expect(sync.refreshSessions).not.toHaveBeenCalled();
+    });
+    it('does not blame history for an encrypted daemon startup timeout', async () => {
+        stubMachine({ 'claude-fork-session': { type: 'success', newClaudeSessionId: copy },
+            'spawn-happy-session': { error: 'Session webhook timeout for PID 43' } });
+        await expect(flow.forkWholeSession(parent, source, false)).rejects.toMatchObject({ kind: 'unconfirmed' });
+        expect(calls.map(c => c.method)).toEqual(['claude-fork-session', 'spawn-happy-session']);
+    });
+
     it('coalesces identical message forks and allows slow copies past the normal 30s deadline', async () => {
         stubMachine({
             'claude-list-rewind-points': { type: 'success', points: [{ uuid: 'u-first', text: 'first' }, { uuid: 'u-second', text: 'second' }] },

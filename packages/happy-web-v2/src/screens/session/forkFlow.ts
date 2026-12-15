@@ -1,4 +1,5 @@
 import { composeHandoffDraft, type HandoffMessage } from './codexHandoff';
+import { newConnectionAttempt } from '@/sync/connectionDiagnostics';
 import { apiSocket } from '@/sync/apiSocket';
 import { withRunPicks } from '@/sync/runPicks';
 import { machineSpawnNewSession, type SpawnSessionOptions, type SpawnSessionResult } from '@/sync/ops';
@@ -29,15 +30,64 @@ export class ForkFailure extends Error {
 }
 
 type RpcResult = { type?: string; error?: string; errorMessage?: string; points?: { uuid?: string; itemId?: string; text?: string }[] } | null;
-const rpc = (machineId: string, method: string, args: Record<string, string>) =>
-    apiSocket.machineRPC<unknown, Record<string, string>>(machineId, method, args, { timeoutMs: 120_000 }); // execution + room lookup/reconnect
+const claudeCopies = new Set(['claude-fork-session', 'claude-fork-completed-turns', 'claude-rewind-before-message']);
+const lostReply = /timeout|timed out|disconnect|closed|no ack|machine unavailable|multiple machine connections/i;
+type CopyReply = { type?: string; forkRequestId?: string; error?: string };
+
+async function rpc(machineId: string, method: string, args: Record<string, string>): Promise<unknown> {
+    const call = (name: string, params: Record<string, string>, timeoutMs = 120_000) =>
+        apiSocket.machineRPC<CopyReply, Record<string, string>>(machineId, name, params, { timeoutMs, diagnosticAttemptId: newConnectionAttempt() });
+    const forkRequestId = claudeCopies.has(method) ? globalThis.crypto?.randomUUID?.() : undefined;
+    const deadline = Date.now() + 180_000;
+    let original: unknown = new Error('Claude history copy timed out');
+    try {
+        const response = await call(method, forkRequestId ? { ...args, forkRequestId } : args);
+        // Old daemons ignore the extra field and send the final reply directly.
+        if (!forkRequestId) return response;
+        if (response?.forkRequestId !== undefined && response.forkRequestId !== forkRequestId) throw new Error('Unexpected Claude copy response');
+        if (response?.type !== 'pending') return response;
+        if (response.forkRequestId !== forkRequestId) throw new Error('Missing Claude copy receipt');
+    } catch (error) {
+        if (!(error instanceof Error) || !lostReply.test(error.message)) throw error;
+        if (method === 'claude-list-rewind-points') return call(method, args);
+        if (!forkRequestId) throw error;
+        original = error;
+    }
+
+    // The daemon waits up to 4s per lookup. Only query this exact result:
+    // the first call can still be writing when a phone changes networks.
+    let failures = 0;
+    for (let i = 0; i < 45 && Date.now() < deadline; i++) {
+        let result: CopyReply;
+        try {
+            result = await call('claude-fork-result', { forkRequestId }, Math.min(20_000, Math.max(1, deadline - Date.now())));
+            failures = 0;
+        } catch (error) {
+            if (error instanceof Error && lostReply.test(error.message) && ++failures < 3) continue;
+            throw original;
+        }
+        if (result?.forkRequestId !== forkRequestId || result.type === 'missing') throw original;
+        if (result.type !== 'pending') return result;
+    }
+    throw original;
+}
 
 // Never replay a launch after a transport error. The server can have created
 // the child even when the browser did not receive its acknowledgement.
 async function spawnFork(options: SpawnSessionOptions): Promise<SpawnSessionResult> {
     const known = new Set(Object.keys(storage.getState().sessions));
     const result = await machineSpawnNewSession(options);
-    if (result.type !== 'error' || !result.transport || !/timeout|timed out|disconnect|closed|no ack|machine unavailable|multiple machine connections/i.test(result.errorMessage)) return result;
+    // The encrypted handler returns { error } for a daemon exception. That
+    // is a launch failure too, not a timeout reading the source transcript.
+    if (!result) throw new ForkFailure('unconfirmed', 'Missing launch confirmation');
+    const message = 'error' in result && typeof result.error === 'string' ? result.error
+        : result.type === 'error' ? result.errorMessage : '';
+    if (!lostReply.test(message) && !/did not report its session within/i.test(message)) return result;
+    if (result.type !== 'error' || !result.transport) {
+        // A registered row alone cannot contradict an explicit startup failure.
+        if (/and was stopped|exited during startup/i.test(message)) throw new ForkFailure('failed', message);
+        throw new ForkFailure('unconfirmed', message);
+    }
     const native = options.resumeClaudeSessionId ?? options.resumeCodexThreadId ?? options.resumeAgySessionId;
     if (native && options.parentSessionId) {
         try { await sync.refreshSessions(); } catch { /* a live update can already have arrived */ }
@@ -48,7 +98,7 @@ async function spawnFork(options: SpawnSessionOptions): Promise<SpawnSessionResu
             && (options.agent === 'claude' ? m.claudeSessionId : options.agent === 'codex' ? m.codexThreadId : m.agySessionId) === native);
         if (matches.length === 1) return { type: 'success', sessionId: matches[0].id };
     }
-    throw new ForkFailure('unconfirmed', result.errorMessage);
+    throw new ForkFailure('unconfirmed', message);
 }
 
 const deps = {

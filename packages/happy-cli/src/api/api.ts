@@ -41,6 +41,9 @@ export class ApiClient {
   }
 
   private readonly credential: Credentials;
+  // Session creation can be retried by the startup loop after a lost
+  // response. The tag on that loop is stable, so its data key must be too.
+  private readonly forkKeys = new WeakMap<Metadata, { tag: string; key: Uint8Array }>();
   private readonly pushClient: PushNotificationClient;
 
   private constructor(credential: Credentials) {
@@ -57,6 +60,7 @@ export class ApiClient {
     state: AgentState | null
   }): Promise<Session | null> {
 
+    const fork = opts.metadata.startedBy === 'daemon' && !!opts.metadata.parentSessionId && opts.metadata.flavor === 'claude';
     // Resolve encryption key
     let dataEncryptionKey: Uint8Array | null = null;
     let encryptionKey: Uint8Array;
@@ -64,7 +68,9 @@ export class ApiClient {
     if (this.credential.encryption.type === 'dataKey') {
 
       // Generate new encryption key
-      encryptionKey = getRandomBytes(32);
+      const prior = fork ? this.forkKeys.get(opts.metadata) : undefined;
+      encryptionKey = prior?.tag === opts.tag ? prior.key : getRandomBytes(32);
+      if (fork) this.forkKeys.set(opts.metadata, { tag: opts.tag, key: encryptionKey });
       encryptionVariant = 'dataKey';
 
       // Derive and encrypt data encryption key
@@ -81,23 +87,35 @@ export class ApiClient {
 
     // Create session
     try {
-      const response = await axios.post<CreateSessionResponse>(
-        `${configuration.serverUrl}/v1/sessions`,
-        {
-          tag: opts.tag,
-          metadata: encodeBase64(encrypt(encryptionKey, encryptionVariant, opts.metadata)),
-          agentState: opts.state ? encodeBase64(encrypt(encryptionKey, encryptionVariant, opts.state)) : null,
-          dataEncryptionKey: dataEncryptionKey ? encodeBase64(dataEncryptionKey) : null,
-        },
-        {
+      // Forks have 25s (15s under tmux) to report to the daemon. A 60s
+      // request can consume that entire window. Retry a stalled connection
+      // inside this call: the server loads by tag, keeping the FIRST key.
+      const body = {
+        tag: opts.tag,
+        metadata: encodeBase64(encrypt(encryptionKey, encryptionVariant, opts.metadata)),
+        agentState: opts.state ? encodeBase64(encrypt(encryptionKey, encryptionVariant, opts.state)) : null,
+        dataEncryptionKey: dataEncryptionKey ? encodeBase64(dataEncryptionKey) : null,
+      };
+      const post = (timeout: number) => axios.post<CreateSessionResponse>(
+        `${configuration.serverUrl}/v1/sessions`, body, {
           headers: {
             'Authorization': `Bearer ${this.credential.token}`,
             'Content-Type': 'application/json',
             'X-Happy-Client': `cli-coding-session/${configuration.currentCliVersion}`
           },
-          timeout: 60000 // 1 minute timeout for very bad network connections
+          timeout,
+          ...(fork ? { signal: AbortSignal.timeout(timeout) } : {}),
         }
-      )
+      );
+      const response = await post(fork ? 4000 : 60000).catch(error => {
+        if (!fork || !['ECONNABORTED', 'ERR_CANCELED', 'ETIMEDOUT', 'ECONNRESET'].includes(error?.code)) throw error;
+        return post(7000).catch(retryError => {
+          if (['ECONNABORTED', 'ERR_CANCELED', 'ETIMEDOUT'].includes(retryError?.code)) {
+            throw new Error('Session registration timed out');
+          }
+          throw retryError;
+        });
+      });
 
       logger.debug(`Session created/loaded: ${response.data.session.id} (tag: ${opts.tag})`)
       let raw = response.data.session;
