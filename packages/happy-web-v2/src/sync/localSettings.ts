@@ -81,6 +81,7 @@ export const LocalSettingsSchema = z.object({
     // picked it resets that device's local settings (whole-blob safeParse —
     // see boardLayout), the accepted cost of every enum addition here.
     // Default stays 'project'; nothing switches a device's lens automatically.
+    sidebarViewButtons: z.boolean().describe('Show conversation view buttons on this device'),
     sidebarGrouping: z.enum(['project', 'tag', 'none']).describe('Sidebar list grouping: by project (default), by first tag, or flat'),
     // B-647: one-time 「标签分组已合并到项目」 notice — retired by B-675; kept readable (add-only).
     projectsTagNoticeDismissed: z.boolean().describe('The tag-grouping-merged-into-projects notice was dismissed'),
@@ -236,6 +237,7 @@ export const localSettingsDefaults: LocalSettings = {
     // Flat list by default; tag grouping is an opt-in lens.
     sidebarGroupByTag: false,
     // B-647: projects are the default organisation.
+    sidebarViewButtons: false,
     sidebarGrouping: 'project',
     projectsTagNoticeDismissed: false,
     tagGroupingBackNoticeDismissed: false,

@@ -1,3 +1,4 @@
+import { codexExecutable } from '@/harness/managedCodex';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -195,7 +196,7 @@ export function tmuxSupportsSessionEnv(version: string | undefined): boolean {
 
 function probe(command: ToolProbe['command'], run: SpawnProbe): ToolProbe {
     try {
-        const result = run(command, command === 'tmux' ? ['-V'] : ['--version'], {
+        const result = run(command === 'codex' ? codexExecutable() : command, command === 'tmux' ? ['-V'] : ['--version'], {
             encoding: 'utf8',
             timeout: 2_000,
             windowsHide: true,

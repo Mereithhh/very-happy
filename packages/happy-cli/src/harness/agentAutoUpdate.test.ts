@@ -20,6 +20,14 @@ const versions = (status = 'update-available', installed = '0.154.0', latest = '
 const base = { harness: 'codex' as const, enabled: true, versions: versions(), turnActive: false, installerBusy: false, attempt: undefined, now: NOW };
 
 describe('B-894 decideAgentAutoUpdate', () => {
+    it('gets one private install after the legacy npm collision without bypassing the opt-in or idle gate', () => {
+        const attempt = { target: '0.167.0', attempts: 2, lastAt: 0, detail: 'npm_exit_1: npm error Remove the existing file and try again, or run npm' };
+        expect(decideAgentAutoUpdate({ ...base, attempt })).toMatchObject({ action: 'install' });
+        expect(decideAgentAutoUpdate({ ...base, attempt, enabled: false })).toMatchObject({ reason: 'disabled' });
+        expect(decideAgentAutoUpdate({ ...base, attempt, turnActive: true })).toMatchObject({ reason: 'turn-active' });
+        expect(decideAgentAutoUpdate({ ...base, attempt: { ...attempt, attempts: 3 } })).toMatchObject({ reason: 'gave-up' });
+        expect(decideAgentAutoUpdate({ ...base, attempt: { ...attempt, detail: 'network failure' } })).toMatchObject({ reason: 'gave-up' });
+    });
     it('is off by default: a disabled switch never installs', () => {
         expect(decideAgentAutoUpdate({ ...base, enabled: false })).toEqual({ action: 'skip', harness: 'codex', reason: 'disabled' });
     });

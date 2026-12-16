@@ -65,7 +65,11 @@ export function decideAgentAutoUpdate(input: {
     const target = agent.latest;
     const attempt = input.attempt?.target === target ? input.attempt : undefined;
     if (attempt?.succeeded) return { action: 'skip', harness, reason: 'still-outdated', target };
-    if (attempt && attempt.attempts >= AGENT_AUTO_UPDATE_MAX_ATTEMPTS) return { action: 'skip', harness, reason: 'gave-up', target };
+    // Allow one migration from the old global installer after npm refused
+    // a foreign binary. The persisted attempt counter also caps this retry.
+    const migrate = harness === 'codex' && attempt?.attempts === AGENT_AUTO_UPDATE_MAX_ATTEMPTS
+        && /Remove the existing file and try again|^version_mismatch: codex on PATH/i.test(attempt.detail ?? '');
+    if (attempt && !migrate && attempt.attempts >= AGENT_AUTO_UPDATE_MAX_ATTEMPTS) return { action: 'skip', harness, reason: 'gave-up', target };
     if (attempt && input.now - attempt.lastAt < AGENT_AUTO_UPDATE_BACKOFF_MS) return { action: 'skip', harness, reason: 'backoff', target };
     if (input.turnActive) return { action: 'skip', harness, reason: 'turn-active', target };
     if (input.installerBusy) return { action: 'skip', harness, reason: 'installer-busy', target };

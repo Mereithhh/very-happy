@@ -835,6 +835,20 @@
 .sb-list--tree .sb-team-archived { padding-left: calc(var(--tree-pad) + var(--depth) * var(--tree-indent) + (var(--tree-slot) - 13px) / 2); gap: calc((var(--tree-slot) - 13px) / 2 + 4px); }
 
 /* The lens switch says which view is on: 按项目 / 按标签 / 最近 (§5.2). */
+.sb-views-compact { display: flex; flex: 1; min-width: 0; }
+.sb-views { display: grid; flex: 1; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
+.sb-view {
+  display: flex; align-items: center; justify-content: center; padding: 0; height: 30px;
+  color: var(--text-dim); font-size: var(--fs-12); font-weight: 500; border-radius: var(--r-sm);
+}
+@media (hover: hover) and (pointer: fine) { .sb-view:hover { background: var(--fill-soft-hover); color: var(--text); } }
+.sb-view[aria-pressed="true"], .sb-view[data-state="open"] { background: var(--fill-selected); color: var(--text); }
+.sb-view:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+@media (pointer: coarse) {
+  .sb-list-tools { container-type: inline-size; }
+  .sb-view { height: 44px; }
+  @container (width < 274px) { .sb-views { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+}
 .sb-lens-btn {
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
   flex: 1; min-width: 0; height: 30px; padding: 0 var(--sp-2);

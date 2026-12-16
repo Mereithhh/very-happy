@@ -92,6 +92,14 @@ describe('terminateProcessTree verification (B-864b)', () => {
         expect(settled).toHaveBeenCalledWith(true);
     });
 
+    it('does not certify the descendants as stopped when the process table is unavailable', () => {
+        const f = fakeRuntime(true);
+        const settled = vi.fn();
+        terminateProcessTree(42, settled, { runtime: f.runtime, snapshot: () => [child], reap: () => [], readLive: () => null });
+        while (f.scheduled.length) f.scheduled.shift()!();
+        expect(settled).toHaveBeenCalledWith(false);
+    });
+
     it('keeps re-killing a survivor and reports not-stopped when it never goes', () => {
         const f = fakeRuntime(true);
         const settled = vi.fn();

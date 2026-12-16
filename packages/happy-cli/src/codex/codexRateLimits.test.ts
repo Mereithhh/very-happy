@@ -17,7 +17,7 @@ const {
 }));
 
 vi.mock('node:child_process', () => ({
-    execSync: mockExecSync,
+    execFileSync: mockExecSync,
     spawn: mockSpawn,
 }));
 

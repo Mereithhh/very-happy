@@ -1,3 +1,4 @@
+import { codexExecutable } from '@/harness/managedCodex';
 import { spawn as crossSpawn } from 'cross-spawn';
 import { parseCodexModelWindows, type CodexModelWindowEntry } from '@slopus/happy-wire';
 
@@ -22,7 +23,7 @@ export async function readCodexModelWindows(opts: {
         const finish = (value: string) => { if (!done) { done = true; clearTimeout(timer); resolve(value); } };
         let child: ReturnType<typeof crossSpawn>;
         try {
-            child = spawn('codex', [...(opts.args ?? []), 'debug', 'models'], { stdio: ['ignore', 'pipe', 'ignore'], env: opts.env, windowsHide: true });
+            child = spawn(codexExecutable(), [...(opts.args ?? []), 'debug', 'models'], { stdio: ['ignore', 'pipe', 'ignore'], env: opts.env, windowsHide: true });
         } catch {
             resolve('');
             return;

@@ -1,3 +1,4 @@
+import { codexExecutable } from '@/harness/managedCodex';
 import { execFile } from 'node:child_process';
 import { AGENT_VERSION_SOURCES, type AgentVersions } from '@slopus/happy-wire';
 import packageJson from '../../package.json';
@@ -21,6 +22,7 @@ const runVersionCommand: VersionCommand = (command,args,shell) => new Promise((r
         (error,stdout)=>error ? reject(error) : resolve(stdout));
 });
 export async function probeAgentVersion(command:string, platform:NodeJS.Platform=process.platform, run=runVersionCommand): Promise<{version:string|null;missing:boolean}> {
+    if (command === 'codex' && platform !== 'win32') command = codexExecutable();
     if(platform==='win32') {
         // A missing .cmd exits cmd.exe with code 1 rather than ENOENT.
         try { await run('where.exe',[command],false); }
@@ -38,6 +40,7 @@ async function registryVersion(name: string): Promise<string|null> {
 
 export async function detectAgentVersions(deps = {probe:probeAgentVersion, registryVersion}, now = Date.now()): Promise<AgentVersions> {
     const agents = await Promise.all(AGENT_VERSION_SOURCES.map(async source => {
+        const managed = source.id === 'codex' && codexExecutable() !== 'codex';
         const local = source.command
             ? await deps.probe(source.command).catch(() => ({version:null,missing:false}))
             : {version:stableVersion(packageJson.dependencies['@anthropic-ai/claude-agent-sdk']),missing:false};
@@ -45,23 +48,34 @@ export async function detectAgentVersions(deps = {probe:probeAgentVersion, regis
         const latest = source.package ? await deps.registryVersion(source.package).catch(() => null) : null;
         const installed=local.version;
         const status=!installed || !latest ? 'unknown' : newerVersion(installed,latest) ? 'update-available' : 'current';
-        return {id:source.id,installed,latest,status};
+        return {id:source.id,installed,latest,status,
+            ...(managed ? { managed: true } : {})};
     }));
     return {checkedAt:now,daemonPid:process.pid,agents};
 }
 
 /** Coalesces overlapping timers; stop also prevents an in-flight result from publishing. */
 export function startAgentVersionChecks(publish:(snapshot:AgentVersions)=>Promise<unknown>, onError:(error:unknown)=>void, detect=detectAgentVersions) {
-    let stopped=false, pending=false;
-    async function refresh() {
-        if(stopped || pending) return;
-        pending=true;
-        try { const snapshot=await detect(); if(!stopped) await publish(snapshot); }
-        catch(error) { onError(error); }
-        finally { pending=false; }
+    let stopped = false;
+    let pending: Promise<void> | undefined;
+    let generation = 0;
+    function poll(): Promise<void> {
+        if (stopped) return Promise.resolve();
+        if (pending) return pending;
+        const started = generation;
+        pending = detect().then(async snapshot => {
+            if (!stopped && started === generation) await publish(snapshot);
+        }).catch(onError).finally(() => { pending = undefined; });
+        return pending;
     }
-    void refresh();
-    const timer=setInterval(()=>void refresh(),AGENT_CHECK_INTERVAL);
+    // A post-install refresh invalidates an in-flight pre-install probe.
+    async function refresh() {
+        generation++;
+        if (pending) await pending;
+        await poll();
+    }
+    void poll();
+    const timer=setInterval(()=>void poll(),AGENT_CHECK_INTERVAL);
     timer.unref();
     // B-719: callable stop, plus refresh() for right after an owner-requested install.
     return Object.assign(() => {stopped=true;clearInterval(timer);}, {refresh});

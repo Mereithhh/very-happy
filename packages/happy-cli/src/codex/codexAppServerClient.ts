@@ -1,3 +1,4 @@
+import { codexExecutable } from '@/harness/managedCodex';
 /**
  * Codex App Server Client — drives Codex via the v2 JSON-RPC protocol
  * (`codex app-server`), replacing the legacy MCP-based CodexMcpClient.
@@ -13,7 +14,7 @@
  * app-server wrapper or approval callbacks. See docs/plans/codex-app-server-migration.md.
  */
 
-import { execSync, type ChildProcess } from 'node:child_process';
+import { execFileSync, type ChildProcess } from 'node:child_process';
 import { spawn as crossSpawn } from 'cross-spawn';
 import { createInterface, type Interface as ReadlineInterface } from 'node:readline';
 import { logger } from '@/ui/logger';
@@ -111,7 +112,7 @@ export function threadModelOf(result: { model?: unknown; thread?: object } | nul
 
 function isAppServerAvailable(): boolean {
     try {
-        const version = execSync('codex --version', { encoding: 'utf8', windowsHide: true }).trim();
+        const version = execFileSync(codexExecutable(), ['--version'], { shell: process.platform === 'win32', encoding: 'utf8', windowsHide: true }).trim();
         const match = version.match(/codex-cli\s+(\d+\.\d+\.\d+)/);
         if (!match) return false;
         const [, ver] = match;
@@ -988,7 +989,7 @@ export class CodexAppServerClient {
             );
         }
 
-        let command = 'codex';
+        let command = codexExecutable();
         // B-934: a bound session's provider is the process's too (Codex ≥0.167 checks).
         // B-1016: forward native CLI process flags (-c, --enable, --disable, --strict-config).
         const appServerArgs = [...codexProcessProviderArgs(this.accountOverrides), ...this.extraProcessArgs, 'app-server', '--listen', 'stdio://'];
@@ -998,7 +999,7 @@ export class CodexAppServerClient {
         if (this.sandboxConfig?.enabled && process.platform !== 'win32') {
             try {
                 this.sandboxCleanup = await initializeSandbox(this.sandboxConfig, process.cwd());
-                const wrapped = await wrapForMcpTransport('codex', appServerArgs);
+                const wrapped = await wrapForMcpTransport(command, appServerArgs);
                 command = wrapped.command;
                 args = wrapped.args;
                 this.sandboxEnabled = true;
@@ -1330,7 +1331,25 @@ export class CodexAppServerClient {
             excludeTurns: true,
         };
 
-        const result = await this.request('thread/resume', params) as ResumeConversationResponse;
+        // A previous app-server may still be closing its rollout file. Only
+        // this explicit refusal is safe to replay. A timeout is ambiguous.
+        const deadline = Math.min(this.forkDeadline ?? Infinity, Date.now() + 90_000);
+        const backoff = [300, 700, 1500, 3000, 5000, 8000];
+        let result: ResumeConversationResponse;
+        for (let attempt = 0; ; attempt++) {
+            const remaining = deadline - Date.now();
+            if (remaining <= 0) throw new Error('thread/resume timed out before dispatch');
+            try {
+                result = await this.request('thread/resume', params, remaining) as ResumeConversationResponse;
+                break;
+            } catch (error) {
+                const delay = backoff[attempt];
+                if (delay === undefined || Date.now() + delay >= deadline || jsonRpcErrorCodeOf(error) !== -32600
+                    || !(error instanceof Error)
+                    || error.message !== `thread/resume: thread ${threadId} already has an active writer (code=-32600)`) throw error;
+                await new Promise(resolve => setTimeout(resolve, delay));
+            }
+        }
         this._threadId = result.thread.id;
         this._turnId = null;
         this._threadModel = threadModelOf(result);

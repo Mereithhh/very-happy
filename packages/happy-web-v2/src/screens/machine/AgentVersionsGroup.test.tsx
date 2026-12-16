@@ -16,6 +16,16 @@ const daemon = {
 };
 
 describe('machine page harness rows (B-719)', () => {
+    it('identifies a separately managed Codex and offers a safe retry on old npm conflicts', () => {
+        const state = { ...daemon, agentVersions: { ...daemon.agentVersions,
+            agents: [{ ...daemon.agentVersions.agents[1], managed: true }] } };
+        const render = (data: object) => renderToStaticMarkup(<AgentVersionsGroup daemon={data} online now={now} machineId="m1" metadata={{ harnessInstallVersion: 1 }} />);
+        expect(render(state)).toContain('Managed by Very Happy');
+        const failed = render({ ...daemon, harnessInstall: { harness: 'codex', state: 'failed', at: now, startedAt: now - 50,
+            detail: 'npm error Remove the existing file and try again, or run npm with --force' } });
+        expect(failed).toContain('separate installation');
+        expect(failed).not.toContain('--force');
+    });
     it('online: Install / Update are enabled', () => {
         const html = renderToStaticMarkup(<AgentVersionsGroup daemon={daemon} online now={now} machineId="m1" metadata={{ harnessInstallVersion: 1 }} />);
         expect(html).toContain('>Install<');

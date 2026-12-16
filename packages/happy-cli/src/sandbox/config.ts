@@ -1,3 +1,5 @@
+import { globalPrefixForPackage } from '@/update/installLocation';
+import { projectPath } from '@/projectPath';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
@@ -38,7 +40,8 @@ export function defaultHappyHomeDir(env: NodeJS.ProcessEnv = process.env): strin
  * code that later runs unsandboxed.
  */
 export function protectedWritePaths(happyHomeDir: string): string[] {
-    return [join(resolve(happyHomeDir), 'worktree-setup')];
+    const prefix = globalPrefixForPackage(projectPath());
+    return [join(resolve(happyHomeDir), 'worktree-setup'), ...(prefix ? [join(prefix, 'lib', 'very-happy-codex')] : [])];
 }
 
 function uniquePaths(paths: string[]): string[] {

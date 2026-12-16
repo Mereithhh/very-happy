@@ -6,7 +6,7 @@ import { readMachineAgentAutoUpdate } from '@/app/agentAutoUpdate';
 import { harnessInstallSupported } from '@/app/harnessInstall';
 import { useHarnessInstall } from '@/app/useHarnessInstall';
 
-type Agent = { id: string; installed: string | null; latest: string | null; status: string };
+type Agent = { id: string; managed?: boolean; installed: string | null; latest: string | null; status: string };
 
 /** B-719: Install / Update next to a coding agent this daemon may install. */
 function HarnessInstallRow({ machineId, harness, daemon, agent, status, mode, online }: {
@@ -17,7 +17,7 @@ function HarnessInstallRow({ machineId, harness, daemon, agent, status, mode, on
     const action = useHarnessInstall(machineId, harness, daemon, online);
     const versions = mode === 'install' ? '—' : `${agent.installed ?? '—'}${agent.latest ? ` → ${agent.latest}` : ''}`;
     return <Item title={source.label} detail={versions}
-        subtitle={action.status ?? <>{mode === 'install' ? t('harnessInstall.notOnMachine') : t('agentUpdates.external')} · <a href={source.docs} target="_blank" rel="noreferrer">{t('agentUpdates.guide')}</a></>}
+        subtitle={action.status ?? <>{mode === 'install' ? t('harnessInstall.notOnMachine') : t(agent.managed ? 'agentUpdates.managed' : 'agentUpdates.external')} · <a href={source.docs} target="_blank" rel="noreferrer">{t('agentUpdates.guide')}</a></>}
         right={<>
             <Badge dot={false} tone={mode === 'install' || action.failed ? 'warn' : status === 'update-available' ? 'warn' : 'muted'}>
                 {mode === 'install' ? t('harnessInstall.notInstalled') : t(`agentUpdates.${status}` as 'agentUpdates.current')}
@@ -53,7 +53,7 @@ export function AgentVersionsGroup({daemon,online,now=Date.now(),machineId,metad
                 }
                 return <Item key={agent.id} title={source.label}
                     detail={`${agent.installed ?? '—'}${agent.status==='update-available' && agent.latest ? ` → ${agent.latest}` : ''}`}
-                    subtitle={<>{t(agent.id==='claude-sdk' ? 'agentUpdates.bundled' : 'agentUpdates.external')} · <a href={source.docs} target="_blank" rel="noreferrer">{t('agentUpdates.guide')}</a></>}
+                    subtitle={<>{t(agent.id==='claude-sdk' ? 'agentUpdates.bundled' : agent.managed ? 'agentUpdates.managed' : 'agentUpdates.external')} · <a href={source.docs} target="_blank" rel="noreferrer">{t('agentUpdates.guide')}</a></>}
                     right={<Badge dot={false} tone={status==='update-available'?'warn':'muted'}>{t(`agentUpdates.${status}` as 'agentUpdates.current')}</Badge>}/>;
             })}
         </>}

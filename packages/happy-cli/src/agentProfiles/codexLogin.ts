@@ -1,3 +1,4 @@
+import { codexExecutable } from '@/harness/managedCodex';
 /**
  * B-850b: Codex ChatGPT sign-in from the Web, and the account checks.
  *
@@ -43,7 +44,7 @@ export function codexLoginEnv(base: Record<string, string | undefined>, codexHom
 
 /** `codex app-server` over stdio (JSON-RPC lines), initialized. */
 export const spawnCodexRpc: SpawnCodexRpc = (codexHome, env) => {
-    const child = nodeSpawn('codex', ['app-server', '--listen', 'stdio://'], { env, cwd: codexHome, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    const child = nodeSpawn(codexExecutable(), ['app-server', '--listen', 'stdio://'], { env, cwd: codexHome, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
     const listeners: Array<(method: string, params: any) => void> = [];
     let nextId = 1;

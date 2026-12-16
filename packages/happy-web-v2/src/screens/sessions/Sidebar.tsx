@@ -107,6 +107,7 @@ import './sidebar.css';
 import { SidebarOrderHint } from './SidebarOrderHint';
 import { DeferredMajorUpdateEntry } from '@/app/DeferredMajorUpdateEntry';
 import { ChangelogHintSlot } from '@/app/ChangelogHintSlot';
+import { SidebarViews } from './SidebarViews';
 import { sidebarNavEntries, orderCreateMenu, sidebarTopModel, NEW_TEAM_PATH, type SidebarNavKey } from './sidebarNavEntries';
 import { getOrgUnreadTotal, subscribeOrgUnreadTotal } from '@/sync/apiOrgs';
 import { useWorkspaceStore } from '@/sync/workspaceStore';
@@ -1840,31 +1841,21 @@ export function Sidebar({ hidden = false, rootPath = '/' }: { hidden?: boolean; 
               {sortMode === 'recent' ? <ArrowDownWideNarrow size={17} /> : <ListOrdered size={17} />}
             </button>
           )}
-          {/* B-208: one grouping menu instead of another permanent header icon.
-              Workspace is the default lens; tag and flat remain one tap away. */}
-          {(
-            <ActionDropdownMenu
-              align="end"
-              sideOffset={6}
-              items={[
-                { key: 'project', checked: orderable && groupMode === 'project', label: t('sidebar.groupProjects'), icon: FolderKanban, onSelect: () => { selectView('list'); selectGroupMode('project'); } },
-                { key: 'tag', checked: orderable && groupMode === 'tag', label: t('sidebar.groupTags'), icon: Tags, onSelect: () => { selectView('list'); selectGroupMode('tag'); } },
-                { key: 'none', checked: orderable && groupMode === 'none', label: t('sidebar.groupNone'), icon: Clock3, onSelect: () => { selectView('list'); selectGroupMode('none'); } },
-                { key: 'status', checked: view === 'status', label: t('sidebar.viewStatus'), icon: ListChecks, onSelect: () => selectView('status') },
-                { key: 'archived', checked: view === 'archived', label: t('sidebar.filterArchived'), icon: Archive, onSelect: () => selectView('archived') },
+          <SidebarViews label={lensLabel}
+            views={[
+                { key: 'project', short: t('sidebar.viewProjects'), checked: orderable && groupMode === 'project', label: t('sidebar.groupProjects'), icon: FolderKanban, onSelect: () => { selectView('list'); selectGroupMode('project'); } },
+                { key: 'tag', short: t('sidebar.viewTags'), checked: orderable && groupMode === 'tag', label: t('sidebar.groupTags'), icon: Tags, onSelect: () => { selectView('list'); selectGroupMode('tag'); } },
+                { key: 'none', short: t('sidebar.lensRecent'), checked: orderable && groupMode === 'none', label: t('sidebar.groupNone'), icon: Clock3, onSelect: () => { selectView('list'); selectGroupMode('none'); } },
+                { key: 'status', short: t('sidebar.viewStatus'), checked: view === 'status', label: t('sidebar.viewStatus'), icon: ListChecks, onSelect: () => selectView('status') },
+                { key: 'archived', short: t('sidebar.filterArchived'), checked: view === 'archived', label: t('sidebar.filterArchived'), icon: Archive, onSelect: () => selectView('archived') },
+            ]}
+            tools={[
                 // B-947: the order is fixed per page load; this is the one way to re-sort without reloading.
                 { key: 'resort-recent', disabled: !orderable, label: t('sidebar.resortByRecent'), icon: ArrowDownWideNarrow, separatorBefore: true, onSelect: resortByRecent },
                 { key: 'ordering-help', disabled: !orderable, label: lang.startsWith('zh') ? '排序说明' : 'Reordering help', icon: CircleHelp, checked: showOrderHint, onSelect: () => setShowOrderHint((shown) => !shown) },
                 { key: 'locate-current', disabled: !onRowRoute, label: lang.startsWith('zh') ? '定位当前会话' : 'Locate current session', icon: LocateFixed, separatorBefore: true, onSelect: locateCurrent },
                 { key: 'overview', label: `${issuesEnabled ? issuesCopy.sidebarRunning : t('board.title')}${attentionCount ? ` · ${attentionCount}` : ''}`, icon: LayoutGrid, separatorBefore: true, onSelect: () => navigate('/board') },
-              ]}
-            >
-              <button type="button" className="sb-lens-btn" title={t('sidebar.groupMenu')} aria-label={t('sidebar.groupMenu') + ' · ' + lensLabel}>
-                <span>{lensLabel}</span><SlidersHorizontal size={14} aria-hidden />
-              </button>
-            </ActionDropdownMenu>
-          )}
-
+            ]} />
         </div>
       </div>
       {showOrderHint && orderable && <SidebarOrderHint grouped={grouped} onUngroup={() => selectGroupMode('none')} />}

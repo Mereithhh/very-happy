@@ -1,3 +1,4 @@
+import { needsPrivateCodex, stageCodex } from './managedCodex';
 /**
  * B-719 — install or update a coding-agent CLI on this machine, only because
  * the owner clicked Install / Update for it in the Web.
@@ -34,6 +35,7 @@ export interface HarnessInstallerDependencies {
     runningPackageDir: string;
     /** Whether `command` resolves on the daemon's PATH now. */
     commandOnPath: (command: string) => boolean;
+    resolveCodex?: () => Promise<string | null>;
     /** The CLI's own npm install, or its handover preflight, is in flight. */
     cliUpdateBusy: () => boolean;
     /** The Node running the daemon (and the harness it installs). Default process.versions.node. */
@@ -112,7 +114,7 @@ async function defaultCanExec(path: string): Promise<boolean> {
     try { await access(path, constants.X_OK); return true; } catch { return false; }
 }
 
-export async function defaultVerifyInstalled(harness: HarnessInstallId, prefix: string): Promise<string | null> {
+export async function defaultVerifyInstalled(harness: HarnessInstallId, prefix: string, binary?: string): Promise<string | null> {
     const check = HARNESS_VERSION_CHECK[harness];
     let installed: string | null = null;
     try {
@@ -120,8 +122,8 @@ export async function defaultVerifyInstalled(harness: HarnessInstallId, prefix: 
         installed = typeof pkg.version === 'string' ? stableVersion(pkg.version) : null;
     } catch { installed = null; }
     const [probe, resolved] = await Promise.all([
-        probeAgentVersion(check.command).catch(() => ({ version: null, missing: false })),
-        process.platform === 'win32' ? Promise.resolve(null) : resolveOnPath(check.command),
+        probeAgentVersion(binary ?? check.command).catch(() => ({ version: null, missing: false })),
+        binary ? Promise.resolve(binary) : process.platform === 'win32' ? Promise.resolve(null) : resolveOnPath(check.command),
     ]);
     return installVerificationFailure(check.command, { installed, running: probe.version, resolved });
 }
@@ -138,18 +140,25 @@ export function createHarnessInstaller(deps: HarnessInstallerDependencies) {
     const nodeVersion = deps.nodeVersion ?? process.versions.node;
 
     /** Same rule as the CLI's own update (B-489): the prefix of the running package, writable by us. */
-    async function installPrefix(): Promise<{ prefix: string } | { error: string }> {
+    async function installPrefix(harness: HarnessInstallId): Promise<{ prefix: string; usePrivate: boolean } | { error: string }> {
         const prefix = globalPrefixForPackage(deps.runningPackageDir);
         if (!prefix || !await isPlainDirectory(deps.runningPackageDir)) return { error: 'install_location_unverified' };
-        for (const path of [dirname(deps.runningPackageDir), join(prefix, 'bin')]) {
+        const usePrivate = harness === 'codex' && needsPrivateCodex(prefix, await deps.resolveCodex?.());
+        const paths = usePrivate ? [join(prefix, 'lib')] : [dirname(deps.runningPackageDir), join(prefix, 'bin')];
+        for (const path of paths) {
             if (!await canWrite(path)) return { error: 'install_location_not_writable' };
         }
-        return { prefix };
+        return { prefix, usePrivate };
     }
 
-    async function run(harness: HarnessInstallId, prefix: string, startedAt: number) {
+    async function run(harness: HarnessInstallId, prefix: string, startedAt: number, usePrivate: boolean) {
         const publish = (state: string, detail?: string) => deps.publish({ harness, state, ...(detail ? { detail } : {}), startedAt, at: now() });
+        let staged: Awaited<ReturnType<typeof stageCodex>> | undefined;
         try {
+            if (usePrivate) {
+                staged = await stageCodex(prefix);
+                prefix = staged.prefix;
+            }
             const args = harnessInstallArgs(harness, prefix);
             deps.log(`[HARNESS] installing ${harness}: npm ${args.join(' ')}`);
             const result = await deps.npm(args);
@@ -165,7 +174,7 @@ export function createHarnessInstaller(deps: HarnessInstallerDependencies) {
                 publish('failed', detail);
                 return;
             }
-            const missing = HARNESS_INSTALL_CATALOG[harness].commands.filter((command) => !deps.commandOnPath(command));
+            const missing = staged ? [] : HARNESS_INSTALL_CATALOG[harness].commands.filter((command) => !deps.commandOnPath(command));
             if (missing.length > 0) {
                 // npm wrote the files, but the daemon cannot start them: its PATH does not include <prefix>/bin.
                 const detail = `not_on_path: ${missing.join(', ')}`;
@@ -174,8 +183,11 @@ export function createHarnessInstaller(deps: HarnessInstallerDependencies) {
                 return;
             }
             // B-931: npm exit 0 is not "installed" — the binary a session starts must report what npm put there.
-            const mismatch = await (deps.verifyInstalled ?? defaultVerifyInstalled)(harness, prefix)
+            const mismatch = await (staged
+                ? defaultVerifyInstalled(harness, prefix, staged.binary())
+                : (deps.verifyInstalled ?? defaultVerifyInstalled)(harness, prefix))
                 .catch((error) => `version_unverified: ${redactNpmText(String(error)).slice(0, 200)}`);
+            if (staged && !mismatch) await staged.commit();
             await deps.afterInstall().catch((error) => deps.log(`[HARNESS] refresh after ${harness} install failed: ${String(error)}`));
             if (mismatch) {
                 deps.log(`[HARNESS] ${harness} install not effective: ${mismatch}`);
@@ -188,6 +200,7 @@ export function createHarnessInstaller(deps: HarnessInstallerDependencies) {
             deps.log(`[HARNESS] ${harness} install error: ${String(error)}`);
             publish('failed', 'install_error');
         } finally {
+            if (staged && !blocked) await staged.discard().catch(() => deps.log('[HARNESS] Could not remove Codex staging directory'));
             if (!blocked) running = null;
         }
     }
@@ -213,7 +226,7 @@ export function createHarnessInstaller(deps: HarnessInstallerDependencies) {
             // Claim the fence BEFORE the first await: from here the CLI's own
             // update sees us as busy, so it cannot start between this check and npm.
             running = harness;
-            const location = await installPrefix();
+            const location = await installPrefix(harness).catch(() => ({ error: 'install_location_unverified' }));
             if ('error' in location) {
                 running = null;
                 deps.log(`[HARNESS] ${harness} install refused: ${location.error}`);
@@ -222,7 +235,7 @@ export function createHarnessInstaller(deps: HarnessInstallerDependencies) {
             const startedAt = now();
             deps.log(`[HARNESS] ${requester === 'auto-update' ? 'agent auto-update' : 'owner'} requested ${harness} install`);
             deps.publish({ harness, state: 'installing', startedAt, at: startedAt });
-            void run(harness, location.prefix, startedAt);
+            void run(harness, location.prefix, startedAt, location.usePrivate);
             return { accepted: true, harness };
         },
     };

@@ -1,3 +1,4 @@
+import { codexExecutable } from '@/harness/managedCodex';
 import { codexProfile } from './nativeLaunch';
 import { runtimeExecutable } from '@/utils/runtimeExecutable';
 import { isManagedEngine, prepareManagedEngine } from '@/assistant/sessionRuntime';
@@ -26,7 +27,7 @@ import { CodexPermissionHandler, HAPPY_MCP_SERVER_NAME } from './utils/permissio
 import { ReasoningProcessor } from './utils/reasoningProcessor';
 import { DiffProcessor } from './utils/diffProcessor';
 import { randomUUID } from 'node:crypto';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { logger } from '@/ui/logger';
 import { Credentials, readSettings } from '@/persistence';
 import { getInitialMachineMetadata } from '@/daemon/machineMetadata';
@@ -130,7 +131,7 @@ export async function runCodex(opts: {
 }): Promise<void> {
     // Early check: ensure Codex CLI is installed before proceeding
     try {
-        execSync('codex --version', { encoding: 'utf8', stdio: 'pipe', windowsHide: true });
+        execFileSync(codexExecutable(), ['--version'], { shell: process.platform === 'win32', encoding: 'utf8', stdio: 'pipe', windowsHide: true });
     } catch {
         console.error('\n\x1b[1m\x1b[33mCodex CLI is not installed\x1b[0m\n');
         console.error('Please install Codex CLI using one of these methods:\n');
@@ -1503,7 +1504,7 @@ export async function runCodex(opts: {
         codexAgentVersion = client.serverVersion;
         session.updateMetadata(meta => ({ ...meta, agentRuntime: {
             transport: 'Codex App Server', version: codexAgentVersion ?? undefined,
-            executable: runtimeExecutable('codex'), profile: profileName, bridge: 'happy',
+            executable: runtimeExecutable(codexExecutable()), profile: profileName, bridge: 'happy',
         } }));
         try {
             discoveredModels = await client.listModels();

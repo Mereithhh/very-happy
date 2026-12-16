@@ -125,7 +125,11 @@ export function cliUpdateRunningInstallCommand(targetVersion: string): string | 
 }
 
 export function cliUpdateCommandForNotice(notice: Pick<CliUpdateMachineNotice, 'targetVersion' | 'problem'>): string | null {
-  return notice.problem === 'installed_elsewhere' || notice.problem === 'installed_not_running'
+  if (notice.problem === 'installed_not_running') {
+    const target = version(notice.targetVersion);
+    return target ? 'if very-happy --version | grep -Fqx "very-happy version: ' + target.exact + '"; then very-happy daemon start; else very-happy daemon status; fi' : null;
+  }
+  return notice.problem === 'installed_elsewhere'
     ? cliUpdateRunningInstallCommand(notice.targetVersion)
     : cliUpdateInstallCommand(notice.targetVersion);
 }

@@ -53,6 +53,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { basename, join } from 'path';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { bundleChanged, handoverWindow, waitForTreeStop } from './restartSafety';
 import { projectPath } from '@/projectPath';
 import { getTmuxUtilities, isTmuxAvailable, parseTmuxSessionIdentifier, formatTmuxSessionIdentifier } from '@/utils/tmux';
 import { expandEnvironmentVariables } from '@/utils/expandEnvVars';
@@ -84,7 +85,7 @@ import { lastInstallStore } from '@/update/lastInstall';
 import { createPolicyAnnouncementHandler } from '@/update/policyAnnouncement';
 import { createPolicyRefreshTrigger, createWakeDetector } from '@/update/policyRefreshTrigger';
 import { createDaemonOwnership } from '@/daemon/daemonOwnership';
-import { createHarnessInstaller } from '@/harness/harnessInstaller';
+import { createHarnessInstaller, resolveOnPath } from '@/harness/harnessInstaller';
 import { createAgentAutoUpdater, resolveAgentAutoUpdateTickMs } from '@/harness/agentAutoUpdate';
 import { agentAutoUpdateStore } from '@/harness/agentAutoUpdateStore';
 import { runNpm } from '@/update/npmInstall';
@@ -1641,7 +1642,7 @@ export async function startDaemon(): Promise<void> {
     // when it has actually exited (terminateProcess settles after SIGTERM→2s→
     // SIGKILL), or immediately when there is no live process. A safety timeout
     // guards a wedged SIGKILL so a restart can never hang forever.
-    const stopSessionAndWait = async (happySessionId: string, timeoutMs = 8_000): Promise<void> => {
+    const stopSessionAndWait = async (happySessionId: string, timeoutMs = 8_000): Promise<boolean> => {
       const targets = new Set<number>();
       for (const [pid, s] of pidToTrackedSession.entries()) {
         if (s.happySessionId === happySessionId && isPidAlive(pid)) targets.add(pid);
@@ -1654,26 +1655,22 @@ export async function startDaemon(): Promise<void> {
       for (const pid of findSessionWrapperPids(known, await findAllHappyProcesses(), { excludePid: process.pid, lockPid: readSessionLock(happySessionId)?.pid })) {
         if (isPidAlive(pid)) targets.add(pid);
       }
-      if (targets.size === 0) return;
-      logger.debug(`[DAEMON RUN] restart ${happySessionId}: stopping live wrapper(s) ${[...targets].join(', ')}`);
-      await Promise.all([...targets].map((pid) => new Promise<void>((resolve) => {
-        let settled = false;
-        const done = () => { if (!settled) { settled = true; resolve(); } };
-        // B-634 ①: the wrapper's tree too (Claude Code, MCP servers, tool commands).
+      if (targets.size === 0) return true;
+      const results = await Promise.all([...targets].map(async pid => {
         requestedWrapperStops.add(pid);
-        const requested = terminateProcessTree(pid, () => {
-          const tracked = pidToTrackedSession.get(pid);
-          if (tracked) {
-            if (tracked.happySessionId && tracked.encryption) {
-              sessionIdToFinishedSession.set(tracked.happySessionId, tracked);
-            }
-            pidToTrackedSession.delete(pid);
-          }
-          done();
-        }, wrapperStopDeps);
-        if (!requested) done();
-        setTimeout(done, timeoutMs).unref?.();
-      })));
+        const stopped = await waitForTreeStop(done => terminateProcessTree(pid, done, wrapperStopDeps), timeoutMs);
+        if (!stopped) {
+          requestedWrapperStops.delete(pid);
+          return false;
+        }
+        const tracked = pidToTrackedSession.get(pid);
+        if (tracked?.happySessionId === happySessionId) {
+          if (tracked.encryption) sessionIdToFinishedSession.set(happySessionId, tracked);
+          pidToTrackedSession.delete(pid);
+        }
+        return true;
+      }));
+      return results.every(Boolean);
     };
 
     // B-877: 「退出团队模式」 (daemon/teams/exitTeamMode.ts). The team is archived without stopping
@@ -1729,7 +1726,9 @@ export async function startDaemon(): Promise<void> {
 
         // Stop the live (broken) wrapper and wait for it to exit; finalization
         // moves the tracked entry into the resumable set with its encryption.
-        await stopSessionAndWait(happySessionId);
+        if (!await stopSessionAndWait(happySessionId)) {
+          return { type: 'error', errorMessage: 'busy:previous session process still stopping' };
+        }
 
         const tracked = findTrackedSessionById(happySessionId);
         if (!tracked) {
@@ -2782,6 +2781,7 @@ export async function startDaemon(): Promise<void> {
     );
     // B-719: install / update a coding-agent CLI only when the owner clicks it in the Web.
     harnessInstaller = createHarnessInstaller({
+      resolveCodex: () => resolveOnPath('codex'),
       npm: runNpm,
       runningPackageDir: projectPath(),
       commandOnPath,
@@ -2854,7 +2854,8 @@ export async function startDaemon(): Promise<void> {
       if (initialBundleMtimeMs > 0) {
         try {
           const currentMtimeMs = statSync(bundlePath).mtimeMs;
-          bundleReplaced = currentMtimeMs !== initialBundleMtimeMs;
+          bundleReplaced = bundleChanged(currentMtimeMs !== initialBundleMtimeMs, packageJson.version,
+            cliUpdateStateRef?.autoUpdate, () => JSON.parse(readFileSync(join(projectPath(), 'package.json'), 'utf8')).version);
           if (bundleReplaced) bundleReplacedSeen = true;
         } catch {
           // File temporarily missing (e.g. mid-install) — retry on next heartbeat.
@@ -2879,6 +2880,10 @@ export async function startDaemon(): Promise<void> {
       touchPersistedSessions(liveIdsForTouch);
 
       const sessionsHold = () => handoverWaitsForSessions({ bundleReplaced, relayMove: !!relayMove, sparesWrappers: handoverSparesWrappers }) && (turnActivity.hasActiveTurn() || backgroundTasks.hasAny());
+      const workersBusy = () => !!(teamWorker?.busy || automationRunner?.busy || orgRoomWorker?.busy || issueWorker?.busy);
+      const windowOpen = () => handoverWindow(workersBusy, () => daemonOwnership.owns());
+      if ((bundleReplaced || relayMove) && workersBusy() && !await windowOpen()) return;
+      if (!daemonOwnership.owns()) return;
       if ((bundleReplaced || relayMove) && !teamWorker?.busy && !automationRunner?.busy && !orgRoomWorker?.busy && !issueWorker?.busy && !updateController.isRunning() && !harnessInstaller?.isRunning() && !sessionsHold()) {
         // TODO: We probably do not want to keep this in-process self-restart logic long-term.
         // A native service manager would make startup and upgrades much simpler: the CLI would
@@ -2892,7 +2897,6 @@ export async function startDaemon(): Promise<void> {
         // (A relay move hands over on the bundle we already run: nothing to preflight.)
         const preflight = bundleReplaced ? await preflightNewBundle(bundlePath) : { action: 'proceed' as const };
         // B-874: never hand over in the middle of an issue spawn (its receipt fences, but the first message would wait).
-        if (issueWorker?.busy) return;
         if (preflight.action === 'hold') {
           if (lastHandoverHold !== preflight.reason) {
             lastHandoverHold = preflight.reason;
@@ -2903,6 +2907,9 @@ export async function startDaemon(): Promise<void> {
           // still-finishing install is picked up moments later.
           return;
         }
+        if (workersBusy() && !await windowOpen()) return;
+        if (!daemonOwnership.owns()) return;
+        // Final synchronous check after the last await, before releasing ownership.
         if (teamWorker?.busy || automationRunner?.busy || orgRoomWorker?.busy || issueWorker?.busy || updateController.isRunning() || harnessInstaller?.isRunning() || sessionsHold()) return;
         lastHandoverHold = null;
         logger.debug(relayMove
@@ -3005,7 +3012,7 @@ export async function startDaemon(): Promise<void> {
     teamWorker = createTeamWorker({
       machineId, token: credentials.token, spawn: spawnSession,
       stopAndWait: async id => {
-        await stopSessionAndWait(id);
+        if (!await stopSessionAndWait(id)) throw new Error('Worker stop unconfirmed; cleanup retained');
         const metadata = findTrackedSessionById(id)?.happySessionMetadataFromLocalWebhook ?? readPersistedSessions()[id]?.metadata;
         const remaining = findSessionWrapperPids(metadata, await findAllHappyProcesses(), { excludePid: process.pid, lockPid: readSessionLock(id)?.pid });
         if (remaining.some(isPidAlive)) throw new Error('Worker still running; cleanup retained');
