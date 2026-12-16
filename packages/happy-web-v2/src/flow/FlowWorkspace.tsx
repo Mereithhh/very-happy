@@ -166,7 +166,7 @@ export function FlowWorkspace() {
         setQuery('');
         setStatus('');
         const mark = bookmarks.current.get(key);
-        const cancel = mark && restorePosition(mark);
+        const cancel = mark && route?.sessionId ? restorePosition(route.sessionId, mark) : undefined;
         const update = () => setTyping(document.activeElement === composer());
         update();
         document.addEventListener('focusin', update);
@@ -200,7 +200,8 @@ export function FlowWorkspace() {
         if (find) input.current?.focus();
     }, [find]);
     function move(n: number, term = '', relative = true) {
-        const result = selectRow(n, term, relative);
+        if (!route?.sessionId) return;
+        const result = selectRow(route.sessionId, n, term, relative);
         setStatus(result ? result.index + 1 + ' / ' + result.total : zh ? '无匹配' : 'No matches');
     }
     function browse(key: string) {

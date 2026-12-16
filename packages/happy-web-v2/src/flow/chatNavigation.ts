@@ -1,3 +1,5 @@
+import { requestChatDetach, requestChatFollow } from '@/screens/session/chatFollowRequest';
+
 // Use the rendered transcript. No synthetic keystrokes, approval clicks or writes.
 export const chatRoot = () =>
     document.querySelector<HTMLElement>('.app-detail-primary .sd:not(.sd--embedded) .sd-main');
@@ -21,15 +23,17 @@ export function savePosition(root = chatRoot()): Bookmark | undefined {
         caret: input ? [input.selectionStart, input.selectionEnd] : undefined,
     };
 }
-export function restorePosition(bookmark: Bookmark) {
+export function restorePosition(sessionId: string, bookmark: Bookmark) {
     const root = document.querySelector('.app-detail-primary') ?? document.body;
     const tryRestore = () => {
         const list = chatRoot()?.querySelector('.cl-scroll');
         const target = rows().find((r) => r.dataset.messageId === bookmark.id);
         if (!list || (!bookmark.bottom && bookmark.id && !target)) return false;
         if (bookmark.bottom) list.scrollTop = list.scrollHeight;
-        else if (target)
+        else if (target) {
+            requestChatDetach(sessionId);
             list.scrollTop += target.getBoundingClientRect().top - list.getBoundingClientRect().top - bookmark.offset;
+        }
         if (bookmark.caret) composer()?.setSelectionRange(...bookmark.caret);
         return true;
     };
@@ -56,7 +60,7 @@ export function restorePosition(bookmark: Bookmark) {
         stop();
     };
 }
-export function selectRow(index: number, term = '', relative = true) {
+export function selectRow(sessionId: string, index: number, term = '', relative = true) {
     const visible = rows();
     const selected = visible.find((r) => r.hasAttribute('data-flow-selected'));
     const matches = term ? visible.filter((r) => r.innerText.toLowerCase().includes(term.toLowerCase())) : visible;
@@ -72,7 +76,14 @@ export function selectRow(index: number, term = '', relative = true) {
     selected?.removeAttribute('data-flow-selected');
     const row = matches[i];
     row.dataset.flowSelected = 'true';
-    row.scrollIntoView({ block: 'nearest' });
+    const viewport = row.closest('.cl-scroll')?.getBoundingClientRect();
+    // A keyboard jump is intentional. Otherwise ChatList can treat the
+    // scroll as a layout shift and pull the user back to the live end.
+    if (!relative && index === Infinity) requestChatFollow(sessionId);
+    else {
+        if (viewport && row.getBoundingClientRect().top < viewport.top) requestChatDetach(sessionId);
+        row.scrollIntoView({ block: 'nearest' });
+    }
     return { row, index: i, total: matches.length };
 }
 export function selectedRow() {
