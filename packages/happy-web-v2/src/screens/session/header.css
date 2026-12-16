@@ -94,6 +94,14 @@
   gap: var(--sp-2);
   padding-right: var(--sp-1);
 }
+.ch-icon.ch-flow:has(span) {
+  width: auto;
+  gap: var(--sp-1);
+  padding-inline: var(--sp-2);
+  font-size: var(--fs-13);
+  color: var(--text);
+  white-space: nowrap;
+}
 .ch-files-toggle {
   flex: none;
 }
@@ -197,4 +205,20 @@
 .ch-runtime .ch-info-list { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); }
 @media (pointer: coarse) {
     .ch-runtime summary { min-height: 44px; }
+}
+
+/* On the narrowest phones the status group can contain both plugin controls
+   and a relay warning. Let that group wrap before it crowds out the title. */
+@media (max-width: 480px) {
+  .ch:has(.ch-flow) {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .ch:has(.ch-flow) .ch-main { min-width: 64px; }
+  .ch:has(.ch-flow) .ch-status:has(> :nth-child(2)) {
+    order: 1;
+    margin-left: auto;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
 }

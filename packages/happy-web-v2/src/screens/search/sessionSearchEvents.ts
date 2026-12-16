@@ -13,6 +13,10 @@ export function openSessionSearch(): void {
     window.dispatchEvent(new Event(COMMAND_PALETTE_OPEN_EVENT));
 }
 
+export function openFlowPicker(): void {
+    window.dispatchEvent(new CustomEvent(COMMAND_PALETTE_OPEN_EVENT, { detail: 'flow' }));
+}
+
 /** Chord labels shown next to the entries. */
 export const SESSION_SEARCH_HINT = IS_MAC ? '⌘⇧F' : 'Ctrl+Shift+F';
 export const COMMAND_PALETTE_HINT = IS_MAC ? '⌘K' : 'Ctrl+K';

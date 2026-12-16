@@ -62,12 +62,15 @@ export function leaveFlow() {
     if (owned && document.fullscreenElement === document.documentElement)
         void document.exitFullscreen().catch(() => {});
 }
+// Called in the same user gesture that selects a live target on the home page.
+export function enterFlow() {
+    useFlow.setState({ enabled: true });
+    enterFullscreen();
+}
 export function toggleFlow() {
     const { enabled, available } = useFlow.getState();
     if (enabled) return leaveFlow();
-    if (!available) return;
-    useFlow.setState({ enabled: true });
-    enterFullscreen();
+    if (available) enterFlow();
 }
 export function queue(group: FlowGroup = 'resume') {
     if (!useFlow.getState().enabled) return;

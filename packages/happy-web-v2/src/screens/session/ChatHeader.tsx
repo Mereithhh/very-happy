@@ -4,6 +4,7 @@ import { ClaudeRuntimeDialog } from './ClaudeRuntimeDialog';
 import { useTeamNavigation } from '@/screens/sessions/useTeamNavigation';
 import { useLocalSetting } from '@/sync/storage';
 import { useNavigate } from 'react-router-dom';
+import { IS_MAC } from '@/app/appChord';
 import { toggleFlow, useFlow } from '@/flow/state';
 import { Focus, Bot, Info, Moon, LogOut } from 'lucide-react';
 import { mainAgentCopy } from '@/assistant/mainAgentCopy';
@@ -207,6 +208,8 @@ export function ChatHeader({
     const projectMenu = sessionProjectMenu(sessionId, projectsSnap, { shared: sharedWithMe, zh: lang.startsWith('zh') });
     const zh = lang.startsWith('zh');
     const canFocus = useFlow(s => s.available);
+    const flowEnabled = useFlow(s => s.enabled);
+    const flowLabel = flowEnabled ? (zh ? '退出心流模式' : 'Exit flow mode') : (zh ? '进入心流模式' : 'Enter flow mode');
     const leave = projectMenu.leave;
     // B-756: the session's shared actions — the same builder and gate as the sidebar row's ⋯ / right-click menu.
     const sessionItems: MenuItemDef[] = session && avail ? buildSessionMenu({
@@ -369,8 +372,16 @@ export function ChatHeader({
             )}
             {!editing && plan.inline.map(renderAction)}
             {!editing && boardAction}
-            {!editing && (canFocus || infoItems.length > 0 || plan.overflow.length > 0 || !!forkItem || canStartTeam || !!exitTeam || canControlRuntime || canKeepAwake || sessionItems.length > 0) && (
-                <ActionDropdownMenu sheetTitle={title} items={[...plan.overflow.map(menuItem), ...infoItems, ...withSessionTools(sessionItems, [...(canFocus?[{key:'flow',icon:Focus,label:zh?'切换心流模式':'Toggle flow mode',onSelect:toggleFlow}]:[]),...(forkItem ? [forkItem] : []), ...(canControlRuntime ? [{key:'runtime-controls',label:t('runtimeControls.title'),icon:Bot,onSelect:()=>setRuntimeOpen(true)}] : []), ...(canKeepAwake ? [{key:'keep-awake',label:t('hibernation.keepAwake'),icon:Moon,checked:keepAwake,onSelect:toggleKeepAwake}] : []), ...(canStartTeam ? [{key:'team-adopt',label:lang.startsWith('zh') ? '用这个对话组建 Agent 编排' : 'Start an Agent Swarm from this conversation',icon:Bot,onSelect:()=>navigateTeam(`/teams?fromSession=${encodeURIComponent(sessionId)}`)}] : []), ...(exitTeam ? [{key:'team-exit',label:t('teams.exitTeamMode'),icon:LogOut,onSelect:()=>void confirmExitTeamMode(exitTeam.team.id, machineId, sessionId)}] : [])]).map((item, i) => (i === 0 && plan.overflow.length + infoItems.length > 0 ? { ...item, separatorBefore: true } : item))]}>
+            {!editing && canFocus && (
+                <button type="button" className="ch-icon ch-flow" aria-label={flowLabel}
+                    title={flowLabel + (IS_MAC ? ' ⌘⇧Enter' : ' Ctrl+Shift+Enter')}
+                    onMouseDown={e => e.preventDefault()} onClick={toggleFlow}>
+                    <Focus size={16} aria-hidden />
+                    {!compact && <span>{flowEnabled ? flowLabel : zh ? '心流模式' : 'Flow mode'}</span>}
+                </button>
+            )}
+            {!editing && (infoItems.length > 0 || plan.overflow.length > 0 || !!forkItem || canStartTeam || !!exitTeam || canControlRuntime || canKeepAwake || sessionItems.length > 0) && (
+                <ActionDropdownMenu sheetTitle={title} items={[...plan.overflow.map(menuItem), ...infoItems, ...withSessionTools(sessionItems, [...(forkItem ? [forkItem] : []), ...(canControlRuntime ? [{key:'runtime-controls',label:t('runtimeControls.title'),icon:Bot,onSelect:()=>setRuntimeOpen(true)}] : []), ...(canKeepAwake ? [{key:'keep-awake',label:t('hibernation.keepAwake'),icon:Moon,checked:keepAwake,onSelect:toggleKeepAwake}] : []), ...(canStartTeam ? [{key:'team-adopt',label:lang.startsWith('zh') ? '用这个对话组建 Agent 编排' : 'Start an Agent Swarm from this conversation',icon:Bot,onSelect:()=>navigateTeam(`/teams?fromSession=${encodeURIComponent(sessionId)}`)}] : []), ...(exitTeam ? [{key:'team-exit',label:t('teams.exitTeamMode'),icon:LogOut,onSelect:()=>void confirmExitTeamMode(exitTeam.team.id, machineId, sessionId)}] : [])]).map((item, i) => (i === 0 && plan.overflow.length + infoItems.length > 0 ? { ...item, separatorBefore: true } : item))]}>
                     <button
                         type="button"
                         className={`ch-icon${overflowHasActive ? ' is-active' : ''}`}

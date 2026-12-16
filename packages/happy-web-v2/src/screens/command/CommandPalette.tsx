@@ -57,7 +57,8 @@ import { confirmArchiveSession, nextSessionPathAfterClose, restoreSessionOrAlert
 import { canOfferRestore } from '@/app/sessionRestore';
 import { Modal } from '@/modal';
 import { useTranslation } from '@/i18n/useTranslation';
-import { useFlow, isPreviousKey, promotePrevious, toggleFlow, queue } from '@/flow/state';
+import { getAppRoot } from '@/app/appBack';
+import { enterFlow, useFlow, isPreviousKey, promotePrevious, toggleFlow, queue } from '@/flow/state';
 import { Focus } from 'lucide-react';
 import { isImeGuardedEvent, useImeGuard } from '@/utils/ime';
 import { NewSessionModal } from '@/screens/sessions/NewSessionModal';
@@ -177,6 +178,8 @@ type PaletteDialogs = {
 
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
+  const [flowPicker, setFlowPicker] = useState(false);
+  useEffect(() => { if (!open) setFlowPicker(false); }, [open]);
   const [newChatDialog, setNewChatDialog] = useState<{ target?: RecentMachinePath; draft?: string } | null>(null);
   const [showNewTerminal, setShowNewTerminal] = useState(false);
   const [showAttachTmux, setShowAttachTmux] = useState(false);
@@ -219,7 +222,10 @@ export function CommandPalette() {
 
   // programmatic open (sidebar's mobile search icon)
   useEffect(() => {
-    const onOpen = () => setOpen(true);
+    const onOpen = (event: Event) => {
+      setFlowPicker(event instanceof CustomEvent && event.detail === 'flow');
+      setOpen(true);
+    };
     window.addEventListener(OPEN_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_EVENT, onOpen);
   }, []);
@@ -253,7 +259,7 @@ export function CommandPalette() {
 
   return (
     <>
-      {(turn || (!open && retained)) && <CommandPalettePanel closing={!open} onClose={close} dialogs={dialogs} />}
+      {(turn || (!open && retained)) && <CommandPalettePanel flowPicker={flowPicker} closing={!open} onClose={close} dialogs={dialogs} />}
 
       {newChatDialog && (
         <NewSessionModal
@@ -320,7 +326,7 @@ const PALETTE_NAV_ICON: Record<PaletteNavAction['icon'], React.ReactNode> = {
   'new-team': <UsersRound size={16} />,
 };
 
-function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: () => void; dialogs: PaletteDialogs; closing: boolean }) {
+function CommandPalettePanel({ onClose: close, dialogs, closing, flowPicker }: { flowPicker: boolean; onClose: () => void; dialogs: PaletteDialogs; closing: boolean }) {
   const { t, lang } = useTranslation();
   const settingsIndex = useSettingsIndex();
   const flow = useFlow();
@@ -348,7 +354,10 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
   // ── B-865: session search (titles + what was said), narrowed by the filter bar ──
   const [filters, setFilters] = useState<SessionSearchFilters>(PALETTE_DEFAULT_FILTERS);
   const parsedQuery = useMemo(() => parseSidebarQuery(query), [query]);
-  const contentText = contentSearchText(parsedQuery.text);
+  const contentText = flowPicker ? '' : contentSearchText(parsedQuery.text);
+  const placeholder = flowPicker
+    ? (zhFlow ? '选择要进入心流的会话或终端' : 'Choose a chat or terminal for flow mode')
+    : t('commandPalette.placeholder');
   const search = useSessionSearch(query, contentText !== '', filters);
   const projectsSnap = useProjects();
   // B-873: Issues in ⌘K only once the server answered `/v1/issues` (off = the palette exactly as before).
@@ -703,7 +712,7 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
         // B-895: title, project, team, 负责人, members, sharer, tags, machine, path (useSessionSearch)
         search: doc.search,
         ...(doc.archived ? { badge: 'archived' as const } : {}),
-        run: () => navigate(`/session/${s.id}`),
+        run: () => navigate(`${getAppRoot().replace(/\/$/, '')}/session/${s.id}`),
       });
     }
 
@@ -780,7 +789,7 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
           legacy: item.legacyStatus,
           at: item.attentionSince ?? item.lastActivityAt,
         },
-        run: () => navigate(`/session/${s.id}`),
+        run: () => navigate(`${getAppRoot().replace(/\/$/, '')}/session/${s.id}`),
       }];
     });
   }, [needsYou, sessions, unreadIds, navigate, passingIds]);
@@ -811,6 +820,11 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
   const touch = useMediaQuery('(pointer: coarse)');
   const filtered = useMemo<CommandItem[]>(() => {
     const trimmed = query.trim();
+    if (flowPicker) {
+      const targets = items.filter((it): it is CommandItem & { search: PreparedSearch } =>
+        (it.group === 'sessions' || it.group === 'terminals') && !it.badge && !!it.search);
+      return filterPaletteItems(targets, query).map(({ it }) => it);
+    }
     if (!trimmed) {
       // Empty query: 等我看 on top; those sessions leave the plain list.
       const pinned = new Set(needsYouItems.map((it) => it.key.slice('needs:'.length)));
@@ -913,7 +927,7 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
       // on its own.
       run: () => void createChatOrConfigure(navigate, (target) => dialogs.newChat(target, draft), { location, draft }),
     }, ...issueCreate];
-  }, [flow, filters, zhFlow, items, entityItems, parsedQuery.text, needsYouItems, query, t, lang, navigate, dialogs, location, settingsIndex, search.rows, close, openHit, openSearchRow, issuesEnabled, issuesMap, issueCopy, touch]);
+  }, [flowPicker, flow, filters, zhFlow, items, entityItems, parsedQuery.text, needsYouItems, query, t, lang, navigate, dialogs, location, settingsIndex, search.rows, close, openHit, openSearchRow, issuesEnabled, issuesMap, issueCopy, touch]);
 
   const keys = useMemo(() => filtered.map((it) => it.key), [filtered]);
   // A machine push can supply the previous row after the first render. Until
@@ -944,9 +958,10 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
     async (item: CommandItem | undefined) => {
       if (!item) return;
       close();
+      if (flowPicker) enterFlow();
       await item.run();
     },
-    [close],
+    [close, flowPicker],
   );
 
   const onKeyDown = useCallback(
@@ -972,7 +987,7 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
         e.preventDefault();
         chosenRef.current = true;
         setActive((a) => moveActive(keys, a, delta));
-      } else if (mainAgentAskTrigger(e, query)) {
+      } else if (!flowPicker && mainAgentAskTrigger(e, query)) {
         e.preventDefault();
         runItem(filtered.find((it) => it.key === MAIN_AGENT_ASK_KEY));
       } else if (e.key === 'Enter') {
@@ -981,7 +996,7 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
         runItem(filtered[activeIndex]);
       }
     },
-    [filtered, keys, activeIndex, close, runItem, ime, query, flowDefault, previousFirst],
+    [filtered, keys, activeIndex, close, runItem, ime, query, flowDefault, previousFirst, flowPicker],
   );
 
   // render grouped list (dividers by group label); `filtered` is already in
@@ -1093,7 +1108,7 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
             className="cp-search-input"
             type="text"
             value={query}
-            placeholder={t('commandPalette.placeholder')}
+            placeholder={placeholder}
             onChange={(e) => {
               setQuery(e.target.value);
               setActive(null);
@@ -1102,7 +1117,7 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
             autoComplete="off"
             autoCorrect="off"
             spellCheck={false}
-            aria-label={t('commandPalette.placeholder')}
+            aria-label={placeholder}
           />
           <button type="button" className="cp-close" onClick={close} aria-label={t('common.close')} title={t('common.close')}>
             <X size={16} />
@@ -1110,7 +1125,7 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
         </div>
 
         {/* B-865: the old session-search filters, one compact row (scrolls sideways on a phone). */}
-        <div className="cp-filters" role="group" aria-label={t('sessionSearch.filtersLabel')}>
+        {!flowPicker && <div className="cp-filters" role="group" aria-label={t('sessionSearch.filtersLabel')}>
           <SelectMenu
             variant="chip"
             className={`cp-filter${filters.status !== PALETTE_DEFAULT_FILTERS.status ? ' is-set' : ''}`}
@@ -1162,7 +1177,7 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
               {t('sessionSearch.resetFilters')}
             </button>
           ) : null}
-        </div>
+        </div>}
 
         <div className="cp-list vh-scroll-fade" ref={listRef}>
           {groups.length === 0 ? (
