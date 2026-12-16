@@ -4062,6 +4062,7 @@ export const zhHans: TranslationStructure = {
                 title: '心流默认面板',
                 summary: '在快速处理里设为默认，下次进入心流就能直接打开常用面板。',
                 change: '点「更换面板」可以临时切换，或清除当前账号在这个浏览器中的默认选择。',
+                preview: '会话预览按时间顺序显示最近 30 条可见文本。按空格翻页，Ctrl+D 或 Ctrl+U 翻半页，Esc 返回面板。收起面板后，按键回到工作区。',
             },
             dec16c: {
                 title: '心流模式',

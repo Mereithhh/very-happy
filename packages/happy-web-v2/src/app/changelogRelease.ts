@@ -163,7 +163,7 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
     buildVersion: __APP_VERSION__,
     titleKey: 'changelog.releases.dec16e.title',
     summaryKey: 'changelog.releases.dec16e.summary',
-    itemKeys: ['changelog.releases.dec16e.change'],
+    itemKeys: ['changelog.releases.dec16e.change', 'changelog.releases.dec16e.preview'],
   },
   {
     id: '2026-12-16-flow-workspace',

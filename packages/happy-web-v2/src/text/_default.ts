@@ -3912,6 +3912,7 @@ export const en = {
                 title: 'A default panel for flow mode',
                 summary: 'Set a default in the quick panel picker to open it directly next time.',
                 change: 'Change panel lets you switch for this flow or clear the default for this account in this browser.',
+                preview: 'Chat previews show the last 30 visible text messages in chronological order. Press Space to page down, Ctrl+D or Ctrl+U for half a page, and Esc to return. Closing the panel returns keyboard control to the workspace.',
             },
             dec16c: {
                 title: 'Flow mode',
