@@ -43,6 +43,19 @@ it('coalesces overlapping ticks and drops a result after shutdown', async () => 
     } finally {vi.useRealTimers();}
 });
 
+it('re-probes after install even if an earlier version check is still in flight', async () => {
+    let finish!: (value: any) => void;
+    const detect = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+        .mockResolvedValueOnce({ checkedAt: 2, daemonPid: 1, agents: [] });
+    const publish = vi.fn(async () => {});
+    const stop = startAgentVersionChecks(publish, vi.fn(), detect);
+    const refreshed = stop.refresh();
+    finish({ checkedAt: 1, daemonPid: 1, agents: [] });
+    await refreshed;
+    stop();
+    expect(publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ checkedAt: 2 }));
+});
+
 it('detects absent Windows shims before attempting a version command',async()=>{
  const absent=vi.fn(async()=>{throw {code:1};});
  expect(await probeAgentVersion('codex','win32',absent)).toEqual({version:null,missing:true});

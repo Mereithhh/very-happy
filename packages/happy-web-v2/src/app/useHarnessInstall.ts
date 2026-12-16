@@ -31,6 +31,8 @@ export function useHarnessInstall(machineId: string | undefined, harness: Harnes
         : refused ? t(`harnessInstall.errors.${refused.error}` as 'harnessInstall.errors.request_failed')
         : mine?.state === 'installing' ? t('harnessInstall.installing')
         : mine?.state === 'installed' ? t('harnessInstall.installed')
+        : mine?.state === 'failed' && harness === 'codex' && /Remove the existing file and try again/i.test(mine.detail ?? '')
+            ? t('harnessInstall.codexConflict')
         : mine?.state === 'failed' ? t('harnessInstall.failed', { reason: mine.detail ?? 'unknown' })
         : null;
     return { start, installing, status, disabled: !online, failed: !!refused || mine?.state === 'failed' };

@@ -144,7 +144,7 @@ describe('B-489 update that never reached the running copy', () => {
     expect(machineCliUpdateNotice(stuck('installed', undefined, INSTALLED_NOT_RUNNING_GRACE_MS - 1), now)).toMatchObject({ delivery: 'automatic', problem: null });
     const notice = machineCliUpdateNotice(stuck('installed'), now)!;
     expect(notice).toMatchObject({ delivery: 'attention', problem: 'installed_not_running' });
-    expect(cliUpdateCommandForNotice(notice)).toBe('P=$(readlink -f "$(command -v very-happy)") && npm install -g --prefix "${P%/lib/node_modules/very-happy-cli/*}" --allow-scripts=very-happy-cli,node-pty very-happy-cli@0.2.149 && very-happy daemon start');
+    expect(cliUpdateCommandForNotice(notice)).toBe('if very-happy --version | grep -Fqx "very-happy version: 0.2.149"; then very-happy daemon start; else very-happy daemon status; fi');
     // Once the daemon runs the installed version there is nothing to report.
     const done = stuck('installed'); done.daemonState.cliUpdate.currentVersion = '0.2.149';
     expect(cliUpdateProblem(done.daemonState.cliUpdate, now)).toBeNull();

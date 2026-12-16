@@ -310,6 +310,29 @@ describe('按标签 / 最近: conversation lists', () => {
     // (tmp/vh-team-B-773) supersedes assert-chips for title widths, so an 8em miss there is not a regression.
   });
 
+  it('keeps the five views one click away on this device and can switch back', async () => {
+    const el = await mount('atlas', 'project', '/');
+    const toggle = async () => {
+      await act(async () => { el.querySelector('.sb-lens-btn, .sb-views .sb-view:last-child')!
+        .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+      const pin = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+        .find(item => item.textContent?.includes('常驻视图按钮'));
+      expect(pin).toBeTruthy();
+      await act(async () => pin!.click());
+    };
+    await toggle();
+    const views = [...el.querySelectorAll<HTMLButtonElement>('.sb-view[aria-pressed]')];
+    expect(views.map(b => b.textContent)).toEqual(['项目', '标签', '最近', '状态', '归档']);
+    for (const index of [4, 3, 1, 2, 0]) {
+      await act(async () => views[index].click());
+      expect(views[index].getAttribute('aria-pressed')).toBe('true');
+      expect(storage.getState().localSettings.sidebarViewButtons).toBe(true);
+    }
+    await toggle();
+    expect(el.querySelector('.sb-lens-btn')!.textContent).toBe('项目会话');
+    expect(storage.getState().localSettings.sidebarViewButtons).toBe(false);
+  });
+
   it('最近 (formerly 不分组): one flat list, the lens button says 最近', async () => {
     const el = await mount('atlas', 'none', '/');
     expect(list(el).querySelector('.sb-section-head')).toBeNull();

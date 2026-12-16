@@ -1,3 +1,4 @@
+import { codexExecutable } from '@/harness/managedCodex';
 import { ROLE_WORKER_VERSION } from '@slopus/happy-wire';
 import { execFileSync, execSync } from 'child_process';
 import { dshPrerequisiteProblem } from '@/agent/acp/dshRunner';
@@ -122,12 +123,13 @@ const SAFE_COMMAND_NAME = /^[A-Za-z0-9._-]+$/;
  */
 export function commandOnPath(name: string): boolean {
   if (!SAFE_COMMAND_NAME.test(name)) return false;
+  if (name === 'codex' && codexExecutable() !== 'codex') return true;
   return os.platform() === 'win32' ? commandExistsWindows(name) : commandExists(name);
 }
 
 function detectPosix(): CLIAvailability {
   const claude = commandExists('claude');
-  const codex = commandExists('codex');
+  const codex = commandOnPath('codex');
   const gemini = commandExists('gemini');
 
   // OpenClaw: check command, config file, or env var

@@ -5,6 +5,7 @@ export const AgentVersionsSchema = z.object({
     daemonPid: z.number(),
     agents: z.array(z.object({
         id: z.string(),
+        managed: z.boolean().optional(),
         installed: z.string().nullable(),
         latest: z.string().nullable(),
         status: z.string(),

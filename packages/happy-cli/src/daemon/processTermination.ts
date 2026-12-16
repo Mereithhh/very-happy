@@ -171,7 +171,7 @@ export function terminateProcessTree(
             let table: ProcessEntry[] | null = null;
             try { table = readLive(); } catch { table = null; }
             const spared = table ? selfTreePids(table, selfPid) : new Set<number>();
-            const left = table ? survivorsOf(tree, table).filter((entry) => !spared.has(entry.pid)) : [];
+            const left = table ? survivorsOf(tree, table).filter((entry) => !spared.has(entry.pid)) : tree;
             if (left.length === 0) {
                 onSettled(stopped);
                 return;

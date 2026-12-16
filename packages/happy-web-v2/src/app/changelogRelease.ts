@@ -158,6 +158,15 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-16-codex-continuity',
+    cliVersion: '0.2.277',
+    date: '2026-12-16',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec16d.title',
+    summaryKey: 'changelog.releases.dec16d.summary',
+    itemKeys: ['changelog.releases.dec16d.resume', 'changelog.releases.dec16d.views', 'changelog.releases.dec16d.install'],
+  },
+  {
     id: '2026-12-16-agy-auto-restart-and-quiet-upgrades',
     cliVersion: '0.2.276',
     date: '2026-12-16',
