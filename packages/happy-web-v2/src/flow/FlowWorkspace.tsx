@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { getAppRoot } from '@/app/appBack';
+import { Component, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Maximize, Keyboard, PanelRight, ListChecks, Search, X } from 'lucide-react';
 import { IS_MAC } from '@/app/appChord';
@@ -19,6 +20,7 @@ import {
     leaveFlow,
     queue,
     remember,
+    visit,
     toggleFlow,
     useFlow,
     type FlowTarget,
@@ -58,20 +60,30 @@ function fromPath(path: string) {
     const [p, q] = path.split('?');
     return resolve(p, q || '');
 }
-function neighbor(direction: number, current: string) {
-    const tabs = useWorkbenchTabsStore
-        .getState()
-        .tabs.flatMap((t) => (!t.orgSlug && ['terminal', 'session'].includes(t.kind) ? [t.path] : []));
-    const history = useFlow
-        .getState()
-        .history.map((t) => t.path)
-        .reverse();
-    const targets = [...new Set(tabs.length > 1 ? tabs : history)].map(fromPath).filter((t): t is FlowTarget => !!t);
-    return adjacent(
-        targets.filter((t, i) => targets.findIndex((a) => a.id === t.id) === i),
-        current,
-        direction,
+function neighbor(direction: number, current: string, visited: FlowTarget[]) {
+    const tabs = useWorkbenchTabsStore.getState().tabs
+        .filter((t) => !t.orgSlug && ['terminal', 'session'].includes(t.kind))
+        .map((t) => fromPath(t.path))
+        .filter((t): t is FlowTarget => !!t);
+    const unique = tabs.filter((t, i) => tabs.findIndex((a) => a.id === t.id) === i);
+    return adjacent(unique, current, direction) ?? adjacent(
+        visited.map((t) => fromPath(t.path)).filter((t): t is FlowTarget => !!t), current, direction,
     );
+}
+
+// Layout cleanup can run after the sibling transcript was replaced. Snapshot
+// the outgoing session before React mutates any of the route's DOM.
+type PositionProps = { id?: string; bookmarks: Map<string, Bookmark> };
+class PositionSnapshot extends Component<PositionProps> {
+    getSnapshotBeforeUpdate(prev: PositionProps) {
+        return prev.id && prev.id !== this.props.id ? savePosition() ?? null : null;
+    }
+    componentDidUpdate(prev: PositionProps, _state: unknown, mark: Bookmark | null) {
+        if (prev.id && mark) prev.bookmarks.set(prev.id, mark);
+    }
+    render() {
+        return null;
+    }
 }
 export function FlowWorkspace() {
     const raw = useLocation();
@@ -109,6 +121,7 @@ export function FlowWorkspace() {
     const [query, setQuery] = useState('');
     const [status, setStatus] = useState('');
     const [candidate, setCandidate] = useState<FlowTarget | null>(null);
+    const visited = useRef<FlowTarget[]>([]);
     const bookmarks = useRef(new Map<string, Bookmark>());
     const modal = useRef<HTMLDialogElement>(null);
     const turn = useOverlayTurn(active && !!surface, OVERLAY_PRIORITY.interaction);
@@ -116,7 +129,7 @@ export function FlowWorkspace() {
     const go = (target: FlowTarget) => {
         const live = fromPath(target.path);
         dismissFlowSurface();
-        if (live && live.id === target.id) navigate(target.path);
+        if (live && live.id === target.id) navigate(getAppRoot().replace(/\/$/, '') + target.path);
         else openCommandPalette();
     };
     useLayoutEffect(() => {
@@ -126,7 +139,10 @@ export function FlowWorkspace() {
             return;
         }
         const next = resolve(location.pathname, location.search);
-        if (next) useFlow.setState({ history: remember(useFlow.getState().history, next) });
+        if (next) {
+            visited.current = visit(visited.current, next);
+            useFlow.setState({ history: remember(useFlow.getState().history, next) });
+        }
     }, [available, location.pathname, location.search, chat?.id, term?.id]);
     useEffect(
         () => () => {
@@ -146,7 +162,6 @@ export function FlowWorkspace() {
     useLayoutEffect(() => {
         if (!active || !id) return;
         const key = id;
-        const root = chatRoot();
         setFind(false);
         setQuery('');
         setStatus('');
@@ -158,8 +173,6 @@ export function FlowWorkspace() {
         const blur = () => setTyping(false);
         document.addEventListener('focusout', blur);
         return () => {
-            const saved = savePosition(root);
-            if (saved) bookmarks.current.set(key, saved);
             cancel?.();
             selectedRow()?.removeAttribute('data-flow-selected');
             document.removeEventListener('focusin', update);
@@ -228,7 +241,7 @@ export function FlowWorkspace() {
             }
             case 'h':
             case 'l': {
-                const next = neighbor(key === 'h' ? -1 : 1, id!);
+                const next = neighbor(key === 'h' ? -1 : 1, id!, visited.current);
                 if (!next) {
                     openCommandPalette();
                     break;
@@ -320,6 +333,7 @@ export function FlowWorkspace() {
     const exit = zh ? '退出心流' : 'Leave flow';
     return (
         <>
+            <PositionSnapshot id={terminal ? undefined : id} bookmarks={bookmarks.current} />
             <footer
                 className="flow-bar"
                 data-tools={tools || undefined}

@@ -49,7 +49,8 @@ export function PluginPanelScreen({flow}: {flow?:FlowFrame} = {}) {
   const flowRef=useRef(flow);
   flowRef.current=flow;
   const [search] = useSearchParams();
-  const path = flow ? '/#flow' : search.get('path');
+  const path = flow ? null : search.get('path');
+  const framePath = flow ? '#flow' : path;
   const { t, lang } = useTranslation();
   const navigate = useNavigate();
   const { resolved: theme } = useTheme();
@@ -80,13 +81,13 @@ export function PluginPanelScreen({flow}: {flow?:FlowFrame} = {}) {
       .then(({ url }) => {
         if (!live) return;
         if (!ticketUrlAllowed(url, origin)) setPhase({ kind: 'error', code: 'origin_mismatch' });
-        else setPhase({ kind: 'ready', url: withPathFragment(url, path) });
+        else setPhase({ kind: 'ready', url: withPathFragment(url, framePath) });
       })
       .catch((e) => live && setPhase({ kind: 'error', code: e instanceof PluginsApiError ? e.code : 'network' }));
     return () => {
       live = false;
     };
-  }, [installId, panelId, path, openable, origin, online, legacyMachine, generation]);
+  }, [installId, panelId, path, framePath, openable, origin, online, legacyMachine, generation]);
 
   const isMobile = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 700px)').matches;
   const themeRef = useRef(theme);

@@ -196,6 +196,7 @@ export function WebTerminalScreen() {
   // cluster does not fit next to the title (measured, see termHeaderLayout.ts).
   const isTablet = useIsTablet();
   const { t, lang } = useTranslation();
+  const flowEnabled = useFlow(s=>s.enabled);
   const flow = useFlow(s=>s.enabled&&!s.tools);
   const flowLabel = lang.startsWith('zh')?'切换心流模式':'Toggle flow mode';
   const toast = useToast();
@@ -464,10 +465,10 @@ export function WebTerminalScreen() {
     failed: openFailed,
   });
   useEffect(() => {
-    if (!flow || !tid || connectionNotice || !surfaceReady || selectMode) return;
+    if (!flowEnabled || !tid || connectionNotice || !surfaceReady || selectMode) return;
     useFlow.setState({ terminalReady: tid });
     return () => useFlow.setState({ terminalReady: undefined });
-  }, [flow, tid, connectionNotice, surfaceReady, selectMode]);
+  }, [flowEnabled, tid, connectionNotice, surfaceReady, selectMode]);
   // Paste seam, bridged out of the effect (same pattern as sendInputRef): in
   // lines mode a paste is a daemon RPC, not a local xterm bracketed paste.
   const pasteTextRef = useRef<((text: string) => Promise<void>) | null>(null);

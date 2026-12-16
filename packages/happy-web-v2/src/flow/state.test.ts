@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IS_MAC } from '@/app/appChord';
-import { adjacent, isPreviousKey, flowChord, leaveFlow, promotePrevious, queue, remember, toggleFlow, useFlow } from './state';
+import { adjacent, isPreviousKey, flowChord, leaveFlow, promotePrevious, queue, remember, visit, toggleFlow, useFlow } from './state';
 
 const chat = { id: 'session:a', path: '/session/a', title: 'Chat' };
 const term = { id: 'terminal:b', path: '/terminal/m?tid=b', title: 'Terminal' };
@@ -10,6 +10,13 @@ afterEach(() => {
 });
 
 describe('flow workspace', () => {
+    it('keeps traversal order when visiting an existing neighbor', () => {
+        const third = { ...chat, id: 'session:c', path: '/session/c' };
+        const visited = visit([chat, term, third], { ...term, title: 'Renamed' });
+        expect(visited[1].title).toBe('Renamed');
+        expect(adjacent(visited, term.id, -1)).toEqual(chat);
+        expect(adjacent(visited, term.id, 1)).toEqual(third);
+    });
     it('cycles distinct targets and only promotes an available row', () => {
         const history = remember(remember([chat], term), chat);
         expect(history).toEqual([chat, term]);

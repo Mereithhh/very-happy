@@ -8,6 +8,12 @@ export type Surface = 'queue' | 'help' | 'confirm' | null;
 export function remember(targets: FlowTarget[], item: FlowTarget) {
     return [item, ...targets.filter((t) => t.id !== item.id)].slice(0, 30);
 }
+// Browsing a neighbor must not reorder the next H/L traversal.
+export function visit(targets: FlowTarget[], item: FlowTarget) {
+    return targets.some((t) => t.id === item.id)
+        ? targets.map((t) => (t.id === item.id ? item : t))
+        : [...targets, item].slice(-30);
+}
 export function adjacent(targets: FlowTarget[], id: string, direction: number) {
     const index = targets.findIndex((t) => t.id === id);
     return index < 0 || targets.length < 2 ? null : targets[(index + direction + targets.length) % targets.length];

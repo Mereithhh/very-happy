@@ -22,10 +22,9 @@ export function savePosition(root = chatRoot()): Bookmark | undefined {
     };
 }
 export function restorePosition(bookmark: Bookmark) {
-    const root = chatRoot();
-    if (!root) return;
+    const root = document.querySelector('.app-detail-primary') ?? document.body;
     const tryRestore = () => {
-        const list = root.querySelector('.cl-scroll');
+        const list = chatRoot()?.querySelector('.cl-scroll');
         const target = rows().find((r) => r.dataset.messageId === bookmark.id);
         if (!list || (!bookmark.bottom && bookmark.id && !target)) return false;
         if (bookmark.bottom) list.scrollTop = list.scrollHeight;
@@ -38,6 +37,7 @@ export function restorePosition(bookmark: Bookmark) {
         if (tryRestore()) stop();
     });
     const stop = () => {
+        cancelAnimationFrame(frame);
         observer.disconnect();
         root.removeEventListener('pointerdown', stop);
         root.removeEventListener('wheel', stop);

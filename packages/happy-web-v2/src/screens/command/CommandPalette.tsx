@@ -934,7 +934,7 @@ function CommandPalettePanel({ onClose: close, dialogs, closing, flowPicker }: {
   // the user explicitly moves, follow that row instead of pinning an action.
   const flowDefault = flow.enabled && !query.trim() && !paletteFiltersActive(filters) && !chosenRef.current;
   const previousFirst = !filtered[0]?.badge && isPreviousKey(keys[0], flow.history[1]);
-  const activeIndex = flowDefault && previousFirst ? 0 : resolveActiveIndex(keys, active);
+  const activeIndex = flowDefault ? (previousFirst ? 0 : -1) : resolveActiveIndex(keys, active);
 
   // Pin the highlight to a concrete key: an implicit "first row" would
   // otherwise jump when a section is inserted above it, and a vanished row's
@@ -986,7 +986,10 @@ function CommandPalettePanel({ onClose: close, dialogs, closing, flowPicker }: {
       if (delta !== null) {
         e.preventDefault();
         chosenRef.current = true;
-        setActive((a) => moveActive(keys, a, delta));
+        if (activeIndex < 0 && keys.length) {
+          const index = delta > 0 ? 0 : keys.length - 1;
+          setActive({ key: keys[index], index });
+        } else setActive((a) => moveActive(keys, a, delta));
       } else if (!flowPicker && mainAgentAskTrigger(e, query)) {
         e.preventDefault();
         runItem(filtered.find((it) => it.key === MAIN_AGENT_ASK_KEY));

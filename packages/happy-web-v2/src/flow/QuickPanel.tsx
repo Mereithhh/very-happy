@@ -1,3 +1,4 @@
+import { getAppRoot } from '@/app/appBack';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSession, useSessionMessages } from '@/sync/storage';
@@ -41,7 +42,7 @@ function Preview({ id, machine, back, zh }: { id: string; machine: string; back:
                     onClick={() => {
                         back();
                         dismissFlowSurface();
-                        navigate('/session/' + encodeURIComponent(id));
+                        navigate(getAppRoot().replace(/\/$/, '') + '/session/' + encodeURIComponent(id));
                     }}
                 >
                     {zh ? '打开会话' : 'Open chat'}
