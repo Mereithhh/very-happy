@@ -4,6 +4,30 @@ Very Happy is keyboard-first on a desk and touch-reachable on a phone. The Web
 client keeps application shortcuts above the terminal input path without
 pretending the browser can surrender every reserved key.
 
+## Flow mode
+
+In a personal chat or terminal, press **Command+Shift+Enter** to toggle flow
+mode. Use Ctrl in place of Command on Windows or Linux. You can also search
+for “flow” in the command palette. If the browser blocks fullscreen, the
+single column stays available. The tools button brings the sidebars back.
+
+| Keys | In flow mode |
+| --- | --- |
+| Command+K, Enter | Return to the previous available session. Type to search. |
+| Command+Shift+K | Pick an installed panel, then show or hide it over your current session. |
+| j / k, gg / G | In chat, move between rendered messages or jump to the first or last. |
+| /, n / N | Find text in the loaded conversation and move between matches. |
+| Enter, y | Expand details where available or copy the selected message. |
+| i, Esc | Write in the composer or return to browsing. |
+| h / l | Move between workspace tabs. Confirm before entering a terminal. |
+| t / w | Ask a compatible panel for tasks or decisions. |
+| ?, q | Show shortcuts or leave flow while browsing. |
+
+Single keys apply only when browsing a chat. Editors and terminal programs
+retain ordinary typing, Escape and their own shortcuts. Closing the quick
+panel preserves its frame during the same flow. Reloading, changing panels
+or leaving flow ends that temporary state.
+
 ## Command palette — the one search entry
 
 Press `Command+K` on macOS or `Ctrl+K` on Windows/Linux. `Command+Shift+F` /

@@ -1150,9 +1150,14 @@ export type PluginAuditListResponse = z.infer<typeof PluginAuditListResponseSche
 
 // ─── postMessage bridge (§4.4) ───────────────────────────────────────────────
 
-export const PLUGIN_BRIDGE_METHODS = ['host.hello', 'host.theme.subscribe', 'host.setTitle', 'host.navigate', 'host.openExternal', 'host.badge.refresh'] as const;
+export const PLUGIN_BRIDGE_METHODS = ['host.hello', 'host.theme.subscribe', 'host.setTitle', 'host.navigate', 'host.openExternal', 'host.badge.refresh', 'host.flow'] as const;
 export type PluginBridgeMethod = typeof PLUGIN_BRIDGE_METHODS[number];
+const flowParams = z.discriminatedUnion('action', [
+    z.object({ action: z.enum(['ready','dismiss','palette','leaveFlow']) }).strict(),
+    z.object({ action: z.literal('preview'), sessionId: sessionIdField }).strict(),
+]);
 export const PluginBridgeRequestSchema = z.discriminatedUnion('method', [
+    z.object({ vh: z.literal(1), id: z.union([z.string().max(64), z.number()]), method: z.literal('host.flow'), params: flowParams }),
     z.object({ vh: z.literal(1), id: z.union([z.string().max(64), z.number()]), method: z.literal('host.hello'), params: z.object({}).passthrough().optional() }),
     z.object({ vh: z.literal(1), id: z.union([z.string().max(64), z.number()]), method: z.literal('host.theme.subscribe'), params: z.object({}).passthrough().optional() }),
     z.object({ vh: z.literal(1), id: z.union([z.string().max(64), z.number()]), method: z.literal('host.setTitle'), params: z.object({ title: displayText(PLUGIN_LIMITS.panelTitleChars) }) }),
@@ -1168,11 +1173,14 @@ export const PluginBridgeRequestSchema = z.discriminatedUnion('method', [
 ]);
 export type PluginBridgeRequest = z.infer<typeof PluginBridgeRequestSchema>;
 export type PluginBridgeReply = { vh: 1; id: string | number; ok: true; result: unknown } | { vh: 1; id: string | number; ok: false; error: { code: string; message?: string } };
-/** Host push (no `id`): `host.themeChanged`. */
-export type PluginBridgeEvent = { vh: 1; event: 'host.themeChanged'; params: { theme: 'light' | 'dark' } };
+/** Host pushes have no request id. */
+export type PluginBridgeEvent =
+    | { vh: 1; event: 'host.themeChanged'; params: { theme: 'light' | 'dark' } }
+    | { vh: 1; event: 'host.flowResume'; params: { group: 'resume' | 'todos' | 'waiting' } };
 export type PluginBridgeHello = { apiVersion: number; theme: 'light' | 'dark'; locale: string; installId: string; panelId: string; mobile: boolean };
 /** Permissions a bridge call needs (checked against the *current* grants on every call). */
 export function pluginBridgeRequiredPermissions(req: PluginBridgeRequest): PluginPermission[] {
+    if (req.method === 'host.flow' && req.params.action === 'preview') return ['panel', 'session.widget'];
     if (req.method === 'host.badge.refresh') return ['sidebar'];
     if (req.method === 'host.navigate' && req.params.to === 'session') return ['panel', 'session.widget'];
     return ['panel'];

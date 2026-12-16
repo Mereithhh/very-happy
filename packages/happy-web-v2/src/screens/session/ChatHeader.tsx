@@ -4,7 +4,8 @@ import { ClaudeRuntimeDialog } from './ClaudeRuntimeDialog';
 import { useTeamNavigation } from '@/screens/sessions/useTeamNavigation';
 import { useLocalSetting } from '@/sync/storage';
 import { useNavigate } from 'react-router-dom';
-import { Bot, Info, Moon, LogOut } from 'lucide-react';
+import { toggleFlow, useFlow } from '@/flow/state';
+import { Focus, Bot, Info, Moon, LogOut } from 'lucide-react';
 import { mainAgentCopy } from '@/assistant/mainAgentCopy';
 import { askMainAgent } from '@/assistant/mainAgentStore';
 import { SessionInfoDialog } from './SessionInfoDialog';
@@ -205,6 +206,7 @@ export function ChatHeader({
     const trail = useMemo(() => sessionTrail(sessionId, projectsSnap, teams), [sessionId, projectsSnap, teams]);
     const projectMenu = sessionProjectMenu(sessionId, projectsSnap, { shared: sharedWithMe, zh: lang.startsWith('zh') });
     const zh = lang.startsWith('zh');
+    const canFocus = useFlow(s => s.available);
     const leave = projectMenu.leave;
     // B-756: the session's shared actions — the same builder and gate as the sidebar row's ⋯ / right-click menu.
     const sessionItems: MenuItemDef[] = session && avail ? buildSessionMenu({
@@ -367,8 +369,8 @@ export function ChatHeader({
             )}
             {!editing && plan.inline.map(renderAction)}
             {!editing && boardAction}
-            {!editing && (infoItems.length > 0 || plan.overflow.length > 0 || !!forkItem || canStartTeam || !!exitTeam || canControlRuntime || canKeepAwake || sessionItems.length > 0) && (
-                <ActionDropdownMenu sheetTitle={title} items={[...plan.overflow.map(menuItem), ...infoItems, ...withSessionTools(sessionItems, [...(forkItem ? [forkItem] : []), ...(canControlRuntime ? [{key:'runtime-controls',label:t('runtimeControls.title'),icon:Bot,onSelect:()=>setRuntimeOpen(true)}] : []), ...(canKeepAwake ? [{key:'keep-awake',label:t('hibernation.keepAwake'),icon:Moon,checked:keepAwake,onSelect:toggleKeepAwake}] : []), ...(canStartTeam ? [{key:'team-adopt',label:lang.startsWith('zh') ? '用这个对话组建 Agent 编排' : 'Start an Agent Swarm from this conversation',icon:Bot,onSelect:()=>navigateTeam(`/teams?fromSession=${encodeURIComponent(sessionId)}`)}] : []), ...(exitTeam ? [{key:'team-exit',label:t('teams.exitTeamMode'),icon:LogOut,onSelect:()=>void confirmExitTeamMode(exitTeam.team.id, machineId, sessionId)}] : [])]).map((item, i) => (i === 0 && plan.overflow.length + infoItems.length > 0 ? { ...item, separatorBefore: true } : item))]}>
+            {!editing && (canFocus || infoItems.length > 0 || plan.overflow.length > 0 || !!forkItem || canStartTeam || !!exitTeam || canControlRuntime || canKeepAwake || sessionItems.length > 0) && (
+                <ActionDropdownMenu sheetTitle={title} items={[...plan.overflow.map(menuItem), ...infoItems, ...withSessionTools(sessionItems, [...(canFocus?[{key:'flow',icon:Focus,label:zh?'切换心流模式':'Toggle flow mode',onSelect:toggleFlow}]:[]),...(forkItem ? [forkItem] : []), ...(canControlRuntime ? [{key:'runtime-controls',label:t('runtimeControls.title'),icon:Bot,onSelect:()=>setRuntimeOpen(true)}] : []), ...(canKeepAwake ? [{key:'keep-awake',label:t('hibernation.keepAwake'),icon:Moon,checked:keepAwake,onSelect:toggleKeepAwake}] : []), ...(canStartTeam ? [{key:'team-adopt',label:lang.startsWith('zh') ? '用这个对话组建 Agent 编排' : 'Start an Agent Swarm from this conversation',icon:Bot,onSelect:()=>navigateTeam(`/teams?fromSession=${encodeURIComponent(sessionId)}`)}] : []), ...(exitTeam ? [{key:'team-exit',label:t('teams.exitTeamMode'),icon:LogOut,onSelect:()=>void confirmExitTeamMode(exitTeam.team.id, machineId, sessionId)}] : [])]).map((item, i) => (i === 0 && plan.overflow.length + infoItems.length > 0 ? { ...item, separatorBefore: true } : item))]}>
                     <button
                         type="button"
                         className={`ch-icon${overflowHasActive ? ' is-active' : ''}`}

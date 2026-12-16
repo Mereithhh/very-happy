@@ -57,7 +57,9 @@ import { confirmArchiveSession, nextSessionPathAfterClose, restoreSessionOrAlert
 import { canOfferRestore } from '@/app/sessionRestore';
 import { Modal } from '@/modal';
 import { useTranslation } from '@/i18n/useTranslation';
-import { useImeGuard } from '@/utils/ime';
+import { useFlow, isPreviousKey, promotePrevious, toggleFlow, queue } from '@/flow/state';
+import { Focus } from 'lucide-react';
+import { isImeGuardedEvent, useImeGuard } from '@/utils/ime';
 import { NewSessionModal } from '@/screens/sessions/NewSessionModal';
 import { NewTerminalModal } from '@/screens/sessions/NewTerminalModal';
 import { AttachTmuxModal } from '@/screens/sessions/AttachTmuxModal';
@@ -191,6 +193,7 @@ export function CommandPalette() {
     const onKeyDown = (e: KeyboardEvent) => {
       // isAppChord（不是 metaKey||ctrlKey）：macOS 上 Ctrl+K 是终端 readline 的
       // kill-line，不能被 app 截走（2026-08-14 golden 差分实测坐实）。
+      if (isImeGuardedEvent(e) || e.repeat || (e.shiftKey && useFlow.getState().enabled)) return;
       if (isAppChord(e) && (e.key === 'k' || e.key === 'K')) {
         e.preventDefault();
         e.stopPropagation();
@@ -320,6 +323,8 @@ const PALETTE_NAV_ICON: Record<PaletteNavAction['icon'], React.ReactNode> = {
 function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: () => void; dialogs: PaletteDialogs; closing: boolean }) {
   const { t, lang } = useTranslation();
   const settingsIndex = useSettingsIndex();
+  const flow = useFlow();
+  const zhFlow = lang.startsWith('zh');
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -452,6 +457,16 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
   const items = useMemo<CommandItem[]>(() => {
     const out: CommandItem[] = [];
 
+    if (flow.available) {
+      const name=flow.enabled?(zhFlow?'退出心流模式':'Exit flow mode'):(zhFlow?'进入心流模式':'Enter flow mode');
+      out.push({key:'action:flow',group:'actions',title:name,search:kw(name,'zen focus flow fullscreen 全屏'),icon:<Focus size={16}/>,hint:IS_MAC?'⌘⇧↵':'Ctrl+Shift+Enter',run:toggleFlow});
+      if (flow.enabled) {
+        for (const group of ['todos', 'waiting'] as const) {
+          const title=group==='todos'?(zhFlow?'快速处理 · 待办':'Quick panel · Todos'):(zhFlow?'快速处理 · 等我决定':'Quick panel · Waiting');
+          out.push({key:'action:flow-'+group,group:'actions',title,search:kw(title,group==='todos'?'todo inbox':'waiting'),icon:<ListChecks size={16}/>,run:()=>queue(group)});
+        }
+      }
+    }
     // Actions
     out.push({
       key: 'action:new-terminal',
@@ -707,9 +722,17 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
       });
     }
 
+    const origin = flow.origin;
+    if (flow.enabled && origin && origin.id !== flow.history[0]?.id) {
+      const source = out.find(row => row.key === origin.id && !row.badge);
+      if (source) {
+        const title=(zhFlow?'回到最初会话':'Return to starting session')+' · '+source.title;
+        out.push({...source,key:'action:flow-origin',group:'actions',title,search:kw(title,'origin flow 心流')});
+      }
+    }
     return out;
   }, [
-    sessions,
+    sessions, flow.origin, flow.history, flow.available, flow.enabled, zhFlow,
     search.passing,
     filters,
     terminalProject,
@@ -791,10 +814,12 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
     if (!trimmed) {
       // Empty query: 等我看 on top; those sessions leave the plain list.
       const pinned = new Set(needsYouItems.map((it) => it.key.slice('needs:'.length)));
-      return orderPaletteItems([
+      const base = orderPaletteItems([
         ...needsYouItems,
         ...items.filter((it) => !(it.group === 'sessions' && pinned.has(it.key.slice('session:'.length)))),
       ]);
+      return flow.enabled&&!paletteFiltersActive(filters)
+        ? promotePrevious(base,flow.history[1],zhFlow?'回到上个会话':'Previous') : base;
     }
     // B-575: item-level settings hits — their own ranking (settingsIndex),
     // appended as one 「设置」 section; Enter deep-links to the row.
@@ -888,10 +913,14 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
       // on its own.
       run: () => void createChatOrConfigure(navigate, (target) => dialogs.newChat(target, draft), { location, draft }),
     }, ...issueCreate];
-  }, [items, entityItems, parsedQuery.text, needsYouItems, query, t, lang, navigate, dialogs, location, settingsIndex, search.rows, close, openHit, openSearchRow, issuesEnabled, issuesMap, issueCopy, touch]);
+  }, [flow, filters, zhFlow, items, entityItems, parsedQuery.text, needsYouItems, query, t, lang, navigate, dialogs, location, settingsIndex, search.rows, close, openHit, openSearchRow, issuesEnabled, issuesMap, issueCopy, touch]);
 
   const keys = useMemo(() => filtered.map((it) => it.key), [filtered]);
-  const activeIndex = resolveActiveIndex(keys, active);
+  // A machine push can supply the previous row after the first render. Until
+  // the user explicitly moves, follow that row instead of pinning an action.
+  const flowDefault = flow.enabled && !query.trim() && !paletteFiltersActive(filters) && !chosenRef.current;
+  const previousFirst = !filtered[0]?.badge && isPreviousKey(keys[0], flow.history[1]);
+  const activeIndex = flowDefault && previousFirst ? 0 : resolveActiveIndex(keys, active);
 
   // Pin the highlight to a concrete key: an implicit "first row" would
   // otherwise jump when a section is inserted above it, and a vanished row's
@@ -948,10 +977,11 @@ function CommandPalettePanel({ onClose: close, dialogs, closing }: { onClose: ()
         runItem(filtered.find((it) => it.key === MAIN_AGENT_ASK_KEY));
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        runItem(activeIndex >= 0 ? filtered[activeIndex] : undefined);
+        if (flowDefault && !previousFirst) return;
+        runItem(filtered[activeIndex]);
       }
     },
-    [filtered, keys, activeIndex, close, runItem, ime, query],
+    [filtered, keys, activeIndex, close, runItem, ime, query, flowDefault, previousFirst],
   );
 
   // render grouped list (dividers by group label); `filtered` is already in

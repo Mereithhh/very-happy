@@ -31,6 +31,7 @@
  * one of these priorities instead of picking a z-index above the others.
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useFlow } from '@/flow/state';
 
 export const OVERLAY_PRIORITY = { notice: 1, interaction: 2, critical: 3 } as const;
 export type OverlayPriority = (typeof OVERLAY_PRIORITY)[keyof typeof OVERLAY_PRIORITY];
@@ -79,6 +80,8 @@ function subscribe(listener: () => void) {
 let ids = 0;
 /** True while `wanted` and it is this overlay's turn. */
 export function useOverlayTurn(wanted: boolean, priority: OverlayPriority): boolean {
+  const defer = useFlow(s => s.enabled && priority === OVERLAY_PRIORITY.notice);
+  wanted = wanted && !defer;
   const [id] = useState(() => `overlay-${++ids}`);
   useEffect(() => (wanted ? requestOverlay(id, priority) : undefined), [id, wanted, priority]);
   const holder = useSyncExternalStore(subscribe, currentOverlay, currentOverlay);

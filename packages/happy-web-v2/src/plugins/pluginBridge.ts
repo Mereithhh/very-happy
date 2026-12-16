@@ -46,7 +46,9 @@ export interface BridgeError {
 
 export type BridgeReply = { vh: 1; id: string | number; ok: true; result: unknown } | { vh: 1; id: string | number; ok: false; error: BridgeError };
 
+export type FlowRequest = Extract<PluginBridgeRequest, {method:'host.flow'}>['params'];
 export interface BridgeHost {
+  flow?(params: FlowRequest): unknown;
   /** the install as it is NOW (store read) — called on every message */
   getInstall(): PluginInstallView | null;
   theme(): 'light' | 'dark';
@@ -185,6 +187,13 @@ export class PluginBridge {
   private async dispatch(req: PluginBridgeRequest, install: PluginInstallView): Promise<unknown> {
     const host = this.opts.host;
     switch (req.method) {
+      case 'host.flow': {
+        if (!host.flow) return {error:{code:'unknown_method'}};
+        if (req.params.action === 'preview' && !host.isSessionOnMachine(req.params.sessionId, install.machineId)) {
+          return {error:{code:'session_not_on_machine'}};
+        }
+        return host.flow(req.params);
+      }
       case 'host.hello': {
         const hello: PluginBridgeHello = { apiVersion: PLUGIN_API_VERSION, theme: host.theme(), locale: host.locale(), installId: install.id, panelId: this.opts.panelId, mobile: host.mobile() };
         return hello;
