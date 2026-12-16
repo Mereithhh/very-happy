@@ -127,6 +127,11 @@ describe('B-873b session header VH-N chip', () => {
         await act(async () => { menuItem!.onSelect?.(); });
         expect(host.querySelector('[data-testid="where"]')?.textContent).toBe(`/issues/${issue.key}`);
     });
+    it('keeps .is-loading scoped to the Issues screen so it cannot restyle other components', () => {
+        const css = readFileSync(resolve(__dirname, 'issues.css'), 'utf8');
+        expect(css).not.toMatch(/(^|\})\s*\.is-loading\s*\{/);
+        expect(css).toMatch(/\.is-screen \.is-loading\s*\{[^}]*align-items:\s*center;/);
+    });
     it('touch: the chip is a 44px target under pointer: coarse', () => {
         const css = readFileSync(resolve(__dirname, 'issues.css'), 'utf8');
         const coarse = css.slice(css.indexOf('@media (pointer: coarse)'));

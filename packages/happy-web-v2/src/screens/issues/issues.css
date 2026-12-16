@@ -28,7 +28,10 @@
 /* a container-sized segmented control has no intrinsic width in a flex row: give it one */
 .is-view-switch { width: 172px; flex: none; }
 .is-muted { color: var(--text-faint); margin: 0; }
-.is-loading { display: flex; align-items: center; gap: 6px; }
+/* The Issues loading line lives inside .is-screen; keep this rule scoped there so a
+ * generic `.is-loading` class on another component (e.g. auth's Google button block)
+ * is not restyled with align-items:center. */
+.is-screen .is-loading { display: flex; align-items: center; gap: 6px; }
 .is-server-note { font-size: var(--fs-12); }
 .is-warn { color: var(--warn); margin: 0; font-size: var(--fs-13); }
 .is-key { color: var(--text-dim); font-size: var(--fs-12); font-variant-numeric: tabular-nums; flex-shrink: 0; }
