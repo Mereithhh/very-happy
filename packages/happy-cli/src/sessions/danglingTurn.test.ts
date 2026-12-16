@@ -159,6 +159,7 @@ describe('B-942 daemon wiring (source assertions; mutation-checked, see PR)', ()
     it('both stop paths mark the PID as requested before terminating it', () => {
         const marks = src.split('requestedWrapperStops.add(pid);\n')
         expect(marks).toHaveLength(3)
-        for (const after of marks.slice(1)) expect(after.trimStart().startsWith('const requested = terminateProcessTree(pid,')).toBe(true)
+        expect(marks[1].trimStart().startsWith('const stopped = await waitForTreeStop(done => terminateProcessTree(pid, done, wrapperStopDeps), timeoutMs);')).toBe(true)
+        expect(marks[2].trimStart().startsWith('const requested = terminateProcessTree(pid,')).toBe(true)
     })
 })

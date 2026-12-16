@@ -101,7 +101,7 @@ describe('Claude wrapper ↔ Orca follow-ups wiring (B-634)', () => {
 
     it('① the daemon stops a session wrapper together with its tree (restart and stop)', () => {
         const daemon = read('../daemon/run.ts');
-        expect(between(daemon, 'const stopSessionAndWait = async', 'const restartSession = async')).toContain('const requested = terminateProcessTree(pid, () => {');
+        expect(between(daemon, 'const stopSessionAndWait = async', 'const restartSession = async')).toContain('const stopped = await waitForTreeStop(done => terminateProcessTree(pid, done, wrapperStopDeps), timeoutMs);');
         expect(between(daemon, 'const stopSession = (sessionId: string): boolean => {', "logger.debug(`[DAEMON RUN] Session ${sessionId} not found`)")).toContain('const requested = terminateProcessTree(pid, (stopped) => {');
     });
 
