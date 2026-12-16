@@ -1039,6 +1039,11 @@ class Sync {
         };
     }
 
+    /** Read-only flow preview. No navigation, seen receipt or viewing lease. */
+    previewMessages(sessionId: string) {
+        if (storage.getState().sessions[sessionId]) this.getMessagesSync(sessionId).invalidate();
+    }
+
     private getMessagesSync(sessionId: string): InvalidateSync {
         let sync = this.messagesSync.get(sessionId);
         if (!sync) {

@@ -1,3 +1,5 @@
+import { toggleFlow, useFlow } from '@/flow/state';
+import { Focus } from 'lucide-react';
 import { ToolHistory } from '../session/ToolHistory';
 import { startConnectionStage, connectionFailureOutcome } from '@/sync/connectionDiagnostics';
 import { TerminalConnectionNotice } from './TerminalConnectionNotice';
@@ -193,7 +195,10 @@ export function WebTerminalScreen() {
   // Header collapse threshold: below the tablet breakpoint the full action
   // cluster does not fit next to the title (measured, see termHeaderLayout.ts).
   const isTablet = useIsTablet();
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
+  const flowEnabled = useFlow(s=>s.enabled);
+  const flow = useFlow(s=>s.enabled&&!s.tools);
+  const flowLabel = lang.startsWith('zh')?'切换心流模式':'Toggle flow mode';
   const toast = useToast();
   const machine = useMachine(machineId || '');
   const { status: controlStatus } = useSocketStatus();
@@ -459,6 +464,11 @@ export function WebTerminalScreen() {
     opening: !openFailed && (connecting || !surfaceReady),
     failed: openFailed,
   });
+  useEffect(() => {
+    if (!flowEnabled || !tid || connectionNotice || !surfaceReady || selectMode) return;
+    useFlow.setState({ terminalReady: tid });
+    return () => useFlow.setState({ terminalReady: undefined });
+  }, [flowEnabled, tid, connectionNotice, surfaceReady, selectMode]);
   // Paste seam, bridged out of the effect (same pattern as sendInputRef): in
   // lines mode a paste is a daemon RPC, not a local xterm bracketed paste.
   const pasteTextRef = useRef<((text: string) => Promise<void>) | null>(null);
@@ -2613,7 +2623,7 @@ export function WebTerminalScreen() {
   // A view preference for this surface only. Keep the host mounted, including
   // while searching. Esc belongs to the shell (e.g. vim).
   const target = machineId && tid ? `${machineId}/${tid}` : null;
-  const immersive = !!target && focusTarget === target && !termSearch.open && !connectionNotice && !selectMode;
+  const immersive = !!target && (flow || focusTarget === target) && !termSearch.open && !connectionNotice && !selectMode;
   const enterImmersive = () => {
     if (selectModeRef.current) toggleSelectMode();
     setFocusTarget(target);
@@ -2808,7 +2818,7 @@ export function WebTerminalScreen() {
         <div className="term-restore">
           <TerminalShareWatchers machineId={machineId} terminalId={tid} onOpen={() => setShareOpen(true)} />
           <button type="button" className="sb-icon-btn" title={t('terminal.leaveImmersive')} aria-label={t('terminal.leaveImmersive')}
-            onMouseDown={(e) => e.preventDefault()} onClick={() => setFocusTarget(null)}>
+            onMouseDown={(e) => e.preventDefault()} onClick={() => {setFocusTarget(null);if(flow)useFlow.setState({tools:true})}}>
             <Minimize2 size={17} />
           </button>
         </div>
@@ -2833,9 +2843,11 @@ export function WebTerminalScreen() {
           {!immersive && machineId && tid && <TerminalShareWatchers machineId={machineId} terminalId={tid} onOpen={() => setShareOpen(true)} />}
         </div>
         <div className="term-header-right">
+          {isTablet && <button type="button" className="sb-icon-btn" title={flowLabel} aria-label={flowLabel}
+              onMouseDown={e=>e.preventDefault()} onClick={toggleFlow}><Focus size={16}/></button>}
           {headerPlan.inline.map((key) => renderHeaderAction(key))}
           {headerPlan.overflow.length > 0 && (
-            <ActionDropdownMenu items={headerPlan.overflow.map(headerActionMenuItem).filter(Boolean) as MenuItemDef[]}>
+            <ActionDropdownMenu items={[{key:'flow',label:flowLabel,icon:Focus,onSelect:toggleFlow},...headerPlan.overflow.map(headerActionMenuItem).filter(Boolean)] as MenuItemDef[]}>
               <button
                 type="button"
                 className={`sb-icon-btn${overflowHasActive ? ' is-active' : ''}`}

@@ -145,6 +145,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1080 | 全屏心流工作区、键盘切换和插件快速处理 | feat | 用户反馈 12-16 | done | [spec](../specs/2026-12-flow-mode.md) |
 | B-1081 | Codex 原会话恢复、保留既有安装的升级与侧栏常驻视图 | bug | 用户反馈 12-16 | done | [spec](../specs/2026-12-codex-continuity.md) |
 | B-1079 | **ACP 会话（`agy` / `dsh` / `gemini`）支持空闲自动升级，且 `stale-wrapper` 升级提醒不再刷屏与重复计角标**：① CLI `runAcp.ts` + `autoRestartPolicy.ts` 将 `auto-restart-v1` 能力与空闲 check-in 探针从仅 `pi` 扩展到全部 daemon 拉起的可恢复 ACP 会话（`pi`/`agy`/`dsh`/`gemini`），`AUTO_RESTART_FLAVORS` 纳入 `agy`/`dsh`/`gemini`（仍不休眠，仅空闲 10 分钟后原地升级保留历史与配置）；② `happy-wire` `attentionPushKind` 与 `happy-server` `pushPresentation` 对 `stale-wrapper` 维护卡静默不推送；③ Web `needsYou.ts` 从「等我处理」与侧栏「更多 → 项目」角标排除 `stale-wrapper` 维护卡，`MainAgentInbox` 将其默认折叠为单一「旧版会话可升级（N）」分组并提供一键「全部空闲后重启」与「全部忽略」 | bug | Owner 12-16（dev-sg 升 0.2.275 后 19 个 agy 会话刷爆侧栏角标） | done | wire + server + CLI 0.2.276 + Web；更新说明 `dec16b` |
 | B-1078 | Codex 长会话复制减负并找回结果，Claude 认证失败可在原会话换账号 | bug | 12-16 反馈 | done | [spec](../specs/2026-12-session-recovery.md) |

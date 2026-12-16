@@ -1,3 +1,4 @@
+import { FlowWorkspace } from '@/flow/FlowWorkspace';
 import { AttentionOpenReporter } from '@/screens/projects/AttentionOpenReporter';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -226,6 +227,7 @@ export function AppLayout({ rootPath = '/' }: { rootPath?: string } = {}) {
           </div>
           {isDesktop && <SplitPeekPane />}
         </div>
+        <FlowWorkspace />
         {/* B-651 ②: 「等你处理」 → opened latency (renders nothing). */}
         <AttentionOpenReporter />
       </AppShell>

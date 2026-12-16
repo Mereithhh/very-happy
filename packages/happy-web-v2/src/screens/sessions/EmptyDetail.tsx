@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Bot, MessageSquarePlus, PanelLeftOpen, TerminalSquare } from 'lucide-react';
+import { ArrowRight, Bot, Focus, MessageSquarePlus, PanelLeftOpen, TerminalSquare } from 'lucide-react';
+import { openFlowPicker } from '@/screens/search/sessionSearchEvents';
 import { Button } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
 import { prefetchSessionDetail } from '@/app/prefetchSessionDetail';
@@ -38,6 +39,9 @@ export function EmptyDetail() {
           <Button variant="primary" leftIcon={<MessageSquarePlus size={16} />} onPointerDown={prefetchSessionDetail} onClick={() => void createChatOrConfigure(navigate, () => setShowNewChat(true))}>{t('emptyState.newSession')}</Button>
           {listHidden && <Button variant="secondary" leftIcon={<PanelLeftOpen size={16} />} onClick={showList}>{t('emptyState.showList')}</Button>}
           <Button variant="secondary" leftIcon={<TerminalSquare size={16} />} onClick={() => createTerminalOrPick(navigate)}>{t('emptyState.openWebTerminal')}</Button>
+          <Button variant="secondary" leftIcon={<Focus size={16} />} onClick={openFlowPicker}>
+            {lang.startsWith('zh') ? '心流模式' : 'Flow mode'}
+          </Button>
         </div>
         <EmptyDetailAsk copy={mainAgentCopy(lang)} lang={lang} />
       </div>

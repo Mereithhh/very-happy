@@ -261,6 +261,7 @@ Click **Install / Update** on any connected machine page in the Web UI to instal
 <p>
   <kbd>⌘ K</kbd> / <kbd>Ctrl K</kbd> unified command &amp; full-text session search &nbsp;·&nbsp;
   <kbd>⌘ P</kbd> / <kbd>@</kbd> file finder &amp; mentions &nbsp;·&nbsp;
+  <kbd>⌘ ⇧ Enter</kbd> flow mode &nbsp;·&nbsp;
   <kbd>⌘ 1–9</kbd> quick switch &nbsp;·&nbsp;
   <kbd>⌘ J</kbd> scratch notes
 </p>

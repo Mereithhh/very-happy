@@ -500,5 +500,14 @@ second.
 | `host.navigate { to: "session", sessionId }` | A session on this computer | `panel` + `session.widget` |
 | `host.openExternal { url }` | `https:` only; the host shows the full URL and asks first | `panel` |
 | `host.badge.refresh` | Ask the host to re-read the badge | `sidebar` |
+| `host.flow` | `{ action: "ready" \| "dismiss" \| "palette" \| "leaveFlow" }` in a visible quick panel | `panel` |
+| `host.flow` | `{ action: "preview", sessionId }` opens a read-only conversation on the install machine in the host | `panel`, `session.widget` |
+
+Quick panels open at `/#flow`. Call `ready` for the initial `{ group }`
+(`resume`, `todos` or `waiting`). Listen for messages from the parent with
+`{ vh: 1, event: "host.flowResume", params: { group } }` on return. Use these
+as view hints only. They never authorize a mutation. The host keeps the frame
+mounted when dismissed and ignores requests from a parked frame. Older
+hosts can reply `unknown_method`. No conversation data is returned to the panel.
 
 The bridge has no data access; read data through `/plugin/v1` on the daemon.

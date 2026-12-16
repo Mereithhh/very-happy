@@ -1,0 +1,237 @@
+/* Keep the routed primary pane mounted. The temporary tools toggle never writes sidebar preferences. */
+.app-shell:has(.flow-bar:not([data-tools])) {
+    grid-template-columns: minmax(0, 1fr) !important;
+}
+.app-shell:has(.flow-bar:not([data-tools])) > :is(.app-rail, .app-resize-handle, .app-drawer-scrim),
+.app-shell:has(.flow-bar:not([data-tools])) .app-main-row > :not(.app-detail),
+.app-detail:has(.flow-bar:not([data-tools])) > .wb-tabbar,
+.app-detail:has(.flow-bar:not([data-tools])) .app-detail-body > :not(.app-detail-primary),
+.app-detail:has(.flow-bar:not([data-tools]))
+    .app-detail-primary
+    :is(.sd-files, .sd-files-handle, .sd-files-scrim, .term-files, .term-files-handle, .term-files-scrim),
+.flow-panel[hidden],
+.flow-frame[hidden] {
+    display: none !important;
+}
+.app-shell:has(.flow-bar:not([data-tools])) > .app-sidebar {
+    position: absolute;
+    width: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+.app-detail:has(.flow-bar:not([data-tools])) .app-detail-primary .ch {
+    display: none;
+}
+.app-detail:has(.flow-bar) [data-flow-selected] {
+    box-shadow: inset 2px 0 var(--accent);
+    padding-inline-start: var(--sp-2);
+}
+.flow-bar,
+.flow-top,
+.flow-key,
+.flow-bar form {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+}
+.flow-bar {
+    flex: none;
+    min-width: 0;
+    overflow-x: auto;
+    background: var(--bg-1);
+    color: var(--text-dim);
+    border-top: 1px solid var(--line);
+    padding: var(--sp-1) var(--sp-3) max(var(--sa-b), var(--sp-1));
+    font-size: var(--fs-12);
+}
+.flow-mode,
+.flow-count,
+.flow-id,
+.flow-bar kbd,
+.flow-modal kbd {
+    font: var(--fs-12) var(--font-mono);
+}
+.flow-mode {
+    padding: var(--sp-1) var(--sp-2);
+    border-radius: var(--r-sm);
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 600;
+}
+.flow-count {
+    flex: none;
+}
+.flow-id {
+    margin-right: auto;
+    min-width: 0;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+}
+.flow-bar button,
+.flow-modal button:not(.plg-panel-btn) {
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sp-2);
+    flex: none;
+    background: transparent;
+    color: inherit;
+    white-space: nowrap;
+    font: inherit;
+    min-height: 32px;
+    min-width: 32px;
+    padding: var(--sp-1) var(--sp-2);
+    border: 0;
+    border-radius: var(--r-sm);
+}
+@media (hover: hover) and (pointer: fine) {
+    .flow-bar button:hover,
+    .flow-modal button:hover {
+        background: var(--bg-3);
+        color: var(--text);
+    }
+}
+.flow-bar button[aria-pressed='true'] {
+    background: var(--bg-3);
+    color: var(--text);
+}
+.flow-bar kbd,
+.flow-key kbd {
+    color: var(--text);
+    padding: 2px 4px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--r-sm);
+}
+.flow-bar input {
+    background: var(--bg-2);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    padding: var(--sp-1);
+    font-size: var(--fs-16);
+    width: min(200px, 44vw);
+}
+.flow-modal {
+    background: var(--bg-1);
+    color: var(--text);
+    border: 1px solid var(--line-2);
+    border-radius: var(--r-lg);
+    padding: 0;
+    width: min(92vw, 520px);
+    max-height: 90dvh;
+    margin: auto;
+    font-size: var(--fs-14);
+    pointer-events: auto;
+}
+.flow-modal::backdrop {
+    background: var(--scrim);
+}
+.flow-modal:has(.flow-panel:not([hidden])) {
+    width: min(96vw, 940px);
+    height: min(86dvh, 670px);
+}
+.flow-modal[open],
+.flow-panel,
+.flow-frame,
+.flow-preview {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+.flow-top,
+.flow-key {
+    justify-content: space-between;
+    border-bottom: 1px solid var(--line);
+    padding: var(--sp-2) var(--sp-4);
+}
+.flow-top strong {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.flow-pad,
+.flow-transcript {
+    padding: var(--sp-4);
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+.flow-panel,
+.flow-frame,
+.flow-preview,
+.flow-transcript,
+.flow-frame .plg-panel {
+    flex: 1;
+}
+.flow-frame {
+    position: relative;
+}
+.flow-frame .plg-panel-bar {
+    padding-left: 110px;
+}
+.flow-frame .flow-change {
+    position: absolute;
+    top: var(--sp-1);
+    left: var(--sp-1);
+}
+.flow-modal .flow-option {
+    display: flex;
+    max-width: 100%;
+    white-space: normal;
+    text-align: left;
+    justify-content: start;
+}
+.flow-transcript p {
+    white-space: pre-wrap;
+    line-height: 1.65;
+}
+.flow-transcript b {
+    display: block;
+    color: var(--text-dim);
+    font-size: var(--fs-12);
+}
+@media (max-width: 760px), (pointer: coarse) {
+    .flow-bar {
+        padding-inline: var(--sp-1);
+        gap: 0;
+    }
+    .flow-count,
+    .flow-bar kbd,
+    .flow-bar button span,
+    .flow-bar .flow-extra,
+    .flow-bar button svg + kbd {
+        display: none;
+    }
+    .flow-bar button,
+    .flow-modal button:not(.plg-panel-btn) {
+        min-height: 44px;
+        min-width: 44px;
+        padding: var(--sp-1);
+    }
+    .flow-modal:has(.flow-panel:not([hidden])) {
+        width: 100vw;
+        max-width: 100vw;
+        height: 100dvh;
+        max-height: 100dvh;
+        border-radius: 0;
+    }
+    .flow-bar .flow-mode {
+        font-size: var(--fs-10);
+        padding-inline: var(--sp-1);
+    }
+    .flow-bar:has(form) > button:not(:last-child) {
+        display: none;
+    }
+    .flow-bar form {
+        margin-right: auto;
+    }
+}
+@media (max-width: 380px) {
+    .flow-bar button svg:has(+ kbd) {
+        display: none;
+    }
+    .flow-bar .flow-mode {
+        max-width: 52px;
+    }
+}

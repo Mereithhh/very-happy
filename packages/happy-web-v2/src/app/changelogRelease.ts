@@ -158,6 +158,25 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-16-flow-workspace',
+    date: '2026-12-16',
+    buildVersion: __APP_VERSION__,
+    major: true,
+    featured: true,
+    featuredTaglineKey: 'changelog.releases.dec16c.tagline',
+    titleKey: 'changelog.releases.dec16c.title',
+    summaryKey: 'changelog.releases.dec16c.summary',
+    highlights: [
+      {
+        key: 'flow',
+        titleKey: 'changelog.releases.dec16c.flowTitle',
+        bodyKey: 'changelog.releases.dec16c.flowBody',
+        image: changelogShots('2026-12-16c', 'flow', { width: 1440, height: 900 }, 'changelog.releases.dec16c.flowAlt'),
+      },
+    ],
+    itemKeys: ['changelog.releases.dec16c.switching', 'changelog.releases.dec16c.panel'],
+  },
+  {
     id: '2026-12-16-codex-continuity',
     cliVersion: '0.2.277',
     date: '2026-12-16',

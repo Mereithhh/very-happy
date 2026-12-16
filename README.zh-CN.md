@@ -260,6 +260,7 @@ Codex 的 `--profile` 和 `--worktree` 用于本地启动。Antigravity 使用�
 <p>
   <kbd>⌘ K</kbd> / <kbd>Ctrl K</kbd> 全局命令与全量对话内容搜索 &nbsp;·&nbsp;
   <kbd>⌘ P</kbd> / <kbd>@</kbd> 文件查找与引用 &nbsp;·&nbsp;
+  <kbd>⌘ ⇧ Enter</kbd> 心流模式 &nbsp;·&nbsp;
   <kbd>⌘ 1–9</kbd> 快速切换 &nbsp;·&nbsp;
   <kbd>⌘ J</kbd> 随手笔记
 </p>

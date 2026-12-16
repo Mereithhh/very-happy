@@ -228,3 +228,18 @@ describe('request validation (wire PluginBridgeRequestSchema)', () => {
     expect(externalUrl('data:text/html,x')).toBeNull();
   });
 });
+
+describe('flow panel permissions', () => {
+  it('only accepts a same-machine preview from an active, granted frame', async () => {
+    const { host, send, setInstall } = setup();
+    const request = { vh: 1, id: 5, method: 'host.flow', params: {action:'preview',sessionId:'s-local'} };
+    expect(await send(request)).toMatchObject({ok:false,error:{code:'unknown_method'}});
+    host.flow = vi.fn(() => ({ok:true}));
+    expect(await send({...request,params:{...request.params,sessionId:'other'}})).toMatchObject({ok:false,error:{code:'session_not_on_machine'}});
+    expect(await send({...request,params:{action:'dismiss',keys:'j'}})).toMatchObject({ok:false,error:{code:'invalid_request'}});
+    expect(await send(request)).toMatchObject({ok:true});
+    setInstall(install({grants:['panel']}));
+    expect(await send(request)).toMatchObject({ok:false,error:{code:'permission_denied'}});
+    expect(host.flow).toHaveBeenCalledOnce();
+  });
+});

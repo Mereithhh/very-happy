@@ -205,6 +205,27 @@ try {
             };
             const [normal] = await measure();
             await shot('normal');
+            // B-1080: the temporary panel never changes the route or the PTY.
+            const mod = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform) ? 'Meta' : 'Control');
+            const press = key => page.keyboard.press(mod + '+Shift+' + key);
+            await press('Enter');
+            const bar = page.locator('.flow-bar');
+            await bar.waitFor();
+            check(await bar.evaluate(el => el.scrollWidth <= el.clientWidth), width + ' flow bar fits');
+            check(await page.locator('.term-header').isHidden(), width + ' terminal fills flow');
+            check(await page.locator('.wn-hint').isHidden(), width + ' defers the release hint');
+            await shot('flow');
+            const beforePanel = paneText(tid);
+            await press('k');
+            await page.locator('.flow-modal[open]').waitFor();
+            await page.keyboard.press('j');
+            await page.keyboard.press('k');
+            await press('k');
+            await page.locator('.flow-modal').waitFor({ state: 'hidden' });
+            check(paneText(tid) === beforePanel, width + ' panel keys stay out of the terminal');
+            await press('Enter');
+            await bar.waitFor({ state: 'hidden' });
+            await page.locator('.term-header').waitFor();
             await action('Copy CLI attach command');
             check(await until(() => page.evaluate(() => navigator.clipboard.readText()).then(s => s === 'very-happy terminal attach ' + target), 3000), width + ' copy command');
             await action('Enter immersive mode');

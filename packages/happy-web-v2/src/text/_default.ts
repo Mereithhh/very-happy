@@ -3908,6 +3908,16 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec16c: {
+                title: 'Flow mode',
+                tagline: 'One session, full screen',
+                summary: 'In a chat or terminal, press ⌘⇧Enter to hide the sidebars and tabs. Press it again to restore your layout. On Windows and Linux, use Ctrl instead of ⌘.',
+                flowTitle: 'Browse a chat from the keyboard',
+                flowBody: 'Use j and k to move between messages, i to write, and Esc to go back to browsing. Press ? for shortcuts. In a terminal, ordinary keys still go to your shell.',
+                flowAlt: 'Flow mode keyboard shortcuts over a chat',
+                switching: 'Press ⌘K then Enter to return to your previous session. Type a name to search instead.',
+                panel: 'Press ⌘⇧K to open a plugin panel over your current session. Close it to resume your work.',
+            },
             dec16d: {
                 title: 'Keep working in the same Codex thread',
                 summary: 'Switch sidebar views directly and keep your existing Codex when updating.',

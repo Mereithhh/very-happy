@@ -24,7 +24,7 @@ import { useMachine, storage } from '@/sync/storage';
 import { isMachineOnline, machineLabel } from '@/utils/machineUtils';
 import { createFrameTicket, disablePluginInstall, PluginsApiError } from '@/sync/apiPlugins';
 import { applyInstall, getPluginInstall, requestBadgeRefresh, usePluginInstall, usePluginStore } from '@/sync/pluginStore';
-import { PluginBridge, type BridgeMessageEvent } from './pluginBridge';
+import { PluginBridge, type FlowRequest, type BridgeMessageEvent } from './pluginBridge';
 import { canOpenPanel } from './pluginModel';
 import { pluginPanelPath } from './pluginRoutes';
 import { hasGrant } from './pluginTypes';
@@ -35,10 +35,22 @@ import './pluginSurfaces.css';
 
 type Phase = { kind: 'loading' } | { kind: 'ready'; url: string } | { kind: 'error'; code: string };
 
-export function PluginPanelScreen() {
-  const { installId = '', panelId = '' } = useParams();
+export interface FlowFrame {
+  installId:string;
+  panelId:string;
+  active:boolean;
+  request:{group:string};
+  command:(p:FlowRequest)=>unknown;
+  close:()=>void;
+}
+export function PluginPanelScreen({flow}: {flow?:FlowFrame} = {}) {
+  const route = useParams();
+  const {installId = '', panelId = ''} = flow ?? route;
+  const flowRef=useRef(flow);
+  flowRef.current=flow;
   const [search] = useSearchParams();
-  const path = search.get('path');
+  const path = flow ? null : search.get('path');
+  const framePath = flow ? '#flow' : path;
   const { t, lang } = useTranslation();
   const navigate = useNavigate();
   const { resolved: theme } = useTheme();
@@ -69,13 +81,13 @@ export function PluginPanelScreen() {
       .then(({ url }) => {
         if (!live) return;
         if (!ticketUrlAllowed(url, origin)) setPhase({ kind: 'error', code: 'origin_mismatch' });
-        else setPhase({ kind: 'ready', url: withPathFragment(url, path) });
+        else setPhase({ kind: 'ready', url: withPathFragment(url, framePath) });
       })
       .catch((e) => live && setPhase({ kind: 'error', code: e instanceof PluginsApiError ? e.code : 'network' }));
     return () => {
       live = false;
     };
-  }, [installId, panelId, path, openable, origin, online, legacyMachine, generation]);
+  }, [installId, panelId, path, framePath, openable, origin, online, legacyMachine, generation]);
 
   const isMobile = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 700px)').matches;
   const themeRef = useRef(theme);
@@ -88,13 +100,18 @@ export function PluginPanelScreen() {
       frameWindow: () => frameRef.current?.contentWindow ?? null,
       host: {
         getInstall: () => getPluginInstall(installId),
+        flow: (params) => flowRef.current?.active
+          ? flowRef.current.command(params) : {error:{code:'unknown_method'}},
         theme: () => themeRef.current,
         locale: () => lang,
         mobile: () => isMobile,
         setTitle: (title) => setFrameTitle(title),
         navigatePanel: (pid, p) => navigate(pluginPanelPath(installId, pid, p)),
         isSessionOnMachine: (sid, mid) => storage.getState().sessions[sid]?.metadata?.machineId === mid,
-        navigateSession: (sid) => navigate(`/session/${encodeURIComponent(sid)}`),
+        navigateSession: (sid) => {
+          flowRef.current?.close();
+          navigate('/session/'+encodeURIComponent(sid));
+        },
         confirmExternal: (url) => Modal.confirm(t('plugins.panel.externalTitle'), `${t('plugins.panel.externalBody', { name: getPluginInstall(installId)?.name ?? '' })}\n\n${url}`, { confirmText: t('plugins.panel.open') }),
         openExternal: (url) => {
           window.open(url, '_blank', 'noopener,noreferrer');
@@ -108,6 +125,7 @@ export function PluginPanelScreen() {
   useEffect(() => {
     if (!bridge) return;
     const onMessage = (event: MessageEvent) => {
+      if (flowRef.current && !flowRef.current.active) return;
       void bridge.handle(event as unknown as BridgeMessageEvent);
     };
     window.addEventListener('message', onMessage);
@@ -117,6 +135,13 @@ export function PluginPanelScreen() {
   useEffect(() => {
     bridge?.notifyTheme(theme);
   }, [bridge, theme]);
+
+  useEffect(() => {
+    if (!flow?.active || phase.kind !== 'ready' || !origin) return;
+    const frame=frameRef.current;
+    frame?.contentWindow?.focus();
+    frame?.contentWindow?.postMessage({vh:1,event:'host.flowResume',params:flow.request},origin);
+  },[flow?.active,flow?.request,phase,origin]);
 
   const openWindow = useCallback(async () => {
     try {
@@ -158,7 +183,7 @@ export function PluginPanelScreen() {
   return (
     <div className="plg-panel">
       <div className="plg-panel-bar">
-        <BackButton />
+        {!flow && <BackButton />}
         <span className="plg-panel-source">
           {install && <PluginIcon icon={install.icon} size={15} />}
           <span className="plg-panel-source-text">
@@ -180,7 +205,7 @@ export function PluginPanelScreen() {
             </button>
           </>
         )}
-        {install && (install.state === 'enabled' || install.state === 'update_pending') && (
+        {!flow && install && (install.state === 'enabled' || install.state === 'update_pending') && (
           <Button size="sm" variant="ghost" leftIcon={<PowerOff size={14} />} loading={disabling} onClick={() => void disable()}>
             {t('plugins.panel.disable')}
           </Button>
@@ -225,6 +250,7 @@ export function PluginPanelScreen() {
           ref={frameRef}
           className="plg-panel-frame"
           src={phase.url}
+          onLoad={e=>{ if (flowRef.current?.active) e.currentTarget.contentWindow?.focus(); }}
           title={`${install?.name ?? ''} · ${panel?.title ?? panelId}`}
           sandbox={PLUGIN_FRAME_SANDBOX}
           allow={PLUGIN_FRAME_ALLOW}

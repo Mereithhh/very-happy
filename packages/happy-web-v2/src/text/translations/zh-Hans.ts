@@ -4058,6 +4058,16 @@ export const zhHans: TranslationStructure = {
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
             },
+            dec16c: {
+                title: '心流模式',
+                tagline: '全屏专注当前会话',
+                summary: '在聊天或终端按 ⌘⇧Enter，收起侧栏和标签页，再按一次恢复布局。Windows 和 Linux 用 Ctrl 代替 ⌘。',
+                flowTitle: '用键盘浏览对话',
+                flowBody: '用 j 和 k 逐条阅读，按 i 输入，Esc 回到浏览，按 ? 查看快捷键。在终端里，普通按键仍交给终端。',
+                flowAlt: '聊天心流模式中的快捷键帮助',
+                switching: '按 ⌘K 再按 Enter 回到上个会话，也可以输入名称搜索。',
+                panel: '按 ⌘⇧K 在当前会话上方打开插件面板，收起后继续刚才的工作。',
+            },
             dec16d: {
                 title: '继续原来的 Codex 会话',
                 summary: '切换侧栏视图更方便，Codex 升级也能保留机器上的原安装。',
