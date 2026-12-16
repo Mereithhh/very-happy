@@ -182,6 +182,7 @@ export function FlowWorkspace() {
     useLayoutEffect(() => {
         const d = modal.current;
         if (!turn || !d) return;
+        const opener = document.activeElement;
         const before = composer();
         const selection =
             before && document.activeElement === before
@@ -190,7 +191,14 @@ export function FlowWorkspace() {
         d.showModal();
         d.querySelector<HTMLButtonElement>('[data-flow-confirm]')?.focus();
         return () => {
+            // A dialog opened from BODY has no native focus return target.
+            // Move focus out of a cross-origin frame before parking the dialog.
+            if (d.contains(document.activeElement)) d.focus({ preventScroll: true });
             d.close();
+            if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body &&
+                document.activeElement === document.body && !d.contains(opener)) {
+                opener.focus({ preventScroll: true });
+            }
             if (before && selection && before.isConnected && document.activeElement === before) {
                 before.setSelectionRange(...selection);
             }

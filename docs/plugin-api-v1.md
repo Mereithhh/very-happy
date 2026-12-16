@@ -505,7 +505,10 @@ second.
 
 The user can pin one installed panel as the default for this account in this browser. Plugins cannot select themselves. Quick panels open at the configured panel entry with the `#flow` fragment. Call `ready` for the initial `{ group }`
 (`resume`, `todos` or `waiting`). Listen for messages from the parent with
-`{ vh: 1, event: "host.flowResume", params: { group } }` on return. Use these
+`{ vh: 1, event: "host.flowResume", params: { group } }` on return. When hiding a panel the host sends
+`{ vh: 1, event: "host.flowPause", params: {} }`. Pause keyboard handling
+and do not steal focus after asynchronous work. Older hosts may omit pause,
+so check focus and suspend immediately on dismissal as well. Use these
 as view hints only. They never authorize a mutation. The host keeps the frame
 mounted when dismissed and ignores requests from a parked frame. Older
 hosts can reply `unknown_method`. No conversation data is returned to the panel.

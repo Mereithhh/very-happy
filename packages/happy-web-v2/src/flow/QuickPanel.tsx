@@ -1,6 +1,8 @@
 import { getAppRoot } from '@/app/appBack';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { isImeGuardedEvent } from '@/utils/ime';
+import { previewMessages, previewScroll } from './preview';
 import { Star } from 'lucide-react';
 import { isMachineOnline, machineLabel } from '@/utils/machineUtils';
 import { panelKey, preferredPanel, readDefaultPanel, saveDefaultPanel } from './panelPreference';
@@ -19,11 +21,18 @@ function Preview({ id, machine, back, zh }: { id: string; machine: string; back:
     const session = useSession(id);
     const { messages, isLoaded } = useSessionMessages(id);
     const navigate = useNavigate();
+    const transcript = useRef<HTMLDivElement>(null);
+    const firstG = useRef(-Infinity);
+    const visible = useMemo(() => previewMessages(messages), [messages]);
     const allowed = !!session && session.metadata?.machineId === machine && !isHiddenSession(session);
+    useLayoutEffect(() => {
+        if (allowed) transcript.current?.focus({ preventScroll: true });
+    }, [id, allowed]);
     useEffect(() => {
         if (allowed) sync.previewMessages(id);
     }, [id, allowed]);
-    useEffect(() => {
+    // Bind Escape in the same commit as focus, before the dialog can consume it.
+    useLayoutEffect(() => {
         const escape = (e: KeyboardEvent) => {
             if (e.key !== 'Escape' || e.isComposing || !document.querySelector('.flow-modal[open]')) return;
             e.preventDefault();
@@ -37,7 +46,7 @@ function Preview({ id, machine, back, zh }: { id: string; machine: string; back:
     return (
         <div className="flow-preview">
             <div className="flow-top">
-                <button autoFocus onClick={back}>
+                <button onClick={back}>
                     {zh ? '返回列表' : 'Back'}
                 </button>
                 <strong>{getSessionName(session)}</strong>
@@ -51,19 +60,28 @@ function Preview({ id, machine, back, zh }: { id: string; machine: string; back:
                     {zh ? '打开会话' : 'Open chat'}
                 </button>
             </div>
-            <div className="flow-transcript" tabIndex={0}>
+            <div
+                className="flow-transcript"
+                tabIndex={0}
+                ref={transcript}
+                aria-label={zh ? '会话预览' : 'Conversation preview'}
+                onKeyDown={(e) => {
+                    if (isImeGuardedEvent(e.nativeEvent)) return;
+                    firstG.current = previewScroll(e.currentTarget, e.nativeEvent, firstG.current);
+                }}
+            >
                 {!isLoaded && !messages.length ? <p>{zh ? '正在读取会话…' : 'Loading…'}</p> : null}
-                {messages
-                    .filter((m) => m.kind === 'user-text' || (m.kind === 'agent-text' && !m.isThinking))
-                    .slice(0, 30)
-                    .map((m) =>
-                        m.kind === 'user-text' || m.kind === 'agent-text' ? (
-                            <p key={m.id}>
-                                <b>{m.kind === 'user-text' ? (zh ? '用户' : 'User') : 'Agent'}</b>
-                                {m.text}
-                            </p>
-                        ) : null,
-                    )}
+                {isLoaded && !visible.length && <p>{zh ? '暂无可预览的消息' : 'No visible messages'}</p>}
+                {visible.map((m) => {
+                    if (m.kind !== 'user-text' && m.kind !== 'agent-text') return null;
+                    const author = m.kind === 'user-text' ? (zh ? '用户' : 'User') : 'Agent';
+                    return (
+                        <p key={m.id}>
+                            <b>{author}{m.inputState === 'canceled' && (zh ? ' · 未发送' : ' · Not sent')}</b>
+                            {m.text}
+                        </p>
+                    );
+                })}
             </div>
         </div>
     );
@@ -98,7 +116,7 @@ function AccountPanel({ active, zh, account }: Props & { account: string }) {
         setError(!saved);
         if (saved) {
             setPreferred(next);
-            select(next);
+            select(next ? null : '');
         }
     };
     const clear = zh ? '取消默认' : 'Clear default';
@@ -149,7 +167,7 @@ function AccountPanel({ active, zh, account }: Props & { account: string }) {
                 </div>
             ) : (
                 <>
-                    <div className="flow-frame" hidden={!!preview && canPreview}>
+                    <div className="flow-frame" inert={!visible} hidden={!!preview && canPreview}>
                         <PluginPanelScreen
                             key={choice.key}
                             flow={{

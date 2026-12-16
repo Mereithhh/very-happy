@@ -13,3 +13,17 @@ This is a host preference. Panels use the existing host.flow handshake at their
 configured entry with the flow fragment. No manifest, permission, CLI or server
 change. Older clients ignore the preference. Verify cold start, account isolation,
 clear, explicit override, offline fallback and narrow keyboard use.
+
+## Reading, focus and suspension
+
+Only a visible, focused panel handles input. Before parking a frame, release
+focus, make the frame inert and notify it with host.flowPause. This optional
+event carries no grant. Retain the existing host.flowResume contract. A return
+from preview resumes the actual group, even when the panel changed groups
+internally. Older panels ignore the new event. Older hosts still restore via
+host.flowResume. There is no server or CLI dependency.
+
+Restore the invoking focus or the neutral chat surface. A conversation preview
+uses the transcript's chronological filtering, limits the result to the latest
+30 visible text messages, and initially focuses its scrolling region. Keep the
+host's reading keys local to this region, never the terminal or a text field.
