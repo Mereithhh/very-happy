@@ -3908,6 +3908,12 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec16e: {
+                title: 'A default panel for flow mode',
+                summary: 'Set a default in the quick panel picker to open it directly next time.',
+                change: 'Change panel lets you switch for this flow or clear the default for this account in this browser.',
+                preview: 'Chat previews show the last 30 visible text messages in chronological order. Press Space to page down, Ctrl+D or Ctrl+U for half a page, and Esc to return. Closing the panel returns keyboard control to the workspace.',
+            },
             dec16c: {
                 title: 'Flow mode',
                 tagline: 'One session, full screen',

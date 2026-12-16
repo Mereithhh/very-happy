@@ -164,23 +164,41 @@
 .flow-frame .plg-panel {
     flex: 1;
 }
-.flow-frame {
-    position: relative;
+.flow-modal:has(.flow-panel:not([hidden]) .flow-frame:not([hidden]) .plg-panel-bar) > .flow-top {
+    display: none;
 }
 .flow-frame .plg-panel-bar {
-    padding-left: 110px;
+    gap: var(--sp-1);
 }
-.flow-frame .flow-change {
-    position: absolute;
-    top: var(--sp-1);
-    left: var(--sp-1);
+.flow-frame .plg-panel-source-text {
+    flex: 1;
 }
-.flow-modal .flow-option {
+.flow-frame .plg-panel-kind,
+.flow-frame .plg-panel-kind + span {
+    display: none;
+}
+.flow-choice {
     display: flex;
-    max-width: 100%;
+    align-items: center;
+    gap: var(--sp-2);
+    padding-block: var(--sp-2);
+    border-bottom: 1px solid var(--line);
+}
+.flow-modal .flow-choice button.flow-option {
+    flex: 1;
+    flex-direction: column;
+    align-items: start;
+    min-width: 0;
+    gap: var(--sp-1);
     white-space: normal;
     text-align: left;
-    justify-content: start;
+}
+.flow-option span {
+    font-size: var(--fs-12);
+    color: var(--text-dim);
+}
+.flow-modal .flow-choice button.flow-pin[aria-pressed='true'] {
+    color: var(--accent);
 }
 .flow-transcript p {
     white-space: pre-wrap;
@@ -233,5 +251,18 @@
     }
     .flow-bar .flow-mode {
         max-width: 52px;
+    }
+}
+@media (max-width: 520px) {
+    .flow-frame .plg-panel-name + span {
+        display: none;
+    }
+}
+@media (max-width: 380px) {
+    .flow-frame .plg-panel-bar {
+        gap: 0;
+    }
+    .flow-frame .plg-panel-source > :is(svg, .plg-icon-emoji) {
+        display: none;
     }
 }

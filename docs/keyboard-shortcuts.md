@@ -14,7 +14,9 @@ single column stays available. The tools button brings the sidebars back.
 | Keys | In flow mode |
 | --- | --- |
 | Command+K, Enter | Return to the previous available session. Type to search. |
-| Command+Shift+K | Pick an installed panel, then show or hide it over your current session. |
+| Command+Shift+K | Show or hide your default panel, or pick one. Use **Change panel** to set or clear the default for this account in this browser. |
+| Space / Shift+Space, PageDown / PageUp | In conversation preview, scroll one page with overlap. |
+| Ctrl+D / Ctrl+U, gg / G | In conversation preview, scroll down / up half a page, or jump to the start / end. |
 | j / k, gg / G | In chat, move between rendered messages or jump to the first or last. |
 | /, n / N | Find text in the loaded conversation and move between matches. |
 | Enter, y | Expand details where available or copy the selected message. |

@@ -1176,6 +1176,7 @@ export type PluginBridgeReply = { vh: 1; id: string | number; ok: true; result: 
 /** Host pushes have no request id. */
 export type PluginBridgeEvent =
     | { vh: 1; event: 'host.themeChanged'; params: { theme: 'light' | 'dark' } }
+    | { vh: 1; event: 'host.flowPause'; params: Record<string, never> }
     | { vh: 1; event: 'host.flowResume'; params: { group: 'resume' | 'todos' | 'waiting' } };
 export type PluginBridgeHello = { apiVersion: number; theme: 'light' | 'dark'; locale: string; installId: string; panelId: string; mobile: boolean };
 /** Permissions a bridge call needs (checked against the *current* grants on every call). */

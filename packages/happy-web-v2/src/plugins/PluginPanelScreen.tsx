@@ -11,9 +11,9 @@
  *   CURRENT grant on every call; the iframe is torn down as soon as the
  *   install stops being live or `panel` is revoked.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ExternalLink, PowerOff, RefreshCw } from 'lucide-react';
+import { ExternalLink, PowerOff, RefreshCw, X } from 'lucide-react';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useTheme } from '@/ui/theme';
 import { Button, Spinner, toast } from '@/ui';
@@ -41,6 +41,7 @@ export interface FlowFrame {
   active:boolean;
   request:{group:string};
   command:(p:FlowRequest)=>unknown;
+  changePanel:()=>void;
   close:()=>void;
 }
 export function PluginPanelScreen({flow}: {flow?:FlowFrame} = {}) {
@@ -136,12 +137,22 @@ export function PluginPanelScreen({flow}: {flow?:FlowFrame} = {}) {
     bridge?.notifyTheme(theme);
   }, [bridge, theme]);
 
-  useEffect(() => {
-    if (!flow?.active || phase.kind !== 'ready' || !origin) return;
-    const frame=frameRef.current;
-    frame?.contentWindow?.focus();
-    frame?.contentWindow?.postMessage({vh:1,event:'host.flowResume',params:flow.request},origin);
-  },[flow?.active,flow?.request,phase,origin]);
+  const lastRequest = useRef<FlowFrame['request'] | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!flow || phase.kind !== 'ready' || !origin) return;
+    const frame = frameRef.current;
+    if (!frame) return;
+    if (!flow.active) {
+      if (document.activeElement === frame) frame.blur();
+      frame.contentWindow?.postMessage({vh:1, event:'host.flowPause', params:{}}, origin);
+      return;
+    }
+    // Coming back from a preview should not reset a group changed within the panel.
+    const params = lastRequest.current === flow.request ? {group:'resume'} : flow.request;
+    lastRequest.current = flow.request;
+    frame.contentWindow?.focus();
+    frame.contentWindow?.postMessage({vh:1, event:'host.flowResume', params}, origin);
+  }, [flow?.active, flow?.request, phase, origin]);
 
   const openWindow = useCallback(async () => {
     try {
@@ -183,7 +194,11 @@ export function PluginPanelScreen({flow}: {flow?:FlowFrame} = {}) {
   return (
     <div className="plg-panel">
       <div className="plg-panel-bar">
-        {!flow && <BackButton />}
+        {flow ? (
+          <button type="button" className="flow-change" onClick={flow.changePanel}>
+            {lang.startsWith('zh') ? '更换面板' : 'Change panel'}
+          </button>
+        ) : <BackButton />}
         <span className="plg-panel-source">
           {install && <PluginIcon icon={install.icon} size={15} />}
           <span className="plg-panel-source-text">
@@ -204,6 +219,11 @@ export function PluginPanelScreen({flow}: {flow?:FlowFrame} = {}) {
               <ExternalLink size={15} />
             </button>
           </>
+        )}
+        {flow && (
+          <button type="button" className="plg-panel-btn" onClick={flow.close} aria-label={t('common.close')} title={t('common.close')}>
+            <X size={17} />
+          </button>
         )}
         {!flow && install && (install.state === 'enabled' || install.state === 'update_pending') && (
           <Button size="sm" variant="ghost" leftIcon={<PowerOff size={14} />} loading={disabling} onClick={() => void disable()}>
@@ -250,7 +270,11 @@ export function PluginPanelScreen({flow}: {flow?:FlowFrame} = {}) {
           ref={frameRef}
           className="plg-panel-frame"
           src={phase.url}
-          onLoad={e=>{ if (flowRef.current?.active) e.currentTarget.contentWindow?.focus(); }}
+          onLoad={(e) => {
+            if (!flowRef.current || !origin) return;
+            if (flowRef.current.active) e.currentTarget.contentWindow?.focus();
+            else e.currentTarget.contentWindow?.postMessage({vh:1, event:'host.flowPause', params:{}}, origin);
+          }}
           title={`${install?.name ?? ''} · ${panel?.title ?? panelId}`}
           sandbox={PLUGIN_FRAME_SANDBOX}
           allow={PLUGIN_FRAME_ALLOW}
