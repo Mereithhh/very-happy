@@ -1,6 +1,6 @@
 # B-1082 · Default quick panel
 
-> Final · 2026-12-16 · Personal workspace · extends B-1080
+> Shipped · source 29760d302 · 2026-12-16 · Personal workspace · extends B-1080
 
 Save one explicit choice of install ID and panel ID per account in the current
 browser. Use it when starting a new flow. Changing panels for the current flow
