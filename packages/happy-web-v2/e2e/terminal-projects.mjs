@@ -213,6 +213,7 @@ try {
             await bar.waitFor();
             check(await bar.evaluate(el => el.scrollWidth <= el.clientWidth), width + ' flow bar fits');
             check(await page.locator('.term-header').isHidden(), width + ' terminal fills flow');
+            check(await page.locator('.wn-hint').isHidden(), width + ' defers the release hint');
             await shot('flow');
             const beforePanel = paneText(tid);
             await press('k');

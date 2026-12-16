@@ -99,8 +99,10 @@ export function overlayHeldAbove(priority: number, list: readonly OverlayRequest
  * back afterwards.
  */
 export function useOverlayHeldAbove(priority: OverlayPriority): boolean {
+  // Floating notice bars use this hook without requesting a modal turn.
+  const defer = useFlow(s => s.enabled && priority === OVERLAY_PRIORITY.notice);
   const snapshot = () => overlayHeldAbove(priority);
-  return useSyncExternalStore(subscribe, snapshot, snapshot);
+  return useSyncExternalStore(subscribe, snapshot, snapshot) || defer;
 }
 
 /** test-only */
