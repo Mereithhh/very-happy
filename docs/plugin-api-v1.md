@@ -503,7 +503,7 @@ second.
 | `host.flow` | `{ action: "ready" \| "dismiss" \| "palette" \| "leaveFlow" }` in a visible quick panel | `panel` |
 | `host.flow` | `{ action: "preview", sessionId }` opens a read-only conversation on the install machine in the host | `panel`, `session.widget` |
 
-Quick panels open at `/#flow`. Call `ready` for the initial `{ group }`
+The user can pin one installed panel as the default for this account in this browser. Plugins cannot select themselves. Quick panels open at the configured panel entry with the `#flow` fragment. Call `ready` for the initial `{ group }`
 (`resume`, `todos` or `waiting`). Listen for messages from the parent with
 `{ vh: 1, event: "host.flowResume", params: { group } }` on return. Use these
 as view hints only. They never authorize a mutation. The host keeps the frame

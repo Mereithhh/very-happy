@@ -1,7 +1,10 @@
 import { getAppRoot } from '@/app/appBack';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useSession, useSessionMessages } from '@/sync/storage';
+import { Star } from 'lucide-react';
+import { isMachineOnline, machineLabel } from '@/utils/machineUtils';
+import { panelKey, preferredPanel, readDefaultPanel, saveDefaultPanel } from './panelPreference';
+import { storage, useSession, useSessionMessages } from '@/sync/storage';
 import { sync } from '@/sync/sync';
 import { usePluginStore } from '@/sync/pluginStore';
 import { canOpenPanel } from '@/plugins/pluginModel';
@@ -66,15 +69,40 @@ function Preview({ id, machine, back, zh }: { id: string; machine: string; back:
     );
 }
 
-export default function QuickPanel({ active, zh }: { active: boolean; zh: boolean }) {
+type Props = { active: boolean; zh: boolean };
+export default function QuickPanel(props: Props) {
+    const account = storage((s) => s.profile.id);
+    return <AccountPanel key={account} account={account} {...props} />;
+}
+
+function AccountPanel({ active, zh, account }: Props & { account: string }) {
     const installs = usePluginStore((s) => s.installs);
     const request = useFlow((s) => s.request);
-    const [selection, select] = useState('');
+    const machines = storage((s) => s.machines);
+    const available = usePluginStore((s) => s.availability === 'available');
+    const [preferred, setPreferred] = useState(() => readDefaultPanel(account));
+    const [selection, select] = useState<string | null>(null);
+    const [error, setError] = useState(false);
     const [preview, peek] = useState('');
-    const choices = Object.values(installs).flatMap((i) =>
-        i.panels.filter((p) => canOpenPanel(i, p.id)).map((p) => ({ key: JSON.stringify([i.id, p.id]), i, p })),
-    );
-    const choice = choices.find((c) => c.key === selection);
+    const choices = Object.values(installs).flatMap((i) => {
+        const machine = machines[i.machineId];
+        const ready = available && !!machine && isMachineOnline(machine) && !machine.legacyKey;
+        return i.panels.filter((p) => canOpenPanel(i, p.id)).map((p) => ({
+            key: panelKey(i.id, p.id), i, p, ready, machine: machine ? machineLabel(machine) : i.machineId,
+        }));
+    });
+    const choice = preferredPanel(choices, preferred, selection);
+    const toggleDefault = (key: string) => {
+        const next = preferred === key ? '' : key;
+        const saved = saveDefaultPanel(account, next);
+        setError(!saved);
+        if (saved) {
+            setPreferred(next);
+            select(next);
+        }
+    };
+    const clear = zh ? '取消默认' : 'Clear default';
+    const pin = zh ? '设为默认' : 'Set default';
     const back = () => peek('');
     useEffect(() => {
         if (active && !choice) document.querySelector<HTMLButtonElement>('.flow-modal[open] .flow-option')?.focus();
@@ -89,11 +117,29 @@ export default function QuickPanel({ active, zh }: { active: boolean; zh: boolea
             {!choice ? (
                 <div className="flow-pad">
                     <p>{zh ? '选择本次心流使用的插件面板' : 'Pick a panel for this flow'}</p>
+                    {preferred && !choices.some((c) => c.key === preferred && c.ready) && (
+                        <p>
+                            {zh ? '默认面板暂不可用' : 'Default panel unavailable'}
+                            <button onClick={() => toggleDefault(preferred)}>{clear}</button>
+                        </p>
+                    )}
+                    {error && <p role="alert">{zh ? '无法保存，请检查浏览器存储权限。' : 'Cannot save. Check browser storage permissions.'}</p>}
                     {choices.length ? (
-                        choices.map(({ key, i, p }) => (
-                            <button className="flow-option" key={key} onClick={() => select(key)}>
-                                {i.name} · {p.title} · {i.machineId}
-                            </button>
+                        choices.map(({ key, i, p, ready, machine }) => (
+                            <div className="flow-choice" key={key}>
+                                <button className="flow-option" onClick={() => select(key)}>
+                                    <strong>{i.name} · {p.title}</strong>
+                                    <span>{machine}</span>
+                                </button>
+                                {account && ready && (
+                                    <button className="flow-pin" aria-pressed={preferred === key}
+                                        aria-label={(preferred === key ? clear : pin) + ' · ' + i.name + ' · ' + p.title}
+                                        onClick={() => toggleDefault(key)}>
+                                        <Star size={15} fill={preferred === key ? 'currentColor' : 'none'} />
+                                        {preferred === key ? clear : pin}
+                                    </button>
+                                )}
+                            </div>
                         ))
                     ) : (
                         <p>
@@ -104,9 +150,6 @@ export default function QuickPanel({ active, zh }: { active: boolean; zh: boolea
             ) : (
                 <>
                     <div className="flow-frame" hidden={!!preview && canPreview}>
-                        <button className="flow-change" onClick={() => select('')}>
-                            {zh ? '更换面板' : 'Change panel'}
-                        </button>
                         <PluginPanelScreen
                             key={choice.key}
                             flow={{
@@ -114,6 +157,7 @@ export default function QuickPanel({ active, zh }: { active: boolean; zh: boolea
                                 request,
                                 installId: choice.i.id,
                                 panelId: choice.p.id,
+                                changePanel: () => select(''),
                                 close: dismissFlowSurface,
                                 command: (p) => {
                                     if (!visible) return { error: { code: 'cancelled' } };

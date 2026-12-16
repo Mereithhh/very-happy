@@ -3908,6 +3908,11 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec16e: {
+                title: 'A default panel for flow mode',
+                summary: 'Set a default in the quick panel picker to open it directly next time.',
+                change: 'Change panel lets you switch for this flow or clear the default for this account in this browser.',
+            },
             dec16c: {
                 title: 'Flow mode',
                 tagline: 'One session, full screen',

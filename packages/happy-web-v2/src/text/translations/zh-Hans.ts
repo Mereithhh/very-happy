@@ -4058,6 +4058,11 @@ export const zhHans: TranslationStructure = {
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
             },
+            dec16e: {
+                title: '心流默认面板',
+                summary: '在快速处理里设为默认，下次进入心流就能直接打开常用面板。',
+                change: '点「更换面板」可以临时切换，或清除当前账号在这个浏览器中的默认选择。',
+            },
             dec16c: {
                 title: '心流模式',
                 tagline: '全屏专注当前会话',
