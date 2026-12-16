@@ -1,6 +1,6 @@
 # B-1080 · Flow mode
 
-> Final · 2026-12-16 · Personal workspace · extends B-1076
+> Shipped · source c224f68db · 2026-12-16 · Personal workspace · extends B-1076
 
 A user editing in a terminal must be able to inspect a queue, peek at a conversation and return to the same input. Flow changes layout in this window. Browser fullscreen is best effort, acquired on a user gesture and released only when owned. No preference sync or terminal recreation. Switching routes still uses normal detach and reconnect semantics.
 

@@ -24,7 +24,6 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
-| B-1080 | 全屏心流工作区、键盘切换和插件快速处理 | feat | 用户反馈 12-16 | doing | [spec](../specs/2026-12-flow-mode.md) |
 | B-1063 | **新建会话默认展开配置并支持直接设默认，桌面工作台标签页分空间独立开关**：① 新建会话草稿页 `DraftTarget` 默认展开 `调整会话设置`（Agent、机器、目录含常用目录收藏、账号），并与完整新建弹窗共用 `newSessionDefaults` 支持一键将当前 Agent、机器+目录、机器默认账号设为新建默认，输入框 `ModeMenu` 权限选择器同步补齐「设为新会话默认…」；② 桌面 `WorkbenchTabBar` 新增本机偏好 `workbenchTabsPersonal`（默认 `false`）与 `workbenchTabsOrg`（默认 `true`），个人空间默认保持单会话清爽视图、组织空间默认开启多群聊/Issue/共享会话并排标签栏，可在「设置 → 外观」或标签栏 `⋯` 菜单按空间独立开关 | ux | Owner 12-14 | done | Web only；更新说明 `dec14e` |
 | B-1035 | **Antigravity CLI（`agy`）默认 `gemini-4-neon` + `high` 思考、运行中 Steer 插队与 `/spawn-session` 超时防孤儿**：① `AGENT_CODE_DEFAULTS.agy`、CLI `afterSessionStarted`、`spawnDefaults` 与 Web composer 默认选中 `gemini-4-neon` + `high` 思考（不覆盖显式账号、恢复会话或模型目录）；② 新增 `agy-steer-v1`（`AGY_STEER_CAPABILITY`），`MessageQueue2.pushSteer` + `runAcp` 取消在飞 ACP 轮次并优先执行插队消息，Web `steerSupport` 开放「调整方向」；③ `daemonPostTimeoutMs` 为 `/spawn-session` 等生命周期路由放宽到 45s（`SPAWN_WEBHOOK_TIMEOUT_MS` 25s），且 `/spawn-session` 在调用方断连后自动停止新拉起的孤儿会话 | bug | Owner 12-11（实测反馈） | done | wire + CLI 0.2.252 + Web 更新说明 `dec11` |
 | B-1033 | **ACP / Pi 轮次结束上报 `turn-end.durationMs`**：`AcpSessionManager` 在正常 prompt 轮次用单调时钟（`performance.now()`）计时，在 `completed`/`failed`/`cancelled` 的 `turn-end` 上报非负整数毫秒耗时（含工具执行与权限等待，不含轮间空闲）；重复 `startTurn()` 不重置计时、重复 `endTurn()` 幂等清状态；`runAcp.ts` 的合成异步轮次传 `trackDuration: false` 省略 `durationMs`；同步更新 `sessionProtocol.ts` 字段口径注释 | feat | 用户反馈 12-09（远端用量统计） | done | wire 注释 + CLI 0.2.250 + Web 更新说明 `dec09` |
@@ -146,6 +145,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1080 | 全屏心流工作区、键盘切换和插件快速处理 | feat | 用户反馈 12-16 | done | [spec](../specs/2026-12-flow-mode.md) |
 | B-1081 | Codex 原会话恢复、保留既有安装的升级与侧栏常驻视图 | bug | 用户反馈 12-16 | done | [spec](../specs/2026-12-codex-continuity.md) |
 | B-1079 | **ACP 会话（`agy` / `dsh` / `gemini`）支持空闲自动升级，且 `stale-wrapper` 升级提醒不再刷屏与重复计角标**：① CLI `runAcp.ts` + `autoRestartPolicy.ts` 将 `auto-restart-v1` 能力与空闲 check-in 探针从仅 `pi` 扩展到全部 daemon 拉起的可恢复 ACP 会话（`pi`/`agy`/`dsh`/`gemini`），`AUTO_RESTART_FLAVORS` 纳入 `agy`/`dsh`/`gemini`（仍不休眠，仅空闲 10 分钟后原地升级保留历史与配置）；② `happy-wire` `attentionPushKind` 与 `happy-server` `pushPresentation` 对 `stale-wrapper` 维护卡静默不推送；③ Web `needsYou.ts` 从「等我处理」与侧栏「更多 → 项目」角标排除 `stale-wrapper` 维护卡，`MainAgentInbox` 将其默认折叠为单一「旧版会话可升级（N）」分组并提供一键「全部空闲后重启」与「全部忽略」 | bug | Owner 12-16（dev-sg 升 0.2.275 后 19 个 agy 会话刷爆侧栏角标） | done | wire + server + CLI 0.2.276 + Web；更新说明 `dec16b` |
 | B-1078 | Codex 长会话复制减负并找回结果，Claude 认证失败可在原会话换账号 | bug | 12-16 反馈 | done | [spec](../specs/2026-12-session-recovery.md) |
