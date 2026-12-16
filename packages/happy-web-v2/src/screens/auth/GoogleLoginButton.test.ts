@@ -51,4 +51,8 @@ describe('GoogleLoginButton required-state transitions', () => {
     expect(component).toContain('new ResizeObserver');
     expect(component).toContain('googleButtonWidth(containerRef.current.clientWidth)');
   });
+
+  it('stretches the column so the Google slot cannot collapse when another stylesheet styles .is-loading', () => {
+    expect(styles).toMatch(/\.auth-google-block\s*\{[^}]*align-items:\s*stretch;/);
+  });
 });
