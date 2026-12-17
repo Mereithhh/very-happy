@@ -7,6 +7,8 @@ daemon 主机：mac-office（launchd）与主力开发机 **dev-sg**（Linux，s
 
 ## 工作方式
 
+- 每个需求、方案和 PR 先对照[产品定位](docs/roadmap.md#north-star)。新手开箱即用，专业用户能在看到实际来源的地方编辑、验证和撤销。提 PR（包括 CLI 自写正文）和 review 时按[产品检查](docs/PROCESS.md#product-review)说明相关影响与证据。
+
 - 在自己的 worktree/分支工作，只提交本任务路径。开工 `git fetch origin`、`git status -sb`、`git worktree list`，确认基线与并行改动。
   `ahead/behind` 不足以证明历史分叉，不据此 `reset --hard`；旧历史迁移见 [runbook](docs/history-publication-runbook.md)。
 - 需求记 [backlog](docs/backlog.md)，主 agent 单写；协议、状态模型、存储语义或跨包改动先定 [spec](specs/README.md)。

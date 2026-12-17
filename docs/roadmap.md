@@ -2,14 +2,38 @@
 
 ## North star
 
-**Work anywhere, while carrying as little operational context in your head as
-possible.** Very Happy remembers the sessions, projects, files, artifacts,
-decisions, interruptions, and agent handoffs around a piece of work. Desktop,
-mobile PWA, CLI, and voice are entrances to the same workspace—not separate
-silos.
+**Work anywhere. Any harness. Same context. Easy to migrate.**
 
-The common path is calm and structured, while a real `tmux`-backed terminal
-stays one click away whenever raw machine control is required.
+Start with the tools you already use. Pick up the same task on a phone or
+laptop, switch agents, and keep the decisions, preferences and skills you
+chose to bring. An experienced user can trace each part to its source, edit
+it there, and verify what changed. A first-time user can start working before
+learning any of those controls.
+
+This is the product direction. See **Available now** for shipped capabilities.
+Very Happy uses a server-trusted architecture. Users decide what to share.
+Switching tools must never silently grant access to a file, credential or
+private conversation.
+
+### Product review
+
+| Promise | What a user should be able to do | What to check in a PR |
+| --- | --- | --- |
+| Work anywhere | Resume the task from another device and know which machine is working. | Check the handoff or reconnect path, including offline and stale states. |
+| Any harness | Choose another supported agent without giving up the workflow. | Use capability checks. Show a useful fallback when a feature is missing. |
+| Same context | Carry the same authorized sources and decisions across tools. | Distinguish source, delivery and actual reads. Surface omissions and never imply identical model behavior. |
+| Easy to migrate | Try existing work without a reset, and leave with the originals intact. | Show what moves, what stays local, what needs consent and how to undo it. |
+
+**Default to a working first step. Reveal complexity as needed.** For example,
+let someone try a preference in a new session before showing file paths. From
+that same preference, an expert can inspect the backing file, preview a change
+and see which sessions it affects. Keep direct terminal access close at hand.
+
+For each PR, describe the task, the relevant promise and a concrete check.
+One good example beats four checkmarks. State any trade-off. For a change
+with no user-facing impact, explain why in one line. Use the
+[PR template](../.github/pull_request_template.md) and
+[review process](PROCESS.md#product-review).
 
 This roadmap uses three explicit horizons:
 - **Available now**: shipped in the current release on `main`.
@@ -80,6 +104,13 @@ This roadmap uses three explicit horizons:
   encrypted), documented clearly across onboarding, sharing, and self-hosting.
 
 ## Next
+
+### My Context
+
+- Start with a reversible trial using existing Codex and Antigravity setups.
+  Let users inspect the resolved layers, compare machines, and edit a supported
+  source with a preview. Keep private skills, credentials and native configuration
+  under their owner's control. See the [My Context design](../specs/2026-12-my-context.md).
 
 ### Cross-machine teams and deeper provider routing
 

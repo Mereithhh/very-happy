@@ -60,6 +60,9 @@ Build `happy-wire` first on a clean checkout. Repository tools run with
 ## Pull requests
 
 - Lead with the problem and the exact outcome.
+- Use the [product review](roadmap.md#product-review) and
+  [PR template](../.github/pull_request_template.md), including when you supply
+  a custom PR body. Cover the relevant user journey or explain why it is unchanged.
 - One coherent fix/feature per PR; include tests for regressions and important
   failure states.
 - For UI, include desktop/mobile evidence and keyboard/accessibility behavior.
