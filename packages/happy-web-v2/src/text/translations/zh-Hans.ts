@@ -4058,6 +4058,11 @@ export const zhHans: TranslationStructure = {
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
             },
+            dec17: {
+                title: '修复关联 Google 登录时的加载问题',
+                summary: '修复了关联页面可能一直显示「正在加载 Google 登录…」的问题。',
+                link: '打开「设置 → 账号 → 关联 Google 登录」，即可使用 Google 按钮继续关联。',
+            },
             dec16e: {
                 title: '心流默认面板',
                 summary: '在快速处理里设为默认，下次进入心流就能直接打开常用面板。',

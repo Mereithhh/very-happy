@@ -3908,6 +3908,11 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec17: {
+                title: 'Fixed the Google sign-in button when linking accounts',
+                summary: 'The Google button could get stuck loading when you tried to link an account.',
+                link: 'Open Settings → Account → Link Google sign-in to continue with Google.',
+            },
             dec16e: {
                 title: 'A default panel for flow mode',
                 summary: 'Set a default in the quick panel picker to open it directly next time.',
