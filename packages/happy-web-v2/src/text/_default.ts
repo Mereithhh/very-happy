@@ -3921,7 +3921,7 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
-            dec18c: {
+            dec18d: {
                 title: 'Use a browser from a chat',
                 summary: 'Very Happy Browser adds site permissions, file transfers, console logs, network summaries and GIF recording for shared tabs.',
                 connect: 'Choose Browser in the chat menu and pick a device and browser. Match the two groups of four characters in the extension, then select tabs to share.',

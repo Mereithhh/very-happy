@@ -4071,7 +4071,7 @@ export const zhHans: TranslationStructure = {
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
             },
-            dec18c: {
+            dec18d: {
                 title: '从会话操作浏览器',
                 summary: '通过 Very Happy Browser 扩展授权指定站点和标签页，支持文件上传下载、控制台、网络请求摘要和 GIF 录制。',
                 connect: '在会话里点「⋯ → 浏览器」并选择电脑和浏览器。在扩展中核对两组四位连接码，再勾选要授权的标签页。',
