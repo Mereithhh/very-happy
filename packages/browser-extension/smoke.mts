@@ -115,6 +115,7 @@ try {
     assert.ok((await page.locator('#note').textContent())?.includes(grant.code));
     assert.match((await act({action:'tabs'})).text!,/Waiting/);
     if (process.env.VH_BROWSER_SHOTS) {
+        await page.setViewportSize({width: 1280, height: 800});
         await page.evaluate(() => document.fonts.ready);
         await page.screenshot({path:process.env.VH_BROWSER_SHOTS + '/approval.png'});
         for (const width of [320, 390, 1280]) {
@@ -209,6 +210,8 @@ try {
     assert.equal(await manage.locator('article code').textContent(), grant.code);
     assert.match(await manage.locator('article small').innerText(), /^1( tab| 个标签页)$/);
     if (process.env.VH_BROWSER_SHOTS) {
+        await manage.setViewportSize({width: 1280, height: 800});
+        await manage.evaluate(() => document.fonts.ready);
         await manage.screenshot({path:process.env.VH_BROWSER_SHOTS + '/manage.png'});
     }
     const popupReady = target.waitForEvent('popup', {timeout:5000});

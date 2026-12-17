@@ -129,8 +129,8 @@ async function connect() {
 
     $('#remember-row span').textContent = t('记住所选站点，允许以后在已授权的标签页中访问', 'Allow these sites in shared tabs on future connections');
     $('.privacy span').textContent = t(
-        'Agent 可读取、操作和录制所选页及其弹窗。仅限所选和已允许的站点。页面内容可能出现在对话中。',
-        'The agent can read, control and record these tabs and their pop-ups on selected and allowed sites. Page content may appear in chat.');
+        'Agent 可读取、操作和录制所选页及其弹窗，仅限获准站点。网页内容、截图、操作与诊断信息可经你的中继发给会话和模型，并保留在聊天中。请先关闭敏感内容。',
+        'The agent can read, control and record these tabs and their pop-ups on allowed sites. Page content, images, actions and diagnostics may pass through your relay to the session and AI provider and remain in chat. Close sensitive content first.');
     $('#cancel').textContent = t('取消', 'Cancel');
     $('#cancel').onclick = () => window.close();
     const allow = $('#allow');

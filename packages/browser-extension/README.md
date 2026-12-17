@@ -64,6 +64,14 @@ CHROME_BIN="/path/to/chrome" bash packages/browser-extension/smoke.sh
 
 同一轮会分别调用 HTTP 服务、stdio 桥接进程和 Pi 生成的扩展，核对工具参数、列表、JPEG 截图、授权前与接管后的拒绝结果，并检查独立终端进程无法使用浏览器。Pi 仅模拟工具注册接口。这些检查不启动外部模型。
 
+### Chrome 网上应用店构建
+
+从仓库根目录运行 `node packages/browser-extension/build-store.mjs /绝对路径/Very-Happy-Browser-store.zip`。需要系统提供 zip 命令。输出文件必须尚不存在。上传包包含 128 像素图标，不带本地开发公钥。原来的 dist 仍用于本地解包测试。
+
+首次上传后，核对开发者后台 Package 中的商店 ID 与配套 daemon 的 extensionId.ts。若不同，先适配经核实的商店 ID，复测连接与接管，再向用户发布。每次启动授权页和验证本机 WebSocket 来源都必须使用同一个受信 ID。
+
+设置 `VH_BROWSER_SHOTS` 为现有的截图输出目录，按上文运行 smoke.sh 生成 1280 × 800 的授权与管理页截图。可用 `VH_BROWSER_LOCALE=zh-CN` 生成中文版。
+
 ### 逐个验证真实模型
 
 在独立账号下，为上表每个支持的入口新建会话。每轮生成新的测试页和随机值，保留一个带独特标题的未授权页面。只批准测试页。要求模型仅用 browser 依次列出标签页、读页面、填写页面中的随机值、点击一次提交并回读新回执。提示词不提供随机值或回执。
