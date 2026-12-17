@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Globe, Hand, X } from 'lucide-react';
-import { BROWSER_CONTROL, BrowserStatusSchema, type BrowserControl, type BrowserStatus } from '@slopus/happy-wire';
+import { Globe, Hand, Paperclip, X } from 'lucide-react';
+import { BROWSER_CONTROL, BrowserStatusSchema, type BrowserFamily, type BrowserControl, type BrowserStatus } from '@slopus/happy-wire';
 import { apiSocket } from '@/sync/apiSocket';
 import { useAllMachines } from '@/sync/storage';
 import { machineLabel } from '@/utils/machineUtils';
 import { useTranslation } from '@/i18n/useTranslation';
 import { Combobox } from '@/ui/Combobox';
 import { Button } from '@/ui/Button';
+import { BrowserFiles } from './BrowserFiles';
 import './browserStrip.css';
+
+const browsers: { value: BrowserFamily; label: string }[] = [
+    { value: 'chrome', label: 'Chrome' }, { value: 'edge', label: 'Edge' }, { value: 'brave', label: 'Brave' },
+    { value: 'vivaldi', label: 'Vivaldi' }, { value: 'opera', label: 'Opera' },
+];
 
 export async function browserControl(sessionId: string, command: BrowserControl): Promise<BrowserStatus> {
     const result = await apiSocket.sessionRPC<unknown, BrowserControl>(sessionId, BROWSER_CONTROL, command, { timeoutMs: 23000 });
@@ -21,6 +27,8 @@ export function BrowserStrip({ sessionId, open, onClose }: {
     const { lang } = useTranslation();
     const zh = lang.startsWith('zh');
     const machines = useAllMachines();
+    const [family, setFamily] = useState<BrowserFamily>('chrome');
+    const [files, setFiles] = useState(false);
     const [picked, pick] = useState('');
     const [status, update] = useState<BrowserStatus>({ phase: 'idle' });
     const [working, setWorking] = useState(false);
@@ -62,6 +70,7 @@ export function BrowserStrip({ sessionId, open, onClose }: {
         return () => window.clearInterval(timer);
     }, [bound, checking, lost, open, request, status.phase]);
 
+    useEffect(() => { setFiles(false); }, [status.code, sessionId]);
     if (!open && !bound) return null;
     const label = zh ? '浏览器' : 'Browser';
     const device = machines.find(m => m.id === status.machineId);
@@ -69,20 +78,23 @@ export function BrowserStrip({ sessionId, open, onClose }: {
     const problem = lost || status.phase === 'failed';
     const live = !problem && status.phase === 'connected';
     const pending = !problem && status.phase === 'pending';
+    const fileLabel = zh ? '浏览器文件' : 'Browser files';
+    const browser = browsers.find(b => b.value === (status.browser ?? 'chrome'))!.label;
     const action = status.action && (zh ? ({
         tabs: '查看标签页', snapshot: '读取页面', navigate: '打开网页', screenshot: '截图',
-        fill: '填写表单', click: '点击', press: '按键',
-    })[status.action] : status.action);
+        fill: '填写表单', click: '点击', press: '按键', files: '查看文件', upload: '上传文件', download: '下载文件',
+        console: '查看控制台', network: '查看网络请求', record_start: '开始录制', record_stop: '保存 GIF', record_cancel: '取消录制',
+    })[status.action] : status.action.replaceAll('_', ' '));
     const description = () => {
         if (problem) {
             if (status.reason === 'busy') return zh ? '连接数已满，先断开其他会话。' : 'Too many connections. Disconnect another chat first.';
-            return zh ? '连接未确认。检查电脑上的扩展，必要时从 Chrome 工具栏接管。'
-                : 'Connection unconfirmed. Check the extension or take over from the Chrome toolbar.';
+            return zh ? '连接未确认。检查电脑上的扩展，必要时从浏览器工具栏接管。'
+                : 'Connection unconfirmed. Check the extension or take over from the browser toolbar.';
         }
-        if (pending) return zh ? '90 秒内在 Chrome 核对连接码并选页。' : 'Match the code in Chrome and choose tabs within 90 seconds.';
+        if (pending) return zh ? '90 秒内在 ' + browser + ' 核对连接码并选页。' : 'Match the code in ' + browser + ' and choose tabs within 90 seconds.';
         if (!machines.length) return zh ? '在电脑上启动 Very Happy 客户端后重试。' : 'Start the Very Happy client on your computer to connect.';
-        if (status.reason === 'closed') return zh ? '连接已结束。若未收到授权请求，检查 Chrome 扩展后重试。'
-            : 'Disconnected. If no request appeared, check the Chrome extension and retry.';
+        if (status.reason === 'closed') return zh ? '连接已结束。若未收到授权请求，检查浏览器扩展后重试。'
+            : 'Disconnected. If no request appeared, check the browser extension and retry.';
         return zh ? '选择已安装扩展的电脑。网页内容可能出现在对话中。'
             : 'Choose a computer with the extension. Page content may appear in chat.';
     };
@@ -92,16 +104,20 @@ export function BrowserStrip({ sessionId, open, onClose }: {
                 <div className="browser-strip-title">
                     <Globe size={16} aria-hidden />
                     <strong title={deviceName}>{deviceName || (zh ? '连接浏览器' : 'Connect a browser')}</strong>
-                    {live && <span className="browser-strip-signal">{zh ? '已连接' : 'Connected'}</span>}
+                    {live && <span className="browser-strip-signal">{status.recording ? (zh ? '录制 GIF 中' : 'Recording GIF') : (zh ? '已连接' : 'Connected')}</span>}
                     {pending && status.code && <code><span>{status.code.slice(0, 4)}</span>{status.code.slice(4)}</code>}
                 </div>
                 {live ? <div className="browser-strip-detail">
                     {status.tabs !== undefined && <span>{zh ? status.tabs + ' 个标签页' : status.tabs === 1 ? '1 tab' : status.tabs + ' tabs'}</span>}
-                    {status.tabs !== undefined && action && ' · '}
-                    {action && <span>{status.busy ? (zh ? '正在' : 'Running ') : (zh ? '上次操作 · ' : 'Last action · ')}{action}</span>}
+                    {status.tabs !== undefined && !status.recording && action && ' · '}
+                    {!status.recording && action && <span>{status.busy ? (zh ? '正在' : 'Running ') : (zh ? '上次操作 · ' : 'Last action · ')}{action}</span>}
                 </div> : <div className="browser-strip-message">{description()}</div>}
             </div>
             <div className="browser-strip-actions">
+                {live && <Button size="sm" variant={files ? 'secondary' : 'ghost'} aria-expanded={files}
+                    title={fileLabel} aria-label={fileLabel} onClick={() => setFiles(!files)}>
+                    <Paperclip size={16}/>{(status.staged || status.saved) && <span className="browser-file-count">{Number(!!status.staged) + Number(!!status.saved)}</span>}
+                </Button>}
                 {status.code ? <Button size="sm" loading={working} leftIcon={live ? <Hand size={15} aria-hidden /> : undefined}
                     onClick={() => void request({ op: 'release', code: status.code! })}>
                     {status.phase === 'pending' ? (zh ? '取消连接' : 'Cancel') : (zh ? '我来接管' : 'Take over')}
@@ -110,12 +126,16 @@ export function BrowserStrip({ sessionId, open, onClose }: {
                         placeholder={!machines.length ? (zh ? '暂无在线设备' : 'No online devices') : (zh ? '选择设备' : 'Select device')}
                         options={machines.map(m => ({ value: m.id, label: machineLabel(m) }))}
                         disabled={working || !machines.length} onChange={pick} />
+                    <Combobox<BrowserFamily> className="browser-family" label={zh ? '浏览器类型' : 'Browser type'}
+                        value={family} options={browsers} disabled={working} onChange={setFamily} />
                     <Button size="sm" variant="primary" loading={working} disabled={!selected || checking} onClick={() => {
-                        if (selected) void request({ op: 'connect', machineId: selected.id });
+                        if (selected) void request({ op: 'connect', machineId: selected.id, ...(family === 'chrome' ? {} : { browser: family }) });
                     }}>{zh ? '连接' : 'Connect'}</Button>
                     <Button size="sm" variant="ghost" disabled={working} onClick={onClose} aria-label={zh ? '关闭' : 'Close'}><X size={16}/></Button>
                 </>}
             </div>
         </div>
+        {live && <BrowserFiles visible={files} key={sessionId + status.code} status={status} zh={zh}
+            send={command => browserControl(sessionId, command)} refresh={() => void request({ op: 'status' })} />}
     </section>;
 }

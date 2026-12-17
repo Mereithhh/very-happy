@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BrowserActionSchema, BrowserControlSchema, type BrowserLease } from '@slopus/happy-wire';
+import { Incoming, safeDownloadName } from './files';
+import { safeLog } from './pageTools';
+import { BROWSER_FILE_LIMIT, BrowserActionSchema, BrowserControlSchema, type BrowserLease } from '@slopus/happy-wire';
 import { BrowserLeases } from './leases';
 import { BrowserSession, browserEligible } from './session';
 import { isSafeHappyMcpTool } from '@/utils/safeHappyMcpTools';
@@ -102,5 +104,74 @@ describe('browser authority', () => {
         await Promise.resolve();
         expect(mock.close).toHaveBeenCalledOnce();
         expect(await daemon.handle(act)).toMatchObject({ phase: 'idle' });
+    });
+});
+
+describe('browser files and diagnostics', () => {
+    const part = { file: 'sample.txt', transfer: 'a'.repeat(32), offset: 0, data: 'YQ==', size: 2 };
+    it('rejects paths, commands, unrecognized browsers and oversized files', () => {
+        for (const file of ['/etc/passwd', '..', '.env', 'dir/file.txt', 'C:\\windows', 'a\nb']) {
+            expect(BrowserActionSchema.safeParse({ action: 'upload', tab: 1, file }).success).toBe(false);
+        }
+        expect(BrowserControlSchema.safeParse({ ...target, browser: '/bin/sh' }).success).toBe(false);
+        expect(BrowserControlSchema.safeParse({ ...target, browser: 'edge' }).success).toBe(true);
+        expect(BrowserControlSchema.safeParse({ op: 'stage', ...part, code: grant.code, size: BROWSER_FILE_LIMIT + 1 }).success).toBe(false);
+        expect(BrowserActionSchema.safeParse({ action: 'download', tab: 1, ref:'e1', url:'https://example.org' }).success).toBe(false);
+        expect(safeDownloadName('../../test.command')).toBe('test.command.bin');
+        expect(safeDownloadName('nul.txt')).toBe('download.bin');
+        expect(safeLog('https://host.example/foo?token=abcd')).not.toContain('abcd');
+        expect(safeLog('cookie: abcdef')).not.toContain('abcdef');
+    });
+
+    it('never combines partial, reordered or unrelated transfers', () => {
+        const file = new Incoming();
+        expect(file.accept({ ...part, offset: 1 })).toBe(false);
+        expect(file.accept({ ...part, data: 'YQ=' })).toBe(false);
+        expect(file.accept(part)).toBe(true);
+        expect(file.accept({ ...part, transfer:'different', offset:1 })).toBe(false);
+        expect(file.accept({ ...part, file:'renamed', offset:1 })).toBe(false);
+        expect(file.complete()).toBeUndefined();
+        expect(file.accept({ ...part, offset:1 })).toBe(true);
+        expect(file.complete()?.bytes.toString()).toBe('aa');
+        file.clear();
+        expect(file.complete()).toBeUndefined();
+    });
+
+    it('requires a live grant to stage, list, preview and send a file', async () => {
+        const mock = remote();
+        const daemon = new BrowserLeases(async () => mock);
+        const session = new BrowserSession(async (_id, req) => daemon.handle(req));
+        const { code } = await session.control({ ...target, browser:'edge' });
+        const stage = { op:'stage', ...part, size:1, code };
+        await expect(session.control(stage)).rejects.toThrow();
+        expect(await session.control({op:'status'})).toMatchObject({phase:'connected', browser:'edge'});
+        await expect(session.control({ ...stage, code: code === grant.code ? 'FFFFFFFF' : grant.code })).rejects.toThrow();
+        await expect(session.control({op:'show', code, file:'secret.txt'})).rejects.toThrow();
+        expect(await session.control(stage)).toMatchObject({staged:part.file});
+        expect(await session.control({op:'clear',code})).not.toHaveProperty('staged',part.file);
+        expect(await session.act({action:'upload',tab:1,file:part.file})).toMatchObject({reason:'file'});
+        await session.control(stage);
+        daemon.shutdown();
+        expect(await session.act({action:'files'})).toMatchObject({phase:'idle'});
+        expect(mock.run).not.toHaveBeenCalled();
+    });
+
+    it('cancels an upload between chunks and never dispatches it after takeover', async () => {
+        let finish!: () => void;
+        const mock = remote();
+        const daemon = new BrowserLeases(async () => mock);
+        const session = new BrowserSession(async (_id, req) => {
+            if (req.op === 'put') await new Promise<void>(r => { finish = r; });
+            return daemon.handle(req);
+        });
+        const { code } = await session.control(target);
+        await session.control({op:'status'});
+        await session.control({op:'stage', ...part, size:1, code});
+        const action = session.act({action:'upload',tab:1,file:part.file});
+        await session.control({op:'release', code});
+        finish();
+        expect(await action).toMatchObject({phase:'idle'});
+        expect(mock.run).not.toHaveBeenCalled();
+        daemon.shutdown();
     });
 });

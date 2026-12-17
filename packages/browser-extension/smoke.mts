@@ -1,3 +1,5 @@
+import { readFile, copyFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { strict as assert } from 'node:assert';
@@ -7,15 +9,21 @@ import { once, EventEmitter } from 'node:events';
 import { io } from 'socket.io-client';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { BROWSER_CAPABILITY, BROWSER_CONTROL, BROWSER_LEASE } from '../happy-wire/src/browserControl';
+import { BROWSER_CHUNK, BROWSER_CAPABILITY, BROWSER_CONTROL, BROWSER_LEASE } from '../happy-wire/src/browserControl';
 import { EXTENSION_ID } from '../happy-cli/src/browser/extensionId';
 
 const profile = process.env.VH_TMP_PROFILE;
 if (!profile || !process.env.VH_CHROME_PATH) throw Error('Use a disposable profile and launcher');
 const dist = fileURLToPath(new URL('./dist', import.meta.url));
+const payload = randomBytes(233333);
 const fixture = createServer((req, res) => {
+    if (req.url === '/download') {
+        res.setHeader('Content-Type','application/octet-stream');
+        res.end(payload);
+        return;
+    }
     res.setHeader('content-type','text/html');
-    res.end('<title>'+ (req.url === '/test' ? 'VH sample' : 'Private tab') +'</title><input aria-label="Name"><button onclick="this.textContent=document.querySelector(\'input\').value">Test</button>');
+    res.end('<title>'+ (req.url === '/test' ? 'VH sample' : 'Private tab') +'</title><input aria-label="Name"><button onclick="this.textContent=document.querySelector(\'input\').value">Test</button><input type="file" hidden><a download="sample.txt" href="/download">Download</a>');
 });
 await new Promise<void>(r => fixture.listen(0, '127.0.0.1', r));
 const origin = 'http://127.0.0.1:' + (fixture.address() as {port:number}).port;
@@ -113,6 +121,7 @@ try {
             await page.screenshot({path:process.env.VH_BROWSER_SHOTS + '/approval-dark-' + width + '.png', fullPage:true, animations:'disabled'});
         }
     }
+    await page.locator('#remember').check();
     await page.locator('#allow').click();
     const waitConnected = () => new Promise<void>((resolve,reject) => {
         const timer = setInterval(async () => {
@@ -135,16 +144,78 @@ try {
     assert.equal(await target.locator('button').innerText(),'Done');
     assert.ok((await act({action:'screenshot',tab})).data);
     assert.equal((await act({action:'navigate',tab,url:origin+'/test'})).text,'OK');
+    const unapproved = origin.replace('127.0.0.1','localhost');
+    assert.match((await act({action:'navigate',tab,url:unapproved+'/test'})).text!, /not authorized/);
+    assert.equal(target.url(),origin+'/test');
+    await target.evaluate(async () => {
+        console.warn('warning-fixture');
+        console.error('test token=suppressed');
+        setTimeout(() => { throw new Error('error-fixture'); });
+        await fetch('/probe?private=redact');
+    });
+    const consoleText = (await act({action:'console',tab})).text!;
+    assert.match(consoleText,/warning-fixture/);
+    assert.match(consoleText,/error-fixture/);
+    assert.doesNotMatch(consoleText,/suppressed/);
+    const network = (await act({action:'network',tab})).text!;
+    assert.match(network,/"status":200/);
+    assert.doesNotMatch(network,/private|probe/);
+    const file = 'selected.txt', transfer = randomBytes(16).toString('hex');
+    for (let offset=0;offset<payload.length;offset+=BROWSER_CHUNK) {
+        const data = payload.subarray(offset,offset+BROWSER_CHUNK).toString('base64');
+        const staged = await control({op:'stage',code:grant.code,file,size:payload.length,offset,data,transfer});
+        assert.equal(staged.staged,offset+BROWSER_CHUNK>=payload.length ? file : undefined);
+    }
+    assert.match((await act({action:'files'})).text!,/selected.txt/);
+    assert.equal((await act({action:'upload',tab,file})).text,'OK');
+    const bytes = await target.locator('[type=file]').evaluate(async (el:HTMLInputElement) => Array.from(new Uint8Array(await el.files![0].arrayBuffer())));
+    assert.ok(payload.equals(Buffer.from(bytes)));
+    assert.match((await act({action:'upload',tab,file})).text!,/unavailable/);
+    const link = (await act({action:'snapshot',tab})).text!.match(/link "Download".*?ref=(\w+)/)![1];
+    const saved = JSON.parse((await act({action:'download',tab,ref:link})).text!);
+    assert.ok(payload.equals(await readFile(saved.path)));
+    assert.equal((await status()).saved,'sample.txt');
+    console.log('PASS selected file and same-site download match all',payload.length,'bytes, console and network');
+    await target.bringToFront();
+    assert.equal((await act({action:'record_start',tab})).text,'OK');
+    assert.equal((await status()).recording,tab);
+    await target.evaluate(async () => {
+        const animation = document.body.animate([{backgroundColor:'white'},{backgroundColor:'teal'}],{duration:1500,fill:'forwards'});
+        await animation.finished;
+    });
+    const gif = (await act({action:'record_stop',tab})).text!;
+    assert.match(gif,/recording.gif/);
+    const resultGif = await readFile(JSON.parse(gif).path);
+    assert.equal(resultGif.toString('ascii',0,6),'GIF89a');
+    assert.equal(resultGif.at(-1),0x3b);
+    assert.ok(resultGif.toString('hex').split('21f904').length > 2, 'expected multiple GIF frames');
+    if (process.env.VH_BROWSER_SHOTS) await copyFile(JSON.parse(gif).path,process.env.VH_BROWSER_SHOTS+'/fixture.gif');
+    assert.equal((await act({action:'record_start',tab})).text,'OK');
+    assert.equal((await act({action:'record_cancel',tab})).text,'OK');
+    assert.equal((await status()).recording,undefined);
+    console.log('PASS animated GIF and cancellation');
     const manage = await ctx.newPage();
     await manage.goto('chrome-extension://'+EXTENSION_ID+'/manage.html');
-    await manage.locator('button').first().waitFor({timeout:4000});
+    await manage.locator('article button').first().waitFor({timeout:4000});
+    await manage.locator('#rules b').filter({hasText:origin}).waitFor({timeout:3000});
+    await manage.locator('#origin').fill(unapproved);
+    await manage.locator('button[value=block]').click();
+    await manage.locator('#rules b').filter({hasText:unapproved}).waitFor({timeout:3000});
     assert.equal(await manage.locator('article b').innerText(), 'VH sample');
     assert.equal(await manage.locator('article code').textContent(), grant.code);
     assert.match(await manage.locator('article small').innerText(), /^1( tab| 个标签页)$/);
     if (process.env.VH_BROWSER_SHOTS) {
         await manage.screenshot({path:process.env.VH_BROWSER_SHOTS + '/manage.png'});
     }
-    await manage.locator('button').first().click({timeout:4000});
+    const popupReady = target.waitForEvent('popup', {timeout:5000});
+    await target.evaluate(url => { window.open(url,'_blank'); }, unapproved + '/private');
+    const popup = await popupReady;
+    await popup.waitForLoadState('domcontentloaded');
+    assert.equal((await status()).tabs,1);
+    assert.doesNotMatch((await act({action:'tabs'})).text!,/Private tab/);
+    await popup.close();
+    console.log('PASS blocked popup stays outside the session');
+    await manage.locator('article button').first().click({timeout:4000});
     await manage.locator('article').waitFor({state:'detached', timeout:4000});
     assert.match((await act({action:'tabs'})).text!, /No connected/);
     assert.equal(mcp.browserApprovalScope(), undefined);
@@ -157,6 +228,18 @@ try {
     await waitConnected();
     assert.equal((await status()).tabs,1);
     assert.notEqual(mcp.browserApprovalScope(), scope);
+    const blank = JSON.parse((await act({action:'tabs'})).text!)[0].tab;
+    assert.equal((await act({action:'navigate',tab:blank,url:origin+'/other'})).text,'OK');
+    assert.equal((await act({action:'record_start',tab:blank})).text,'OK');
+    await manage.locator('#origin').fill(origin);
+    await manage.locator('button[value=block]').click();
+    await manage.locator('article small').filter({hasText:/^0/}).waitFor({timeout:4000});
+    assert.deepEqual(JSON.parse((await act({action:'tabs'})).text!),[]);
+    assert.equal((await status()).recording,undefined);
+    assert.equal((await status()).saved,undefined);
+    await manage.locator('#rules > div').filter({hasText:origin}).locator('button').click();
+    await manage.locator('#rules b').filter({hasText:origin}).waitFor({state:'detached'});
+    console.log('PASS persistent allow, denied navigation and immediate revocation');
     assert.equal((await control({op:'release',code:second.code})).phase,'idle');
     assert.equal(mcp.browserApprovalScope(), undefined);
     assert.match((await act({action:'tabs'})).text!, /No connected/);
@@ -166,6 +249,13 @@ try {
     await third.getByText('VH sample',{exact:true}).click({timeout:4000});
     await third.locator('#allow').click();
     await waitConnected();
+    // Re-attach to the same live document without a reload. The isolated world
+    // can see the input even if the main execution context was lost on attach.
+    const reattached = JSON.parse((await act({action:'tabs'})).text!)[0].tab;
+    await control({op:'stage',code:(await status()).code, file, size:1, transfer, offset:0, data:'eA=='});
+    assert.equal((await act({action:'upload',tab:reattached,file})).text,'OK');
+    assert.equal(await target.locator('[type=file]').evaluate((el:HTMLInputElement) => el.files![0].size),1);
+    console.log('PASS upload on re-attached page without reloading');
     session.emit('user-message-routed', {message:{meta:{sentFrom:'shared'}}});
     assert.match((await act({action:'tabs'})).text!, /No connected/);
     assert.equal((await status()).phase,'idle');
@@ -179,7 +269,7 @@ try {
     const confirm = await changedTab;
     await confirm.getByText('VH sample',{exact:true}).click({timeout:4000});
     await confirm.locator('#search').fill('other-4');
-    assert.equal(await confirm.locator('label:visible').count(), 2);
+    assert.equal(await confirm.locator('section label:visible').count(), 2);
     assert.equal(await confirm.locator('input:checked:visible').count(), 1);
     await target.goto(origin+'/changed');
     await confirm.locator('#allow').click();

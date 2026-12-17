@@ -13,8 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+// Modified by Very Happy to enforce site preferences on shared tabs.
 
 
+import { site } from '../ui/sites.js';
 import { checkCdpMethod } from './cdpPolicy';
 
 import type { ClientChannel } from './channel';
@@ -69,6 +71,23 @@ export class ClientSession {
     this._channel.close(reason);
   }
 
+  private _sites = new Set<string>();
+
+  canAccess(url?: string): boolean {
+    return url === 'about:blank' || this._sites.has(site(url) ?? '');
+  }
+
+  updateAccess(sites: Set<string>): void {
+    this._sites = sites;
+    this._channel.send({ method: 'VeryHappy.sites', params: { origins: [...sites] } });
+    for (const id of this._registry.tabIdsOf(this)) {
+      void chrome.tabs.get(id).then(tab => {
+        if (this._registry.ownerOf(id) === this && !this.canAccess(tab.url))
+          return this._registry.release(id);
+      }).catch(() => {});
+    }
+  }
+
   didInitialize(): void {
     this._didInitialize();
   }
@@ -96,6 +115,10 @@ export class ClientSession {
     const target = this._targets.get(source.tabId!);
     if (!target)
       return;
+    if (method === 'Page.frameNavigated' && !source.sessionId && !params.frame.parentId && !this.canAccess(params.frame.url)) {
+      void this._registry.release(source.tabId!);
+      return;
+    }
     if (method === 'Target.attachedToTarget')
       target.childSessionIds.add(params.sessionId);
     else if (method === 'Target.detachedFromTarget')
@@ -140,12 +163,15 @@ export class ClientSession {
           return {};
         break;
     }
+    if (method === 'Page.navigate' && !this.canAccess(params?.url))
+      throw new Error('Site not authorized');
     checkCdpMethod(method);
     const target = this._targetForSession(method, sessionId);
     return await target.tab.sendCommand(target.sessionId === sessionId ? undefined : sessionId, method, params);
   }
 
   private async _createTarget(url: string | undefined, background: boolean | undefined): Promise<{ targetId: string }> {
+    if (!this.canAccess(url)) throw new Error('Site not authorized');
     const tab = await chrome.tabs.create({ url, active: !this.options.background && !background });
     if (this._channel.closed)
       throw new Error('Client disconnected');
@@ -186,7 +212,11 @@ export class ClientSession {
     if (tab?.session !== this)
       throw new Error(`Tab ${tabId} is not owned by this client`);
     await tab.attach('1.3');
-    const { targetInfo } = await tab.sendCommand(undefined, 'Target.getTargetInfo') as { targetInfo: { targetId: string } };
+    const { targetInfo } = await tab.sendCommand(undefined, 'Target.getTargetInfo') as { targetInfo: { targetId: string, url: string } };
+    if (!this.canAccess(targetInfo.url)) {
+      if (this._registry.ownedTab(tabId) === tab) await this._registry.release(tabId);
+      throw new Error('Site not authorized');
+    }
     // The client can lose the tab during the attach. It then gets no target, because no detach event follows.
     if (this._registry.ownedTab(tabId) !== tab)
       throw new Error(`Tab ${tabId} is not owned by this client`);

@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+// Modified by Very Happy to enforce site preferences on shared tabs.
 
 
 import { OwnedTab, detachDebuggersOfPreviousServiceWorker } from './ownedTab';
@@ -31,8 +32,10 @@ export class TabRegistry {
     listeners.add(chrome.tabs.onCreated, tab => this._onTabCreated(tab));
     listeners.add(chrome.tabs.onRemoved, tabId => this._onTabRemoved(tabId));
     listeners.add(chrome.tabs.onUpdated, (tabId, changeInfo, tab) => {
-      if (changeInfo.url !== undefined)
-        this._tabs.get(tabId)?.didNavigate(tab);
+      if (changeInfo.url === undefined) return;
+      const owned = this._tabs.get(tabId);
+      if (owned && !owned.session.canAccess(changeInfo.url)) void this.release(tabId);
+      else owned?.didNavigate(tab);
     });
     listeners.add(chrome.debugger.onEvent, (source, method, params) => {
       this._tabs.get(source.tabId!)?.didReceiveDebuggerEvent(source, method, params);
@@ -93,6 +96,7 @@ export class TabRegistry {
       return;
     this._tabs.delete(tabId);
     tab.session.tabDetached(tabId);
+    void chrome.runtime.sendMessage({ type: 'sessionsChanged' }).catch(() => {});
     await tab.dispose();
   }
 
@@ -107,7 +111,7 @@ export class TabRegistry {
 
   private _onTabCreated(tab: chrome.tabs.Tab): void {
     const opener = tab.openerTabId === undefined ? undefined : this.ownerOf(tab.openerTabId);
-    if (opener)
+    if (opener && !tab.incognito && opener.canAccess(tab.pendingUrl || tab.url || 'about:blank'))
       this.claim(tab, opener);
   }
 
@@ -118,6 +122,7 @@ export class TabRegistry {
       return;
     this._tabs.delete(tabId);
     tab.session.tabDetached(tabId);
+    void chrome.runtime.sendMessage({ type: 'sessionsChanged' }).catch(() => {});
     void tab.dispose();
   }
 }

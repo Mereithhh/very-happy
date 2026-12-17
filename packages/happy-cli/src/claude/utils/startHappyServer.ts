@@ -388,7 +388,8 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
     const promptTaint = createPromptTaintTracker();
     if (mainAgentLifecycle) { installMainAgentPromptTaint(promptTaint.snapshot); installTaintTitlesOf(liveTitlesOf()); }
     const browser = !options?.assistant && (options?.mcpProfile ?? 'full') === 'full' && browserEligible() && client.callBrowserMachine
-        ? new BrowserSession(client.callBrowserMachine) : undefined;
+        ? new BrowserSession(client.callBrowserMachine, client.getMetadata?.()?.path || process.cwd(),
+            async path => (await handlers.openPreview(path, 'file', !path.endsWith('.gif'))).delivered) : undefined;
     const onRoutedUserMessage = (event: { localId?: string | null; message?: { content?: { text?: unknown }; meta?: { sentFrom?: string; delivery?: string } } }) => {
         // The relay marks a grantee-authored message before dispatch to any harness.
         if (event.message?.meta?.sentFrom === 'shared') browser?.stop();

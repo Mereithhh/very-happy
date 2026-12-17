@@ -14,6 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+// Modified by Very Happy to enforce site preferences on shared tabs.
 
 
 export type GroupColor = `${chrome.tabGroups.Color}`;
@@ -29,6 +30,7 @@ export type SessionOptions = {
 export type Selection = {
   groupId?: number;
   tabIds?: number[];
+  remember?: boolean;
   approvedUrls?: Record<number, string>;
 };
 

@@ -3922,9 +3922,9 @@ export const en = {
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
             dec18c: {
-                title: 'Use Chrome from a chat',
-                summary: 'Connect selected tabs on one of your computers with Very Happy Browser and the matching CLI.',
-                connect: 'Choose Browser in the chat menu. Match the two groups of four characters in Chrome, then select tabs to share.',
+                title: 'Use a browser from a chat',
+                summary: 'Very Happy Browser adds site permissions, file transfers, console logs, network summaries and GIF recording for shared tabs.',
+                connect: 'Choose Browser in the chat menu and pick a device and browser. Match the two groups of four characters in the extension, then select tabs to share.',
                 release: 'Take over from the chat or the extension to disconnect the agent and leave your pages open.',
             },
             dec18a: {

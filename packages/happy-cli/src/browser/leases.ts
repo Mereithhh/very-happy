@@ -1,4 +1,5 @@
-import { BrowserLeaseSchema, type BrowserAction, type BrowserReply } from '@slopus/happy-wire';
+import { Incoming, transferId, type FileBytes } from './files';
+import { BROWSER_CHUNK, BROWSER_FILE_LIMIT, BrowserLeaseSchema, type BrowserAction, type BrowserReply } from '@slopus/happy-wire';
 import { connectChrome, type ApprovedTabs } from './chrome';
 
 type Entry = {
@@ -7,6 +8,8 @@ type Entry = {
     tabs?: ApprovedTabs;
     action?: BrowserAction['action'];
     busy?: boolean;
+    incoming?: Incoming;
+    outgoing?: FileBytes & { transfer: string; offset: number };
 };
 const closed = { phase: 'idle', reason: 'closed' } as const;
 const IDLE_MS = 10 * 60_000;
@@ -56,7 +59,7 @@ export class BrowserLeases {
             this.entries.set(key, pending);
             this.arm(key, pending, 90_000);
             const drop = () => { if (this.entries.get(key) === pending) this.release(key); };
-            void this.connect(req.code, pending.controller.signal, drop).then(tabs => {
+            void this.connect(req.code, pending.controller.signal, drop, undefined, req.browser).then(tabs => {
                 if (this.entries.get(key) !== pending) { tabs.close(); return; }
                 pending.tabs = tabs;
                 this.arm(key, pending, IDLE_MS);
@@ -67,16 +70,40 @@ export class BrowserLeases {
         const tabs = entry.tabs;
         if (!tabs) return { phase: 'pending' };
         const status = () => ({
-            phase: 'connected' as const, tabs: tabs.count(), action: entry.action, busy: !!entry.busy,
+            phase: 'connected' as const, tabs: tabs.count(), action: entry.action, recording: tabs.recording?.(), busy: !!entry.busy,
         });
         if (req.op === 'status') return status();
         if (entry.busy) return { ...status(), reason: 'busy' };
+        if (req.op === 'put') {
+            entry.incoming ??= new Incoming();
+            return entry.incoming.accept(req) ? status() : { ...status(), reason: 'file' };
+        }
+        if (req.op === 'read') {
+            const file = entry.outgoing;
+            if (!file || file.transfer !== req.transfer || file.offset !== req.offset) return { ...status(), reason: 'file' };
+            const part = file.bytes.subarray(req.offset, req.offset + BROWSER_CHUNK);
+            file.offset += part.length;
+            if (file.offset >= file.bytes.length) entry.outgoing = undefined;
+            return { ...status(), data: part.toString('base64') };
+        }
+        const upload = entry.incoming?.complete();
+        if (req.input.action === 'upload') {
+            if (!upload || upload.transfer !== req.transfer || upload.file !== req.input.file) return { ...status(), reason: 'file' };
+            entry.incoming?.clear();
+        }
         entry.busy = true;
         entry.action = req.input.action;
         // Even a hung transport must not keep a tool alive past the relay deadline.
         this.arm(key, entry, 18_000);
         try {
-            const result = await tabs.run(req.input);
+            const { output, ...result } = await tabs.run(req.input, req.input.action === 'upload' ? upload : undefined);
+            if (this.entries.get(key) !== entry) return closed;
+            if (output) {
+                if (!output.bytes.length || output.bytes.length > BROWSER_FILE_LIMIT) return { ...status(), reason: 'file' };
+                const transfer = transferId();
+                entry.outgoing = { ...output, transfer, offset: 0 };
+                return { ...status(), busy: false, asset: { transfer, file: output.file, size: output.bytes.length } };
+            }
             return this.entries.get(key) === entry ? { ...status(), busy: false, ...result } : closed;
         } catch {
             return this.entries.get(key) === entry ? { ...status(), busy: false, reason: 'action_failed' } : closed;

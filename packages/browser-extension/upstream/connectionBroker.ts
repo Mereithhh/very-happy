@@ -14,8 +14,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+// Modified by Very Happy to enforce site preferences on shared tabs.
 
 
+import { rules, setRule, site } from '../ui/sites.js';
 import { Channel } from './channel';
 import { ClientSession } from './clientSession';
 import { ProtocolV2Channel } from './protocolV2';
@@ -84,8 +86,29 @@ export class ConnectionBroker {
     const sessionId = ++this._lastSessionId;
     this._sessions.set(sessionId, session);
     this._didChangeActivity();
+    const selected = new Set<string>();
+    for (const id of selection.tabIds ?? []) {
+      const origin = site(selection.approvedUrls?.[id]);
+      if (origin) selected.add(origin);
+    }
+    let revision = 0;
+    const refresh = async () => {
+      const current = ++revision;
+      const prefs = await rules();
+      if (channel.closed || revision !== current) return;
+      const permitted = new Set(selected);
+      for (const [origin, mode] of prefs) {
+        if (mode === 'block') permitted.delete(origin);
+        else permitted.add(origin);
+      }
+      session.updateAccess(permitted);
+    };
+    const changed = () => void refresh().catch(() => session.close('Site preferences unavailable'));
+    chrome.storage.local.onChanged.addListener(changed);
     session.onClose = () => {
+      chrome.storage.local.onChanged.removeListener(changed);
       this._sessions.delete(sessionId);
+      void chrome.runtime.sendMessage({ type: 'sessionsChanged' }).catch(() => {});
       this._didChangeActivity();
       const tabIds = session.closesTabs ? this._registry.tabIdsOf(session) : [];
       void this._registry.releaseAll(session);
@@ -95,12 +118,19 @@ export class ConnectionBroker {
     };
 
     try {
+      await refresh();
       this._groups.register(session);
       const tabs = await this._picker.apply(selection, session, connectTabId);
       // The client can disconnect before it gets its tabs. The close handler then found no tabs to release.
       if (channel.closed) {
         await this._registry.releaseAll(session);
         throw new Error('Client disconnected');
+      }
+      if (selection.remember) {
+        const prefs = await rules();
+        for (const origin of selected) {
+          if (!prefs.has(origin)) await setRule(origin, 'allow');
+        }
       }
       session.didInitialize();
       // A connection that fails leaves the tabs that the user picked.

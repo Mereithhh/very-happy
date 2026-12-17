@@ -139,3 +139,24 @@ article small::before { content: ''; width: 8px; height: 8px; background: var(--
     button, #search { min-height: 44px; }
     #search { font-size: 16px; }
 }
+#remember-row { font-size: 13px; min-height: 44px; margin-top: 8px; }
+label:has(:disabled) { opacity: .6; cursor: not-allowed; }
+#sites { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 20px; }
+#sites h2 { margin-bottom: 6px; }
+#sites form, #rules > div { display: flex; gap: 8px; align-items: center; }
+#sites form { margin-top: 16px; }
+#origin { min-width: 0; flex: 1; padding: 8px 12px; border: 0; background: var(--bg-2); color: inherit; border-radius: var(--r-btn); font: inherit; min-height: 44px; }
+#sites button { min-height: 44px; }
+#rules:not(:empty) { margin-top: 12px; }
+#rules b { flex: 1; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#rules button { background: transparent; font-weight: 400; color: var(--text-dim); }
+#rules button:hover { background: var(--fill-hover); }
+#rule-status:not(:empty) { margin-top: 8px; }
+@media (max-width: 420px) {
+    #sites form { flex-wrap: wrap; }
+    #origin { flex-basis: 100%; font-size: 16px; }
+    #sites form button { flex: 1; }
+}
+@media (max-width: 520px) and (max-height: 700px) {
+    footer { position: static; }
+}

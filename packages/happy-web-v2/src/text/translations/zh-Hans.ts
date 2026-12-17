@@ -4072,9 +4072,9 @@ export const zhHans: TranslationStructure = {
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
             },
             dec18c: {
-                title: '从会话操作 Chrome',
-                summary: '通过 Very Happy Browser 扩展和配套客户端，授权 Agent 使用你电脑上的指定标签页。',
-                connect: '在会话里点「⋯ → 浏览器」并选择电脑。在 Chrome 核对两组四位连接码，再勾选要授权的标签页。',
+                title: '从会话操作浏览器',
+                summary: '通过 Very Happy Browser 扩展授权指定站点和标签页，支持文件上传下载、控制台、网络请求摘要和 GIF 录制。',
+                connect: '在会话里点「⋯ → 浏览器」并选择电脑和浏览器。在扩展中核对两组四位连接码，再勾选要授权的标签页。',
                 release: '在会话或扩展里点「我来接管」，Agent 断开后网页仍然保留。',
             },
             dec18a: {

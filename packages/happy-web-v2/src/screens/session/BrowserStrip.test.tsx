@@ -79,6 +79,22 @@ describe('browser controls', () => {
         expect(host.textContent).toBe('');
     });
 
+    it('keeps takeover visible while recording, opens only the last result, and clears the staged file', async () => {
+        const state = { ...connected, recording:1, staged:'in.txt', saved:'out.gif' };
+        rpc.mockResolvedValue(state);
+        await act(async () => root.render(<BrowserStrip sessionId="chat" open onClose={() => {}} />));
+        expect(host.textContent).toContain('Recording GIF');
+        expect(host.textContent).toContain('Take over');
+        const files = host.querySelector<HTMLButtonElement>('[aria-label="Browser files"]')!;
+        await act(async () => files.click());
+        expect(host.querySelector('.browser-files')?.hasAttribute('hidden')).toBe(false);
+        expect(host.textContent).toContain('in.txt');
+        await act(async () => click('Open result'));
+        expect(rpc.mock.calls[1][2]).toEqual({op:'show', code:state.code, file:'out.gif'});
+        await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Remove file"]')!.click());
+        expect(rpc.mock.calls[3][2]).toEqual({op:'clear', code:state.code});
+    });
+
     it('checks the error envelope and never exposes extra reply fields', async () => {
         rpc.mockResolvedValueOnce({ ...connected, error: 'invalid' }).mockResolvedValueOnce({ ...connected, lease: 'hidden', jpeg: 'hidden' });
         await expect(browserControl('s', { op: 'status' })).rejects.toThrow();

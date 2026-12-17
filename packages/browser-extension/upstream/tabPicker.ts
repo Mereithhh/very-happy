@@ -14,6 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+// Modified by Very Happy to enforce site preferences on shared tabs.
 
 
 import { ChromeListeners } from './chromeListeners';
@@ -65,7 +66,7 @@ export class TabPicker {
       // Recheck after the asynchronous WebSocket handshake, before claiming any tab.
       for (const tab of tabs) {
         if (!this._registry.isFree(tab.id!) || tab.incognito || tab.pendingUrl ||
-            !tab.url || !/^https?:\/\//.test(tab.url) || selection.approvedUrls?.[tab.id!] !== tab.url)
+            !tab.url || !session.canAccess(tab.url) || !/^https?:\/\//.test(tab.url) || selection.approvedUrls?.[tab.id!] !== tab.url)
           throw new Error('The selected tab changed before approval');
       }
       return tabs;

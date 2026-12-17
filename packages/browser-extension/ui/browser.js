@@ -1,3 +1,5 @@
+import { rules, setRule, site } from './sites.js';
+
 // No persistent pairing token. Every new session needs a gesture on this page.
 const zh = navigator.language.startsWith('zh');
 const t = (a, b) => zh ? a : b;
@@ -37,7 +39,7 @@ function showDismiss() {
     button.onclick = () => window.close();
 }
 
-function renderTabs(tabs, selected) {
+function renderTabs(tabs, selected, prefs) {
     const search = $('#search');
     const count = $('#count');
     const empty = $('#empty');
@@ -56,6 +58,7 @@ function renderTabs(tabs, selected) {
             ? t('没有匹配的标签页', 'No matching tabs')
             : t('没有可选的网页。可以授权一个新的空白页。', 'No shareable pages. You can allow a new blank tab.');
         const n = selected.size;
+        $('#remember-row').hidden = ![...selected.values()].some(url => !prefs.has(site(url)));
         count.textContent = n ? t('已选 ' + n + ' 个', n + ' selected') : '';
         $('#allow').textContent = n ? t('授权所选标签页', 'Allow selected tabs') : t('仅授权新空白页', 'Allow a new blank tab');
     };
@@ -66,10 +69,11 @@ function renderTabs(tabs, selected) {
         const label = element('label');
         const box = element('input');
         box.type = 'checkbox';
+        box.disabled = prefs.get(url.origin) === 'block' || !site(tab.url);
         const text = element('span');
         const name = element('b', tab.title || url.hostname);
         name.dir = 'auto';
-        const location = element('small', address);
+        const location = element('small', (box.disabled ? t('已禁止 · ', 'Blocked · ') : '') + address);
         location.dir = 'ltr';
         text.append(name, location);
         label.title = address;
@@ -108,8 +112,8 @@ async function connect() {
         note.replaceChildren(t('关闭此页，回到会话的「浏览器」菜单重新连接。', 'Close this tab and reconnect from the Browser menu in your chat.'));
         showDismiss();
     }
-    if (!/^ws:\/\/127\.0\.0\.1:\d{1,5}\/browser\/[a-f0-9]{64}$/.test(relay) || !/^[A-F0-9]{8}$/.test(code)) return failed();
-    heading(t('允许会话操作浏览器？', 'Allow this chat to control Chrome?'));
+    if (params.get('version') !== '2' || !/^ws:\/\/127\.0\.0\.1:\d{1,5}\/browser\/[a-f0-9]{64}$/.test(relay) || !/^[A-F0-9]{8}$/.test(code)) return failed();
+    heading(t('允许会话操作浏览器？', 'Allow this chat to control your browser?'));
     const instruction = element('div');
     instruction.append(element('b', t('核对连接码', 'Check the connection code')),
         element('small', t('仅当它与会话中的代码一致时才授权。', 'Only continue if this code matches your chat.')));
@@ -120,12 +124,13 @@ async function connect() {
         keepAlive = setInterval(() => send('keepalive').catch(failed), 20000);
         deadline = setTimeout(() => window.close(), 90000);
         const { tabs } = await send('getCandidates');
-        renderTabs(tabs, selected);
+        renderTabs(tabs, selected, await rules());
     } catch { return failed(); }
 
+    $('#remember-row span').textContent = t('记住所选站点，允许以后在已授权的标签页中访问', 'Allow these sites in shared tabs on future connections');
     $('.privacy span').textContent = t(
-        'Agent 可读取、截图和操作授权页，以及它们打开的新标签页和弹窗。页面内容可能出现在对话中。',
-        'The agent can read, capture and control these tabs and any tabs or pop-ups they open. Page content may appear in the chat.');
+        'Agent 可读取、操作和录制所选页及其弹窗。仅限所选和已允许的站点。页面内容可能出现在对话中。',
+        'The agent can read, control and record these tabs and their pop-ups on selected and allowed sites. Page content may appear in chat.');
     $('#cancel').textContent = t('取消', 'Cancel');
     $('#cancel').onclick = () => window.close();
     const allow = $('#allow');
@@ -139,7 +144,7 @@ async function connect() {
                 if (current.url !== url || current.pendingUrl) throw new Error('Tab changed');
             }
             await send('connect', {
-                selection: { tabIds: [...selected.keys()], approvedUrls: Object.fromEntries(selected) },
+                selection: { remember: $('#remember').checked, tabIds: [...selected.keys()], approvedUrls: Object.fromEntries(selected) },
                 options: { protocolVersion: 3, clientName, tabGroup: {title: clientName, color: 'cyan'},
                     background: false, closeTabsOnDisconnect: false },
             });
@@ -152,7 +157,56 @@ async function connect() {
     });
 }
 
+function manageSites() {
+    const origin = $('#origin');
+    const result = $('#rule-status');
+    $('#sites h2').textContent = t('站点权限', 'Site permissions');
+    $('#sites small').textContent = t(
+        '允许的站点可在已授权的标签页中打开。禁止后立即停止操作该站点。规则保存在当前浏览器，按协议、域名和端口匹配。',
+        'Allowed sites can open in shared tabs. Blocking releases matching tabs immediately. Rules match scheme, host and port in this browser profile.');
+    origin.setAttribute('aria-label', t('站点地址', 'Site address'));
+    $('button[value=allow]').textContent = t('允许', 'Allow');
+    $('button[value=block]').textContent = t('禁止', 'Block');
+    const fail = () => { result.textContent = t('未能更新站点权限，请重试。', 'Could not update site permissions. Try again.'); };
+    async function render() {
+        const prefs = await rules();
+        const rows = [...prefs].sort().map(([url, mode]) => {
+            const row = element('div');
+            const name = element('b', url);
+            name.dir = 'ltr';
+            name.title = url;
+            const label = element('small', mode === 'allow' ? t('允许', 'Allowed') : t('禁止', 'Blocked'));
+            const remove = element('button', t('移除', 'Remove'));
+            remove.setAttribute('aria-label', remove.textContent + ' ' + url);
+            remove.onclick = () => {
+                result.textContent = '';
+                setRule(url, null).catch(fail);
+            };
+            row.append(name, label, remove);
+            return row;
+        });
+        $('#rules').replaceChildren(...rows);
+    }
+    $('#sites form').onsubmit = async event => {
+        event.preventDefault();
+        const raw = origin.value.trim();
+        const url = site(raw.includes('://') ? raw : 'https://' + raw);
+        if (!url) {
+            result.textContent = t('请输入有效的 HTTP 或 HTTPS 站点。', 'Enter a valid HTTP or HTTPS site.');
+            return;
+        }
+        try {
+            await setRule(url, event.submitter.value);
+            origin.value = '';
+            result.textContent = '';
+        } catch { fail(); }
+    };
+    chrome.storage.local.onChanged.addListener(() => render().catch(fail));
+    render().catch(fail);
+}
+
 function manage() {
+    manageSites();
     let generation = 0;
     const rows = new Map();
     async function refresh() {
@@ -213,6 +267,7 @@ function manage() {
         }
     }
     refresh();
+    chrome.runtime.onMessage.addListener(msg => { if (msg.type === 'sessionsChanged') refresh(); });
     chrome.tabs.onRemoved.addListener(refresh);
     chrome.tabs.onUpdated.addListener((_, change) => { if (change.url || change.title || change.groupId !== undefined) refresh(); });
     window.addEventListener('focus', refresh);
