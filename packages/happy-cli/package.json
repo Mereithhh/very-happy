@@ -107,6 +107,7 @@
     "inquirer": "^13.2.2",
     "node-pty": "^1.0.0",
     "open": "^10.2.0",
+    "playwright-core": "1.66.0",
     "ps-list": "^8.1.1",
     "react": "^19.2.0",
     "socket.io-client": "^4.8.1",

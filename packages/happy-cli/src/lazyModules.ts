@@ -12,6 +12,7 @@
  * from this list — add new dynamic imports here in the same change.
  */
 export const LAZY_MODULES: ReadonlyArray<readonly [name: string, load: () => Promise<unknown>]> = [
+    ['playwright-core', () => import('playwright-core')],
     ['assistant/ready', () => import('@/assistant/ready')],
     ['agent/acp/branch', () => import('@/agent/acp/branch')],
     ['worktree/service', () => import('@/worktree/service')],

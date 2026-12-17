@@ -4071,6 +4071,12 @@ export const zhHans: TranslationStructure = {
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
             },
+            dec18c: {
+                title: '从会话操作 Chrome',
+                summary: '通过 Very Happy Browser 扩展和配套客户端，授权 Agent 使用你电脑上的指定标签页。',
+                connect: '在会话的「⋯」菜单选择「浏览器」，选好电脑后在 Chrome 核对连接码并授权标签页。',
+                release: '在会话或扩展里点「我来接管」，Agent 断开后网页仍然保留。',
+            },
             dec18a: {
                 title: '重构「设置 → 用量」与全套设置页体验',
                 summary: '重做用量统计页，并系统整理了设置侧栏分组、紧凑控件与全站设置卡片视觉。',

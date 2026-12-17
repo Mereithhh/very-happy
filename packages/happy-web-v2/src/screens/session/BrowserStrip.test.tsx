@@ -1,0 +1,73 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BrowserStrip, browserControl } from './BrowserStrip';
+
+const rpc = vi.hoisted(() => vi.fn());
+vi.mock('@/sync/apiSocket', () => ({ apiSocket: { sessionRPC: rpc } }));
+vi.mock('@/sync/storage', () => ({ useAllMachines: () => [{ id: 'desktop', active: true, metadata: { host: 'My Mac' } }] }));
+vi.mock('@/i18n/useTranslation', () => ({ useTranslation: () => ({ lang: 'en' }) }));
+vi.mock('@/ui/Combobox', () => ({ Combobox: () => <span>Machine</span> }));
+
+let host: HTMLDivElement, root: Root;
+const pending = { phase: 'pending', machineId: 'desktop', code: '1234ABCD' };
+const connected = { ...pending, phase: 'connected', tabs: 2, action: 'snapshot' };
+
+beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.useFakeTimers();
+    rpc.mockReset();
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+});
+afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+});
+function click(text: string) {
+    const button = Array.from(host.querySelectorAll('button')).find(el => el.textContent === text)!;
+    expect(button).toBeTruthy();
+    button.click();
+}
+describe('browser controls', () => {
+    it('only connects on demand, follows approval and takes over using the displayed code', async () => {
+        rpc.mockResolvedValueOnce({ phase: 'idle' }).mockResolvedValueOnce(pending).mockResolvedValueOnce(connected)
+            .mockResolvedValueOnce({ phase: 'idle' });
+        await act(async () => root.render(<BrowserStrip sessionId="chat" open onClose={() => {}} />));
+        expect(rpc).toHaveBeenCalledOnce();
+        await act(async () => click('Connect'));
+        expect(rpc.mock.calls[1][2]).toEqual({ op: 'connect', machineId: 'desktop' });
+        expect(host.textContent).toContain('1234ABCD');
+        await act(async () => vi.advanceTimersByTimeAsync(1501));
+        expect(host.textContent).toContain('2 tabs');
+        await act(async () => click('Take over'));
+        expect(rpc.mock.calls[3][2]).toEqual({ op: 'release', code: '1234ABCD' });
+        expect(host.textContent).not.toContain('1234ABCD');
+        await act(async () => vi.advanceTimersByTimeAsync(15000));
+        expect(rpc).toHaveBeenCalledTimes(4);
+    });
+
+    it('restores an existing binding, keeps release on disconnect and ignores stale status', async () => {
+        let respond!: (value: unknown) => void;
+        rpc.mockResolvedValueOnce(connected).mockResolvedValueOnce({ error: 'unreachable' })
+            .mockImplementationOnce(() => new Promise(resolve => { respond = resolve; }))
+            .mockResolvedValueOnce({ phase: 'idle' });
+        await act(async () => root.render(<BrowserStrip sessionId="chat" open={false} onClose={() => {}} />));
+        await act(async () => vi.advanceTimersByTimeAsync(4001));
+        expect(host.textContent).toContain('Connection unconfirmed');
+        await act(async () => vi.advanceTimersByTimeAsync(4001));
+        await act(async () => click('Take over'));
+        await act(async () => respond(connected));
+        expect(host.textContent).toBe('');
+    });
+
+    it('checks the error envelope and never exposes extra reply fields', async () => {
+        rpc.mockResolvedValueOnce({ ...connected, error: 'invalid' }).mockResolvedValueOnce({ ...connected, lease: 'hidden', jpeg: 'hidden' });
+        await expect(browserControl('s', { op: 'status' })).rejects.toThrow();
+        await expect(browserControl('s', { op: 'status' })).resolves.toEqual(connected);
+    });
+});

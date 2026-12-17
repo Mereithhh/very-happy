@@ -47,7 +47,11 @@ overrides:
 
 importers:
 
-  .: {}
+  .:
+    devDependencies:
+      esbuild:
+        specifier: 0.26.0
+        version: 0.26.0
 
   packages/happy-agent:
     dependencies:
@@ -181,6 +185,9 @@ importers:
       open:
         specifier: ^10.2.0
         version: 10.2.0
+      playwright-core:
+        specifier: 1.66.0
+        version: 1.66.0
       ps-list:
         specifier: ^8.1.1
         version: 8.1.1
@@ -5630,6 +5637,11 @@ packages:
   playwright-core@1.55.0:
     resolution: {integrity: sha512-GvZs4vU3U5ro2nZpeiwyb0zuFaqb9sUiAJuyrWpcGouD8y9/HLgGbNRjIph7zU9D3hnPaisMl9zG9CgFi/biIg==}
     engines: {node: '>=18'}
+    hasBin: true
+
+  playwright-core@1.66.0:
+    resolution: {integrity: sha512-VjAtmvoI0E5oNYeas7l4sVNybr2Q0fW67YLQGdXQgYvG4YV2DivtSDRaKnVuJuRYhqE6lBs/Mbq7B0FELupSjA==}
+    engines: {node: '>=20'}
     hasBin: true
 
   points-on-curve@0.2.0:
@@ -12249,6 +12261,8 @@ snapshots:
       typescript: 5.9.3
 
   playwright-core@1.55.0: {}
+
+  playwright-core@1.66.0: {}
 
   points-on-curve@0.2.0: {}
 

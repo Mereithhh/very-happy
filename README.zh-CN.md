@@ -267,6 +267,10 @@ Codex 的 `--profile` 和 `--worktree` 用于本地启动。Antigravity 使用�
 
 macOS 上应用级快捷键统一使用 `Command`，把 `Ctrl+K/J/N/R` 完整留给 readline 与终端原生 TUI。推荐将 Very Happy 安装为桌面或手机主屏 **PWA**：解锁独立窗口快捷键、完成与审批推送通知、折叠屏/手机四边安全区适配、全量 44px 触控菜单与下拉松手重连。详见 [键盘与触控参考手册](docs/keyboard-shortcuts.md)。
 
+### 从会话操作 Chrome
+
+在支持此功能的个人会话里打开 **⋯ → 浏览器**，选择在线电脑，在 Chrome 核对连接码后选页，也可以只授权一个新空白页。点击 **我来接管** 即可断开并保留网页。需要[配套扩展和 CLI](packages/browser-extension/README.md)。
+
 ## 自动化、Web 插件与外部集成
 
 - **[Automations 自动化](docs/automations.md)**：按 Cron / 间隔或本机 `very-happy auto fire <name>` 触发新建会话、续接 Sticky 会话或执行脚本。配置 `--precheck-shell` 后，退出码 `0` 才真正触发，任何非零退出均不唤醒大模型并静默折叠为 `×N`；失败或需拍板事项进入「需要我决策」。

@@ -1,0 +1,40 @@
+.browser-strip {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--line);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.5;
+}
+.browser-strip-copy {
+    flex: 1 1 220px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--text-dim);
+}
+.browser-strip-copy strong {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-weight: 600;
+    color: var(--text);
+}
+.browser-strip-copy .is-live { color: var(--accent); }
+.browser-strip-copy code { letter-spacing: .06em; }
+.browser-strip-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+}
+.browser-strip-actions .browser-machine { min-width: 0; width: 170px; }
+.browser-strip-actions .vh-btn { flex: none; }
+@media (pointer: coarse) {
+    .browser-strip-actions button { min-height: 44px; min-width: 44px; }
+}

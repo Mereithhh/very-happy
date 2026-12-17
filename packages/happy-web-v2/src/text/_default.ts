@@ -3921,6 +3921,12 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec18c: {
+                title: 'Use Chrome from a chat',
+                summary: 'Connect selected tabs on one of your computers with Very Happy Browser and the matching CLI.',
+                connect: 'Choose Browser in the chat menu, then check the code and approve tabs in Chrome.',
+                release: 'Take over from the chat or the extension to disconnect the agent and leave your pages open.',
+            },
             dec18a: {
                 title: 'Redesigned Settings & Usage dashboard',
                 summary: 'Rebuilt Settings → Usage with a stacked agent timeline and top sessions, and polished navigation, compact controls, and card framing across all Settings screens.',

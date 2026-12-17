@@ -158,6 +158,14 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-18-browser-control',
+    date: '2026-12-18',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec18c.title',
+    summaryKey: 'changelog.releases.dec18c.summary',
+    itemKeys: ['changelog.releases.dec18c.connect', 'changelog.releases.dec18c.release'],
+  },
+  {
     id: '2026-12-18-usage-dashboard-redesign',
     date: '2026-12-18',
     buildVersion: __APP_VERSION__,

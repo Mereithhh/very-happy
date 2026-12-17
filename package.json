@@ -11,6 +11,7 @@
     "bugs": "https://github.com/Mereithhh/very-happy/issues",
     "scripts": {
         "cli": "pnpm --filter very-happy-cli cli",
+        "browser:build": "node packages/browser-extension/build.mjs",
         "release": "node ./scripts/release.cjs",
         "changelog:draft": "node ./scripts/changelog/generate-draft.mjs",
         "test:changelog-draft": "node --test ./scripts/changelog/generate-draft.test.mjs",
@@ -41,6 +42,9 @@
             "packages/happy-wire",
             "packages/happy-app-logs"
         ]
+    },
+    "devDependencies": {
+        "esbuild": "0.26.0"
     },
     "pnpm": {
         "overrides": {
