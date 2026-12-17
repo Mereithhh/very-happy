@@ -1,5 +1,7 @@
 # Very Happy Browser
 
+[Privacy notice](PRIVACY.md) · [Check the connection](TESTING.md)
+
 把桌面浏览器的指定标签页交给一个 Very Happy 个人会话。可以从手机发起，首次授权和每次重新连接都需要在目标电脑上核对连接码、选页。浏览器使用当前配置文件的登录态。
 
 ## 安装与使用
