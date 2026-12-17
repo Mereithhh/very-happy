@@ -3908,6 +3908,13 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec18b: {
+                title: 'Antigravity in-place edit/delete, immediate image uploads, and model alias fix',
+                summary: 'Antigravity sessions can now edit, delete, and retry messages in place, accept images right from session start, and handle legacy model-effort aliases.',
+                rewind: 'Antigravity messages now support in-place Edit, Retry, and Delete (rewinding from that turn on, including unexecuted turns and reusing uploaded attachments).',
+                startupImages: 'New Antigravity sessions accept images and files immediately instead of waiting for session startup to finish.',
+                modelAlias: 'Legacy combined model names such as gemini-4-neon-xhigh now map cleanly to model + thinking level instead of failing model confirmation.',
+            },
             dec18: {
                 title: 'Accurate token usage across agents and Settings → Usage',
                 summary: 'Fixed token counting across Claude, Codex, Antigravity, and Pi sessions, and rebuilt the aggregated Usage screen in Settings.',

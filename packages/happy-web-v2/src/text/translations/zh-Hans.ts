@@ -4058,6 +4058,13 @@ export const zhHans: TranslationStructure = {
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
             },
+            dec18b: {
+                title: 'Antigravity 支持原地编辑/撤回、开局发图与模型别名兼容',
+                summary: 'Antigravity 会话现已支持消息原地编辑、删除与重试，新建会话立即可发图，并修复旧组合模型名切模型误报。',
+                rewind: 'Antigravity 消息菜单新增原地「编辑」「重试」「删除」（从该轮起整段撤回，兼容未执行消息并保留原附件重发）。',
+                startupImages: '新建 Antigravity 会话在启动窗口期立即可附带或粘贴图片与文件，不再等待握手完成或因启动超时被退回。',
+                modelAlias: '类似 gemini-4-neon-xhigh 的旧组合模型 ID 会自动拆分为模型与思考档位并确认生效，不再误报未确认模型。',
+            },
             dec18: {
                 title: '修复全 Agent Token 统计与设置页用量聚合',
                 summary: '修复了 Claude、Codex、Antigravity 与 Pi 的 Token 统计偏差，并重构了「设置 → 用量」聚合面板。',
