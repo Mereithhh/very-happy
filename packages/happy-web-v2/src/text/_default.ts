@@ -3924,7 +3924,7 @@ export const en = {
             dec18c: {
                 title: 'Use Chrome from a chat',
                 summary: 'Connect selected tabs on one of your computers with Very Happy Browser and the matching CLI.',
-                connect: 'Choose Browser in the chat menu, then check the code and approve tabs in Chrome.',
+                connect: 'Choose Browser in the chat menu. Match the two groups of four characters in Chrome, then select tabs to share.',
                 release: 'Take over from the chat or the extension to disconnect the agent and leave your pages open.',
             },
             dec18a: {

@@ -41,14 +41,27 @@ describe('browser controls', () => {
         expect(rpc).toHaveBeenCalledOnce();
         await act(async () => click('Connect'));
         expect(rpc.mock.calls[1][2]).toEqual({ op: 'connect', machineId: 'desktop' });
-        expect(host.textContent).toContain('1234ABCD');
+        const code = host.querySelector('code')!;
+        expect(code.textContent).toBe('1234ABCD');
+        expect(code.firstElementChild?.textContent).toBe('1234');
+        expect(host.textContent).toContain('90 seconds');
         await act(async () => vi.advanceTimersByTimeAsync(1501));
         expect(host.textContent).toContain('2 tabs');
+        expect(host.textContent).toContain('Last action · snapshot');
+        expect(host.querySelector('code')).toBeNull();
         await act(async () => click('Take over'));
         expect(rpc.mock.calls[3][2]).toEqual({ op: 'release', code: '1234ABCD' });
         expect(host.textContent).not.toContain('1234ABCD');
         await act(async () => vi.advanceTimersByTimeAsync(15000));
         expect(rpc).toHaveBeenCalledTimes(4);
+    });
+
+    it('keeps cancellation at hand while a second device is awaiting approval', async () => {
+        rpc.mockResolvedValueOnce(pending).mockResolvedValueOnce({ phase: 'idle' });
+        await act(async () => root.render(<BrowserStrip sessionId="chat" open={false} onClose={() => {}} />));
+        await act(async () => click('Cancel'));
+        expect(rpc.mock.calls[1][2]).toEqual({ op: 'release', code: pending.code });
+        expect(host.textContent).toBe('');
     });
 
     it('restores an existing binding, keeps release on disconnect and ignores stale status', async () => {

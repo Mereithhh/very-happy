@@ -4074,7 +4074,7 @@ export const zhHans: TranslationStructure = {
             dec18c: {
                 title: '从会话操作 Chrome',
                 summary: '通过 Very Happy Browser 扩展和配套客户端，授权 Agent 使用你电脑上的指定标签页。',
-                connect: '在会话的「⋯」菜单选择「浏览器」，选好电脑后在 Chrome 核对连接码并授权标签页。',
+                connect: '在会话里点「⋯ → 浏览器」并选择电脑。在 Chrome 核对两组四位连接码，再勾选要授权的标签页。',
                 release: '在会话或扩展里点「我来接管」，Agent 断开后网页仍然保留。',
             },
             dec18a: {

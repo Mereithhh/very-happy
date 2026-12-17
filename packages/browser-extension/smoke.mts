@@ -81,13 +81,14 @@ const act = async (input:Record<string,unknown>) => {
 };
 const status = () => control({op:'status'});
 const ctx = await chromium.launchPersistentContext(profile, {
+    locale: process.env.VH_BROWSER_LOCALE || 'en-US',
     headless: false, executablePath: process.env.CHROME_BIN, args: ['--disable-extensions-except='+dist,'--load-extension='+dist],
 });
 try {
     const target = ctx.pages()[0];
     await target.goto(origin + '/test');
     const other = await ctx.newPage();
-    await other.goto(origin + '/private');
+    await other.goto(origin + '/private?demo=not-displayed#hidden');
     const approval = ctx.waitForEvent('page',{timeout:9000});
     const grant = await control({op:'connect',machineId:'desktop'});
     assert.equal(grant.phase,'pending');
@@ -96,10 +97,21 @@ try {
     page.setDefaultTimeout(5000);
 
     await page.getByText('VH sample',{exact:true}).click();
+    const paths = await page.locator('label small').allTextContents();
+    assert.ok(paths.includes(origin + '/test') && paths.includes(origin + '/private'));
+    assert.equal(await page.locator('#note code').textContent(), grant.code);
+    assert.equal(await page.locator('input:checked').count(), 1);
     assert.ok((await page.locator('#note').textContent())?.includes(grant.code));
     assert.match((await act({action:'tabs'})).text!,/Waiting/);
     if (process.env.VH_BROWSER_SHOTS) {
+        await page.evaluate(() => document.fonts.ready);
         await page.screenshot({path:process.env.VH_BROWSER_SHOTS + '/approval.png'});
+        for (const width of [320, 390, 1280]) {
+            await page.emulateMedia({ colorScheme: 'dark' });
+            await page.setViewportSize({width, height: width === 320 ? 568 : 800});
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+            await page.screenshot({path:process.env.VH_BROWSER_SHOTS + '/approval-dark-' + width + '.png', fullPage:true, animations:'disabled'});
+        }
     }
     await page.locator('#allow').click();
     const waitConnected = () => new Promise<void>((resolve,reject) => {
@@ -126,6 +138,8 @@ try {
     const manage = await ctx.newPage();
     await manage.goto('chrome-extension://'+EXTENSION_ID+'/manage.html');
     await manage.locator('button').first().waitFor({timeout:4000});
+    assert.equal(await manage.locator('article b').innerText(), 'VH sample');
+    assert.equal(await manage.locator('article code').textContent(), grant.code);
     assert.match(await manage.locator('article small').innerText(), /^1( tab| 个标签页)$/);
     if (process.env.VH_BROWSER_SHOTS) {
         await manage.screenshot({path:process.env.VH_BROWSER_SHOTS + '/manage.png'});
@@ -156,10 +170,17 @@ try {
     assert.match((await act({action:'tabs'})).text!, /No connected/);
     assert.equal((await status()).phase,'idle');
     // A tab that navigates between selection and approval must not be granted.
+    for (let i = 0; i < 5; i++) {
+        const extra = await ctx.newPage();
+        await extra.goto(origin + '/other-' + i);
+    }
     const changedTab = ctx.waitForEvent('page',{timeout:9000});
     const stale = await control({op:'connect',machineId:'desktop'});
     const confirm = await changedTab;
     await confirm.getByText('VH sample',{exact:true}).click({timeout:4000});
+    await confirm.locator('#search').fill('other-4');
+    assert.equal(await confirm.locator('label:visible').count(), 2);
+    assert.equal(await confirm.locator('input:checked:visible').count(), 1);
     await target.goto(origin+'/changed');
     await confirm.locator('#allow').click();
     await confirm.locator('footer').waitFor({state:'hidden',timeout:3000});

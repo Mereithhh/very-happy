@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Globe, X } from 'lucide-react';
+import { Globe, Hand, X } from 'lucide-react';
 import { BROWSER_CONTROL, BrowserStatusSchema, type BrowserControl, type BrowserStatus } from '@slopus/happy-wire';
 import { apiSocket } from '@/sync/apiSocket';
 import { useAllMachines } from '@/sync/storage';
@@ -66,41 +66,56 @@ export function BrowserStrip({ sessionId, open, onClose }: {
     const label = zh ? '浏览器' : 'Browser';
     const device = machines.find(m => m.id === status.machineId);
     const deviceName = device ? machineLabel(device) : status.machineId?.slice(0, 8);
-    const live = status.phase === 'connected' && !lost;
+    const problem = lost || status.phase === 'failed';
+    const live = !problem && status.phase === 'connected';
+    const pending = !problem && status.phase === 'pending';
     const action = status.action && (zh ? ({
         tabs: '查看标签页', snapshot: '读取页面', navigate: '打开网页', screenshot: '截图',
         fill: '填写表单', click: '点击', press: '按键',
     })[status.action] : status.action);
-    const unavailable = zh ? '连接未确认。请检查目标设备和扩展，必要时从 Chrome 工具栏接管。'
-        : 'Connection unconfirmed. Check the device and extension. You can take over from the Chrome toolbar.';
-    const message = lost || status.phase === 'failed'
-        ? (status.reason === 'busy' ? (zh ? '连接数已满，请先断开其他会话。' : 'Too many connections. Disconnect another chat first.') : unavailable)
-        : status.phase === 'pending'
-            ? (zh ? '在目标 Chrome 核对连接码并选页，90 秒内有效。' : 'Check the code in Chrome and choose tabs within 90 seconds.')
-            : live ? [zh ? '已连接' : 'Connected', zh ? status.tabs + ' 个标签页' : status.tabs === 1 ? '1 tab' : status.tabs + ' tabs',
-                action && ((status.busy ? (zh ? '正在' : 'Running ') : (zh ? '上次操作 · ' : 'Last action · ')) + action)].filter(Boolean).join(' · ')
-            : status.reason === 'closed' ? (zh ? '连接已结束。若未看到授权页，请检查目标设备的 Chrome 和扩展。' : 'Disconnected. If no approval page opened, check Chrome and the extension on that device.')
-            : (zh ? '选择已安装 Very Happy Browser 的设备。网页内容可能出现在对话里。' : 'Choose a device with Very Happy Browser. Page content may appear in this chat.');
+    const description = () => {
+        if (problem) {
+            if (status.reason === 'busy') return zh ? '连接数已满，先断开其他会话。' : 'Too many connections. Disconnect another chat first.';
+            return zh ? '连接未确认。检查电脑上的扩展，必要时从 Chrome 工具栏接管。'
+                : 'Connection unconfirmed. Check the extension or take over from the Chrome toolbar.';
+        }
+        if (pending) return zh ? '90 秒内在 Chrome 核对连接码并选页。' : 'Match the code in Chrome and choose tabs within 90 seconds.';
+        if (!machines.length) return zh ? '在电脑上启动 Very Happy 客户端后重试。' : 'Start the Very Happy client on your computer to connect.';
+        if (status.reason === 'closed') return zh ? '连接已结束。若未收到授权请求，检查 Chrome 扩展后重试。'
+            : 'Disconnected. If no request appeared, check the Chrome extension and retry.';
+        return zh ? '选择已安装扩展的电脑。网页内容可能出现在对话中。'
+            : 'Choose a computer with the extension. Page content may appear in chat.';
+    };
     return <section className="browser-strip" aria-label={label}>
-        <div className="browser-strip-copy" role="status">
-            <strong><Globe size={15} aria-hidden className={live ? 'is-live' : undefined} />
-                {deviceName || label}{status.phase === 'pending' && <code>{status.code}</code>}
-            </strong>
-            <span>{message}</span>
-        </div>
-        <div className="browser-strip-actions">
-            {status.code ? <Button size="sm" loading={working} onClick={() => void request({ op: 'release', code: status.code! })}>
-                {status.phase === 'pending' ? (zh ? '取消连接' : 'Cancel') : (zh ? '我来接管' : 'Take over')}
-            </Button> : <>
-                <Combobox className="browser-machine" label={zh ? '浏览器设备' : 'Browser device'} value={selected?.id ?? ''}
-                    placeholder={!machines.length ? (zh ? '暂无在线设备' : 'No online devices') : (zh ? '选择设备' : 'Select device')}
-                    options={machines.map(m => ({ value: m.id, label: machineLabel(m) }))}
-                    disabled={working || !machines.length} onChange={pick} />
-                <Button size="sm" variant="primary" loading={working} disabled={!selected || checking} onClick={() => {
-                    if (selected) void request({ op: 'connect', machineId: selected.id });
-                }}>{zh ? '连接' : 'Connect'}</Button>
-                <Button size="sm" variant="ghost" disabled={working} onClick={onClose} aria-label={zh ? '关闭' : 'Close'}><X size={16}/></Button>
-            </>}
+        <div className="browser-strip-bar" data-state={live ? 'live' : pending ? 'pending' : bound ? 'lost' : 'picker'}>
+            <div className="browser-strip-copy" role="status">
+                <div className="browser-strip-title">
+                    <Globe size={16} aria-hidden />
+                    <strong title={deviceName}>{deviceName || (zh ? '连接浏览器' : 'Connect a browser')}</strong>
+                    {live && <span className="browser-strip-signal">{zh ? '已连接' : 'Connected'}</span>}
+                    {pending && status.code && <code><span>{status.code.slice(0, 4)}</span>{status.code.slice(4)}</code>}
+                </div>
+                {live ? <div className="browser-strip-detail">
+                    {status.tabs !== undefined && <span>{zh ? status.tabs + ' 个标签页' : status.tabs === 1 ? '1 tab' : status.tabs + ' tabs'}</span>}
+                    {status.tabs !== undefined && action && ' · '}
+                    {action && <span>{status.busy ? (zh ? '正在' : 'Running ') : (zh ? '上次操作 · ' : 'Last action · ')}{action}</span>}
+                </div> : <div className="browser-strip-message">{description()}</div>}
+            </div>
+            <div className="browser-strip-actions">
+                {status.code ? <Button size="sm" loading={working} leftIcon={live ? <Hand size={15} aria-hidden /> : undefined}
+                    onClick={() => void request({ op: 'release', code: status.code! })}>
+                    {status.phase === 'pending' ? (zh ? '取消连接' : 'Cancel') : (zh ? '我来接管' : 'Take over')}
+                </Button> : <>
+                    <Combobox className="browser-machine" label={zh ? '浏览器设备' : 'Browser device'} value={selected?.id ?? ''}
+                        placeholder={!machines.length ? (zh ? '暂无在线设备' : 'No online devices') : (zh ? '选择设备' : 'Select device')}
+                        options={machines.map(m => ({ value: m.id, label: machineLabel(m) }))}
+                        disabled={working || !machines.length} onChange={pick} />
+                    <Button size="sm" variant="primary" loading={working} disabled={!selected || checking} onClick={() => {
+                        if (selected) void request({ op: 'connect', machineId: selected.id });
+                    }}>{zh ? '连接' : 'Connect'}</Button>
+                    <Button size="sm" variant="ghost" disabled={working} onClick={onClose} aria-label={zh ? '关闭' : 'Close'}><X size={16}/></Button>
+                </>}
+            </div>
         </div>
     </section>;
 }

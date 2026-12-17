@@ -5,14 +5,13 @@
 <title>Very Happy Browser</title>
 <link rel="stylesheet" href="browser.css">
 <main>
-  <header><img src="icon.png" alt="" width="28" height="28">Very Happy</header>
-  <h1></h1>
-  <p id="note" role="status"></p>
-  <section></section>
-  <footer hidden>
-    <button id="cancel"></button>
-    <button id="allow" class="primary"></button>
-  </footer>
+  <header><img src="mark.svg" alt="" width="24" height="24">Very Happy <span>Browser</span></header>
+  <div class="sheet">
+    <h1 id="connections"></h1>
+    <div id="note" role="status"></div>
+    <section aria-labelledby="connections"></section>
+    <button class="dismiss" hidden></button>
+  </div>
 </main>
 <script src="browser.js" type="module"></script>
 </html>
