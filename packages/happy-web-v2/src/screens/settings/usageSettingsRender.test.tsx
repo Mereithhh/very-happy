@@ -32,7 +32,7 @@ import { storage } from '@/sync/storage';
 import { ToastProvider } from '@/ui/Toast';
 import { SettingsRoutes } from './SettingsRoutes';
 
-describe('Settings → Usage (B-1084)', () => {
+describe('Settings → Usage (B-1084 / B-1085)', () => {
     let container: HTMLDivElement;
     let root: Root;
 
@@ -50,14 +50,14 @@ describe('Settings → Usage (B-1084)', () => {
         container.remove();
     });
 
-    it('renders continuous 7-day timeline, friendly agents, partial-cost disclosure, and normalized token kinds', async () => {
+    it('renders stacked 7-day timeline, cache hit rate, friendly agents, composition bar, and clickable top sessions', async () => {
         const now = Date.now();
         const ts = Math.floor(now / 1000) - 600;
         storage.setState({
             isDataReady: true,
             sessions: {
-                s_claude: { id: 's_claude', createdAt: now - 3600_000, updatedAt: now, metadata: { flavor: 'claude' } },
-                s_codex: { id: 's_codex', createdAt: now - 3600_000, updatedAt: now, metadata: { flavor: 'codex' } },
+                s_claude: { id: 's_claude', createdAt: now - 3600_000, updatedAt: now, metadata: { flavor: 'claude', summary: { text: 'Refactor usage accounting', updatedAt: now } } },
+                s_codex: { id: 's_codex', createdAt: now - 3600_000, updatedAt: now, metadata: { flavor: 'codex', path: '/Users/dev/codex-job' } },
                 s_agy: { id: 's_agy', createdAt: now - 3600_000, updatedAt: now, metadata: { flavor: 'agy' } },
                 s_pi: { id: 's_pi', createdAt: now - 3600_000, updatedAt: now, metadata: { flavor: 'acp', capabilities: ['pi-session-v1'] } },
                 s_term: { id: 's_term', createdAt: now - 3600_000, updatedAt: now, metadata: { flavor: 'terminal-mirror', terminalId: 't1' } },
@@ -106,6 +106,7 @@ describe('Settings → Usage (B-1084)', () => {
                     <MemoryRouter initialEntries={['/settings/usage']}>
                         <Routes>
                             <Route path="/settings/*" element={<SettingsRoutes />} />
+                            <Route path="/session/:id" element={<div data-testid="opened-session">opened</div>} />
                         </Routes>
                     </MemoryRouter>
                 </ToastProvider>,
@@ -113,26 +114,39 @@ describe('Settings → Usage (B-1084)', () => {
             await Promise.resolve();
         });
 
-        // Total tokens formatted in Billions (2.00B), not 2000.0M
+        // Total tokens formatted in Billions (2.00B) and cache hit rate pill shown
         expect(container.textContent).toContain('2.00B');
+        expect(container.textContent).toContain('92% cached');
         // Total cost sums Claude ($120.50) + Pi ($12.25) = $132.75 with partial disclosure
         expect(container.textContent).toContain('$132.75');
         expect(container.textContent).toContain('billed agents only');
-        // Continuous 7-day timeline has 7 bar buttons
-        const bars = container.querySelectorAll('.set-chart__bar');
+        // Continuous 7-day timeline has 7 bar columns, last column stacked across 4 agents
+        const bars = container.querySelectorAll('.usg-bar-col');
         expect(bars).toHaveLength(7);
-        // Clicking the active bar reveals the inline readout
+        expect(bars[6].querySelectorAll('.usg-bar-seg')).toHaveLength(4);
+        // Clicking the active bar pins readout and reveals per-agent breakdown chips
         await act(async () => {
             (bars[6] as HTMLButtonElement).click();
         });
-        expect(container.querySelector('.set-chart__readout')?.textContent).toContain('2.00B');
+        expect(container.querySelector('.usg-card__readout')?.textContent).toContain('2.00B');
+        expect(container.querySelectorAll('.usg-bucket-chip')).toHaveLength(4);
         // Friendly agent names rendered; terminal-mirror excluded from By Agent
-        const agentNames = [...container.querySelectorAll('.set-usage-agent__name')].map((el) => el.textContent);
+        const agentNames = [...container.querySelectorAll('.usg-agent__name')].map((el) => el.textContent);
         expect(agentNames).toEqual(['Claude', 'Codex', 'Antigravity', 'Pi']);
-        // Token kinds show normalized uncached input (10M + 5M + 30M + 10M = 55.0M) and reasoning subset label
+        // Token composition bar + normalized uncached input (55.0M) + reasoning subset label
+        expect(container.querySelectorAll('.usg-comp-seg')).toHaveLength(4);
         expect(container.textContent).toContain('Uncached input');
         expect(container.textContent).toContain('55.0M');
         expect(container.textContent).toContain('Reasoning');
         expect(container.textContent).toContain('included in output');
+        // Top sessions rendered in token order and clicking navigates directly to the session
+        const sessionRows = container.querySelectorAll('.usg-session-row');
+        expect(sessionRows).toHaveLength(4);
+        expect(sessionRows[0].textContent).toContain('Refactor usage accounting');
+        expect(sessionRows[1].textContent).toContain('codex-job');
+        await act(async () => {
+            (sessionRows[0] as HTMLButtonElement).click();
+        });
+        expect(container.querySelector('[data-testid="opened-session"]')?.textContent).toBe('opened');
     });
 });

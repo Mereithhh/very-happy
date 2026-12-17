@@ -42,7 +42,6 @@ import {
   Spinner,
   Badge,
   StatusDot,
-  OrbitLoader,
   useToast,
 } from '@/ui';
 import { useTheme } from '@/ui';
@@ -145,11 +144,9 @@ import type { SoundEvent } from '@/sync/notificationInbox';
 import { setConsoleOutputEnabled } from '@/utils/consoleLogging';
 import { fetchWebhookConfig, saveWebhookConfig, deleteWebhookConfig, type WebhookEvent } from '@/sync/apiWebhook';
 import type { NotifType } from '@/sync/feedTypes';
-import { getUsageForPeriod, type UsageDataPoint, type UsageReportPoint } from '@/sync/apiUsage';
-import { buildUsageDashboard, formatCompactTokens, usagePeriodRange, type UsagePeriod } from '@/sync/usageDashboard';
-import { useTerminalSessions } from '@/sync/terminalSessions';
 import { getServerInfo } from '@/sync/serverConfig';
 import { openClipboardHistory } from '@/screens/clipboard/ClipboardHistoryPanel';
+import { UsageSettings } from './UsageSettings';
 import { VoiceSettings } from './VoiceSettings';
 import { MainAgentSettings } from './MainAgentSettings';
 import { MachinesSettings } from './MachinesSettings';
@@ -2408,277 +2405,6 @@ function Notifications() {
 }
 
 // ===================================================================
-// Usage
-// ===================================================================
-
-type Period = UsagePeriod;
-
-const KNOWN_USAGE_AGENTS = new Set(['claude', 'codex', 'agy', 'pi', 'dsh', 'gemini', 'openclaw', 'opencode', 'acp', 'unknown']);
-const KNOWN_USAGE_KINDS = new Set(['input', 'output', 'cache_read', 'cache_creation', 'reasoning']);
-
-function formatBucketAxisLabel(timestampSec: number, period: Period): string {
-  const d = new Date(timestampSec * 1000);
-  if (period === 'today') {
-    return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
-  }
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
-
-function formatSharePercent(share: number): string {
-  const pct = share * 100;
-  if (pct <= 0) return '0%';
-  if (pct < 0.1) return '<0.1%';
-  if (pct >= 10) return `${Math.round(pct)}%`;
-  return `${pct.toFixed(1)}%`;
-}
-
-function Usage() {
-  const { t } = useTranslation();
-  const { credentials } = useAuth();
-  const [period, setPeriod] = useState<Period>('7days');
-  const [windowAnchorMs, setWindowAnchorMs] = useState(() => Date.now());
-  const [data, setData] = useState<UsageDataPoint[] | null>(null);
-  const [reports, setReports] = useState<UsageReportPoint[] | undefined>();
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [activeBucketIndex, setActiveBucketIndex] = useState<number | null>(null);
-  const sessions = useAllSessions();
-  const machines = useAllMachines({ includeOffline: true });
-  const liveTerminals = useTerminalSessions((state) => state.terminals);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!credentials) return;
-    const nowMs = Date.now();
-    setWindowAnchorMs(nowMs);
-    setActiveBucketIndex(null);
-    setLoading(true);
-    setError(false);
-    getUsageForPeriod(credentials, period, undefined, nowMs)
-      .then((res) => {
-        if (!cancelled) {
-          setData(res.usage);
-          setReports(res.reports);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setError(true);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [credentials, period]);
-
-  const { startMs, endMs } = useMemo(() => usagePeriodRange(period, windowAnchorMs), [period, windowAnchorMs]);
-  const terminalFacts = useMemo(() => {
-    const closed = machines.flatMap((machine) => (
-      Array.isArray(machine.daemonState?.closedTerminals)
-        ? machine.daemonState.closedTerminals.map((terminal: { id: string; createdAt?: number; closedAt?: number }) => ({
-            ...terminal,
-            id: `${machine.id}:${terminal.id}`,
-          }))
-        : []
-    ));
-    return [
-      ...liveTerminals.map((terminal) => ({ ...terminal, id: `${terminal.machineId}:${terminal.id}` })),
-      ...closed,
-    ];
-  }, [liveTerminals, machines]);
-  const dashboard = useMemo(() => (data ? buildUsageDashboard({
-    usage: data,
-    reports,
-    sessions,
-    terminals: terminalFacts,
-    startMs,
-    endMs,
-    period,
-  }) : null), [data, reports, sessions, terminalFacts, startMs, endMs, period]);
-  const maxTokens = useMemo(() => {
-    if (!dashboard || dashboard.timeline.length === 0) return 0;
-    return Math.max(...dashboard.timeline.map((d) => d.tokens));
-  }, [dashboard]);
-  const maxAgentTokens = dashboard?.agents.reduce((max, row) => Math.max(max, row.tokens), 0) ?? 0;
-
-  const periods: { key: Period; label: string }[] = [
-    { key: 'today', label: t('usage.today') },
-    { key: '7days', label: t('usage.last7Days') },
-    { key: '30days', label: t('usage.last30Days') },
-  ];
-
-  const agentDisplayName = (key: string): string => (
-    KNOWN_USAGE_AGENTS.has(key) ? (t as any)(`usage.agents.${key}`) : key
-  );
-  const kindDisplayName = (key: string): string => (
-    KNOWN_USAGE_KINDS.has(key) ? (t as any)(`usage.kinds.${key}`) : key.replace(/_/g, ' ')
-  );
-
-  const timeline = dashboard?.timeline ?? [];
-  const activeBucket = activeBucketIndex !== null && timeline[activeBucketIndex] ? timeline[activeBucketIndex] : null;
-  const firstBucket = timeline[0];
-  const midBucket = timeline.length >= 3 ? timeline[Math.floor((timeline.length - 1) / 2)] : null;
-  const lastBucket = timeline.length > 1 ? timeline[timeline.length - 1] : null;
-
-  const costDetail = dashboard?.costCoverage === 'partial'
-    ? t('usage.estimatedCostPartial')
-    : dashboard?.costCoverage === 'full'
-      ? t('usage.estimatedCost')
-      : t('usage.costUnavailable');
-
-  return (
-    <Page>
-      <div className="set-usage-header">
-        <Header
-          title={t('settings.usage')}
-          subtitle={t('settings.usageSubtitle')}
-          right={
-            <div className="set-seg">
-              {periods.map((p) => (
-                <button
-                  key={p.key}
-                  type="button"
-                  className={`set-seg__btn${period === p.key ? ' is-active' : ''}`}
-                  onClick={() => setPeriod(p.key)}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-          }
-        />
-      </div>
-
-      {loading ? (
-        <div className="set-center">
-          <OrbitLoader size="compact" label={t('common.loading')} />
-        </div>
-      ) : error || !dashboard ? (
-        <div className="set-center">{t('usage.noData')}</div>
-      ) : (
-        <>
-          <div className="set-usage-ledger" aria-label={t('usage.summary')}>
-            <div className="set-stat">
-              <span className="set-stat__label">{t('usage.totalTokens')}</span>
-              <span className="set-stat__value">{formatCompactTokens(dashboard.totalTokens)}</span>
-              <span className="set-stat__detail">{dashboard.totalTokens > 0 ? t('usage.reportedUsage') : t('usage.notReported')}</span>
-            </div>
-            <div className="set-stat">
-              <span className="set-stat__label">{t('usage.totalCost')}</span>
-              <span className="set-stat__value">{dashboard.costKnown ? `$${dashboard.totalCost.toFixed(2)}` : '—'}</span>
-              <span className="set-stat__detail">{costDetail}</span>
-            </div>
-            <div className="set-stat">
-              <span className="set-stat__label">{t('usage.chatSessions')}</span>
-              <span className="set-stat__value">{dashboard.structuredSessions}</span>
-              <span className="set-stat__detail">{t('usage.inSelectedPeriod')}</span>
-            </div>
-            <div className="set-stat">
-              <span className="set-stat__label">{t('usage.terminalSessions')}</span>
-              <span className="set-stat__value">{dashboard.terminalSessions}</span>
-              <span className="set-stat__detail">{t('usage.visibleTerminals')}</span>
-            </div>
-          </div>
-
-          <ItemGroup title={t('usage.usageOverTime')}>
-            <div className="set-usage-panel">
-              {activeBucket && (
-                <div className="set-chart__readout">
-                  {t('usage.bucketTooltip', {
-                    time: formatBucketAxisLabel(activeBucket.timestamp, period),
-                    tokens: formatCompactTokens(activeBucket.tokens),
-                    sessions: activeBucket.sessions,
-                  })}
-                </div>
-              )}
-              <div className="set-chart" onMouseLeave={() => setActiveBucketIndex(null)}>
-                {timeline.map((bucket, i) => {
-                  const h = maxTokens > 0 && bucket.tokens > 0 ? Math.max(4, (bucket.tokens / maxTokens) * 100) : 0;
-                  const tooltip = t('usage.bucketTooltip', {
-                    time: formatBucketAxisLabel(bucket.timestamp, period),
-                    tokens: formatCompactTokens(bucket.tokens),
-                    sessions: bucket.sessions,
-                  });
-                  return (
-                    <button
-                      key={bucket.timestamp}
-                      type="button"
-                      className={`set-chart__bar${bucket.tokens > 0 ? ' set-chart__bar--filled' : ''}${activeBucketIndex === i ? ' is-active' : ''}`}
-                      style={{ height: `${h}%` }}
-                      title={tooltip}
-                      aria-label={tooltip}
-                      onMouseEnter={() => setActiveBucketIndex(i)}
-                      onFocus={() => setActiveBucketIndex(i)}
-                      onClick={() => setActiveBucketIndex((prev) => (prev === i ? null : i))}
-                    />
-                  );
-                })}
-              </div>
-              <div className="set-chart__axis">
-                <span>{firstBucket ? formatBucketAxisLabel(firstBucket.timestamp, period) : t('usage.periodStart')}</span>
-                {midBucket && <span>{formatBucketAxisLabel(midBucket.timestamp, period)}</span>}
-                <span>{lastBucket ? (period === 'today' ? t('usage.now') : formatBucketAxisLabel(lastBucket.timestamp, period)) : t('usage.now')}</span>
-              </div>
-              {dashboard.totalTokens === 0 && (
-                <div className="set-usage-empty">{t('usage.noTokensInPeriod')}</div>
-              )}
-            </div>
-          </ItemGroup>
-
-          <ItemGroup title={t('usage.byAgent')}>
-            {dashboard.agents.length === 0 ? (
-              <div className="set-usage-empty">{t('usage.noAgentsInPeriod')}</div>
-            ) : (
-              <div className="set-usage-agents">
-                {dashboard.agents.map((row) => {
-                  const tokLabel = dashboard.totalTokens > 0 && row.tokens > 0
-                    ? `${formatCompactTokens(row.tokens)} (${formatSharePercent(row.share)})`
-                    : formatCompactTokens(row.tokens);
-                  const meta = row.cost !== undefined
-                    ? t('usage.agentMetaWithCost', { tokens: tokLabel, sessions: row.sessions, cost: `$${row.cost.toFixed(2)}` })
-                    : t('usage.agentMeta', { tokens: tokLabel, sessions: row.sessions });
-                  return (
-                    <div className="set-usage-agent" key={row.key}>
-                      <div className="set-usage-agent__meta">
-                        <span className="set-usage-agent__name">{agentDisplayName(row.key)}</span>
-                        <span>{meta}</span>
-                      </div>
-                      <div className="set-usage-agent__track" aria-hidden="true">
-                        <span style={{ width: `${maxAgentTokens > 0 && row.tokens > 0 ? Math.max(2, row.tokens / maxAgentTokens * 100) : 0}%` }} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </ItemGroup>
-
-          <ItemGroup title={t('usage.byKind')}>
-            {dashboard.tokenKinds.length === 0 ? (
-              <div className="set-usage-empty">{t('usage.noTokensInPeriod')}</div>
-            ) : (
-              dashboard.tokenKinds.map(({ key: kind, tokens, share, isSubset }) => (
-                <Item
-                  key={kind}
-                  title={kindDisplayName(kind)}
-                  detail={`${formatCompactTokens(tokens)} ${t('usage.tokens')}`}
-                  right={
-                    <span className="set-value">
-                      {isSubset ? t('usage.subsetOfOutput') : formatSharePercent(share)}
-                    </span>
-                  }
-                />
-              ))
-            )}
-          </ItemGroup>
-        </>
-      )}
-    </Page>
-  );
-}
-
-// ===================================================================
 // Diagnostics
 // ===================================================================
 
@@ -2999,7 +2725,7 @@ export function SettingsRoutes({ basePath }: { basePath?: string } = {}) {
       <Route path="plugins/:installId" element={<PluginDetailSettings />} />
       <Route path="plugins/:installId/review" element={<PluginReviewSettings />} />
       <Route path="shared" element={<SharedSettings />} />
-      <Route path="usage" element={<Usage />} />
+      <Route path="usage" element={<UsageSettings />} />
       <Route path="diagnostics" element={<Diagnostics />} />
       <Route path="about" element={<AboutSettings />} />
       <Route path="password" element={<Password />} />

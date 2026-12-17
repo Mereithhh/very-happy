@@ -35,6 +35,16 @@ describe('buildUsageDashboard', () => {
         // Continuous 7-day timeline in local timezone
         expect(dashboard.timeline).toHaveLength(7);
         expect(dashboard.timeline.reduce((sum, b) => sum + b.tokens, 0)).toBe(40);
+        // Stacked timeline tracks per-agent token counts and peakBucket
+        const nonEmptyBucket = dashboard.timeline.find((b) => b.tokens > 0);
+        expect(nonEmptyBucket?.byAgent).toEqual({ claude: 12, codex: 20, pi: 8 });
+        expect(dashboard.peakBucket?.tokens).toBe(40);
+        // Top sessions sorted descending by tokens, excluding zero-token sessions
+        expect(dashboard.topSessions.map((s) => ({ id: s.sessionId, agent: s.agent, tokens: s.tokens }))).toEqual([
+            { id: 'mirror', agent: 'codex', tokens: 20 },
+            { id: 'chat', agent: 'claude', tokens: 12 },
+            { id: 'pi-chat', agent: 'pi', tokens: 8 },
+        ]);
         // terminal-mirror excluded from agents; historical usage:acp:session with pi capability attributed to pi
         expect(dashboard.agents.map((a) => a.key)).not.toContain('terminal-mirror');
         expect(dashboard.agents).toEqual(expect.arrayContaining([
@@ -45,7 +55,7 @@ describe('buildUsageDashboard', () => {
         ]));
     });
 
-    it('marks reasoning as a subset kind and produces zero-filled hourly timeline for today', () => {
+    it('marks reasoning as a subset kind, computes cacheHitRate, and produces zero-filled hourly timeline for today', () => {
         const now = new Date(2026, 11, 17, 10, 30, 0).getTime();
         const range = usagePeriodRange('today', now);
         const dashboard = buildUsageDashboard({
@@ -59,7 +69,7 @@ describe('buildUsageDashboard', () => {
                     cost: { total: 0 },
                 },
             ],
-            sessions: [{ id: 's1', createdAt: range.startMs + 1000, metadata: { flavor: 'agy' } }],
+            sessions: [{ id: 's1', createdAt: range.startMs + 1000, metadata: { flavor: 'agy', path: '/Users/dev/my-app' } }],
             terminals: [],
             startMs: range.startMs,
             endMs: range.endMs,
@@ -67,10 +77,14 @@ describe('buildUsageDashboard', () => {
         });
         // Hours 00:00 .. 10:00 = 11 hourly buckets
         expect(dashboard.timeline).toHaveLength(11);
-        expect(dashboard.timeline[9]).toMatchObject({ tokens: 1000, sessions: 1 });
+        expect(dashboard.timeline[9]).toMatchObject({ tokens: 1000, sessions: 1, byAgent: { agy: 1000 } });
         expect(dashboard.timeline[0].tokens).toBe(0);
         expect(dashboard.costKnown).toBe(false);
         expect(dashboard.costCoverage).toBe('none');
+        // Cache hit rate = 700 / (100 + 700) = 0.875
+        expect(dashboard.cacheHitRate).toBeCloseTo(0.875, 6);
+        // Falls back to path basename when session summary is missing
+        expect(dashboard.topSessions[0]).toMatchObject({ sessionId: 's1', title: 'my-app', agent: 'agy', tokens: 1000 });
         const reasoning = dashboard.tokenKinds.find((k) => k.key === 'reasoning');
         expect(reasoning).toMatchObject({ tokens: 150, isSubset: true });
     });
