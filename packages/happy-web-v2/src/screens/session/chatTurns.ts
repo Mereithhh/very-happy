@@ -482,9 +482,35 @@ export function buildChatRows(
                 }
                 if (ends.length > 0) rows.push(...buildLeafRows(ends, finalAgentId));
             } else {
-                const beforeAnswer = turnMessages.slice(0, finalIndex).filter(isRenderableActivityMessage);
-                const pinned = beforeAnswer.filter(isPinnedNotice);
-                const activity = beforeAnswer.filter((candidate) => !isPinnedNotice(candidate));
+                // B-1086: Keep every non-thinking renderable answer emitted after
+                // the turn's last work boundary (tool-call or mid-turn notification)
+                // visible outside the fold — matching CLI `sessions read --answer`.
+                // Antigravity (`agy`) frequently emits multiple trailing text blocks
+                // (e.g. a main answer followed by a background-task wakeup reply or
+                // text ↔ thinking flushes); folding earlier trailing answers hid
+                // substantive replies behind the collapsed activity header.
+                let lastWorkIndex = -1;
+                for (let j = finalIndex - 1; j >= 0; j--) {
+                    const candidate = turnMessages[j];
+                    if (candidate.kind === 'tool-call' || candidate.kind === 'user-text') {
+                        lastWorkIndex = j;
+                        break;
+                    }
+                }
+                const trailingAnswerIds = new Set<string>();
+                for (let j = lastWorkIndex + 1; j <= finalIndex; j++) {
+                    const candidate = turnMessages[j];
+                    if (candidate.kind === 'agent-text' && !candidate.isThinking && renderableAgentText(candidate)) {
+                        trailingAnswerIds.add(candidate.id);
+                    }
+                }
+                const beforeFinal = turnMessages.slice(0, finalIndex).filter(isRenderableActivityMessage);
+                const pinned = beforeFinal.filter(isPinnedNotice);
+                const activity = beforeFinal.filter((candidate) => !isPinnedNotice(candidate) && !trailingAnswerIds.has(candidate.id));
+                const answerMessages = [
+                    ...beforeFinal.filter((candidate) => trailingAnswerIds.has(candidate.id)),
+                    ...turnMessages.slice(finalIndex),
+                ];
                 if (pinned.length > 0) rows.push(...buildLeafRows(pinned, finalAgentId));
                 if (activity.length > 0) {
                     const finalMessage = turnMessages[finalIndex];
@@ -501,7 +527,7 @@ export function buildChatRows(
                     });
                     rows.push(...askAnswerRows(activity));
                 }
-                rows.push(...buildLeafRows(turnMessages.slice(finalIndex), finalAgentId));
+                rows.push(...buildLeafRows(answerMessages, finalAgentId));
             }
         }
         // Back-to-back notifications with no work between them: an activity
