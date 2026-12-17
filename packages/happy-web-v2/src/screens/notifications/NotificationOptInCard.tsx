@@ -26,6 +26,7 @@ import {
 } from './notificationOnboarding';
 import { useToast } from '@/ui';
 import { shouldDeferPwaInstall } from '@/app/pwaInstallPolicy';
+import { isContextTask } from '@/app/entryKind';
 import { OVERLAY_PRIORITY, useOverlayHeldAbove } from '@/app/overlayQueue';
 import './notificationOptInCard.css';
 import '@/app/floatingCards.css';
@@ -97,7 +98,7 @@ export function NotificationOptInCard() {
     installPromptVisible: installVisible,
     onNotificationSettings: location.pathname.startsWith('/settings/notifications'),
   });
-  if (!offer || deferred) return null;
+  if (!offer || deferred || isContextTask(location.pathname)) return null;
 
   const dismiss = () => {
     writeDismissed();

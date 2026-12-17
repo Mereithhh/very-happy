@@ -23,13 +23,19 @@ const ACTION_PATHS = ['/terminal/connect', '/machine/connect', '/org', '/join', 
  */
 const UI_STATE_PARAMS = new Set(['panel', 'sub', 'wp']);
 
+/** The guide links straight into the editor. Keep that task clear of the
+ * release dialog, installation and notification prompts, including after sign-in. */
+export function isContextTask(pathname: string): boolean {
+  return /\/(?:docs|settings)\/context\/?$/.test(pathname);
+}
+
 /** Pure: an action param (anything but UI state), or an action path, makes the load a deep link. */
 export function isDeepLinkEntry(url: { pathname: string; search: string }, base = ''): boolean {
   for (const key of new URLSearchParams(url.search).keys()) {
     if (!UI_STATE_PARAMS.has(key)) return true;
   }
   const path = base && url.pathname.startsWith(base) ? url.pathname.slice(base.length) || '/' : url.pathname;
-  return ACTION_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
+  return isContextTask(path) || ACTION_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
 }
 
 const BASE = (import.meta.env?.BASE_URL ?? '/').replace(/\/$/, '');

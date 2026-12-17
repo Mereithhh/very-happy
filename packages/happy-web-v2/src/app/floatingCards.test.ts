@@ -35,3 +35,12 @@ it('keeps the card short on phones with a composer (decorative preview dropped, 
 it('B-668: the two invitations wait for the sign-in methods card instead of stacking on it', () => {
   expect(css).toMatch(/body:has\(\.signin-nudge\) :is\(\.pwa-install, \.notif-optin\) \{ display: none; \}/);
 });
+
+it('keeps the context guide and the editor Save action clear of both invitations', () => {
+  const source = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
+  expect(source('./PublicRoot.tsx')).toContain('isContextTask(publicRouter.state.location.pathname)');
+  expect(source('./PublicRoot.tsx')).toContain('!readingGuide && <PwaInstallPrompt />');
+  expect(source('./AppRoot.tsx')).toContain('isContextTask(router.state.location.pathname) ||');
+  expect(source('../screens/notifications/NotificationOptInCard.tsx'))
+    .toContain('|| isContextTask(location.pathname)) return null');
+});

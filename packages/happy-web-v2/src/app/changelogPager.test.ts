@@ -91,6 +91,10 @@ describe('B-715 deep-link entry', () => {
     ['/terminal/t1', '?fresh=1&cmd=abc', true],
     ['/terminal/connect', '', true],
     ['/machine/connect', '', true],
+    ['/docs/context', '', true],
+    ['/settings/context/', '', true],
+    ['/settings/contextual', '', false],
+    ['/settings', '', false],
     ['/', '', false],
     ['/session/abc', '', false],
     ['/', '?', false],
@@ -99,6 +103,7 @@ describe('B-715 deep-link entry', () => {
   });
   it('honours a base path', () => {
     expect(isDeepLinkEntry({ pathname: '/app/machine/connect', search: '' }, '/app')).toBe(true);
+    expect(isDeepLinkEntry({ pathname: '/app/settings/context', search: '' }, '/app')).toBe(true);
     expect(isDeepLinkEntry({ pathname: '/app/', search: '' }, '/app')).toBe(false);
   });
 });
