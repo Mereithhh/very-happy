@@ -25,6 +25,14 @@ export const CODEX_STEER_CAPABILITY = 'codex-steer-v1';
 export const CODEX_REWIND_CAPABILITY = 'codex-rewind-v1';
 
 /**
+ * The Antigravity CLI (`agy`) wrapper answers `conversation-rewind` (edit /
+ * delete / retry a prompt in place via ACP `session/fork` + reload, or fresh
+ * restart before the first prompt). Older agy wrappers do not, so the web
+ * shows those actions only on sessions that advertise this (AGENTS #14).
+ */
+export const AGY_REWIND_CAPABILITY = 'agy-rewind-v1';
+
+/**
  * B-961b: the wrapper can re-send a prompt with attachments that were uploaded
  * earlier (edit keeps them, retry reuses them) — it resolves each `ref` from
  * the machine's staged copy or re-fetches the blob, and refuses with a reason

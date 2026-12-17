@@ -111,10 +111,10 @@ function EditableMessageActions({ text, sessionId, userMessage, createdAt, hasAt
     const ownFiles = attachments ?? [];
     // B-961: Stop pauses an active /goal before the rewind (B-953) — say so where it is confirmed.
     const goalNote = sessionCodexGoal(session)?.status === 'active' ? ` ${copy.goalPaused}` : '';
-    // B-961: Codex rewinds from a turn to the end (thread/revert) — a delete says so.
-    const codexSession = session?.metadata?.flavor === 'codex';
-    const deleteTitle = codexSession ? copy.deleteTitleCodex : copy.deleteTitle;
-    const deleteHint = codexSession ? copy.deleteHintCodex : copy.deleteHint;
+    // B-961: Codex and Antigravity rewind from a turn to the end — a delete says so.
+    const flavor = session?.metadata?.flavor;
+    const deleteTitle = flavor === 'codex' ? copy.deleteTitleCodex : flavor === 'agy' ? copy.deleteTitleAgy : copy.deleteTitle;
+    const deleteHint = flavor === 'codex' ? copy.deleteHintCodex : flavor === 'agy' ? copy.deleteHintAgy : copy.deleteHint;
     const canFork = inRouter && !!userMessage && !send && canBranch(session)
         && (isForkableFlavor(session.metadata?.flavor) || session.metadata?.flavor === 'agy');
 

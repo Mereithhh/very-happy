@@ -6,6 +6,10 @@ import { userPromptText, type LogEntry } from '@/sessions/turnState';
 
 export type AgyCut = { seq: number; localId?: string; nativeId: string };
 export type AgyPrompts = { texts: string[]; fromStart: boolean };
+export type AgyRewindPoint =
+    | { kind: 'fork'; messageId: string; digest: string }
+    | { kind: 'start-fresh' }
+    | { kind: 'already-before' };
 export const MISSING_POINT = 'No verified Antigravity fork point';
 
 // Use the server sequence, not the browser's ephemeral render id or queue display order.
@@ -97,5 +101,35 @@ export class AgyReplay {
         const answer = this.events[end - 1];
         if (answer.kind !== 'agent' || !answer.id?.trim() || !answer.text.trim()) throw new Error(MISSING_POINT);
         return { messageId: answer.id, digest: this.digest(end) };
+    }
+
+    /**
+     * Resolve an in-place rewind boundary before the last entry in `texts`:
+     * - `'fork'`: truncate via `session/fork` at `messageId`;
+     * - `'start-fresh'`: target is the very first native prompt;
+     * - `'already-before'`: target never reached Antigravity, and the entire
+     *   native history already matches the prefix strictly before target.
+     */
+    rewindPoint({ texts, fromStart }: AgyPrompts): AgyRewindPoint {
+        const prompts = this.events.flatMap((e, i) => e.kind === 'user' ? [{ text: e.text.trim(), plain: undecorate(e.text), i }] : []);
+        const indexes = prompts.flatMap((p, i) => aligned(prompts, i, { texts, fromStart }) ? [p.i] : []);
+        if (indexes.length === 1) {
+            const end = indexes[0];
+            if (end === 0 && !fromStart) throw new Error(MISSING_POINT);
+            if (end === 0) return { kind: 'start-fresh' };
+            const answer = this.events[end - 1];
+            if (answer.kind !== 'agent' || !answer.id?.trim() || !answer.text.trim()) throw new Error(MISSING_POINT);
+            return { kind: 'fork', messageId: answer.id, digest: this.digest(end) };
+        }
+        if (indexes.length > 1) throw new Error(MISSING_POINT);
+        const prefix = texts.slice(0, -1);
+        if (prefix.length === 0) {
+            if (fromStart && prompts.length === 0) return { kind: 'already-before' };
+            throw new Error(MISSING_POINT);
+        }
+        if (prompts.length > 0 && aligned(prompts, prompts.length - 1, { texts: prefix, fromStart })) {
+            return { kind: 'already-before' };
+        }
+        throw new Error(MISSING_POINT);
     }
 }

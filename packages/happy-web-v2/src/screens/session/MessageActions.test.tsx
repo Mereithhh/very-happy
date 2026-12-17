@@ -293,6 +293,7 @@ describe('B-961 Codex turn followers and the reply retry', () => {
 describe('who gets edit/delete', () => {
     it.each([
         ['codex session on an older wrapper', { flavor: 'codex' }, message],
+        ['agy session on an older wrapper', { flavor: 'agy' }, message],
         ['mirror', { flavor: 'terminal-mirror' }, message],
         ['unconfirmed message', {}, { ...message, seq: null }],
     ])('hides them for a %s', (_name, overrides, userMessage) => {
@@ -300,6 +301,16 @@ describe('who gets edit/delete', () => {
         render(userMessage as UserTextMessage);
         const labels = [...host.querySelectorAll('.msg-actions button')].map(el => el.getAttribute('aria-label'));
         expect(labels).toEqual(['message.copyMessage', 'Quote']);
+    });
+
+    it('offers edit, retry and delete on agy sessions advertising agy-rewind-v1 + attachment-reuse-v1', async () => {
+        mocks.flavor = 'agy';
+        mocks.capabilities = ['agy-rewind-v1', 'attachment-reuse-v1'];
+        render(message);
+        const labels = [...host.querySelectorAll('.msg-actions button')].map(el => el.getAttribute('aria-label'));
+        expect(labels).toEqual(['message.copyMessage', 'Quote', 'Edit', 'Retry', 'Delete']);
+        await click('Delete');
+        expect(host.textContent).toContain('Antigravity can only rewind from here on');
     });
 });
 
