@@ -31,6 +31,19 @@ export function registerBrowserTool(server: McpServer, session: BrowserSession) 
         if (reply.reason === 'recording') return fail('Check the recording tab. Start only once and stop or cancel on the same tab.');
         if (reply.reason || reply.phase !== 'connected') return fail('Browser action could not be confirmed. Inspect tabs and take a fresh snapshot before trying again.');
         if (reply.jpeg) return { content: [{ type: 'image' as const, mimeType: 'image/jpeg', data: reply.jpeg }] };
-        return { content: [{ type: 'text' as const, text: reply.text ?? '' }] };
+        const text = reply.text ?? '';
+        const content = [{ type: 'text' as const, text }];
+        // Gemini CLI promotes JSON text to structuredContent when that field is
+        // absent. MCP requires an object there. Keep the array text for existing
+        // clients and name the list for clients reading the structured result.
+        const action = input.data.action;
+        if (action === 'tabs' || action === 'console' || action === 'network') {
+            try {
+                const items: unknown = JSON.parse(text);
+                if (Array.isArray(items)) return { content, structuredContent: { [action]: items } };
+            } catch { /* A malformed or truncated list is not a successful result. */ }
+            return fail('Invalid browser list. Refresh the browser state and try again.');
+        }
+        return { content };
     });
 }

@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { registerBrowserTool } from './tool';
 import { Incoming, safeDownloadName } from './files';
+import { browserList } from './chrome';
 import { safeLog } from './pageTools';
 import { BROWSER_FILE_LIMIT, BrowserActionSchema, BrowserControlSchema, type BrowserLease } from '@slopus/happy-wire';
 import { BrowserLeases } from './leases';
@@ -108,6 +113,36 @@ describe('browser authority', () => {
 });
 
 describe('browser files and diagnostics', () => {
+    it('keeps text arrays and object-shaped MCP results in sync and refuses broken lists', async () => {
+        let text = '[]';
+        const session = new BrowserSession(async () => ({ phase: 'connected', text }));
+        await session.control(target);
+        const server = new McpServer({ name: 'test-browser', version: '1' });
+        registerBrowserTool(server, session);
+        const client = new Client({ name: 'test-harness', version: '1' });
+        const [a, b] = InMemoryTransport.createLinkedPair();
+        await Promise.all([server.connect(a), client.connect(b)]);
+        const call = (args: object) => client.callTool({ name: 'browser', arguments: { ...args } });
+        try {
+            for (const action of ['tabs', 'console', 'network']) {
+                const args = action === 'tabs' ? { action } : { action, tab: 1 };
+                for (text of ['[]', '[{"tab":1}]']) {
+                    const result = await call(args);
+                    expect(result.content).toEqual([{ type: 'text', text }]);
+                    expect(result.structuredContent).toEqual({ [action]: JSON.parse(text) });
+                }
+                for (text of ['[{"tab":', '{}', 'null']) {
+                    const result = await call(args);
+                    expect(result.isError).toBe(true);
+                    expect(result.structuredContent).toBeUndefined();
+                }
+            }
+        } finally {
+            await client.close();
+            await server.close();
+        }
+    });
+
     const part = { file: 'sample.txt', transfer: 'a'.repeat(32), offset: 0, data: 'YQ==', size: 2 };
     it('rejects paths, commands, unrecognized browsers and oversized files', () => {
         for (const file of ['/etc/passwd', '..', '.env', 'dir/file.txt', 'C:\\windows', 'a\nb']) {
@@ -121,6 +156,18 @@ describe('browser files and diagnostics', () => {
         expect(safeDownloadName('nul.txt')).toBe('download.bin');
         expect(safeLog('https://host.example/foo?token=abcd')).not.toContain('abcd');
         expect(safeLog('cookie: abcdef')).not.toContain('abcdef');
+    });
+
+    it('limits list replies without cutting encoded strings or partial rows', () => {
+        const row = { text: '\u0001'.repeat(640) };
+        const rows = Array.from({ length: 60 }, () => row);
+        const encoded = browserList(rows);
+        const kept = JSON.parse(encoded);
+        expect(encoded.length).toBeLessThanOrEqual(65536);
+        expect(kept.length).toBeGreaterThan(0);
+        expect(kept.length).toBeLessThan(rows.length);
+        expect(kept).toEqual(rows.slice(0, kept.length));
+        expect(browserList([])).toBe('[]');
     });
 
     it('never combines partial, reordered or unrelated transfers', () => {

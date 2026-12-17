@@ -137,6 +137,20 @@ export function connectChrome(
     });
 }
 
+// Drop complete rows at the wire limit. Slicing encoded JSON can break both
+// the text response and the structured MCP result, especially for escaped logs.
+export function browserList(rows: readonly (object | null)[]) {
+    const kept: string[] = [];
+    let length = 2;
+    for (const row of rows) {
+        const item = JSON.stringify(row);
+        length += item.length + (kept.length ? 1 : 0);
+        if (length > 65536) break;
+        kept.push(item);
+    }
+    return '[' + kept.join(',') + ']';
+}
+
 function approvedTabs(browser: Browser, close: () => void, sites: Set<string>): ApprovedTabs & { recheck(): void } {
     const context = browser.contexts()[0];
     const ids = new WeakMap<Page, number>();
@@ -182,7 +196,7 @@ function approvedTabs(browser: Browser, close: () => void, sites: Set<string>): 
                     const title = await p.title();
                     return allowed(p) && p.url() === url ? { tab: id(p), origin: new URL(url).origin, title: title.slice(0, 200) } : null;
                 }));
-                return { text: JSON.stringify(tabs.filter(Boolean)).slice(0, 65536) };
+                return { text: browserList(tabs.filter(Boolean)) };
             }
             const page = pages().find(p => id(p) === input.tab);
             if (!page) return { reason: 'site' };
@@ -213,10 +227,10 @@ function approvedTabs(browser: Browser, close: () => void, sites: Set<string>): 
                     break;
                 case 'console': {
                     const entries = diagnostics.get(page)?.logs ?? [];
-                    return { text: JSON.stringify(entries.filter(m => !input.level || input.level === 'all' || m.level === input.level)) };
+                    return { text: browserList(entries.filter(m => !input.level || input.level === 'all' || m.level === input.level)) };
                 }
                 case 'network':
-                    return { text: JSON.stringify(diagnostics.get(page)?.network ?? []) };
+                    return { text: browserList(diagnostics.get(page)?.network ?? []) };
                 case 'upload':
                     if (!upload) return { reason: 'file' };
                     await uploadFile(page, input.ref, upload);

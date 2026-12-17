@@ -1,5 +1,6 @@
 import { readFile, copyFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
+import { harnessSmoke } from './harnessSmoke.mts';
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { strict as assert } from 'node:assert';
@@ -80,6 +81,7 @@ async function control(input:object) {
 }
 const client = new Client({name:'browser-smoke',version:'1.0.0'});
 await client.connect(new StreamableHTTPClientTransport(new URL(mcp.url)));
+const harnesses = await harnessSmoke(client, mcp.url, profile);
 const tools = await client.listTools();
 assert.ok(tools.tools.some(t=>t.name==='browser'));
 assert.ok(!mcp.toolNames.includes('browser'));
@@ -93,6 +95,7 @@ const ctx = await chromium.launchPersistentContext(profile, {
     headless: false, executablePath: process.env.CHROME_BIN, args: ['--disable-extensions-except='+dist,'--load-extension='+dist],
 });
 try {
+    await harnesses.denied();
     const target = ctx.pages()[0];
     await target.goto(origin + '/test');
     const other = await ctx.newPage();
@@ -136,6 +139,7 @@ try {
     const result = await act({action:'tabs'});
     assert.ok(result.text?.includes('VH sample') && !result.text.includes('Private tab'), JSON.stringify(result));
     const tab = JSON.parse(result.text)[0].tab;
+    await harnesses.connected(tab);
     const snapshot = (await act({action:'snapshot',tab})).text!;
     console.log('authorized only',snapshot.slice(0,160));
     const refs = [...snapshot.matchAll(/(?:textbox|button).*?\[ref=(\w+)\]/g)].map(m=>m[1]);
@@ -219,6 +223,8 @@ try {
     await manage.locator('article').waitFor({state:'detached', timeout:4000});
     assert.match((await act({action:'tabs'})).text!, /No connected/);
     assert.equal(mcp.browserApprovalScope(), undefined);
+    await harnesses.denied();
+    console.log('PASS HTTP, stdio and Pi registration, structured lists, JPEG, pre-grant denial, takeover and terminal isolation');
     assert.ok(!target.isClosed() && !other.isClosed());
     const approved = ctx.waitForEvent('page',{timeout:9000});
     const second = await control({op:'connect',machineId:'desktop'});
@@ -280,6 +286,7 @@ try {
     console.log('PASS shared-message revocation, changed-tab refusal and MCP origin/path guard');
     console.log('PASS encrypted chat RPC, MCP, machine RPC, Chrome approval, isolation, snapshot, fill, click, JPEG, navigate and both release paths');
 } finally {
+    await harnesses.close();
     await client.close();
     mcp.stop();
     leases.shutdown();
