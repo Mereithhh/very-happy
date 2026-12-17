@@ -125,7 +125,7 @@ export function MainAgentSettings() {
 
     return (
         <Page>
-            <Header title={copy.settingsTitle} />
+            <Header title={copy.settingsTitle} subtitle={t('settingsMainAgent.subtitle')} />
             <ItemList>
                 <ItemGroup settingId="mainAgent.machine" title={copy.settingsMachine} footer={copy.settingsMachineHint}>
                     {machines.length === 0 && <Item title={copy.noMachine} />}

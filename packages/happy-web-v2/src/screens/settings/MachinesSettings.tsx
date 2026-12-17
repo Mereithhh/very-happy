@@ -34,7 +34,7 @@ export function MachinesSettings() {
 
     return (
         <Page>
-            <Header title={t('settingsMachines.title')} />
+            <Header title={t('settingsMachines.title')} subtitle={t('settingsMachines.subtitle')} />
             <ItemList>
                 {/* B-296: connecting another machine was only ever documented on
                     FirstRunScreen, which disappears for good after machine #1. */}
@@ -60,10 +60,11 @@ export function MachinesSettings() {
                             <Item
                                 key={m.id}
                                 title={machineLabel(m)}
-                                subtitle={`${m.metadata?.host ?? m.id.slice(0, 8)} · ${state}`}
+                                subtitle={state}
+                                detail={m.metadata?.host ?? m.id.slice(0, 8)}
                                 left={<HardDrive size={18} />}
                                 right={
-                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                                    <span className="set-machine-right">
                                         {upgrades > 0 && <Badge dot={false} tone="warn">{t('agentUpdates.availableCount', { count: upgrades })}</Badge>}
                                         <StatusDot status={online ? 'connected' : 'offline'} />
                                         <ChevronRight size={16} />

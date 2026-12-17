@@ -38,6 +38,7 @@ export const SETTINGS_SECTION_TITLES: Record<string, SettingsText> = {
   appearance: 'settings.appearance',
   account: 'settings.account',
   'models-accounts': 'accounts.pageTitle',
+  context: 'settings.globalContext',
   snippets: 'settingsSnippets.navTitle',
   notifications: 'notifications.title',
   channels: 'settingsChannels.title',

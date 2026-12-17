@@ -158,6 +158,17 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-18-usage-dashboard-redesign',
+    date: '2026-12-18',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec18a.title',
+    summaryKey: 'changelog.releases.dec18a.summary',
+    itemKeys: [
+      'changelog.releases.dec18a.visual',
+      'changelog.releases.dec18a.sessions',
+    ],
+  },
+  {
     id: '2026-12-18-agy-rewind-and-attachments',
     cliVersion: '0.2.279',
     date: '2026-12-18',

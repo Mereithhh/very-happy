@@ -189,6 +189,7 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
                                 key={slug}
                                 type="button"
                                 className={`org-room-item ${selectedSlug === slug ? 'org-room-item--active' : ''}`}
+                                aria-current={selectedSlug === slug ? 'page' : undefined}
                                 onClick={() => setSelectedSlug(slug)}
                             >
                                 <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500, fontSize: 13 }}>
@@ -259,7 +260,7 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
                             )}
 
                             {revisions && (
-                                <div className="org-card">
+                                <div className="org-ctx-revisions">
                                     <div className="org-field-label">{copy.ctxRevHeading(revisions.length)}</div>
                                     {revisions.length === 0 ? (
                                         <div className="org-muted">{copy.ctxRevEmpty}</div>

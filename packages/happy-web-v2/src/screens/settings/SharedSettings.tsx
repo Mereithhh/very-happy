@@ -6,9 +6,9 @@
  * Separate file on purpose: SettingsRoutes.tsx is a declared conflict
  * hot-zone — it only gains an import, one <Route> line and one overview <Item>.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Link2, SquareTerminal, Users } from 'lucide-react';
+import { ChevronRight, Link2, SquareTerminal, Users } from 'lucide-react';
 import { SettingsPage as Page, SettingsHeader as Header } from './SettingsLayout';
 import { ItemList, ItemGroup, Item, Button } from '@/ui';
 import { listOutgoingShares, listShareLinkAccesses, revokeSessionGrant, revokeShareLink } from '@/sync/apiSessionShares';
@@ -18,6 +18,7 @@ import type { TerminalGrantView } from '@/sync/terminalShareTypes';
 import { useTranslation } from '@/i18n/useTranslation';
 import { formatShareTime, remainingDaysLabel } from '@/screens/session/shareFormat';
 import { ArtifactSharedLinksSection } from '@/screens/artifacts/ArtifactSharedLinksSection';
+import '@/screens/session/shared.css';
 
 type T = ReturnType<typeof useTranslation>['t'];
 
@@ -71,16 +72,16 @@ export function SharedSettings() {
 
     return (
         <Page>
-            <Header title={t('share.settings.title')} />
+            <Header title={t('share.settings.title')} subtitle={t('share.settings.subtitle')} />
             <ItemList>
                 <ItemGroup settingId="shared.list" title={t('share.settings.title')} footer={t('share.settings.subtitle')}>
-                    {error ? <Item title={t('share.settings.loadFailed')} />
+                    {error ? <Item title={t('share.settings.loadFailed')} right={<Button type="button" variant="secondary" size="sm" onClick={load}>{t('common.retry')}</Button>} />
                         : !data ? <Item title={t('common.loading')} />
                         : <Item title={sessions.length === 0 ? t('share.settings.empty') : `${t('share.settings.people')} ${sessions.reduce((n, s) => n + s.grants.length, 0)} · ${t('share.settings.links')} ${sessions.reduce((n, s) => n + s.links.filter((l) => l.status !== 'revoked').length, 0)}`} />}
                 </ItemGroup>
                 {sessions.map((s) => (
                     <ItemGroup key={s.sessionId} title={s.title ?? t('share.page.untitled')}>
-                        <Item title={t('share.settings.openSession')} onClick={() => navigate(`/session/${encodeURIComponent(s.sessionId)}`)} />
+                        <Item title={t('share.settings.openSession')} right={<ChevronRight size={16} />} onClick={() => navigate(`/session/${encodeURIComponent(s.sessionId)}`)} />
                         {s.grants.map((g) => (
                             <Item key={g.id}
                                 left={<Users size={16} />}
@@ -93,7 +94,7 @@ export function SharedSettings() {
                                 right={<Button type="button" variant="ghost" size="sm" loading={busy === g.id} onClick={() => void revoke(g.id, () => revokeSessionGrant(s.sessionId, g.grantee.id))}>{t('share.dialog.revoke')}</Button>} />
                         ))}
                         {s.links.filter((l) => l.status !== 'revoked').map((l) => (
-                            <div key={l.id}>
+                            <Fragment key={l.id}>
                                 <Item
                                     left={<Link2 size={16} />}
                                     title={`${t('share.tabs.link')} …${l.id.slice(-6)}`}
@@ -103,23 +104,27 @@ export function SharedSettings() {
                                         <Button type="button" variant="ghost" size="sm" loading={busy === l.id} onClick={() => void revoke(l.id, () => revokeShareLink(s.sessionId, l.id))}>{t('share.link.revoke')}</Button>
                                     </span>} />
                                 {expanded === l.id && <Accesses linkId={l.id} />}
-                            </div>
+                            </Fragment>
                         ))}
                     </ItemGroup>
                 ))}
                 {terminals && terminals.length > 0 && (
                     <ItemGroup title={t('share.terminal.settingsTitle')}>
                         {terminals.map((g) => (
-                            <Item key={g.id}
-                                left={<SquareTerminal size={16} />}
-                                title={`${g.title ?? t('share.terminal.untitled')} · ${g.grantee.displayName}`}
-                                subtitle={[
-                                    g.role === 'operator' ? t('share.roleOperator') : t('share.roleViewer'),
-                                    g.status === 'pending' ? t('share.dialog.statusPending') : null,
-                                    remainingDaysLabel(t, g.expiresAt),
-                                ].filter(Boolean).join(' · ')}
-                                onClick={() => navigate(`/terminal/${encodeURIComponent(g.machineId)}?tid=${encodeURIComponent(g.terminalId)}`)}
-                                right={<Button type="button" variant="ghost" size="sm" loading={busy === g.id} onClick={(e) => { e.stopPropagation(); void revoke(g.id, () => revokeTerminalGrant(g.id)); }}>{t('share.dialog.revoke')}</Button>} />
+                            <div className="set-split-row" key={g.id}>
+                                <Item
+                                    left={<SquareTerminal size={16} />}
+                                    title={`${g.title ?? t('share.terminal.untitled')} · ${g.grantee.displayName}`}
+                                    subtitle={[
+                                        g.role === 'operator' ? t('share.roleOperator') : t('share.roleViewer'),
+                                        g.status === 'pending' ? t('share.dialog.statusPending') : null,
+                                        remainingDaysLabel(t, g.expiresAt),
+                                    ].filter(Boolean).join(' · ')}
+                                    onClick={() => navigate(`/terminal/${encodeURIComponent(g.machineId)}?tid=${encodeURIComponent(g.terminalId)}`)} />
+                                <div className="set-split-row__actions">
+                                    <Button type="button" variant="ghost" size="sm" loading={busy === g.id} onClick={() => void revoke(g.id, () => revokeTerminalGrant(g.id))}>{t('share.dialog.revoke')}</Button>
+                                </div>
+                            </div>
                         ))}
                     </ItemGroup>
                 )}

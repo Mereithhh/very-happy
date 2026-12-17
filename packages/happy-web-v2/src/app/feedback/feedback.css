@@ -10,13 +10,13 @@
   gap: var(--sp-2);
   min-height: 40px;
   padding: 0 var(--sp-2);
-  border: 1px solid var(--line-2);
+  border: 0;
   border-radius: var(--r-sm);
-  background: var(--bg-1);
+  background: var(--fill-soft);
   color: var(--text-dim);
   font-size: var(--fs-13);
 }
-.fb-rating-btn[aria-pressed="true"] { border-color: var(--text); background: var(--text); color: var(--bg-0); font-weight: 600; }
+.fb-rating-btn[aria-pressed="true"] { background: var(--text); color: var(--bg-0); font-weight: 600; }
 .fb-rating-btn:disabled { cursor: wait; opacity: .6; }
 @media (hover: hover) and (pointer: fine) {
   .fb-rating-btn:not([aria-pressed="true"]):not(:disabled):hover { color: var(--text); background: var(--bg-2); }
@@ -31,13 +31,17 @@
   min-height: 96px;
   padding: var(--sp-2) var(--sp-3);
   resize: vertical;
-  border: 1px solid var(--line-2);
+  border: 0;
   border-radius: var(--r-sm);
   background: var(--bg-2);
   color: var(--text);
   font: inherit;
   font-size: var(--fs-13);
   line-height: 1.5;
+}
+.fb-textarea:focus {
+  outline: none;
+  background: var(--bg-3);
 }
 .fb-count { align-self: flex-end; color: var(--text-faint); font-size: var(--fs-11); }
 
@@ -62,9 +66,9 @@
   max-height: 220px;
   overflow: auto;
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-sm);
-  background: var(--bg-2);
+  background: var(--surface-code);
   color: var(--text-dim);
   font-size: var(--fs-11);
   line-height: 1.5;
@@ -156,11 +160,12 @@
   flex-direction: column;
   gap: var(--sp-2);
   padding: var(--sp-3);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-md);
   background: var(--bg-1);
+  box-shadow: var(--panel-shadow);
 }
-.fb-inbox-row[data-read="false"] { border-color: var(--line-heavy); }
+.fb-inbox-row[data-read="false"] { box-shadow: inset 0 0 0 1px var(--line-heavy); }
 .fb-inbox-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-12); }
 .fb-inbox-rating { color: var(--text); font-weight: 600; }
 .fb-inbox-row[data-rating="bad"] .fb-inbox-rating { color: var(--danger); }

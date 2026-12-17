@@ -14,6 +14,8 @@ type SessionFact = {
         sessionVariant?: string | null;
         piSessionId?: string | null;
         capabilities?: readonly string[] | null;
+        summary?: { text?: string | null } | null;
+        path?: string | null;
     } | null;
 };
 
@@ -33,6 +35,8 @@ export type UsageTimelineBucket = {
     tokens: number;
     cost: number;
     sessions: number;
+    /** Per-agent token totals in this bucket for stacked chart rendering. */
+    byAgent: Record<string, number>;
 };
 
 export type UsageTokenKindRow = {
@@ -42,6 +46,16 @@ export type UsageTokenKindRow = {
     isSubset?: boolean;
 };
 
+export type UsageSessionRow = {
+    sessionId: string;
+    title: string | null;
+    agent: string;
+    tokens: number;
+    share: number;
+    cost?: number;
+    timestamp: number;
+};
+
 export type UsageCostCoverage = 'full' | 'partial' | 'none';
 
 export type UsageDashboard = {
@@ -49,12 +63,18 @@ export type UsageDashboard = {
     totalCost: number;
     costKnown: boolean;
     costCoverage: UsageCostCoverage;
+    /** Cache read share of total input (uncached + cache_read + cache_creation), or null when no input. */
+    cacheHitRate: number | null;
     structuredSessions: number;
     terminalSessions: number;
+    peakBucket: UsageTimelineBucket | null;
     timeline: UsageTimelineBucket[];
     agents: UsageBreakdown[];
     tokenKinds: UsageTokenKindRow[];
+    topSessions: UsageSessionRow[];
 };
+
+const MAX_TOP_SESSIONS = 8;
 
 /**
  * Local-timezone aligned time range for the usage period selector.
@@ -99,6 +119,15 @@ function sessionAgent(session?: SessionFact): string {
     return session.metadata?.flavor || 'unknown';
 }
 
+function sessionDisplayTitle(session?: SessionFact): string | null {
+    const summary = session?.metadata?.summary?.text?.trim();
+    if (summary) return summary;
+    const path = session?.metadata?.path?.trim();
+    if (!path) return null;
+    const parts = path.split(/[\\/]+/).filter(Boolean);
+    return parts.length > 0 ? parts[parts.length - 1] : null;
+}
+
 function reportAgent(report: UsageReportPoint, session?: SessionFact): string {
     const match = /^usage:([^:]+):/.exec(report.key);
     if (match) {
@@ -135,6 +164,7 @@ function localBucketStartMs(timestampMs: number, groupBy: 'hour' | 'day'): numbe
 function buildTimeline(input: {
     usage: UsageDataPoint[];
     reports?: UsageReportPoint[];
+    sessionById: Map<string, SessionFact>;
     period?: UsagePeriod;
     startMs: number;
     endMs?: number;
@@ -144,12 +174,19 @@ function buildTimeline(input: {
     const firstSlotMs = localBucketStartMs(input.startMs, groupBy);
     const lastSlotMs = Math.max(firstSlotMs, localBucketStartMs(endMs, groupBy));
 
-    const slots = new Map<number, { timestamp: number; tokens: number; cost: number; sessions: Set<string>; fallbackCount: number }>();
+    const slots = new Map<number, {
+        timestamp: number;
+        tokens: number;
+        cost: number;
+        sessions: Set<string>;
+        fallbackCount: number;
+        byAgent: Record<string, number>;
+    }>();
     const cursor = new Date(firstSlotMs);
     // Cap loop defensively (max 60 buckets even for malformed ranges).
     for (let i = 0; i < 60 && cursor.getTime() <= lastSlotMs; i++) {
         const slotSec = Math.floor(cursor.getTime() / 1000);
-        slots.set(slotSec, { timestamp: slotSec, tokens: 0, cost: 0, sessions: new Set(), fallbackCount: 0 });
+        slots.set(slotSec, { timestamp: slotSec, tokens: 0, cost: 0, sessions: new Set(), fallbackCount: 0, byAgent: {} });
         if (groupBy === 'hour') {
             cursor.setHours(cursor.getHours() + 1);
         } else {
@@ -163,7 +200,10 @@ function buildTimeline(input: {
             const bucket = slots.get(slotSec);
             if (!bucket) continue;
             const tok = typeof report.tokens.total === 'number' && Number.isFinite(report.tokens.total) ? report.tokens.total : 0;
+            const session = report.sessionId ? input.sessionById.get(report.sessionId) : undefined;
+            const agent = reportAgent(report, session);
             bucket.tokens += tok;
+            if (tok > 0) bucket.byAgent[agent] = (bucket.byAgent[agent] ?? 0) + tok;
             if (reportHasKnownCost(report)) bucket.cost += report.cost.total;
             if (report.sessionId) bucket.sessions.add(report.sessionId);
             else bucket.fallbackCount += 1;
@@ -176,6 +216,7 @@ function buildTimeline(input: {
             const tok = typeof point.tokens.total === 'number' && Number.isFinite(point.tokens.total) ? point.tokens.total : 0;
             const cost = typeof point.cost.total === 'number' && Number.isFinite(point.cost.total) ? point.cost.total : 0;
             bucket.tokens += tok;
+            if (tok > 0) bucket.byAgent.unknown = (bucket.byAgent.unknown ?? 0) + tok;
             bucket.cost += cost;
             bucket.fallbackCount += point.reportCount || 0;
         }
@@ -188,6 +229,7 @@ function buildTimeline(input: {
             tokens: b.tokens,
             cost: b.cost,
             sessions: b.sessions.size > 0 ? b.sessions.size : b.fallbackCount,
+            byAgent: b.byAgent,
         }));
 }
 
@@ -230,11 +272,22 @@ export function buildUsageDashboard(input: {
         ensureAgent(sessionAgent(session)).sessions.add(session.id);
     }
 
+    const sessionUsage = new Map<string, {
+        sessionId: string;
+        title: string | null;
+        agent: string;
+        tokens: number;
+        cost: number;
+        hasCost: boolean;
+        timestamp: number;
+    }>();
+
     let reportsWithKnownCost = 0;
     let hasUnbilledTokens = false;
     for (const report of input.reports ?? []) {
         const session = report.sessionId ? sessionById.get(report.sessionId) : undefined;
-        const row = ensureAgent(reportAgent(report, session));
+        const agent = reportAgent(report, session);
+        const row = ensureAgent(agent);
         const tok = typeof report.tokens.total === 'number' && Number.isFinite(report.tokens.total) ? report.tokens.total : 0;
         const knownCost = reportHasKnownCost(report);
         row.tokens += tok;
@@ -245,7 +298,30 @@ export function buildUsageDashboard(input: {
         } else if (tok > 0) {
             hasUnbilledTokens = true;
         }
-        if (report.sessionId) row.sessions.add(report.sessionId);
+        if (report.sessionId) {
+            row.sessions.add(report.sessionId);
+            if (tok > 0) {
+                const existing = sessionUsage.get(report.sessionId);
+                if (existing) {
+                    existing.tokens += tok;
+                    if (knownCost) {
+                        existing.hasCost = true;
+                        existing.cost += report.cost.total;
+                    }
+                    if (report.timestamp > existing.timestamp) existing.timestamp = report.timestamp;
+                } else {
+                    sessionUsage.set(report.sessionId, {
+                        sessionId: report.sessionId,
+                        title: sessionDisplayTitle(session),
+                        agent,
+                        tokens: tok,
+                        cost: knownCost ? report.cost.total : 0,
+                        hasCost: knownCost,
+                        timestamp: report.timestamp,
+                    });
+                }
+            }
+        }
     }
 
     const structuredSessionIds = new Set(
@@ -285,20 +361,52 @@ export function buildUsageDashboard(input: {
     additiveKinds.sort((a, b) => b.tokens - a.tokens);
     subsetKinds.sort((a, b) => b.tokens - a.tokens);
 
+    const totalInputWithCache = (totals.tokensByKind.input ?? 0)
+        + (totals.tokensByKind.cache_read ?? 0)
+        + (totals.tokensByKind.cache_creation ?? 0);
+    const cacheRead = totals.tokensByKind.cache_read ?? 0;
+    const cacheHitRate = totalInputWithCache > 0 && cacheRead > 0
+        ? cacheRead / totalInputWithCache
+        : null;
+
+    const timeline = buildTimeline({
+        usage: input.usage,
+        reports: input.reports,
+        sessionById,
+        period: input.period,
+        startMs: input.startMs,
+        endMs: input.endMs,
+    });
+    let peakBucket: UsageTimelineBucket | null = null;
+    for (const bucket of timeline) {
+        if (bucket.tokens > 0 && (!peakBucket || bucket.tokens > peakBucket.tokens)) {
+            peakBucket = bucket;
+        }
+    }
+
+    const topSessions: UsageSessionRow[] = [...sessionUsage.values()]
+        .sort((a, b) => b.tokens - a.tokens || b.timestamp - a.timestamp)
+        .slice(0, MAX_TOP_SESSIONS)
+        .map((entry) => ({
+            sessionId: entry.sessionId,
+            title: entry.title,
+            agent: entry.agent,
+            tokens: entry.tokens,
+            share: totals.totalTokens > 0 ? entry.tokens / totals.totalTokens : 0,
+            ...(entry.hasCost ? { cost: entry.cost } : {}),
+            timestamp: entry.timestamp,
+        }));
+
     return {
         totalTokens: totals.totalTokens,
         totalCost: totals.totalCost,
         costKnown,
         costCoverage,
+        cacheHitRate,
         structuredSessions: structuredSessionIds.size,
         terminalSessions: terminalIds.size,
-        timeline: buildTimeline({
-            usage: input.usage,
-            reports: input.reports,
-            period: input.period,
-            startMs: input.startMs,
-            endMs: input.endMs,
-        }),
+        peakBucket,
+        timeline,
         agents: [...agents.entries()]
             .map(([key, value]) => ({
                 key,
@@ -309,5 +417,6 @@ export function buildUsageDashboard(input: {
             }))
             .sort((a, b) => b.tokens - a.tokens || b.sessions - a.sessions || a.key.localeCompare(b.key)),
         tokenKinds: [...additiveKinds, ...subsetKinds],
+        topSessions,
     };
 }

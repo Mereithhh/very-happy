@@ -210,7 +210,7 @@ describe('follow entry descriptions say what really happens (B-844c, QA22c P2-2/
         expect(input).toContain("description: t(followLatestDescriptionKey(followState, { configReadFailed }))");
         expect(settings).toContain("? { ...option, name: t('settingsAgents.machineDefault'), description: t(agent === 'claude' ? 'session.chat.machineDefaultModelDescription' : 'session.chat.machineDefaultModelDescriptionOther') }");
         expect(input).toContain("description: t(normalizeAgentKey(flavor) === 'claude' ? 'session.chat.machineDefaultModelDescription' : 'session.chat.machineDefaultModelDescriptionOther') }");
-        expect(settings).toContain("detail={o.key === 'default' ? undefined : o.key}");
+        expect(settings).toContain("meta: o.key === 'default' ? undefined : o.key");
         expect(settings).toContain("t('settingsAgents.followLatestByMachine', {");
         expect(settings).toContain("machines: perMachine }");
     });
