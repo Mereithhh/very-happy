@@ -1,18 +1,19 @@
 # Very Happy
 
-> Coding agent hub connecting computers, coding agents (Claude Code, Codex, and more), real terminals, files, and tasks in one web workspace. Built by Wang Lu (Mereith).
+> Your personal open-source Web/PWA workbench for every machine and coding agent—built for extreme personal leverage, work-anywhere freedom (no desktop client), and local-to-anywhere Web Plugins. Built by Wang Lu (Mereith).
 
-## Core Capabilities
-- **Multi-machine fleet**: Connect macOS and Linux machines via a lightweight daemon (`very-happy-cli`) and switch between them from desktop or mobile browsers.
-- **Unified agent workspace**: Run, monitor, resume, and steer multiple coding agents side-by-side with live streaming, diffs, file browsing, and full interactive terminals.
-- **Self-hostable & cloud**: Deploy on your own server in one container or use `veryhappy.dev`.
-- **Automation & Teams**: Scheduled tasks, webhooks, decision queues, and multi-agent coordination.
+## Product Philosophy (Small Core, Infinite Plugins)
+- **Extreme Personal Leverage & Work Anywhere**: No heavy desktop Electron client or OS lock-in. Open any browser or installable mobile/desktop PWA to run **Claude Code, Codex, Antigravity (`agy`), Gemini CLI, pi, DeepSeek Harness (`dsh`), OpenClaw, and durable `tmux` terminals** across all your paired machines—with space-scoped Workbench Tabs, parallel Agent Teams (up to 32 isolated Git worktrees), a workspace-wide Main agent & *Needs-you* Briefing inbox, cross-machine Personal Global Context + Project memory, live sandboxed Artifacts v2, and same-account cross-machine CLI `very-happy terminal attach`.
+- **The Plugin Moat (`vh-plugin/v1`)**: Rather than bloating the core with opinionated vertical tools, Very Happy lets useful workflows ship as permission-gated local **Web Plugins**. Plugins run locally on your machine and surface safely anywhere through four native extension points: **sidebar badges**, **origin-isolated full-page panels (`*.p.<host>`) proxied through `server → daemon → 127.0.0.1` with zero VPN or HTTPS setup**, **mobile *Needs-you* decision cards (with HMAC-signed callbacks)**, and **session header widgets**. Install 4 SHA-256-verified official plugins (`Hello Board`, `GitHub PR Watch`, `GPU & Job Monitor`, `Deploy Approval Gate`) in one click from **Settings → Plugins**, or let your coding agent build bespoke local plugins in minutes using `skills/very-happy-plugins/SKILL.md` and `docs/plugin-ui.md`.
+- **Optional Lightweight Team Space (Dual-Space)**: Personal Space stays private, isolated, and unmigrated. When you want to collaborate, optionally switch into an Org Space (`Basic → +Chat → +Issues`) to share sessions/projects, ask a teammate's skill-tagged Bot, or open a lightweight Human×Agent room—or self-host the entire MIT stack in Docker with OIDC SSO, global model channels, feedback export, and audit logging.
 
 ## Key Links
 - Landing Page: https://veryhappy.dev/welcome
-- Documentation: https://veryhappy.dev/docs
-- Security Model: https://veryhappy.dev/docs/security
+- Documentation: https://veryhappy.dev/docs/quickstart
+- Web Plugins Guide: https://veryhappy.dev/docs/plugins
+- Security Model (server-trusted): https://veryhappy.dev/docs/security
 - GitHub Repository: https://github.com/Mereithhh/very-happy
+- AI Plugin Builder Skill: https://github.com/Mereithhh/very-happy/blob/main/skills/very-happy-plugins/SKILL.md
 
 ## Author
 - Wang Lu (Mereith): https://wanglu.cv/ · Blog: https://www.mereith.com/ · VanBlog: https://vanblog.mereith.com/ · GitHub: https://github.com/Mereithhh
