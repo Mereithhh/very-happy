@@ -4058,6 +4058,12 @@ export const zhHans: TranslationStructure = {
                 navigation: '主 Agent 在刷新前保存草稿。连接第一台机器时，正在看的群聊会保持打开。',
                 task: '完成任务默认保留会话。选择同时归档时，失败的会话仍可单独重试。',
             },
+            dec18: {
+                title: '修复全 Agent Token 统计与设置页用量聚合',
+                summary: '修复了 Claude、Codex、Antigravity 与 Pi 的 Token 统计偏差，并重构了「设置 → 用量」聚合面板。',
+                agents: 'Claude 按消息去重并接入真实输出 Token 与估算费用；Antigravity/ACP 按轮次累计不再覆盖前轮；Pi 补齐缓存 Token 与费用并独立归类；Codex 剥离输入中重复包含的缓存 Token。',
+                dashboard: '「设置 → 用量」现提供本地时区连续时间轴与单柱详情、按 Agent 展示占比与估算费用、区分仅含已计费 Agent 的费用口径，以及不重复计数的 Token 类型分项。',
+            },
             dec17: {
                 title: '修复关联 Google 登录时的加载问题',
                 summary: '修复了关联页面可能一直显示「正在加载 Google 登录…」的问题。',

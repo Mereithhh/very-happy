@@ -230,18 +230,20 @@ export function buildUsageDashboard(input: {
         ensureAgent(sessionAgent(session)).sessions.add(session.id);
     }
 
-    let reportsWithTokens = 0;
     let reportsWithKnownCost = 0;
+    let hasUnbilledTokens = false;
     for (const report of input.reports ?? []) {
         const session = report.sessionId ? sessionById.get(report.sessionId) : undefined;
         const row = ensureAgent(reportAgent(report, session));
         const tok = typeof report.tokens.total === 'number' && Number.isFinite(report.tokens.total) ? report.tokens.total : 0;
+        const knownCost = reportHasKnownCost(report);
         row.tokens += tok;
-        if (tok > 0) reportsWithTokens++;
-        if (reportHasKnownCost(report)) {
+        if (knownCost) {
             row.hasCost = true;
             row.cost += report.cost.total;
             if (tok > 0 || report.cost.total > 0) reportsWithKnownCost++;
+        } else if (tok > 0) {
+            hasUnbilledTokens = true;
         }
         if (report.sessionId) row.sessions.add(report.sessionId);
     }
@@ -259,7 +261,7 @@ export function buildUsageDashboard(input: {
     if (input.reports !== undefined) {
         if (reportsWithKnownCost === 0) {
             costCoverage = 'none';
-        } else if (reportsWithTokens > 0 && reportsWithKnownCost < reportsWithTokens) {
+        } else if (hasUnbilledTokens) {
             costCoverage = 'partial';
         } else {
             costCoverage = 'full';

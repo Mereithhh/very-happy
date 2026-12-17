@@ -3908,6 +3908,12 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec18: {
+                title: 'Accurate token usage across agents and Settings → Usage',
+                summary: 'Fixed token counting across Claude, Codex, Antigravity, and Pi sessions, and rebuilt the aggregated Usage screen in Settings.',
+                agents: 'Claude now deduplicates multi-block replies and records real final output tokens and cost; ACP agents accumulate across turns instead of overwriting earlier turns; Pi reports cache tokens and cost under its own agent row; Codex strips cached tokens out of uncached input.',
+                dashboard: 'Settings → Usage now shows a continuous local-timezone timeline with bar details, per-agent share and estimated cost, honest partial-cost disclosure, and non-overlapping token types.',
+            },
             dec17: {
                 title: 'Fixed the Google sign-in button when linking accounts',
                 summary: 'The Google button could get stuck loading when you tried to link an account.',

@@ -75,6 +75,25 @@ describe('buildUsageDashboard', () => {
         expect(reasoning).toMatchObject({ tokens: 150, isSubset: true });
     });
 
+    it('marks costCoverage partial even when a zero-token billed report coexists with unbilled token usage', () => {
+        const now = new Date(2026, 11, 17, 15, 0, 0).getTime();
+        const ts = Math.floor(now / 1000);
+        const dashboard = buildUsageDashboard({
+            usage: [],
+            reports: [
+                { key: 'claude-session', sessionId: 'c1', timestamp: ts, tokens: { total: 0 }, cost: { total: 0.01 } },
+                { key: 'usage:codex:session', sessionId: 'c2', timestamp: ts, tokens: { total: 5_000, input: 4_000, output: 1_000 }, cost: { total: 0 } },
+            ],
+            sessions: [],
+            terminals: [],
+            startMs: now - 3600_000,
+            endMs: now,
+            period: 'today',
+        });
+        expect(dashboard.costKnown).toBe(true);
+        expect(dashboard.costCoverage).toBe('partial');
+    });
+
     it('still returns useful session counts when no token report exists', () => {
         const dashboard = buildUsageDashboard({ usage: [], sessions: [{ id: 'x', createdAt: 100, metadata: { flavor: 'openclaw' } }], terminals: [], startMs: 0, endMs: 1000 });
         expect(dashboard.totalTokens).toBe(0);
