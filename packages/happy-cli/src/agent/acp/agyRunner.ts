@@ -165,6 +165,33 @@ export function resolveAgyStartupEffort(input: {
     return null;
 }
 
+/**
+ * Newer `agy` splits legacy combined model+thinking IDs (e.g. `gemini-4-neon-xhigh`)
+ * into separate `model` (`gemini-4-neon`) and `thought_level` (`xhigh`) config options.
+ * When `requestedModel` is not directly advertised in `availableModels`, resolve a
+ * `<model>-<thought>` alias against the live catalogs so model confirmation succeeds
+ * and the implied thinking level is applied.
+ */
+export function splitAgyModelEffortAlias(
+    requestedModel: string,
+    availableModels: ReadonlyArray<{ code: string }>,
+    availableThoughts: ReadonlyArray<{ code: string }>,
+): { model: string; thought: string } | null {
+    const requested = requestedModel.trim().toLowerCase();
+    if (!requested || availableModels.length === 0 || availableThoughts.length === 0) return null;
+    if (availableModels.some((m) => m.code.trim().toLowerCase() === requested)) return null;
+    const sortedModels = [...availableModels].sort((a, b) => b.code.length - a.code.length);
+    for (const model of sortedModels) {
+        const prefix = `${model.code.trim().toLowerCase()}-`;
+        if (!requested.startsWith(prefix)) continue;
+        const suffix = requested.slice(prefix.length);
+        if (!suffix) continue;
+        const thought = availableThoughts.find((t) => t.code.trim().toLowerCase() === suffix);
+        if (thought) return { model: model.code, thought: thought.code };
+    }
+    return null;
+}
+
 /** B-1035: whether a live `agy` turn should be steered immediately by prioritising the message and cancelling the active ACP prompt. */
 export function shouldSteerAgyTurn(input: {
     agentName: string;

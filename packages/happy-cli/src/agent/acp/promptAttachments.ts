@@ -1,6 +1,7 @@
+import { readFile } from 'node:fs/promises';
 import type { ContentBlock } from '@agentclientprotocol/sdk';
 import type { PendingAttachment } from '@/utils/MessageQueue2';
-import { CLAUDE_ATTACHMENT_KINDS } from '@/claude/utils/attachmentContent';
+import { CLAUDE_ATTACHMENT_KINDS, type StagedAttachment } from '@/claude/utils/attachmentContent';
 
 const ACP_IMAGE_KINDS = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] as const;
 
@@ -16,6 +17,26 @@ export function acpAttachmentKinds(agentName: string, supportsImages: boolean): 
   if (agentName === 'pi' || agentName === 'agy') return [...CLAUDE_ATTACHMENT_KINDS];
   if (agentName === 'dsh') return [...ACP_IMAGE_KINDS];
   return [];
+}
+
+/**
+ * Reused attachments (edit/retry) arrive from disk with `path` set and empty `data`.
+ * ACP sends images inline as base64 blocks, so hydrate their bytes from disk before
+ * calling `acpImageBlocks`.
+ */
+export async function hydrateReusedImageAttachments(
+  attachments: readonly PendingAttachment[],
+  staged: readonly StagedAttachment[] = [],
+  readBytes: (path: string) => Promise<Uint8Array> = (path) => readFile(path),
+): Promise<PendingAttachment[]> {
+  return Promise.all(attachments.map(async (file, index) => {
+    if (!ACP_IMAGE_KINDS.includes(file.mimeType as (typeof ACP_IMAGE_KINDS)[number])) return file;
+    if (file.data.byteLength > 0) return file;
+    const diskPath = file.path ?? staged[index]?.path;
+    if (!diskPath) return file;
+    const bytes = await readBytes(diskPath);
+    return { ...file, data: new Uint8Array(bytes) };
+  }));
 }
 
 /** Images use ACP's native blocks; arbitrary files stay in the local manifest. */

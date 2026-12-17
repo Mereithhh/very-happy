@@ -5,14 +5,17 @@ import { loadGeminiWrapperAccount, MACHINE_GEMINI_ACCOUNT, type GeminiWrapperAcc
 import { SPAWN_ACCOUNT_ENV } from '@/agentProfiles/store';
 import { startAcpRequestTagging } from '@/modelTagging/acpTagging';
 import { DSH_AUTO_APPROVED_REASON, DSH_COMPACT_NOTICE, DSH_LIVE_PERMISSION_CAPABILITY, DSH_SESSION_NOTICE, dshAutoApprovedNotice, acpPendingRequestExtras, dshAutoApproves, dshContextUsageOf, dshFailureHint } from './dshRunner';
-import { AGY_AUTH_METHOD_API_KEY, AGY_TRANSIENT_404_BACKOFF_MS, AGY_TRANSIENT_404_MAX_RETRIES, GEMINI_API_KEY_ENV, AGY_AUTO_APPROVED_REASON, AGY_LIVE_PERMISSION_CAPABILITY, agyAcpModeFor, agyAutoApproves, agyFailureHint, agyTransientNotFoundRetryPrompt, normalizeAgyPermissionMode, resolveAgyStartupEffort, resolveAgyStartupModel, shouldRetryAgyTransientNotFound, shouldSteerAgyTurn, waitForRetryBackoff } from './agyRunner';
+import { AGY_AUTH_METHOD_API_KEY, AGY_TRANSIENT_404_BACKOFF_MS, AGY_TRANSIENT_404_MAX_RETRIES, GEMINI_API_KEY_ENV, AGY_AUTO_APPROVED_REASON, AGY_LIVE_PERMISSION_CAPABILITY, agyAcpModeFor, agyAutoApproves, agyFailureHint, agyTransientNotFoundRetryPrompt, normalizeAgyPermissionMode, resolveAgyStartupEffort, resolveAgyStartupModel, shouldRetryAgyTransientNotFound, shouldSteerAgyTurn, splitAgyModelEffortAlias, waitForRetryBackoff } from './agyRunner';
+import { rewindAgyBefore } from './agyFork';
+import { createAgyConversationRewind, persistAgyRewindRecord } from './agyConversationRewind';
 import { isSessionPeerPrompt } from '@/claude/nonUserPrompt';
 import { readPiModelsJson, resolvePiContextUsage, type PiContextReport } from './piContextUsage';
 import { buildAcpPrompt, routeAcpUserText } from './acpSlashCommand';
 import { registerAgentAttachmentDownloads } from '@/utils/agentAttachments';
 import { configuration } from '@/configuration';
-import { appendStagedAttachmentsToPrompt, stageClaudeAttachments } from '@/claude/utils/attachmentContent';
-import { acpAttachmentKinds } from './promptAttachments';
+import { appendStagedAttachmentsToPrompt, CLAUDE_ATTACHMENT_KINDS, stageClaudeAttachments } from '@/claude/utils/attachmentContent';
+import { ensureRewindAttachments, uniqueAttachmentsByRef } from '@/utils/attachmentReuse';
+import { acpAttachmentKinds, hydrateReusedImageAttachments } from './promptAttachments';
 import { preparePiTeamsRuntime } from '@/teams/piRuntime';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -24,7 +27,7 @@ import { acpNoticeMessage, classifyPiRpcNotice, classifyPiUiNotify, type AcpNoti
 import { describeAcpTurnFailure } from './acpTurnFailure';
 import { DefaultTransport } from '@/agent/transport';
 import { AcpSessionManager } from './AcpSessionManager';
-import { ACP_SESSION_MODE_CAPABILITY, GEMINI_SESSION_MODEL_CAPABILITY, PI_SESSION_CAPABILITY, RUN_INTENT_CAPABILITY, RUN_INTENT_RPC, RunIntentRequestSchema, readModelIntent, AGENT_PROFILE_SESSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGY_STEER_CAPABILITY, DSH_STEER_CAPABILITY, DSH_CONTEXT_CAPABILITY, ISSUE_SESSION_CAPABILITY, PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, accountModelNameOk, type AgyPermissionMode, type SessionEnvelope } from '@slopus/happy-wire';
+import { ACP_SESSION_MODE_CAPABILITY, GEMINI_SESSION_MODEL_CAPABILITY, PI_SESSION_CAPABILITY, RUN_INTENT_CAPABILITY, RUN_INTENT_RPC, RunIntentRequestSchema, readModelIntent, AGENT_PROFILE_SESSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGY_REWIND_CAPABILITY, AGY_STEER_CAPABILITY, ATTACHMENT_REUSE_CAPABILITY, DSH_STEER_CAPABILITY, DSH_CONTEXT_CAPABILITY, ISSUE_SESSION_CAPABILITY, PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, accountModelNameOk, type AgyPermissionMode, type SessionEnvelope } from '@slopus/happy-wire';
 import { PiRpcBackend } from '@/pi/PiRpcBackend';
 import { issueSessionMetadata } from '@/issues/sessionMetadata';
 import { createProjectInjector } from '@/projects/injector';
@@ -618,13 +621,15 @@ export async function runAcp(opts: {
   metadata.capabilities = [...(metadata.capabilities ?? []), ISSUE_SESSION_CAPABILITY];
   // B-970: dsh's usage_update is mirrored into agentState.dshContextUsage (composer meter).
   if (opts.agentName === 'dsh') metadata.capabilities = [...metadata.capabilities, DSH_CONTEXT_CAPABILITY, DSH_STEER_CAPABILITY];
-  // Antigravity CLI: live 5-mode permission toggle, steer support, 1M usage meter, image/file attachments, auto title sync, native cards, fork backfill, and per-session custom API accounts.
-  if (opts.agentName === 'agy') metadata.capabilities = [...metadata.capabilities, AGY_LIVE_PERMISSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGY_STEER_CAPABILITY, FORK_BACKFILL_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY];
+  // Antigravity CLI: live 5-mode permission toggle, steer support, 1M usage meter, image/file attachments, auto title sync, native cards, fork backfill, in-place rewind + attachment reuse, and per-session custom API accounts.
+  if (opts.agentName === 'agy') metadata.capabilities = [...metadata.capabilities, AGY_LIVE_PERMISSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGY_STEER_CAPABILITY, FORK_BACKFILL_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY, AGY_REWIND_CAPABILITY, ATTACHMENT_REUSE_CAPABILITY];
   const supportsAcpMode = !['pi', 'dsh', 'agy'].includes(opts.agentName);
   if (supportsAcpMode) metadata.capabilities = [...metadata.capabilities, ACP_SESSION_MODE_CAPABILITY];
   if (opts.agentName === 'pi') metadata.capabilities = [...metadata.capabilities, PI_SESSION_CAPABILITY];
   if (opts.agentName === 'gemini') metadata.capabilities = [...metadata.capabilities, AGENT_PROFILE_SESSION_CAPABILITY, GEMINI_SESSION_MODEL_CAPABILITY, RUN_INTENT_CAPABILITY];
-  metadata.attachmentKinds = [];
+  // Antigravity supports image + file attachments natively from session start; advertising them up front
+  // avoids blocking initial uploads while `session/new` is still booting (afterSessionStarted refreshes the exact list).
+  metadata.attachmentKinds = opts.agentName === 'agy' ? [...CLAUDE_ATTACHMENT_KINDS] : [];
   // B-844: report the model the machine's Gemini config pins (null = none),
   // so the web's "follow latest" leaves it alone.
   if (opts.agentName === 'gemini') metadata.configuredModel = readGeminiConfiguredModel();
@@ -1264,6 +1269,12 @@ export async function runAcp(opts: {
     throw new Error(`This agent does not advertise thinking levels`);
   };
 
+  const resolveAgyModelSplit = (requested: string) => (
+    opts.agentName === 'agy' && modelSelector && thoughtSelector
+      ? splitAgyModelEffortAlias(requested, modelSelector.options, thoughtSelector.options)
+      : null
+  );
+
   const switchModelIfRequested = async (requestedModel: string): Promise<boolean> => {
     if (!requestedModel) {
       return false;
@@ -1275,7 +1286,10 @@ export async function runAcp(opts: {
       && accountModelNameOk(requestedModel);
 
     if (modelSelector) {
-      const resolved = resolveRequestedCode(modelSelector.options, requestedModel) ?? (allowCustomGatewayModel ? requestedModel : null);
+      const agySplit = resolveAgyModelSplit(requestedModel);
+      const resolved = resolveRequestedCode(modelSelector.options, requestedModel)
+        ?? agySplit?.model
+        ?? (allowCustomGatewayModel ? requestedModel : null);
       if (!resolved) {
         logger.debug(`[${opts.agentName}] Ignoring unknown ACP model request: ${requestedModel}`);
         return false;
@@ -1286,7 +1300,10 @@ export async function runAcp(opts: {
       const selector = modelSelector;
       const switched = await backend.setSessionConfigOption(selector.configId, resolved);
       if (switched) {
-        if (modelSelector !== selector && modelSelector?.currentCode !== resolved) return false;
+        if (modelSelector !== selector) {
+          if (modelSelector?.currentCode === resolved || isCurrentRequestedModel(requestedModel)) return true;
+          return false;
+        }
         selector.currentCode = resolved;
         return true;
       }
@@ -1323,7 +1340,9 @@ export async function runAcp(opts: {
   const isCurrentRequestedModel = (requested: string): boolean => {
     if (modelSelector) {
       if (modelSelector.currentCode === requested) return true;
-      return resolveRequestedCode(modelSelector.options, requested) === modelSelector.currentCode;
+      if (resolveRequestedCode(modelSelector.options, requested) === modelSelector.currentCode) return true;
+      const agySplit = resolveAgyModelSplit(requested);
+      return agySplit !== null && agySplit.model === modelSelector.currentCode;
     }
     if (!legacyModels) return false;
     if (legacyModels.currentModelId === requested) return true;
@@ -1849,8 +1868,9 @@ export async function runAcp(opts: {
         }
       }
       rememberNativeEffort();
+      const startupSplitEffort = targetModel ? resolveAgyModelSplit(targetModel)?.thought : undefined;
       const targetEffort = resolveAgyStartupEffort({
-        currentEffort: requestedModel === 'default' ? null : currentEffort,
+        currentEffort: requestedModel === 'default' ? null : (currentEffort ?? startupSplitEffort),
         availableThoughtCodes: (thoughtSelector?.options ?? []).map((option) => option.code),
         preserveLoadedConfig,
       });
@@ -1938,6 +1958,96 @@ export async function runAcp(opts: {
     session.sendSessionEvent({ type: 'message', message: piRestartNotice(opts.agentName, 'agent-exit', started) });
   };
 
+  let rewindHold: Promise<void> | null = null;
+  if (opts.agentName === 'agy') {
+    const switchAgyConversation = async (nextId: string | null): Promise<string> => {
+      const nextBackend = createBackend();
+      const buffered: AgentMessage[] = [];
+      const capture = (msg: AgentMessage) => { buffered.push(msg); };
+      nextBackend.onMessage(capture);
+      let started: Awaited<ReturnType<typeof nextBackend.startSession>>;
+      try {
+        started = await nextBackend.startSession(undefined, nextId ? { loadSessionId: nextId } : {});
+        if (nextId && (started.resumed !== 'loaded' || started.agentSessionId !== nextId)) {
+          throw new Error('Antigravity did not load the rewound conversation.');
+        }
+        if (!started.agentSessionId) {
+          throw new Error('Antigravity did not return a conversation id.');
+        }
+      } catch (error) {
+        nextBackend.offMessage?.(capture);
+        try { await nextBackend.dispose(); } catch { /* ignore */ }
+        throw error;
+      }
+
+      const prevBackend = backend;
+      prevBackend.offMessage?.(onBackendMessage);
+      nextBackend.offMessage?.(capture);
+      backend = nextBackend;
+      backend.onMessage(onBackendMessage);
+      for (const msg of buffered) onBackendMessage(msg);
+      acpSessionId = started.sessionId;
+      backendGone = null;
+      rememberAgentSession(started.agentSessionId);
+      if (!nextId) {
+        todoDiscoverySent = false;
+        projectInjector.reset();
+        agySessionHasAnswered = false;
+        sessionManager.resetUsage(true);
+      }
+      await afterSessionStarted(currentModel ?? opts.model, { preserveLoadedConfig: Boolean(nextId && started.resumed === 'loaded') });
+      try { await prevBackend.dispose(); } catch (error) {
+        logger.debug('[agy] dispose of previous backend after rewind failed:', error);
+      }
+      return started.agentSessionId;
+    };
+
+    session.rpcHandlerManager.registerHandler('conversation-rewind', createAgyConversationRewind({
+      agentSessionId: () => agentSessionId,
+      isInherited: () => Boolean(session.getMetadata()?.parentSessionId),
+      isBusy: () => thinking || promptInFlight,
+      stopTurn: () => handleAbort(),
+      waitIdle: async (ms) => {
+        const deadline = Date.now() + ms;
+        while (thinking || promptInFlight) {
+          if (Date.now() >= deadline) return false;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        return true;
+      },
+      readLog: () => session.readLogTail(500),
+      prepareRewind: (prompts) => {
+        const currentId = agentSessionId;
+        if (!currentId) throw new Error('Antigravity conversation is not ready yet.');
+        return rewindAgyBefore(currentId, process.cwd(), prompts, {
+          command: opts.command,
+          args: opts.args,
+          env: { ...process.env, ...geminiAccount.childEnv },
+        });
+      },
+      switchConversation: switchAgyConversation,
+      record: (record) => persistAgyRewindRecord(session, record),
+      ensureAttachments: (refs) => ensureRewindAttachments({
+        happyHomeDir: configuration.happyHomeDir,
+        sessionId: session.sessionId,
+        download: (ref) => session.downloadAndDecryptAttachment(ref),
+        stage: (items) => stageClaudeAttachments(items, {
+          happyHomeDir: configuration.happyHomeDir,
+          sessionId: session.sessionId,
+        }),
+      }, refs),
+      holdPrompts: () => {
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        rewindHold = held;
+        return () => {
+          if (rewindHold === held) rewindHold = null;
+          release();
+        };
+      },
+    }));
+  }
+
   try {
     const resumeId = opts.resumeAgentSessionId;
     const started = await backend.startSession(undefined, resumeId ? { loadSessionId: resumeId } : {});
@@ -2014,6 +2124,7 @@ export async function runAcp(opts: {
     }
 
     while (!shouldExit) {
+      if (rewindHold) await rewindHold;
       const waitSignal = abortController.signal;
       const batch = await messageQueue.waitForMessagesAndGetAsString(waitSignal);
       if (!batch) {
@@ -2025,6 +2136,7 @@ export async function runAcp(opts: {
         }
         break;
       }
+      if (rewindHold) await rewindHold;
       heldInput.hold(batch.sourceIds);
 
       // Pi extensions can enqueue their own follow-up while the wrapper is
@@ -2074,8 +2186,13 @@ export async function runAcp(opts: {
         if (batch.mode.model && (paired || (batch.mode.modelIntent && supportsAcpMode && opts.agentName !== 'gemini'))
             && !isCurrentRequestedModel(batch.mode.model)) throw new Error('The agent did not confirm the selected model');
         if (paired) rememberNativeEffort();
-        const effort = paired && batch.mode.effort === null
-          ? nativeEfforts.get(currentModelCode() ?? '') : batch.mode.effort;
+        const impliedAgyEffort = typeof batch.mode.model === 'string' && batch.mode.model.length > 0
+          ? resolveAgyModelSplit(batch.mode.model)?.thought
+          : undefined;
+        const effort = typeof batch.mode.effort === 'string'
+          ? batch.mode.effort
+          : impliedAgyEffort
+            ?? (paired && batch.mode.effort === null ? nativeEfforts.get(currentModelCode() ?? '') : batch.mode.effort);
         if (typeof effort === 'string') {
           await switchEffortIfRequested(effort, modelChanged || resetModel);
         }
@@ -2085,10 +2202,11 @@ export async function runAcp(opts: {
         const { prompt, slashCommand } = await buildAcpPrompt(batch.message, {
           todoNoteSent: todoDiscoverySent || isOrgPersonalPromptSuppressed(), todoNote: VERY_HAPPY_DISCOVERY, decorate: (m) => projectInjector.decorate(m),
         });
-        const attachments = batch.attachments ?? [];
+        const attachments = uniqueAttachmentsByRef(batch.attachments ?? []);
         const staged = attachments.length ? await stageClaudeAttachments(attachments, {
           happyHomeDir: configuration.happyHomeDir, sessionId: session.sessionId,
         }) : [];
+        const hydratedAttachments = attachments.length ? await hydrateReusedImageAttachments(attachments, staged) : [];
         if (shouldExit) {
           // B-854: killed during pre-flight; beginExit tombstoned the prompt — never send it now.
           sendEnvelopes(sessionManager.endTurn('cancelled'));
@@ -2116,7 +2234,7 @@ export async function runAcp(opts: {
           let agyRetryAttempt = 0;
           let turnHadActivity = false;
           let nextPrompt = fullPrompt;
-          let nextAttachments = attachments;
+          let nextAttachments = hydratedAttachments;
           while (true) {
             const compactMatch = backend instanceof PiRpcBackend && slashCommand
               ? /^\/compact(?:\s+([\s\S]+))?$/.exec(prompt.trim())
@@ -2174,7 +2292,7 @@ export async function runAcp(opts: {
               slashCommand,
               turnHadActivity,
             });
-            nextAttachments = slashCommand && !turnHadActivity ? attachments : [];
+            nextAttachments = slashCommand && !turnHadActivity ? hydratedAttachments : [];
           }
         } finally {
           promptInFlight = false;

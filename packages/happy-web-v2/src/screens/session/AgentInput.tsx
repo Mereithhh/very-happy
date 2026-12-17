@@ -7,7 +7,7 @@ import { SEND_SPINNER_DELAY_MS } from './sendStatusModel';
 import { sessionMachineName } from '@/utils/machineUtils';
 import { selectDisplayedEffortKey } from './effortSelection';
 import { wrapperSupportsSteer } from './steerSupport';
-import { pendingAttachmentKinds, supportsSessionAttachments } from '@/sync/attachmentCapabilities';
+import { pendingAttachmentKinds, sessionAttachmentKinds, supportsSessionAttachments } from '@/sync/attachmentCapabilities';
 import type { AttachmentPreview } from '@/sync/attachmentTypes';
 import { ModelEffortMenu } from './ModelEffortMenu';
 import { sessionAgentLabel } from './sessionAgentLabel';
@@ -344,7 +344,7 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     const gatewayControlled = flavor === 'openclaw';
     const agentDefaultOverrides = independentAcp || gatewayControlled ? {} : syncedAgentDefaults;
     // B-929: no session yet — what this agent's wrapper takes (checked again against the real session at delivery).
-    const attachmentKinds = !session && pending ? pendingAttachmentKinds(agentFlavor) : metadata?.attachmentKinds ?? [];
+    const attachmentKinds = !session && pending ? pendingAttachmentKinds(agentFlavor) : sessionAttachmentKinds(session?.metadata);
     const supportsAttachments = !session && pending ? attachmentKinds.length > 0 : supportsSessionAttachments(session?.metadata);
     const supportsAnyAttachments = attachmentKinds.includes('*/*');
     const supportsPdfAttachments = attachmentKinds.includes('application/pdf');

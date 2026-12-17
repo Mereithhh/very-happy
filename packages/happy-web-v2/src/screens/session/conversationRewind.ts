@@ -165,7 +165,8 @@ export function codexRewindReconcile(
     newestFirst: readonly Message[],
 ): { requestId: string; reason: RewindAction; fromSeq: number } | null {
     const record = session?.metadata?.rewind;
-    if (session?.metadata?.flavor !== 'codex' || session.share || !record || record.state !== 'applied' || !record.requestId) return null;
+    const flavor = session?.metadata?.flavor;
+    if ((flavor !== 'codex' && flavor !== 'agy') || session?.share || !record || record.state !== 'applied' || !record.requestId) return null;
     if (!record.sourceId && !record.codexItemId) return null;
     const target = newestFirst.find((message) => message.kind === 'user-text'
         && ((record.sourceId && message.localId === record.sourceId) || (record.codexItemId && message.codexItemId === record.codexItemId)));

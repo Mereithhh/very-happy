@@ -2206,6 +2206,52 @@ it('keeps the session usable after cancelling an in-flight turn', async () => {
     }
   });
 
+  it('agy: accepts legacy <model>-<thought> alias (gemini-4-neon-xhigh) and advertises attachmentKinds at session creation', async () => {
+    mocks.backendState.startSessionMessages = [
+      {
+        type: 'event',
+        name: 'config_options_update',
+        payload: {
+          configOptions: [
+            { id: 'mode', category: 'mode', name: 'Mode', type: 'select', currentValue: 'default', options: ['auto', 'plan', 'default'].map((value) => ({ value, name: value })) },
+            { id: 'model', category: 'model', name: 'Model', type: 'select', currentValue: 'gemini-4-neon', options: [{ value: 'gemini-4-neon', name: 'Gemini 4 Neon' }] },
+            { id: 'thought_level', category: 'thought_level', name: 'Thinking Level', type: 'select', currentValue: 'high', options: ['low', 'medium', 'high', 'xhigh'].map((value) => ({ value, name: value })) },
+          ],
+        },
+      },
+    ];
+    const runPromise = runAcp({
+      credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32) } },
+      agentName: 'agy',
+      command: 'agy',
+      args: ['acp', '--process-per-session'],
+      permissionMode: 'bypassPermissions',
+    });
+    try {
+      await vi.waitFor(() => expect(mocks.getUserMessageHandler()).toBeTypeOf('function'));
+      // Startup metadata already advertises image/file attachments before session/new completes.
+      const createdMeta = (mocks.mockGetOrCreateSession.mock.calls[0] as unknown as Array<{ metadata?: { attachmentKinds?: string[] } }> | undefined)?.[0]?.metadata;
+      expect(createdMeta?.attachmentKinds).toContain('image/png');
+      expect(createdMeta?.attachmentKinds).toContain('*/*');
+
+      mocks.getUserMessageHandler()!({
+        role: 'user',
+        content: { type: 'text', text: 'discount update' },
+        meta: { permissionMode: 'bypassPermissions', model: 'gemini-4-neon-xhigh' },
+      });
+      await vi.waitFor(() => expect(mocks.backendState.prompts).toHaveLength(1));
+      await vi.waitFor(() => expect(mocks.mockSession.sendSessionProtocolMessage.mock.calls.some(([m]) => m.ev.t === 'turn-end')).toBe(true));
+
+      expect(mocks.backendState.setConfigOptionCalls).toContainEqual({ configId: 'thought_level', value: 'xhigh' });
+      expect(mocks.mockSession.sendSessionProtocolMessage.mock.calls.map(([m]) => m.ev).filter((ev) => ev.t === 'turn-end')).toEqual([
+        expect.objectContaining({ t: 'turn-end', status: 'completed' }),
+      ]);
+    } finally {
+      await mocks.getKillHandler()!();
+      await runPromise;
+    }
+  });
+
 });
 
 describe('extractConfigSelector (B-351)', () => {

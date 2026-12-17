@@ -51,22 +51,37 @@ function killChildQuietly(child: ChildProcessWithoutNullStreams): void {
     } catch { /* ignore */ }
 }
 
+export type AgyRewindBeforeResult = { newAgySessionId: string } | { startFresh: true } | { alreadyBefore: true };
+
 export async function forkAgySession(
     agySessionId: string,
     cwd: string,
     options: ForkAgySessionOptions = {},
 ): Promise<{ newAgySessionId: string }> {
     const result = await copyAgy(agySessionId, cwd, options);
-    if ('startFresh' in result) throw new Error(MISSING_POINT);
+    if ('startFresh' in result || 'alreadyBefore' in result) throw new Error(MISSING_POINT);
     return result;
 }
 
-export function forkAgyBefore(agySessionId: string, cwd: string, prompts: AgyPrompts, options: ForkAgySessionOptions = {}) {
-    return copyAgy(agySessionId, cwd, options, prompts);
+export async function forkAgyBefore(agySessionId: string, cwd: string, prompts: AgyPrompts, options: ForkAgySessionOptions = {}):
+    Promise<{ newAgySessionId: string } | { startFresh: true }> {
+    const result = await copyAgy(agySessionId, cwd, options, prompts, false);
+    if ('alreadyBefore' in result) throw new Error(MISSING_POINT);
+    return result;
 }
 
-async function copyAgy(agySessionId: string, cwd: string, options: ForkAgySessionOptions, prompts?: AgyPrompts):
-    Promise<{ newAgySessionId: string } | { startFresh: true }> {
+export function rewindAgyBefore(agySessionId: string, cwd: string, prompts: AgyPrompts, options: ForkAgySessionOptions = {}):
+    Promise<AgyRewindBeforeResult> {
+    return copyAgy(agySessionId, cwd, options, prompts, true);
+}
+
+async function copyAgy(
+    agySessionId: string,
+    cwd: string,
+    options: ForkAgySessionOptions,
+    prompts?: AgyPrompts,
+    allowAlreadyBefore = false,
+): Promise<AgyRewindBeforeResult> {
     const safeSourceId = sanitizeAgentSessionId(agySessionId);
     if (!safeSourceId) {
         throw new Error(`Invalid Antigravity session id for fork: ${agySessionId}`);
@@ -83,19 +98,19 @@ async function copyAgy(agySessionId: string, cwd: string, options: ForkAgySessio
     }
     const restoreAuthCache = hasApiKey ? snapshotAgyAuthStateCacheForApiKey(authCachePath) : null;
 
-    return await new Promise<{ newAgySessionId: string } | { startFresh: true }>((resolve, reject) => {
+    return await new Promise<AgyRewindBeforeResult>((resolve, reject) => {
         let settled = false;
         let stdoutBuf = '';
         let stderrTail = '';
         let child: ChildProcessWithoutNullStreams;
 
-        const finish = (outcome: { ok: true; id: string | null } | { ok: false; error: Error }) => {
+        const finish = (outcome: { ok: true; value: AgyRewindBeforeResult } | { ok: false; error: Error }) => {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
             restoreAuthCache?.();
             if (child) killChildQuietly(child);
-            if (outcome.ok) resolve(outcome.id === null ? { startFresh: true } : { newAgySessionId: outcome.id });
+            if (outcome.ok) resolve(outcome.value);
             else reject(outcome.error);
         };
 
@@ -158,11 +173,22 @@ async function copyAgy(agySessionId: string, cwd: string, options: ForkAgySessio
                     loading = undefined;
                     if (msg.id === 5) {
                         if (!expected || replay.digest() !== expected) return rejectPoint();
-                        return finish({ ok: true, id });
+                        return finish({ ok: true, value: { newAgySessionId: id } });
+                    }
+                    if (allowAlreadyBefore) {
+                        let point;
+                        try { point = replay.rewindPoint(prompts); } catch { return rejectPoint(); }
+                        if (point.kind === 'already-before') return finish({ ok: true, value: { alreadyBefore: true } });
+                        if (point.kind === 'start-fresh') return finish({ ok: true, value: { startFresh: true } });
+                        expected = point.digest;
+                        sendRpc(3, 'session/fork', {
+                            ...request, _meta: { jetbrains: { air: { fork: { version: 1, messageId: point.messageId } } } },
+                        });
+                        continue;
                     }
                     let point;
                     try { point = replay.point(prompts); } catch { return rejectPoint(); }
-                    if (!point) return finish({ ok: true, id: null });
+                    if (!point) return finish({ ok: true, value: { startFresh: true } });
                     expected = point.digest;
                     sendRpc(3, 'session/fork', {
                         ...request, _meta: { jetbrains: { air: { fork: { version: 1, messageId: point.messageId } } } },
@@ -211,7 +237,7 @@ async function copyAgy(agySessionId: string, cwd: string, options: ForkAgySessio
                         sendRpc(5, 'session/load', { ...request, sessionId: forkedId });
                         continue;
                     }
-                    finish({ ok: true, id: forkedId });
+                    finish({ ok: true, value: { newAgySessionId: forkedId } });
                     return;
                 }
             }

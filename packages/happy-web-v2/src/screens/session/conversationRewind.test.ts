@@ -139,6 +139,8 @@ describe('B-961 reconcile a Codex rewind whose ack was missed', () => {
             .toEqual({ requestId: 'r', reason: 'delete', fromSeq: 11 });
         expect(codexRewindReconcile(session({ requestId: 'r', action: 'edit', state: 'applied', codexItemId: 'item-11' }), msgs))
             .toEqual({ requestId: 'r', reason: 'edit', fromSeq: 11 });
+        expect(codexRewindReconcile({ metadata: { flavor: 'agy', rewind: { requestId: 'r-agy', action: 'edit', state: 'applied', sourceId: 'l11' } } } as any, msgs))
+            .toEqual({ requestId: 'r-agy', reason: 'edit', fromSeq: 11 });
     });
     it('nothing when already hidden, not applied, not Codex, or a grantee', () => {
         expect(codexRewindReconcile(session({ requestId: 'r', action: 'delete', state: 'applied', sourceId: 'gone' }), msgs)).toBeNull();
