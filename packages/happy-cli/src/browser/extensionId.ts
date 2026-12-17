@@ -1,2 +1,2 @@
-// Derived from the public manifest key. The extension build verifies this ID.
-export const EXTENSION_ID = 'dahlfiimpaaknoeipjhcbdocojdhkoig'
+// Derived from the Chrome Web Store public key (extension.pub). The extension build verifies this ID.
+export const EXTENSION_ID = 'kmplibijeangjbbjcmkmicjejfcofmml'
