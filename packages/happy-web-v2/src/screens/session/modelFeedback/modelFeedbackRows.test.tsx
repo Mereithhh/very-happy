@@ -62,13 +62,14 @@ describe('rating completed root turns from their wire boundaries', () => {
         expect(render(transcript([end(3, 'a')], [text(2, 'a')])).buttons(2)).toBe(2);
     });
 
-    it.each([false, true])('an autonomous successor leaves only feedback on the earlier final inside activity (live=%s)', live => {
+    it.each([false, true])('an autonomous successor keeps feedback on the earlier final (live=%s)', live => {
         config.modelFeedback.scope = 'tagged';
         const first = [user(1), text(2, 'a'), end(3, 'a', ['r-a']), text(4, 'b')];
         const messages = transcript(live ? first : [...first, end(5, 'b', ['r-b'])]);
         const { buttons } = render(messages, live);
         expect(buttons(2)).toBe(2);
-        expect(buttons(2, 'button:not(.mf-thumb)')).toBe(0);
+        // While live, text(2) stays inside the open activity row (feedback-only); once finished, B-1086 keeps both trailing answers outside the fold with full actions.
+        expect(buttons(2, 'button:not(.mf-thumb)')).toBe(live ? 0 : 2);
         expect(buttons(4)).toBe(live ? 0 : 2);
     });
 

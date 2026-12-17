@@ -134,7 +134,8 @@ describe('leadViewEntries on a real long lead session (structure of the B-766 sa
         const fold = entries[2];
         expect(fold.type === 'fold' && [fold.members, fold.system, fold.leadTurns]).toEqual([1, 0, 0]);
         expect(fold.type === 'fold' && fold.rows.map((r) => r.key)).toEqual(['m']);
-        expect(all).toEqual(['o', 'a', 'm', 'activity-m', 'x2', 's']);
+        // B-1086: with no tool between x1 and x2, buildChatRows keeps both trailing answers visible directly (no empty/spurious activity-m fold).
+        expect(all).toEqual(['o', 'a', 'm', 'x1', 'x2', 's']);
     });
 
     it('keep() leaves a row visible inside a folded run (the phase-2 board pointer slot)', () => {

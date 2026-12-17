@@ -170,6 +170,66 @@ describe('buildChatRows', () => {
         expect(rows[2]).toMatchObject({ type: 'message', message: { id: 'final' }, showMeta: true });
     });
 
+    it('B-1086: keeps all trailing non-thinking answers after the last tool call visible outside the fold', () => {
+        const rows = buildChatRows([
+            user('u1', 1_000),
+            agent('progress-before-tool', 2_000),
+            tool('execute', 3_000),
+            agent('main-answer', 4_000),
+            finalAgent('followup-confirm', 5_000, 155_000),
+        ], false);
+
+        expect(rows.map((row) => [row.type, row.key])).toEqual([
+            ['message', 'u1'],
+            ['activity', 'activity-u1'],
+            ['message', 'main-answer'],
+            ['message', 'followup-confirm'],
+        ]);
+        expect(rows[1]).toMatchObject({
+            type: 'activity',
+            durationSeconds: 155,
+            messages: [{ id: 'progress-before-tool' }, { id: 'execute' }],
+        });
+        expect(rows[2]).toMatchObject({ type: 'message', message: { id: 'main-answer' }, showMeta: false });
+        expect(rows[2]).not.toHaveProperty('showActions', false);
+        expect(rows[3]).toMatchObject({ type: 'message', message: { id: 'followup-confirm' }, showMeta: true });
+    });
+
+    it('B-1086: keeps both trailing answers visible even when a thinking block lands between them', () => {
+        const rows = buildChatRows([
+            user('u1', 1_000),
+            tool('read', 2_000),
+            agent('answer-part-1', 3_000),
+            agent('wakeup-thought', 4_000, true),
+            finalAgent('answer-part-2', 5_000, 12_000),
+        ], false);
+
+        expect(rows.map((row) => [row.type, row.key])).toEqual([
+            ['message', 'u1'],
+            ['activity', 'activity-u1'],
+            ['message', 'answer-part-1'],
+            ['message', 'answer-part-2'],
+        ]);
+        expect(rows[1]).toMatchObject({
+            type: 'activity',
+            messages: [{ id: 'read' }, { id: 'wakeup-thought' }],
+        });
+    });
+
+    it('B-1086: renders consecutive direct answers without creating an empty activity drawer', () => {
+        const rows = buildChatRows([
+            user('u1', 1_000),
+            agent('part-1', 2_000),
+            agent('part-2', 3_000),
+        ], false);
+
+        expect(rows.map((row) => [row.type, row.key])).toEqual([
+            ['message', 'u1'],
+            ['message', 'part-1'],
+            ['message', 'part-2'],
+        ]);
+    });
+
     it('does not create an empty activity group for a direct answer', () => {
         const rows = buildChatRows([user('u1', 1), agent('final', 2)], false);
         expect(rows.map((row) => row.type)).toEqual(['message', 'message']);

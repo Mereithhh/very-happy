@@ -3921,6 +3921,11 @@ export const en = {
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
+            dec18c: {
+                title: 'Keep all trailing replies visible outside the step fold',
+                summary: 'Fixed an issue where Antigravity and other agents that emit multiple replies after their last tool call had earlier replies hidden inside the collapsed activity drawer.',
+                answers: 'All non-thinking replies after a turn\'s last tool call now stay visible in order instead of only showing the final line.',
+            },
             dec18a: {
                 title: 'Redesigned Settings & Usage dashboard',
                 summary: 'Rebuilt Settings → Usage with a stacked agent timeline and top sessions, and polished navigation, compact controls, and card framing across all Settings screens.',
