@@ -44,6 +44,11 @@ export type SaveUsageReportResult =
     | { kind: 'session-not-found' }
     | { kind: 'success'; report: UsageReport };
 
+/** B-1084: session-scoped cumulative keys must not regress on wrapper restart. */
+export function isSessionCumulativeUsageKey(key: string): boolean {
+    return key === 'claude-session' || /^usage:[^:]+:session$/.test(key);
+}
+
 export async function saveUsageReport(
     accountId: string,
     input: z.infer<typeof usageReportSchema>,
@@ -72,6 +77,16 @@ export async function saveUsageReport(
             where: { accountId, sessionId, key: parsed.key },
         });
         if (existing) {
+            const existingTotal = (existing.data as PrismaJson.UsageReportData | null)?.tokens?.total;
+            if (
+                sessionId !== null
+                && isSessionCumulativeUsageKey(parsed.key)
+                && typeof existingTotal === 'number'
+                && Number.isFinite(existingTotal)
+                && parsed.tokens.total < existingTotal
+            ) {
+                return { kind: 'success' as const, report: existing };
+            }
             const report = await tx.usageReport.update({
                 where: { id: existing.id },
                 data: { data, updatedAt: new Date() },

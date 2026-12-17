@@ -1541,7 +1541,10 @@ export async function runAcp(opts: {
     }
 
     if (msg.type === 'token-count') {
-      session.sendAgentUsageSnapshot(resolveSessionFlavor(opts.agentName), msg);
+      // B-1084: report Pi under `usage:pi:session` rather than generic `acp`
+      // while keeping session.metadata.flavor unchanged for Pi capability checks.
+      const usageAgent = opts.agentName === 'pi' ? 'pi' : resolveSessionFlavor(opts.agentName);
+      session.sendAgentUsageSnapshot(usageAgent, msg);
     }
 
     if (msg.type === 'tool-call') {

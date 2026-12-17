@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aggregateUsageReports, serializeUsageReports, type UsageQueryReport } from './usageQuery';
+import { aggregateUsageReports, serializeUsageReports, usageBucketTimestamp, type UsageQueryReport } from './usageQuery';
 
 const makeReport = (updatedAt: string, total: number, key = 'usage:codex:session'): UsageQueryReport => ({
     key, sessionId: 'session-1', updatedAt: new Date(updatedAt),
@@ -15,5 +15,15 @@ describe('usage query aggregation', () => {
         expect(serializeUsageReports(reports)[1]).toMatchObject({
             key: 'claude-session', sessionId: 'session-1', timestamp: 1787708700,
         });
+    });
+
+    it('B-1084: buckets days deterministically in the caller timezone offset', () => {
+        // 2026-12-17T16:30:00Z is 2026-12-18 00:30 in UTC+8 (tzOffsetMinutes = -480)
+        const sgtMidnightAfter = new Date('2026-12-17T16:30:00Z');
+        const sgtDayStartUtc = Math.floor(new Date('2026-12-17T16:00:00Z').getTime() / 1000);
+        expect(usageBucketTimestamp(sgtMidnightAfter, 'day', -480)).toBe(sgtDayStartUtc);
+        // Same instant in UTC (offset 0) falls on 2026-12-17 00:00Z
+        const utcDayStart = Math.floor(new Date('2026-12-17T00:00:00Z').getTime() / 1000);
+        expect(usageBucketTimestamp(sgtMidnightAfter, 'day', 0)).toBe(utcDayStart);
     });
 });

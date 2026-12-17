@@ -3,6 +3,7 @@ import { backoff } from '@/utils/time';
 import { assertNotAuthFailure } from '@/auth/authLatch';
 import { getServerUrl } from './serverConfig';
 import { getHappyClientId } from './apiSocket';
+import { usagePeriodRange, type UsagePeriod } from './usageDashboard';
 
 export interface UsageDataPoint {
     timestamp: number;
@@ -24,6 +25,7 @@ export interface UsageQueryParams {
     startTime?: number; // Unix timestamp in seconds
     endTime?: number;   // Unix timestamp in seconds
     groupBy?: 'hour' | 'day';
+    tzOffsetMinutes?: number;
 }
 
 export interface UsageResponse {
@@ -71,38 +73,17 @@ export async function queryUsage(
  */
 export async function getUsageForPeriod(
     credentials: AuthCredentials,
-    period: 'today' | '7days' | '30days',
-    sessionId?: string
+    period: UsagePeriod,
+    sessionId?: string,
+    nowMs = Date.now(),
 ): Promise<UsageResponse> {
-    const now = Math.floor(Date.now() / 1000);
-    const oneDaySeconds = 24 * 60 * 60;
-    
-    let startTime: number;
-    let groupBy: 'hour' | 'day';
-    
-    switch (period) {
-        case 'today':
-            // Start of today (local timezone)
-            const today = new Date();
-            today.setHours(0, 0, 0, 0);
-            startTime = Math.floor(today.getTime() / 1000);
-            groupBy = 'hour';
-            break;
-        case '7days':
-            startTime = now - (7 * oneDaySeconds);
-            groupBy = 'day';
-            break;
-        case '30days':
-            startTime = now - (30 * oneDaySeconds);
-            groupBy = 'day';
-            break;
-    }
-    
+    const { startMs, endMs, groupBy } = usagePeriodRange(period, nowMs);
     return queryUsage(credentials, {
         sessionId,
-        startTime,
-        endTime: now,
-        groupBy
+        startTime: Math.floor(startMs / 1000),
+        endTime: Math.floor(endMs / 1000),
+        groupBy,
+        tzOffsetMinutes: new Date(nowMs).getTimezoneOffset(),
     });
 }
 

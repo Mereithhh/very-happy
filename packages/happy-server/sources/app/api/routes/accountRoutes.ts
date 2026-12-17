@@ -347,13 +347,14 @@ export function accountRoutes(app: Fastify) {
                 sessionId: z.string().nullish(),
                 startTime: z.number().int().positive().nullish(),
                 endTime: z.number().int().positive().nullish(),
-                groupBy: z.enum(['hour', 'day']).nullish()
+                groupBy: z.enum(['hour', 'day']).nullish(),
+                tzOffsetMinutes: z.number().int().min(-840).max(840).nullish(),
             })
         },
         preHandler: app.authenticate
     }, async (request, reply) => {
         const userId = request.userId;
-        const { sessionId, startTime, endTime, groupBy } = request.body;
+        const { sessionId, startTime, endTime, groupBy, tzOffsetMinutes } = request.body;
         const actualGroupBy = groupBy || 'day';
 
         try {
@@ -406,7 +407,7 @@ export function accountRoutes(app: Fastify) {
                 updatedAt: report.updatedAt,
                 data: report.data as PrismaJson.UsageReportData,
             }));
-            const result = aggregateUsageReports(queryReports, actualGroupBy);
+            const result = aggregateUsageReports(queryReports, actualGroupBy, tzOffsetMinutes ?? 0);
 
             return reply.send({
                 usage: result,

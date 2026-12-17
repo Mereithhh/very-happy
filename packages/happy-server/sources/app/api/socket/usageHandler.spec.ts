@@ -148,4 +148,31 @@ describe('usage report account quota', () => {
         expect(missing).toEqual({ success: false, error: 'Session not found' });
         expect(state.reports).toHaveLength(0);
     });
+
+    it('B-1084: preserves higher cumulative session usage when a restarted wrapper reports a smaller total', async () => {
+        state.sessions.push({ id: 'sess-1', accountId: 'user-1' });
+        const socket = createSocket('user-1');
+        expect((await socket.invoke({
+            key: 'usage:agy:session',
+            sessionId: 'sess-1',
+            tokens: { total: 500_000, input: 80_000, output: 15_000, cache_read: 405_000 },
+            cost: { total: 0 },
+        })).success).toBe(true);
+        // Simulate restarted wrapper sending a smaller turn snapshot
+        expect((await socket.invoke({
+            key: 'usage:agy:session',
+            sessionId: 'sess-1',
+            tokens: { total: 80_000, input: 5_000, output: 3_000, cache_read: 72_000 },
+            cost: { total: 0 },
+        })).success).toBe(true);
+        expect((state.reports[0].data as any).tokens.total).toBe(500_000);
+        // Larger cumulative update still advances normally
+        expect((await socket.invoke({
+            key: 'usage:agy:session',
+            sessionId: 'sess-1',
+            tokens: { total: 620_000, input: 95_000, output: 20_000, cache_read: 505_000 },
+            cost: { total: 0 },
+        })).success).toBe(true);
+        expect((state.reports[0].data as any).tokens.total).toBe(620_000);
+    });
 });

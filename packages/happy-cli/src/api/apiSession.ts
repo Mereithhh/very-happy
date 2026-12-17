@@ -34,7 +34,18 @@ import axios from 'axios';
 import { createEnvelope, type TurnFailure } from '@slopus/happy-wire';
 import { scanUndeliveredQueuedInputs, type UndeliveredScan } from '@/utils/undeliveredQueuedInputs';
 import type { QueueDiscardReason } from '@/utils/MessageQueue2';
-import { normalizeAgentUsage, usageAgentKey } from './usageReport';
+import {
+    addUsageDimensions,
+    createMonotonicUsageState,
+    extractAgentUsageCost,
+    extractAgentUsageScope,
+    fromClaudeModelUsage,
+    mergeMonotonicUsage,
+    normalizeAgentUsage,
+    usageAgentKey,
+    type MonotonicUsageState,
+    type UsageDimensions,
+} from './usageReport';
 import { MAX_CHAT_ATTACHMENT_ENCRYPTED_BYTES } from '@/utils/attachmentLimits';
 import { TurnReporter } from '@/update/turnActivity';
 import { BackgroundTaskReporter } from '@/update/backgroundTaskActivity';
@@ -182,8 +193,18 @@ export class ApiSessionClient extends EventEmitter {
         startedSubagents: new Set<string>(),
         activeSubagents: new Set<string>(),
     };
-    private readonly seenClaudeUsageEvents = new Set<string>();
-    private claudeUsageTotals = {
+    private readonly claudeFinalizedAssistantIds = new Set<string>();
+    private readonly claudeAssistantUsageById = new Map<string, {
+        total: number;
+        input: number;
+        output: number;
+        cache_creation: number;
+        cache_read: number;
+        costTotal: number;
+        costInput: number;
+        costOutput: number;
+    }>();
+    private claudeAnonAssistantTotals = {
         total: 0,
         input: 0,
         output: 0,
@@ -193,6 +214,20 @@ export class ApiSessionClient extends EventEmitter {
         costInput: 0,
         costOutput: 0,
     };
+    private claudeResultOffset = {
+        tokens: { total: 0 } as UsageDimensions,
+        costTotal: 0,
+        costInput: 0,
+        costOutput: 0,
+    };
+    private claudeResultLastRaw: {
+        tokens: UsageDimensions;
+        costTotal: number;
+        costInput: number;
+        costOutput: number;
+    } | null = null;
+    private readonly agentTurnUsageTotals = new Map<string, { tokens: UsageDimensions; costTotal: number }>();
+    private readonly agentSessionUsageStates = new Map<string, MonotonicUsageState>();
     private lastSeq = 0;
     private pendingOutbox: OutboxItem[] = [];
     /** B-942: after the server refused a whole batch, at most this many per POST until the outbox drains. */
@@ -1347,17 +1382,31 @@ export class ApiSessionClient extends EventEmitter {
         for (const [envelopeIndex, envelope] of mapped.envelopes.entries()) {
             this.sendSessionProtocolMessage(envelope, opts?.localIdFor?.(envelopeIndex));
         }
-        // Track usage from assistant messages
+        // Track usage from assistant messages (B-1084: key by message.id first
+        // so multi-block assistant lines from the same API call never multiply)
         if (body.type === 'assistant' && body.message?.usage) {
             try {
-                const eventId = typeof body.uuid === 'string'
-                    ? body.uuid
-                    : typeof body.message.id === 'string'
-                        ? body.message.id
-                        : undefined;
+                const messageId = typeof body.message.id === 'string' && body.message.id.length > 0
+                    ? body.message.id
+                    : undefined;
+                const eventId = messageId ?? (typeof body.uuid === 'string' && body.uuid.length > 0 ? body.uuid : undefined);
                 this.sendUsageData(body.message.usage, body.message.model, eventId);
             } catch (error) {
                 logger.debug('[SOCKET] Failed to send usage data:', error);
+            }
+        }
+
+        // B-1084: SDK result.modelUsage is the authoritative cumulative token &
+        // cost record (includes real final output_tokens, subagents, compaction,
+        // and SDK costUSD). Reconcile it on turn completion.
+        if (body.type === 'result' && 'modelUsage' in body && body.modelUsage) {
+            try {
+                this.sendClaudeResultUsage(
+                    body.modelUsage,
+                    typeof body.total_cost_usd === 'number' ? body.total_cost_usd : undefined,
+                );
+            } catch (error) {
+                logger.debug('[SOCKET] Failed to send Claude result usage:', error);
             }
         }
 
@@ -1758,62 +1807,170 @@ export class ApiSessionClient extends EventEmitter {
         return { delivered: true };
     }
 
-    /**
-     * Send usage data to the server
-     */
-    sendUsageData(usage: Usage, model?: string, eventId?: string) {
-        if (eventId && this.seenClaudeUsageEvents.has(eventId)) return;
-        if (eventId) this.seenClaudeUsageEvents.add(eventId);
+    private emitClaudeUsageReport() {
+        const resultTokens = this.claudeResultLastRaw
+            ? addUsageDimensions(this.claudeResultOffset.tokens, this.claudeResultLastRaw.tokens)
+            : this.claudeResultOffset.tokens;
+        let total = resultTokens.total + this.claudeAnonAssistantTotals.total;
+        let input = (resultTokens.input ?? 0) + this.claudeAnonAssistantTotals.input;
+        let output = (resultTokens.output ?? 0) + this.claudeAnonAssistantTotals.output;
+        let cache_creation = (resultTokens.cache_creation ?? 0) + this.claudeAnonAssistantTotals.cache_creation;
+        let cache_read = (resultTokens.cache_read ?? 0) + this.claudeAnonAssistantTotals.cache_read;
+        const reasoning = resultTokens.reasoning;
+        let costTotal = this.claudeResultOffset.costTotal + (this.claudeResultLastRaw?.costTotal ?? 0) + this.claudeAnonAssistantTotals.costTotal;
+        let costInput = this.claudeResultOffset.costInput + (this.claudeResultLastRaw?.costInput ?? 0) + this.claudeAnonAssistantTotals.costInput;
+        let costOutput = this.claudeResultOffset.costOutput + (this.claudeResultLastRaw?.costOutput ?? 0) + this.claudeAnonAssistantTotals.costOutput;
 
-        // Calculate total tokens
-        const totalTokens = usage.input_tokens + usage.output_tokens + (usage.cache_creation_input_tokens || 0) + (usage.cache_read_input_tokens || 0);
-
-        const costs = calculateCost(usage, model);
-        this.claudeUsageTotals.total += totalTokens;
-        this.claudeUsageTotals.input += usage.input_tokens;
-        this.claudeUsageTotals.output += usage.output_tokens;
-        this.claudeUsageTotals.cache_creation += usage.cache_creation_input_tokens || 0;
-        this.claudeUsageTotals.cache_read += usage.cache_read_input_tokens || 0;
-        this.claudeUsageTotals.costTotal += costs.total;
-        this.claudeUsageTotals.costInput += costs.input;
-        this.claudeUsageTotals.costOutput += costs.output;
+        for (const entry of this.claudeAssistantUsageById.values()) {
+            total += entry.total;
+            input += entry.input;
+            output += entry.output;
+            cache_creation += entry.cache_creation;
+            cache_read += entry.cache_read;
+            costTotal += entry.costTotal;
+            costInput += entry.costInput;
+            costOutput += entry.costOutput;
+        }
 
         // One cumulative upsert per Happy session prevents the account-level
-        // UsageReport quota from growing with every Claude API call. JSONL
-        // backfills can replay events; stable UUIDs keep that rebuild idempotent.
+        // UsageReport quota from growing with every Claude API call.
         const usageReport = {
             // Keep the legacy key so upgrading replaces the old last-call row
             // instead of making old + new clients double-count one session.
             key: 'claude-session',
             sessionId: this.sessionId,
             tokens: {
-                total: this.claudeUsageTotals.total,
-                input: this.claudeUsageTotals.input,
-                output: this.claudeUsageTotals.output,
-                cache_creation: this.claudeUsageTotals.cache_creation,
-                cache_read: this.claudeUsageTotals.cache_read,
+                total,
+                input,
+                output,
+                cache_creation,
+                cache_read,
+                ...(reasoning !== undefined && reasoning > 0 ? { reasoning } : {}),
             },
             cost: {
-                total: this.claudeUsageTotals.costTotal,
-                input: this.claudeUsageTotals.costInput,
-                output: this.claudeUsageTotals.costOutput,
+                total: costTotal,
+                input: costInput,
+                output: costOutput,
             }
-        }
-        logger.debugLargeJson('[SOCKET] Sending usage data:', usageReport)
+        };
+        logger.debugLargeJson('[SOCKET] Sending usage data:', usageReport);
         this.socket.emit('usage-report', usageReport);
     }
 
-    /** Save a provider's cumulative session snapshot under one upsert key. */
+    /**
+     * Send usage data to the server (per-message assistant usage, deduplicated
+     * by message.id so multi-block responses never double-count; a later block
+     * with a higher output/total count updates the existing entry in place).
+     */
+    sendUsageData(usage: Usage, model?: string, eventId?: string) {
+        if (eventId && this.claudeFinalizedAssistantIds.has(eventId)) return;
+
+        const cacheCreation = usage.cache_creation_input_tokens || 0;
+        const cacheRead = usage.cache_read_input_tokens || 0;
+        const totalTokens = usage.input_tokens + usage.output_tokens + cacheCreation + cacheRead;
+        const costs = calculateCost(usage, model);
+
+        if (eventId) {
+            const existing = this.claudeAssistantUsageById.get(eventId);
+            if (existing) {
+                if (usage.output_tokens <= existing.output && totalTokens <= existing.total) return;
+            }
+            this.claudeAssistantUsageById.set(eventId, {
+                total: totalTokens,
+                input: usage.input_tokens,
+                output: usage.output_tokens,
+                cache_creation: cacheCreation,
+                cache_read: cacheRead,
+                costTotal: costs.total,
+                costInput: costs.input,
+                costOutput: costs.output,
+            });
+        } else {
+            this.claudeAnonAssistantTotals.total += totalTokens;
+            this.claudeAnonAssistantTotals.input += usage.input_tokens;
+            this.claudeAnonAssistantTotals.output += usage.output_tokens;
+            this.claudeAnonAssistantTotals.cache_creation += cacheCreation;
+            this.claudeAnonAssistantTotals.cache_read += cacheRead;
+            this.claudeAnonAssistantTotals.costTotal += costs.total;
+            this.claudeAnonAssistantTotals.costInput += costs.input;
+            this.claudeAnonAssistantTotals.costOutput += costs.output;
+        }
+
+        this.emitClaudeUsageReport();
+    }
+
+    /**
+     * B-1084: Reconcile authoritative cumulative Claude SDK `result.modelUsage`
+     * at turn end. Replaces pending in-turn assistant estimates so real final
+     * output_tokens, subagent calls, and SDK total_cost_usd are recorded.
+     */
+    sendClaudeResultUsage(modelUsage: unknown, totalCostUsd?: number): boolean {
+        const parsed = fromClaudeModelUsage(modelUsage, totalCostUsd);
+        if (!parsed) return false;
+
+        if (this.claudeResultLastRaw && parsed.tokens.total < this.claudeResultLastRaw.tokens.total) {
+            this.claudeResultOffset.tokens = addUsageDimensions(this.claudeResultOffset.tokens, this.claudeResultLastRaw.tokens);
+            this.claudeResultOffset.costTotal += this.claudeResultLastRaw.costTotal;
+            this.claudeResultOffset.costInput += this.claudeResultLastRaw.costInput;
+            this.claudeResultOffset.costOutput += this.claudeResultLastRaw.costOutput;
+        }
+        this.claudeResultLastRaw = {
+            tokens: parsed.tokens,
+            costTotal: parsed.cost.total,
+            costInput: parsed.cost.input,
+            costOutput: parsed.cost.output,
+        };
+
+        for (const id of this.claudeAssistantUsageById.keys()) {
+            this.claudeFinalizedAssistantIds.add(id);
+        }
+        this.claudeAssistantUsageById.clear();
+        this.claudeAnonAssistantTotals = {
+            total: 0, input: 0, output: 0, cache_creation: 0, cache_read: 0,
+            costTotal: 0, costInput: 0, costOutput: 0,
+        };
+
+        this.emitClaudeUsageReport();
+        return true;
+    }
+
+    /**
+     * Save a provider's cumulative session usage under one upsert key.
+     * B-1084: accumulates per-turn events (`usageScope: 'turn'`, e.g. ACP
+     * PromptResponse.usage) instead of overwriting prior turns, merges
+     * session-cumulative events monotonically across resets, and forwards
+     * provider-reported USD cost (e.g. Pi `get_session_stats`) when present.
+     */
     sendAgentUsageSnapshot(agent: string, rawUsage: unknown): boolean {
-        const tokens = normalizeAgentUsage(rawUsage);
-        if (!tokens) return false;
+        const normalized = normalizeAgentUsage(rawUsage);
+        if (!normalized) return false;
+        const key = `usage:${usageAgentKey(agent)}:session`;
+        const scope = extractAgentUsageScope(rawUsage);
+        const reportedCost = extractAgentUsageCost(rawUsage);
+
+        let tokens: UsageDimensions;
+        let costTotal = 0;
+        if (scope === 'turn') {
+            const prev = this.agentTurnUsageTotals.get(key);
+            tokens = addUsageDimensions(prev?.tokens, normalized);
+            costTotal = (prev?.costTotal ?? 0) + (reportedCost ?? 0);
+            this.agentTurnUsageTotals.set(key, { tokens, costTotal });
+        } else {
+            let state = this.agentSessionUsageStates.get(key);
+            if (!state) {
+                state = createMonotonicUsageState();
+                this.agentSessionUsageStates.set(key, state);
+            }
+            const merged = mergeMonotonicUsage(state, normalized, reportedCost ?? 0);
+            tokens = merged.tokens;
+            costTotal = merged.costTotal;
+        }
+
         const usageReport = {
-            key: `usage:${usageAgentKey(agent)}:session`,
+            key,
             sessionId: this.sessionId,
             tokens,
-            // Provider token-count events do not expose reliable billed cost.
-            // The Web treats this sentinel as unknown, not as real $0.00.
-            cost: { total: 0 },
+            cost: { total: costTotal },
         };
         logger.debugLargeJson('[SOCKET] Sending agent usage snapshot:', usageReport);
         this.socket.emit('usage-report', usageReport);
