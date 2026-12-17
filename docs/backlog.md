@@ -145,6 +145,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1083 | 修复关联 Google 登录时按钮宽度为零、一直加载的问题 | bug | [#1159](https://github.com/Mereithhh/very-happy/pull/1159) | done | Web · 更新说明 `dec17` |
 | B-1082 | 为心流快速处理设置本机默认插件面板 | feat | 用户反馈 12-16 | done | [spec](../specs/2026-12-flow-default-panel.md) |
 | B-1080 | 全屏心流工作区、键盘切换和插件快速处理 | feat | 用户反馈 12-16 | done | [spec](../specs/2026-12-flow-mode.md) |
 | B-1081 | Codex 原会话恢复、保留既有安装的升级与侧栏常驻视图 | bug | 用户反馈 12-16 | done | [spec](../specs/2026-12-codex-continuity.md) |

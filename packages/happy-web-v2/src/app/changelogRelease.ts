@@ -158,6 +158,14 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-17-google-link',
+    date: '2026-12-17',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec17.title',
+    summaryKey: 'changelog.releases.dec17.summary',
+    itemKeys: ['changelog.releases.dec17.link'],
+  },
+  {
     id: '2026-12-16-flow-panel-default',
     date: '2026-12-16',
     buildVersion: __APP_VERSION__,

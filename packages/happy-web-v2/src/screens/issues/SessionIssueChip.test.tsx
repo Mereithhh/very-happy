@@ -128,7 +128,7 @@ describe('B-873b session header VH-N chip', () => {
         expect(host.querySelector('[data-testid="where"]')?.textContent).toBe(`/issues/${issue.key}`);
     });
     it('keeps .is-loading scoped to the Issues screen so it cannot restyle other components', () => {
-        const css = readFileSync(resolve(__dirname, 'issues.css'), 'utf8');
+        const css = readFileSync(resolve(__dirname, 'issues.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
         expect(css).not.toMatch(/(^|\})\s*\.is-loading\s*\{/);
         expect(css).toMatch(/\.is-screen \.is-loading\s*\{[^}]*align-items:\s*center;/);
     });
