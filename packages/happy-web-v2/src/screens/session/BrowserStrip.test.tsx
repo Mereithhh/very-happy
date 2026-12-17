@@ -53,10 +53,11 @@ describe('browser controls', () => {
 
     it('restores an existing binding, keeps release on disconnect and ignores stale status', async () => {
         let respond!: (value: unknown) => void;
-        rpc.mockResolvedValueOnce(connected).mockResolvedValueOnce({ error: 'unreachable' })
+        rpc.mockResolvedValueOnce({ ...connected, tabs: 1 }).mockResolvedValueOnce({ error: 'unreachable' })
             .mockImplementationOnce(() => new Promise(resolve => { respond = resolve; }))
             .mockResolvedValueOnce({ phase: 'idle' });
         await act(async () => root.render(<BrowserStrip sessionId="chat" open={false} onClose={() => {}} />));
+        expect(host.textContent).toMatch(/1 tab\b/);
         await act(async () => vi.advanceTimersByTimeAsync(4001));
         expect(host.textContent).toContain('Connection unconfirmed');
         await act(async () => vi.advanceTimersByTimeAsync(4001));

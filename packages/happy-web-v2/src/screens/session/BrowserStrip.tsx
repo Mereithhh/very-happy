@@ -77,7 +77,7 @@ export function BrowserStrip({ sessionId, open, onClose }: {
         ? (status.reason === 'busy' ? (zh ? '连接数已满，请先断开其他会话。' : 'Too many connections. Disconnect another chat first.') : unavailable)
         : status.phase === 'pending'
             ? (zh ? '在目标 Chrome 核对连接码并选页，90 秒内有效。' : 'Check the code in Chrome and choose tabs within 90 seconds.')
-            : live ? [zh ? '已连接' : 'Connected', zh ? status.tabs + ' 个标签页' : status.tabs + ' tabs',
+            : live ? [zh ? '已连接' : 'Connected', zh ? status.tabs + ' 个标签页' : status.tabs === 1 ? '1 tab' : status.tabs + ' tabs',
                 action && ((status.busy ? (zh ? '正在' : 'Running ') : (zh ? '上次操作 · ' : 'Last action · ')) + action)].filter(Boolean).join(' · ')
             : status.reason === 'closed' ? (zh ? '连接已结束。若未看到授权页，请检查目标设备的 Chrome 和扩展。' : 'Disconnected. If no approval page opened, check Chrome and the extension on that device.')
             : (zh ? '选择已安装 Very Happy Browser 的设备。网页内容可能出现在对话里。' : 'Choose a device with Very Happy Browser. Page content may appear in this chat.');

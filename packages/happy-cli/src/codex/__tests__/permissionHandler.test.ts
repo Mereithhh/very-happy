@@ -25,6 +25,40 @@ function createSessionMock() {
 }
 
 describe('CodexPermissionHandler', () => {
+    it('remembers only explicit Happy browser approval for the connected grant', async () => {
+        const { session, getState } = createSessionMock();
+        const handler = new CodexPermissionHandler(session as any);
+        let scope: symbol | undefined;
+        handler.setBrowserApprovalScope(() => scope);
+        const answer = session.rpcHandlerManager.registerHandler.mock.calls[0][1];
+        const request = (id: string, server = 'happy', action = 'tabs') =>
+            handler.handleToolCall(id, 'browser', { action }, server);
+        async function approve(id: string, decision = 'approved_for_session') {
+            const pending = request(id);
+            expect(getState().requests[id]).toBeDefined();
+            await answer({ id, approved: true, decision });
+            expect((await pending).decision).toBe(decision);
+        }
+        await approve('disconnected');
+        scope = Symbol();
+        await approve('once', 'approved');
+        await approve('remember');
+        expect(await handler.handleToolCall('read', 'browser', { action: 'snapshot', tab: 1 }, 'happy'))
+            .toEqual({ decision: 'approved' });
+        for (const pending of [request('foreign', 'other'), request('invalid', 'happy', 'eval')]) {
+            handler.abortAll();
+            expect((await pending).decision).toBe('abort');
+        }
+        scope = Symbol();
+        const stale = request('stale');
+        scope = Symbol();
+        await answer({ id: 'stale', approved: true, decision: 'approved_for_session' });
+        expect((await stale).decision).toBe('denied');
+        await approve('reconnected');
+        scope = undefined;
+        await approve('released');
+    });
+
     it('auto-approves the safe change_title tool', async () => {
         const { session, getState } = createSessionMock();
         const handler = new CodexPermissionHandler(session as any);

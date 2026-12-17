@@ -23,13 +23,18 @@ export function browserEligible(env: NodeJS.ProcessEnv = process.env): boolean {
         env.VH_ORG_DELEGATED !== '1' && env.VH_ORG_READONLY !== '1';
 }
 
-type Target = { machineId: string; lease: string; code: string; revoked: boolean };
+type Target = { machineId: string; lease: string; code: string; revoked: boolean; approvalScope?: symbol };
 const idle = { phase: 'idle' } as const;
 
 /** Never let a model supply its own routing, or reuse a revoked binding. */
 export class BrowserSession {
     private current?: Target;
     constructor(private call: BrowserRpc) {}
+
+    // Process-local identity, never the lease or the short code shown to the user.
+    approvalScope(): symbol | undefined {
+        return this.current?.revoked ? undefined : this.current?.approvalScope;
+    }
 
     private async release(target: Target): Promise<BrowserStatus> {
         target.revoked = true;
@@ -85,6 +90,7 @@ export class BrowserSession {
             this.current = undefined;
             return status;
         }
+        if (status.phase === 'connected') target.approvalScope ??= Symbol();
         return { ...status, code: target.code, machineId: target.machineId };
     }
 

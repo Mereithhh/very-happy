@@ -7,7 +7,7 @@ import { once, EventEmitter } from 'node:events';
 import { io } from 'socket.io-client';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { BROWSER_CONTROL, BROWSER_LEASE } from '../happy-wire/src/browserControl';
+import { BROWSER_CAPABILITY, BROWSER_CONTROL, BROWSER_LEASE } from '../happy-wire/src/browserControl';
 import { EXTENSION_ID } from '../happy-cli/src/browser/extensionId';
 
 const profile = process.env.VH_TMP_PROFILE;
@@ -40,6 +40,20 @@ const session = Object.assign(new EventEmitter(), {
     callBrowserMachine: (id,req) => browserRpc('fixture',id,req),
     getMetadata: () => ({ flavor:'codex',path:profile }), updateMetadata: () => {},
 });
+for (const mcpProfile of ['none', 'minimal'] as const) {
+    let metadata = { capabilities: [BROWSER_CAPABILITY] };
+    const restricted = await startHappyServer(Object.assign(new EventEmitter(), {
+        sessionId: 'restricted', callBrowserMachine: session.callBrowserMachine,
+        rpcHandlerManager: {
+            registerHandler(name: string) { assert.notEqual(name, BROWSER_CONTROL); },
+            unregisterHandler() {},
+        },
+        getMetadata: () => metadata,
+        updateMetadata(update: (m: typeof metadata) => typeof metadata) { metadata = update(metadata); },
+    }) as unknown as import('../happy-cli/src/api/apiSession').ApiSessionClient, { mcpProfile });
+    try { assert.ok(!metadata.capabilities.includes(BROWSER_CAPABILITY)); }
+    finally { restricted.stop(); }
+}
 const mcp = await startHappyServer(session as unknown as import('../happy-cli/src/api/apiSession').ApiSessionClient);
 assert.equal((await fetch(new URL('/',mcp.url))).status,403);
 assert.equal((await fetch(mcp.url,{headers:{origin:'https://example.invalid'}})).status,403);
@@ -96,6 +110,8 @@ try {
     });
     await waitConnected();
     assert.equal((await status()).tabs,1);
+    const scope = mcp.browserApprovalScope();
+    assert.equal(typeof scope, 'symbol');
     const result = await act({action:'tabs'});
     assert.ok(result.text?.includes('VH sample') && !result.text.includes('Private tab'), JSON.stringify(result));
     const tab = JSON.parse(result.text)[0].tab;
@@ -110,12 +126,14 @@ try {
     const manage = await ctx.newPage();
     await manage.goto('chrome-extension://'+EXTENSION_ID+'/manage.html');
     await manage.locator('button').first().waitFor({timeout:4000});
+    assert.match(await manage.locator('article small').innerText(), /^1( tab| 个标签页)$/);
     if (process.env.VH_BROWSER_SHOTS) {
         await manage.screenshot({path:process.env.VH_BROWSER_SHOTS + '/manage.png'});
     }
     await manage.locator('button').first().click({timeout:4000});
     await manage.locator('article').waitFor({state:'detached', timeout:4000});
     assert.match((await act({action:'tabs'})).text!, /No connected/);
+    assert.equal(mcp.browserApprovalScope(), undefined);
     assert.ok(!target.isClosed() && !other.isClosed());
     const approved = ctx.waitForEvent('page',{timeout:9000});
     const second = await control({op:'connect',machineId:'desktop'});
@@ -124,7 +142,9 @@ try {
     await again.waitForURL('about:blank',{timeout:5000});
     await waitConnected();
     assert.equal((await status()).tabs,1);
+    assert.notEqual(mcp.browserApprovalScope(), scope);
     assert.equal((await control({op:'release',code:second.code})).phase,'idle');
+    assert.equal(mcp.browserApprovalScope(), undefined);
     assert.match((await act({action:'tabs'})).text!, /No connected/);
     const next = ctx.waitForEvent('page', {timeout:9000});
     await control({op:'connect',machineId:'desktop'});

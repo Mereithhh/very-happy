@@ -387,7 +387,7 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
     // B-924f: the texts behind the taint gate — recent non-owner prompts and the owner's text of this turn.
     const promptTaint = createPromptTaintTracker();
     if (mainAgentLifecycle) { installMainAgentPromptTaint(promptTaint.snapshot); installTaintTitlesOf(liveTitlesOf()); }
-    const browser = !options?.assistant && options?.mcpProfile !== 'minimal' && browserEligible() && client.callBrowserMachine
+    const browser = !options?.assistant && (options?.mcpProfile ?? 'full') === 'full' && browserEligible() && client.callBrowserMachine
         ? new BrowserSession(client.callBrowserMachine) : undefined;
     const onRoutedUserMessage = (event: { localId?: string | null; message?: { content?: { text?: unknown }; meta?: { sentFrom?: string; delivery?: string } } }) => {
         // The relay marks a grantee-authored message before dispatch to any harness.
@@ -654,6 +654,7 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
 
     const minimalOnly = options?.mcpProfile === 'minimal' && !isMainAgentSession(options) && !process.env.VH_TEAM_SCOPE_FILE;
     return {
+        browserApprovalScope: () => browser?.approvalScope(),
         url: new URL(mcpPath, baseUrl).toString(),
         contextUsageUrl: options?.onContextUsage ? new URL(contextPath, baseUrl).toString() : undefined,
         steerUrl: options?.piSteer ? new URL(steerPath, baseUrl).toString() : undefined,

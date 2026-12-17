@@ -91,12 +91,15 @@ async function connect() {
 async function manage() {
     $('h1').textContent = t('已连接的会话', 'Connected chats');
     const { sessions } = await send('getStatus');
+    // A child can navigate to an internal page, which the agent cannot control.
+    const pages = new Set((await chrome.tabs.query({})).filter(tab => /^(https?:\/\/|about:blank$)/i.test(tab.url ?? '')).map(tab => tab.id));
     note.textContent = sessions.length
         ? t('接管会立即断开控制，保留已打开的网页。', 'Take over to disconnect the agent and keep your tabs open.')
         : t('暂无连接。在 Very Happy 会话的「⋯」菜单中选择「浏览器」。', 'No connections. Choose Browser from the chat’s ••• menu in Very Happy.');
     list.replaceChildren();
     for (const session of sessions) {
-        const article = row('article', session.clientName, session.tabIds.length + t(' 个标签页', ' tabs'));
+        const count = session.tabIds.filter(id => pages.has(id)).length;
+        const article = row('article', session.clientName, count + t(' 个标签页', count === 1 ? ' tab' : ' tabs'));
         const button = document.createElement('button');
         button.textContent = t('我来接管', 'Take over');
         button.onclick = () => send('disconnect', {sessionId: session.id}).then(manage).catch(failed);
