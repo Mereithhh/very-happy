@@ -14,7 +14,7 @@ describe('public i18n', () => {
   it('keeps visible Chinese landing headlines free of sentence-ending punctuation', () => {
     const landing = getPublicCopy('zh-Hans').landing;
     const translatedHeadlines = [
-      landing.heroTitleA, landing.heroTitleB, landing.heroTitleC, landing.productTitle,
+      landing.heroTitleA, landing.heroTitleB, landing.heroTitleC, landing.heroTitleD, landing.productTitle,
       landing.relayTitleA, landing.relayTitleB, landing.startTitle, landing.deploymentTitle,
       landing.finalTitleA, landing.finalTitleB,
     ];

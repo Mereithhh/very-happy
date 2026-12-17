@@ -442,7 +442,7 @@ export const en = {
         usage: 'Usage',
         usageSubtitle: 'View your API usage and costs',
         globalContext: 'Global Context',
-        globalContextSubtitle: 'Cross-machine, cross-harness personal rules & docs',
+        globalContextSubtitle: 'Reuse your preferences in new personal sessions',
         groupGeneral: 'General',
         groupAgents: 'Agents & Context',
         groupIntegrations: 'Integrations',
@@ -2034,6 +2034,7 @@ export const en = {
         orgSpaces: 'Open organizations',
         manualSetup: 'Windows or manual setup',
         moreGuides: 'Sessions, agent teams, automations and skills',
+        continueGuide: 'Switch devices or import a chat',
         agentChoice: 'Start a session for one task. Ask the main agent to follow up across sessions, or create an agent team to divide up the work.',
         runtimeHelpBefore: 'No Node.js or npm yet?',
         runtimeHelpLink: 'Install a supported Node.js release',
@@ -3920,6 +3921,12 @@ export const en = {
                 model: 'The Codex picker now includes gpt-6.3-astra. Your current choice stays the same.',
                 navigation: 'The main Agent saves drafts before reload. Connecting your first machine keeps the current room open.',
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
+            },
+            dec18d: {
+                title: 'Pick up work across devices and agents',
+                summary: 'Try a personal preference and see what follows you when you switch tools.',
+                preference: 'Settings → Global Context offers an editable example in an empty index. Save it to try it in a new personal session. A warning shows when the text exceeds the first-turn limit.',
+                guide: 'The new guide in Help shows how to continue on your phone, reuse project instructions and import Claude Code or Codex conversations.',
             },
             dec18c: {
                 title: 'Keep all trailing replies visible outside the step fold',
@@ -7881,9 +7888,9 @@ export const en = {
     login: {
         pageTitle: 'Sign in — Very Happy',
         accountStep: '01 / ACCOUNT',
-        consoleLabel: 'Remote agent console',
+        consoleLabel: 'Your coding workspace',
         title: 'Pick up where you left off.',
-        subtitle: 'Your agent sessions, terminals, and machines — ready in one console.',
+        subtitle: 'Continue the same session on another device, or start with a different agent and the same project instructions.',
         waiting: 'waiting for identity',
         // B-859c: the wasm crypto module did not load in time — not a server problem.
         errorCryptoNotReady: 'The encryption module has not finished loading. Refresh the page to try again.',

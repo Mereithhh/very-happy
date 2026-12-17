@@ -20,11 +20,11 @@ export function OrgGettingStarted() {
                     <Link to="/orgs">{zh ? '打开组织协作' : 'Open Organizations'}<ArrowRight size={15} /></Link>
                 </article>
                 <article>
-                    <h3><BookOpen size={22} aria-hidden="true" />{zh ? '三层全局上下文（跨机器 · 跨 Harness）' : '3-layer global context (cross-machine & harness)'}</h3>
+                    <h3><BookOpen size={22} aria-hidden="true" />{zh ? '个人偏好和团队规则分开写' : 'Separate personal and team instructions'}</h3>
                     <p>
                         {zh
-                            ? '维护一次个人全局规则（Settings → 全局上下文）与组织手册，自动注入你所有机器上的 Claude Code、Codex、Gemini、pi 和 Antigravity 会话，无需手动同步本地 dotfiles。'
-                            : 'Maintain personal global rules (Settings → Global Context) and org handbooks once; Very Happy injects them automatically across Claude Code, Codex, Gemini, pi, and Antigravity on every machine.'}
+                            ? '个人回复偏好写在「全局上下文」，供支持的个人会话使用。团队共用的测试命令写在项目说明里。委派给 Bot 的任务默认排除个人上下文。'
+                            : 'Set review preferences in Global Context for supported personal sessions. Put shared test commands in project instructions. Delegated Bots exclude personal context by default.'}
                     </p>
                     <Link to="/settings/context">{zh ? '配置全局上下文' : 'Configure Global Context'}<ArrowRight size={15} /></Link>
                 </article>

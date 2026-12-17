@@ -175,6 +175,9 @@ function DocArticle({ doc, docs, fieldGuideLabel, adjacentLabel, endLabel, copyC
     if (block.type === 'code') return <CopyableCode key={blockIndex} code={block.code} copyLabel={copyCodeLabel} copiedLabel={copiedLabel} />;
     if (block.type === 'list') return <ul key={blockIndex}>{block.items.map((item) => <li key={item}>{item}</li>)}</ul>;
     if (block.type === 'link') {
+      // PublicRoot has no workspace routes. A normal navigation lets the app
+      // handle authentication and the return path, including subpath installs.
+      if (block.href === '/settings/context') return <p key={blockIndex}><a href={`${import.meta.env.BASE_URL}settings/context`}>{block.label}</a></p>;
       const isInternalDoc = block.href.startsWith('/docs/');
       return <p key={blockIndex}>{isInternalDoc ? <Link to={block.href}>{block.label}</Link> : <SkillDocumentLink href={block.href} target="_blank" rel="noreferrer">{block.label}</SkillDocumentLink>}</p>;
     }

@@ -158,6 +158,14 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-18-continue-work',
+    date: '2026-12-18',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec18d.title',
+    summaryKey: 'changelog.releases.dec18d.summary',
+    itemKeys: ['changelog.releases.dec18d.preference', 'changelog.releases.dec18d.guide'],
+  },
+  {
     id: '2026-12-18-preserve-trailing-answers',
     date: '2026-12-18',
     buildVersion: __APP_VERSION__,

@@ -11,12 +11,13 @@
 
 <div align="center">
   <a href="https://veryhappy.dev/welcome">
-    <img src=".github/readme-hero.svg" width="100%" alt="Very Happy — 每台机器，每个 Agent，随时随地">
+    <img src=".github/readme-hero.svg" width="100%" alt="Very Happy — 随处工作，自选工具，沿用上下文，轻松迁移">
   </a>
 </div>
 
 <p align="center">
-  <strong>每台机器 · 每个 Agent · 随时随地</strong>
+  <strong>随处工作，自选工具，沿用上下文，轻松迁移</strong><br>
+  <strong>Work anywhere. Any harness. Same context. Easy to migrate.</strong>
 </p>
 
 <p align="center">
@@ -39,20 +40,25 @@
 
 ---
 
-**Very Happy** 是面向多台电脑与主流编程 Agent 的开源 Web / PWA 统一工作台。每台开发机、笔记本或远程服务器只需配对一次，即可在同一套响应式控制台中运行与管理 **Claude Code、Codex、Antigravity（`agy`）、Gemini CLI、pi、DeepSeek Harness（`dsh`）、OpenClaw 以及持久化 `tmux` 终端**，无论在桌面浏览器还是手机主屏 PWA 上都能流畅接续。
+**Very Happy** 是开源的编程 Agent 和终端工作台。连上一台电脑，开个会话，出门后用手机接着聊。日常用浏览器或装到主屏幕的 PWA，任务仍在那台电脑上运行。可选 [Very Happy Cloud](https://veryhappy.dev/welcome) 或 [自行部署](docs/deployment.md)。
 
-它既不是某一家 CLI 的网页套壳，也不只是一个远程 SSH 窗口。Very Happy 替你承接了围绕编码工作的全部协作与上下文开销：**带顶部空间切换器的「组织协作与人 × Agent 混合群聊」、跨机跨 Harness 自动注入的「三层全局上下文」、跨机器共享记忆的「项目（Projects）」、在隔离 Git worktree 中并行推进的「Agent Teams」、帮你统筹全局的「主 Agent 与决策汇报板」、实时沙箱预览与分享的「Artifacts v2」，以及全程留痕的「实时分享与终端接手」。**
+### 从手头的工作开始
 
-> [!TIP]
-> **把 Web 或可安装 PWA 作为日常主力工作台。** 在每台电脑上安装一次轻量 CLI 并启动后台 daemon 后，日常无需再守着本地终端窗口。你可以在 [Very Happy Cloud](https://veryhappy.dev/welcome) 上 60 秒即刻开用，也可以用官方 Docker 镜像在自己的服务器上自托管完全相同的 MIT 开源栈。
+- **接续已有对话**。在机器详情页导入 Claude Code 或 Codex 对话。前者复制记录，后者从原会话分叉。原件都保留，两边仍可能改到同一批文件。
+- **换个 Agent 审代码**。把测试命令写进项目说明。等 Codex 改好代码，在同一项目和工作目录新开 Claude Code 会话审查。两者能沿用同一份说明，各自保留聊天记录。
+- **少重复说一句**。在「设置 → 全局上下文」试写「审查代码时，先说最大的风险，再给一个验证方法。」修改后保存，新开个人会话试一次。删掉这句话再保存即可撤销。
 
-## 六大核心能力
+[查看操作步骤](https://veryhappy.dev/docs/context) · [查看工具支持情况](https://veryhappy.dev/docs/integrations) · [产品方向](docs/roadmap.md#north-star)
+
+> 导入会把历史对话发送到[所连接的服务器](https://veryhappy.dev/docs/security)，先检查敏感信息。本地技能、凭据和工具权限留在原工具里。委派给 Bot 的任务默认排除个人上下文。
+
+## 核心能力
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>01 · 6+ 主流 Agent 原生对齐</h3>
-      一等公民支持 <strong>Claude Code、Codex、Antigravity（<code>agy</code>）、Gemini CLI、pi 与 DeepSeek Harness</strong>：统一呈现结构化工具结果卡、代码 Diff、运行中插话纠偏（Steer）、运行中随时 Fork 分支、独立 Git worktree 隔离、自定义 API 账号与网页端一键安装 CLI。
+      <h3>01 · 选择熟悉的编程工具</h3>
+      支持 <strong>Claude Code、Codex、Antigravity（<code>agy</code>）、Gemini CLI、pi 与 DeepSeek Harness</strong>。各工具支持的操作有所不同，包括结构化工具结果卡、代码 Diff、运行中插话纠偏（Steer）、运行中随时 Fork 分支、独立 Git worktree 隔离、自定义 API 账号与网页端一键安装 CLI。
     </td>
     <td width="50%" valign="top">
       <h3>02 · Very Happy Teams 多 Agent 团队</h3>
@@ -66,7 +72,7 @@
     </td>
     <td width="50%" valign="top">
       <h3>04 · Projects 跨机共享记忆</h3>
-      把跨机器、跨仓库的对话、团队与终端归入同一项目：一次编写 Markdown 项目说明，自动注入新建会话；Agent 通过追加式日志沉淀关键决定（decision）与交接（handoff），绝不唤醒空闲会话，也不污染 Git 历史。
+      把跨机器、跨仓库的对话、团队与终端归入同一项目：一次编写 Markdown 项目说明，支持的会话首轮可沿用；Agent 通过追加式日志沉淀关键决定（decision）与交接（handoff），绝不唤醒空闲会话，也不污染 Git 历史。
     </td>
   </tr>
   <tr>

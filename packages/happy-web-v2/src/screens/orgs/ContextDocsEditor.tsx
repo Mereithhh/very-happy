@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, History, Plus, Save, Trash2 } from 'lucide-react';
-import type { ContextDocRevisionView, ContextDocSummaryView, ContextDocView } from '@slopus/happy-wire';
+import { EFFECTIVE_CONTEXT_PERSONAL_BYTES, type ContextDocRevisionView, type ContextDocSummaryView, type ContextDocView } from '@slopus/happy-wire';
 import { apiOrgs, OrgApiError } from '@/sync/apiOrgs';
 import { Button, Input, Spinner, toast } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
@@ -25,6 +25,8 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
     const [title, setTitle] = useState('');
     const [content, setContent] = useState('');
     const [summary, setSummary] = useState('');
+    const editor = useRef<HTMLTextAreaElement>(null);
+    const [reload, setReload] = useState(0);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [creating, setCreating] = useState(false);
@@ -39,46 +41,42 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
         return filtered;
     }, [scope, scopeId]);
 
-    const loadDoc = useCallback(async (slug: string) => {
-        setLoading(true);
-        setRevisions(null);
-        try {
-            const res = await apiOrgs.getContextDoc(scope, scopeId, slug);
-            setDoc(res.doc);
-            setTitle(res.doc.title);
-            setContent(res.doc.content);
-            setSummary('');
-        } catch (err) {
-            if (err instanceof OrgApiError && err.status === 404 && slug === 'index') {
-                setDoc(null);
-                setTitle(scope === 'personal' ? 'Personal Global Context' : 'Organization Context');
-                setContent('');
-            } else {
-                toast.error(err instanceof Error ? err.message : copy.ctxLoadFailed);
-            }
-        } finally {
-            setLoading(false);
-        }
-    }, [scope, scopeId, copy.ctxLoadFailed]);
-
     useEffect(() => {
+        let active = true;
+        setLoading(true);
+        setDoc(null);
+        setRevisions(null);
         void loadList().catch(() => {});
-        void loadDoc(selectedSlug);
-    }, [loadList, loadDoc, selectedSlug]);
+        // An empty index is a real version-0 document. A failed read is not
+        // permission to create or overwrite one. Ignore late responses on switch.
+        void apiOrgs.getContextDoc(scope, scopeId, selectedSlug).then(({ doc }) => {
+            if (!active) return;
+            setDoc(doc);
+            setTitle(doc.title);
+            setContent(doc.content);
+            setSummary('');
+        }).catch(() => {
+            if (active) setDoc(null);
+        }).finally(() => {
+            if (active) setLoading(false);
+        });
+        return () => { active = false; };
+    }, [loadList, scope, scopeId, selectedSlug, reload]);
 
     const handleSave = async () => {
-        if (!canEdit || saving) return;
+        if (!canEdit || saving || !doc || doc.slug !== selectedSlug) return;
         setSaving(true);
         try {
             const res = await apiOrgs.putContextDoc(scope, scopeId, selectedSlug, {
                 title: title.trim() || selectedSlug,
                 content,
-                ...(doc ? { expectedVersion: doc.version } : {}),
+                expectedVersion: doc.version,
                 ...(summary.trim() ? { summary: summary.trim() } : {}),
             });
             setDoc(res.doc);
             setSummary('');
-            await loadList();
+            setRevisions(null);
+            void loadList().catch(() => {});
             toast.success(copy.ctxSaved(res.doc.version));
         } catch (err) {
             if (err instanceof OrgApiError && err.code === 'context_version_conflict') {
@@ -102,6 +100,7 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
             await apiOrgs.putContextDoc(scope, scopeId, slug, {
                 title: newTitle.trim() || slug,
                 content: `# ${newTitle.trim() || slug}\n\n`,
+                expectedVersion: 0,
                 summary: 'Initial sub-document',
             });
             setCreating(false);
@@ -146,6 +145,8 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
     };
 
     const byteCount = new TextEncoder().encode(content).length;
+    const personalIndex = scope === 'personal' && selectedSlug === 'index';
+    const dirty = doc && (doc.content !== content || doc.title !== title);
     const allSlugs = Array.from(new Set(['index', ...docs.map(d => d.slug)]));
 
     return (
@@ -190,6 +191,7 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
                                 type="button"
                                 className={`org-room-item ${selectedSlug === slug ? 'org-room-item--active' : ''}`}
                                 aria-current={selectedSlug === slug ? 'page' : undefined}
+                                disabled={saving}
                                 onClick={() => setSelectedSlug(slug)}
                             >
                                 <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500, fontSize: 13 }}>
@@ -206,6 +208,13 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
                 <div className="org-ctx-editor-pane">
                     {loading ? (
                         <div style={{ padding: 24, display: 'flex', justifyContent: 'center' }}><Spinner /></div>
+                    ) : !doc ? (
+                        <div className="org-header" role="alert">
+                            {copy.ctxLoadFailed}
+                            <Button variant="secondary" onClick={() => setReload(value => value + 1)}>
+                                {copy.zh ? '重试' : 'Retry'}
+                            </Button>
+                        </div>
                     ) : (
                         <>
                             <div className="org-header" style={{ alignItems: 'center' }}>
@@ -219,9 +228,9 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
                                 </div>
                                 <div className="org-actions">
                                     <span className="org-badge">
-                                        {doc ? `v${doc.version}` : copy.ctxDraft} · {byteCount}B
+                                        {dirty ? copy.ctxUnsaved : doc.version ? `v${doc.version}` : copy.ctxDraft} · {byteCount}B
                                     </span>
-                                    {doc && (
+                                    {doc.version > 0 && (
                                         <Button variant="ghost" size="sm" onClick={toggleRevisions}>
                                             <History size={14} /> {copy.ctxHistoryBtn}
                                         </Button>
@@ -234,7 +243,22 @@ export function ContextDocsEditor({ scope, scopeId, canEdit, heading, descriptio
                                 </div>
                             </div>
 
+                            {personalIndex && canEdit && !doc.content && !content && (
+                                <div>
+                                    <Button variant="secondary" disabled={saving} onClick={() => {
+                                        setContent(copy.ctxExample);
+                                        editor.current?.focus();
+                                    }}>
+                                        {copy.ctxTryExample}
+                                    </Button>
+                                </div>
+                            )}
+                            {personalIndex && byteCount > EFFECTIVE_CONTEXT_PERSONAL_BYTES && (
+                                <div role="status" className="org-muted">{copy.ctxTooLong}</div>
+                            )}
                             <textarea
+                                ref={editor}
+                                aria-label={selectedSlug === 'index' ? copy.ctxIndexLabel : selectedSlug}
                                 className="org-textarea"
                                 value={content}
                                 onChange={(e) => setContent(e.target.value)}

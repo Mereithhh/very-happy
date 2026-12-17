@@ -136,7 +136,7 @@ export function orgCopy(lang: string) {
         gsStep2Title: zh ? '2. 创建人 × Agent 协作群' : '2. Create a mixed room',
         gsStep2Desc: zh ? '拉入同事与多个 Agent，通过 @handle 协作并随时点开只读工作会话。' : 'Bring teammates and agents together; @mention any agent and inspect its read-only session.',
         gsStep3Title: zh ? '3. 维护三层全局上下文' : '3. Set org & global context',
-        gsStep3Desc: zh ? '组织规范 + 个人全局规则自动跨机器、跨 Harness 注入每个会话。' : 'Org handbook + personal global rules inject automatically across all machines and harnesses.',
+        gsStep3Desc: zh ? '组织手册与个人偏好分开维护。委派给 Bot 的任务默认排除个人上下文。' : 'Manage organization rules separately. Delegated Bots exclude personal context by default.',
 
         // Agents & Members
         agentsHeading: zh ? '组织 Bot' : 'Organization Bots',
@@ -151,11 +151,15 @@ export function orgCopy(lang: string) {
 
         // Global Context Settings
         globalCtxTitle: zh ? '全局上下文' : 'Global Context',
-        globalCtxNavSub: zh ? '跨机器、跨 Harness 自动注入的个人规则与文档' : 'Cross-machine, cross-harness personal rules & docs',
+        globalCtxNavSub: zh ? '在新的个人会话中沿用你的偏好' : 'Reuse your preferences in new personal sessions',
         globalCtxHeader: zh ? '全局上下文（跨机器 · 跨 Harness）' : 'Global Context (Cross-Machine · Cross-Harness)',
         globalCtxBanner: zh
-            ? '主索引（index）会在每个会话首轮按 token 预算自动注入；其他子文档（如 coding-style、infra）会作为目录提示提供，Agent 按需调用 context_read 读取，无需在每台机器上同步本地 dotfiles。'
-            : 'The index document injects automatically on turn 1 within a strict byte budget; sub-documents are listed as hints for on-demand context_read without syncing dotfiles across machines.',
+            ? '先写一句常用偏好，保存后新开个人会话试试。支持的 Agent 首轮最多收到 4 KiB 主索引内容。委派给 Bot 的任务默认排除个人上下文。'
+            : 'Save a short preference and try it in a new personal session. Supported agents can receive up to 4 KiB of the index on the first turn. Delegated Bots exclude personal context by default.',
+        ctxTryExample: zh ? '填入偏好示例' : 'Try a sample preference',
+        ctxExample: zh ? '审查代码时，先说最大的风险，再给一个验证方法。' : 'Start each review with the highest risk and one way to check it.',
+        ctxTooLong: zh ? '超过首轮的 4 KiB 限制。把重要规则放在开头，或将细节移到子文档。' : 'Over the 4 KiB first-turn limit. Move key rules to the top or put details in a sub-document.',
+        ctxUnsaved: zh ? '未保存' : 'Unsaved',
 
         // ContextDocsEditor
         ctxNewSubdoc: zh ? '新建子文档' : 'New sub-doc',
@@ -168,8 +172,8 @@ export function orgCopy(lang: string) {
         ctxDocTitlePlaceholder: zh ? '文档标题' : 'Document title',
         ctxHistoryBtn: zh ? '历史' : 'History',
         ctxIndexContentPlaceholder: zh
-            ? '写下你希望在所有机器、所有 Agent（Claude / Codex / Gemini / pi / Agy）自动生效的精简规则与目录…'
-            : 'Write concise rules and pointers injected automatically across all machines and harnesses (Claude / Codex / Gemini / pi / Agy)…',
+            ? '写下精简规则。不要填写密码、令牌或其他密钥。'
+            : 'Write short instructions. Leave out passwords, tokens and other secrets.',
         ctxSubdocContentPlaceholder: zh
             ? '子文档 Markdown 内容（Agent 通过 context_read 按需读取）…'
             : 'Sub-document Markdown content (loaded on demand via context_read)…',

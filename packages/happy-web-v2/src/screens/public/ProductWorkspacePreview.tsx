@@ -346,7 +346,7 @@ export function LandingScreen() {
 }`,
   'README.md': `# Very Happy
 
-Every machine. Every agent. Anywhere.
+Work anywhere. Any harness. Same context. Easy to migrate.
 
 - Claude Code, Codex, Antigravity, Gemini, pi, dsh
 - Parallel Agent Teams in isolated worktrees

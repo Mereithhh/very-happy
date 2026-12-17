@@ -78,10 +78,40 @@ export const PUBLIC_DOCS_ZH_HANS: Record<string, PublicDocTranslation> = {
     }
   ]
 },
+  context: {
+    label: '接着上次的工作', summary: '换设备、换编程工具，或导入已有对话。挑你现在要做的一件事就可以。',
+    sections: [
+      { heading: '在手机打开同一个会话', blocks: [
+        '连接电脑，新建会话。手机登录同一服务器和账号，进入同一工作区，打开刚才的会话。对照最后一条消息，接着回复。',
+        '任务仍在电脑上运行。保持电脑唤醒和联网，离线时先重新连接再继续。',
+        '连接第一台机器',
+      ] },
+      { heading: '在项目里换一个 Agent', blocks: [
+        '进入「项目」，在项目说明里写下测试命令，再记录一条决定，例如「保留现有 API」。有项目权限的成员可能看到这些内容。',
+        '等 Codex 改好代码，在同一个项目和工作目录新开 Claude Code 会话，问「这个项目对 API 有什么约定？按这个约定审查改动，先别改文件。」对照刚才的决定检查回答。',
+        '两个会话各有自己的聊天记录。换了工作目录，还需要把代码改动带过去。OpenClaw 和镜像终端可以加入项目，但不会收到项目说明。',
+        '查看项目会话能收到哪些信息',
+      ] },
+      { heading: '试写一条个人偏好', blocks: [
+        '进入「设置 → 全局上下文」，在主索引写一句「审查代码时，先说最大的风险，再给一个验证方法。」主索引为空时可直接填入示例，按需修改再保存。不要写入密钥。',
+        '打开全局上下文',
+        '选一个支持的 Agent，新建个人会话让它审查代码。换个 Agent 再问一次，对照偏好检查两次回答。版本号只表示已保存，内容可能没有送达，模型的处理方式也可能不同。',
+        '想撤销时，删掉这句话或从历史记录载入旧版，再保存一次。已有消息保持原样。个人主索引首轮最多带入 4 KiB，较长的内容可放到子文档，支持 context_read 的 Agent 能按需读取。',
+        '委派给 Bot 的任务默认排除个人上下文。原有技能留在原工具里，按需摘录规则即可。这里不会同步本地文件、凭据或工具权限。',
+      ] },
+      { heading: '导入 Claude Code 或 Codex 对话', blocks: [
+        '打开存有原对话的机器详情页，选择「导入 Claude Code 对话」或「导入 Codex 对话」。核对目录和标题后，选择要继续的对话。',
+        'Claude Code 会复制对话，Codex 会从原会话分叉。核对新会话的最后一轮消息。原对话仍能打开，之后的消息各自保留。两边可能修改同一批文件，等一边完成再在另一边继续。',
+        '导入时会把历史对话发送到所连接的服务器。先检查敏感信息，只导入可以交给服务器运营方的内容。',
+        '了解服务器信任边界',
+        '了解会话管理与恢复',
+      ] },
+    ],
+  },
   quickstart: {
     label: '快速开始', summary: '连接一台机器，然后把 Web/PWA 作为日常工作区。',
     sections: [
-      { heading: '推荐工作方式', blocks: ['把 Web 或可安装 PWA 作为每天使用的产品界面。CLI 是机器侧配套工具：安装一次、配对机器、启动后台 daemon；只有诊断、自动化或明确需要本地启动时才回到 CLI。', 'Web 仍需要已连接的 daemon 才能访问本地进程和文件。“Web 优先”表示浏览器是默认界面，不表示机器侧 CLI 可以省略。'] },
+      { heading: '推荐工作方式', blocks: ['已经连接？换设备、沿用项目说明或导入已有对话', '把 Web 或可安装 PWA 作为每天使用的产品界面。CLI 是机器侧配套工具：安装一次、配对机器、启动后台 daemon；只有诊断、自动化或明确需要本地启动时才回到 CLI。', 'Web 仍需要已连接的 daemon 才能访问本地进程和文件。“Web 优先”表示浏览器是默认界面，不表示机器侧 CLI 可以省略。'] },
       { heading: '最快路径：一条命令', blocks: ['在 macOS 或 Linux 上，Cloud 引导脚本会安装一个精确的已发布 CLI 版本、执行本地诊断、打开正常的一次性 Web 授权，然后启动脱离终端的机器 daemon。它要求系统已有受支持的 Node.js 与 npm。', null, '找不到 node 或 npm？请先安装受支持的 Node.js 版本；npm 会随 Node.js 一起提供。然后重新运行同一条引导命令。脚本会停下来明确提示，不会调用 sudo 或静默安装系统运行时。', '从 Node.js 官方网站下载', '命令会先把完整脚本下载到随机临时文件，执行后删除。运行远程代码前请检查版本控制中的 install.sh；托管内容可能随 Web 发布变化。脚本不会调用 sudo、安装 tmux、写入 provider 凭据或启用可选 Claude hooks。可用 --dry-run 离线预览且不产生变更。之后如添加结构化 Claude 凭据，请重启 daemon 以继承新环境。Windows、自托管端点或希望显式控制的用户应使用下方手动步骤。'] },
       { heading: '1. 选择中继', blocks: ['最短路径是使用 veryhappy.dev 的 Very Happy Cloud，也可以先部署自己的中继。浏览器账户和所有已连接 CLI 必须使用同一个中继。', 'Very Happy Cloud 上手最快。自托管让你掌控运营方、访问策略、存储、备份与升级。为敏感工作选择部署方式前，请阅读“安全与隐私”。'] },
       { heading: '2. 检查机器', blocks: [['必需：Node.js 20.x 中的 20.19+、22.x 中的 22.13+，或 24+，并带 npm。', '结构化 Claude：CLI 内置 Agent SDK；请为 daemon 用户配置 Claude provider 凭据。原生 Claude 终端/镜像、Codex、Antigravity（agy）、Gemini CLI、pi、DeepSeek Harness（dsh）、OpenCode 与 OpenClaw 需要各自的本地命令或 gateway。', '推荐：tmux 可让 Web 终端在浏览器断开后继续运行；缺少 tmux 时会降级为不持久的直接 shell。', '可选 Claude 终端镜像：需要 tmux 3.2+。正常的结构化 Claude 路径不需要 tmux 或 hooks。'], null, 'CLI 在支持的平台内置 ripgrep 与 difftastic。provider 凭据默认保留在 Agent 本地。只有显式执行 very-happy connect 时，选中的 OpenAI、Anthropic 或 Gemini OAuth 凭据才会存入你选择的部署，供 Web 启动的集成使用；目前主要用于 Gemini 路径。'] },
@@ -358,7 +388,7 @@ export const PUBLIC_DOCS_ZH_HANS: Record<string, PublicDocTranslation> = {
         ['个人会话、已连接机器与私有项目默认完全私有，只有主动分享的内容或注册到组织的 Agent 才会对同事可见。', '已验证企业邮箱域名的账号可一键加入；使用个人邮箱（如 Gmail）注册的账号通过企业邮箱 OTP 验证即可绑定加入。', '默认策略（VH_ORG_CREATION_MODE=admin）仅实例管理员可创建组织和绑定企业域名，且禁止把公共邮箱域名设为企业域名。'],
       ] },
       { heading: '三层全局上下文与人 × Agent 混合群', blocks: [
-        '在「组织上下文」和「设置 → 全局上下文」用 Markdown 维护一次规则与索引，即可跨机器自动注入 Claude Code、Codex、Gemini CLI、pi 与 Antigravity CLI 首轮会话，并支持按需调用 context_list / context_read。',
+        '组织手册和个人偏好分别维护。委派给 Bot 的任务默认排除个人上下文，只带入明确授权挂载的文档。',
         ['可将自己的多台机器按优先级绑定为命名 @agent（支持离线自动切备机 fallback 或排队 queue），并设置 readonly / owner_gated / autonomous 权限档位。', '在组织协作群中输入 @handle 派发任务（自动忽略代码块与邮箱），回复在群里可见。Bot 主人的私人执行会话不会随之公开。', '内置防死循环保护（Agent 互 @ 最大深度 3、单群每分钟最多 20 次派发），并接入侧栏未读红点、站内通知铃铛与设备 Push。'],
         '查看完整组织协作与全局上下文指南 ↗',
       ] },

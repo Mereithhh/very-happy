@@ -43,6 +43,36 @@ export type PublicDoc = {
 };
 
 const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
+  {
+    slug: 'context', label: 'Continue your work', summary: 'Switch screens, change coding agents or bring in an existing conversation. Start with whichever task you need.',
+    sections: [
+      { heading: 'Open the same session on your phone', blocks: [
+        { type: 'p', text: 'Connect your computer and start a session. On your phone, sign in to the same server and account, select the same workspace and open that session. Check the last message before replying.' },
+        { type: 'note', text: 'Your computer runs the task. Keep it awake and connected. If it goes offline, reconnect it before sending more work.' },
+        { type: 'link', href: '/docs/quickstart', label: 'Connect your first machine' },
+      ] },
+      { heading: 'Change agents in a project', blocks: [
+        { type: 'p', text: 'Open Projects and add the test command to the project instructions. Record a decision such as “Keep the existing API”. Anyone with access to that project may see these notes.' },
+        { type: 'p', text: 'After Codex finishes editing, start a new Claude Code session in the same project and working directory. Ask “Which API decision applies here? Review the diff without editing files.” Compare the reply with the saved decision.' },
+        { type: 'note', text: 'Each conversation has its own history. A different checkout needs the changes too. OpenClaw and mirrored terminals can belong to a project without receiving its instructions.' },
+        { type: 'link', href: '/docs/projects', label: 'Check what a project session receives' },
+      ] },
+      { heading: 'Try a personal preference', blocks: [
+        { type: 'p', text: 'Open Settings → Global Context. In the primary index, try “Start each review with the highest risk and one way to check it.” Use the example when the index is empty, edit it and save. Keep secrets out.' },
+        { type: 'link', href: '/settings/context', label: 'Open Global Context' },
+        { type: 'p', text: 'Start a fresh personal session in a supported agent and ask for a review. Try another agent with the same request. Check how each answers. The version shows what you saved. Delivery can fail and each model can respond differently.' },
+        { type: 'p', text: 'To undo, remove the line or load a previous revision from History and save again. Existing messages stay unchanged. Keep the index short. The first turn can include up to 4 KiB of personal text. Agents with context_read can request sub-documents.' },
+        { type: 'note', text: 'Delegated Bot runs exclude personal context by default. Keep native skills in their original tools and copy only the rules you choose. This editor does not sync local files, credentials or tool permissions.' },
+      ] },
+      { heading: 'Import a Claude Code or Codex chat', blocks: [
+        { type: 'p', text: 'On the machine with the original conversation, open the machine page and choose Import a Claude Code conversation or Import a Codex conversation. Check the folder and title, then select the chat you want.' },
+        { type: 'p', text: 'Claude Code imports a copy. Codex forks the thread. Check the latest exchange in the new chat. The original stays available and subsequent replies stay separate. Both can edit the same files, so let one finish before continuing in the other.' },
+        { type: 'note', text: 'Import sends conversation history to your configured server. Review sensitive material first. Only import history you can share with its operator.' },
+        { type: 'link', href: '/docs/security', label: 'Check the server trust model' },
+        { type: 'link', href: '/docs/sessions', label: 'More about conversations and recovery' },
+      ] },
+    ],
+  },
 {
   "slug": "agent-teams",
   "label": "Very Happy Teams",
@@ -160,6 +190,7 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
     slug: 'quickstart', label: 'Quick start', summary: 'Connect one machine, then use the Web/PWA as your daily workspace.',
     sections: [
       { heading: 'Recommended way to work', blocks: [
+        { type: 'link', href: '/docs/context', label: 'Already connected? Switch devices, reuse instructions or import a chat' },
         { type: 'p', text: 'Treat the Web or installable PWA as the product surface you use every day. The CLI is the machine-side companion: install it once, pair the machine, start the background daemon, and return to it for diagnostics, automation, or an intentional local launch.' },
         { type: 'note', text: 'The Web still needs a connected daemon to reach local processes and files. “Web first” means the browser is the default interface, not that the machine-side CLI is optional.' },
       ] },
@@ -808,6 +839,7 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
 const DOC_GROUP_BY_SLUG: Record<string, DocGroup> = {
   quickstart: 'start',
   'projects-teams-sessions': 'start',
+  context: 'work',
   sessions: 'work',
   projects: 'work',
   'agent-teams': 'work',
@@ -836,6 +868,7 @@ const DOC_ORDER: readonly string[] = [
   'quickstart',
   'projects-teams-sessions',
   'sessions',
+  'context',
   'projects',
   'agent-teams',
   'main-agent',

@@ -1,7 +1,7 @@
 import { ArrowRight, Cable, Check, Copy, Github, Globe2, MonitorSmartphone, Server, ShieldCheck, TerminalSquare } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useEffect, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { PublicFooter, PublicHeader } from './PublicShell';
+import { hasStoredAccount, PublicFooter, PublicHeader } from './PublicShell';
 import { CapabilityAtlas } from './CapabilityAtlas';
 import { CoreFeatureProofs } from './CoreFeatureProofs';
 import { KeyboardWorkflowProof } from './KeyboardWorkflowProof';
@@ -30,7 +30,7 @@ function ProductShowcase() {
   const c = copy.landing;
   return <section className="pub-product" id="workspace" aria-labelledby="product-title">
     <div className="pub-product-intro"><div><div className="eyebrow">{c.productEyebrow}</div><h2 id="product-title">{c.productTitle}</h2></div><p>{c.productBody}</p></div>
-    <div className="pub-product-frame"><div className="pub-product-frame-head mono"><span><i /> {zh ? '账户工作区 · 生产 UI 契约' : 'ACCOUNT WORKSPACE · PRODUCTION UI CONTRACTS'}</span><span>3 {zh ? '台机器' : 'MACHINES'} · CLAUDE + CODEX + AGY + PI + TTY</span></div><ProductWorkspacePreview fileTransferDemo /></div>
+    <div className="pub-product-frame"><div className="pub-product-frame-head mono"><span><i /> {zh ? '工作台示例 · 演示数据' : 'EXAMPLE WORKSPACE · DEMO DATA'}</span><span>3 {zh ? '台机器' : 'MACHINES'} · CLAUDE + CODEX + AGY + PI + TTY</span></div><ProductWorkspacePreview fileTransferDemo /></div>
     <div className="pub-product-caption mono"><span>{zh ? '一个侧栏 · 多机器项目树' : 'ONE SIDEBAR · MULTI-MACHINE PROJECT TREE'}</span><span>{zh ? '粘贴文件 → 选定机器 · 8 MB · 不自动执行' : 'PASTE FILE → SELECTED MACHINE · 8 MB · NO AUTO-RUN'}</span><span>{zh ? '派发 · 观察 · 接管' : 'DISPATCH · WATCH · STEP IN'}</span></div>
     <div className="pub-product-facts">
       <article><MonitorSmartphone size={18} /><div><span className="mono">{c.webRecommended}</span><strong>{c.webRecommendedBody}</strong></div></article>
@@ -175,21 +175,44 @@ function HeroProductStage() {
 export function LandingScreen() {
   const { language, copy } = usePublicI18n();
   const c = copy.landing;
+  const signedIn = hasStoredAccount();
+  const start = (
+    <a className="pub-button is-primary" href={signedIn ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}login`}>
+      {signedIn ? copy.shell.openApp : c.primaryCta} <ArrowRight size={16} />
+    </a>
+  );
   useEffect(() => { document.title = c.pageTitle; }, [c.pageTitle, language]);
   return <div className="pub-page pub-landing"><PublicHeader /><main id="main-content">
-    <section className="pub-hero hub-hero" aria-labelledby="hero-title"><AsciiField preset="hero" mark className="pub-hero-ascii" /><div className="pub-hero-copy"><HeroMark label={BRAND.name} /><div className="eyebrow">{c.heroEyebrow}</div><h1 id="hero-title" className={`pub-fleet-title${language === 'zh-Hans' ? ' is-zh' : ''}`}>{c.heroTitleA}<br /><span>{c.heroTitleB}<br />{c.heroTitleC}</span></h1><p>{c.heroBody}</p><div className="pub-hero-thesis mono"><span>{c.thesisA}</span><strong>{c.thesisB}</strong></div><div className="pub-actions"><a className="pub-button is-primary" href={`${import.meta.env.BASE_URL}login`}>{c.primaryCta} <ArrowRight size={16} /></a><a className="pub-button" href="#workspace">{c.secondaryCta}</a><Link className="pub-button" to="/docs/self-hosting"><Server size={15} /> {c.tertiaryCta}</Link></div><div className="pub-meta mono"><span>{c.metaWeb}</span><span>{c.metaChoice}</span><span>{c.metaHost}</span></div></div><HeroProductStage /></section>
-    <TeamsStory />
-    <div className="pub-ascii-divider"><AsciiField preset="divider" /></div>
+    <section className="pub-hero hub-hero" aria-labelledby="hero-title">
+      <AsciiField preset="hero" mark className="pub-hero-ascii" />
+      <div className="pub-hero-copy">
+        <HeroMark label={BRAND.name} />
+        <div className="eyebrow">{c.heroEyebrow}</div>
+        <h1 id="hero-title" className={`pub-fleet-title${language === 'zh-Hans' ? ' is-zh' : ''}`}>
+          {c.heroTitleA}<br />{c.heroTitleB}<br /><span>{c.heroTitleC}<br />{c.heroTitleD}</span>
+        </h1>
+        <p>{c.heroBody}</p>
+        <div className="pub-actions">
+          {start}
+          <a className="pub-button" href="#how-it-works">{c.secondaryCta}</a>
+          <Link className="pub-button" to="/docs/self-hosting"><Server size={15} /> {c.tertiaryCta}</Link>
+        </div>
+        <div className="pub-meta mono"><span>{c.metaWeb}</span><span>{c.metaChoice}</span><span>{c.metaHost}</span></div>
+      </div>
+      <HeroProductStage />
+    </section>
+    <WhyVeryHappy />
     <ProductShowcase />
+    <div className="pub-ascii-divider"><AsciiField preset="divider" /></div>
+    <TeamsStory />
     <CapabilityAtlas />
     <WhatsNewShowcase />
     <RuntimeArchitectureProof />
     <RegionalRelayProof />
-    <WhyVeryHappy />
     <StartAndTrust />
     <MobileContinuityProof />
     <CoreFeatureProofs />
     <KeyboardWorkflowProof compact />
-    <section className="pub-final"><AsciiField preset="band" className="pub-final-ascii" /><div><div className="eyebrow">{c.finalEyebrow}</div><h2>{c.finalTitleA}<br /><span>{c.finalTitleB}</span></h2><p>{c.finalBody}</p></div><div className="pub-actions"><a className="pub-button is-primary" href={`${import.meta.env.BASE_URL}login`}>{c.primaryCta} <ArrowRight size={16} /></a><a className="pub-button" href={GITHUB_URL} {...EXTERNAL_LINK}><Github size={16} /> {c.viewSource}</a></div></section>
+    <section className="pub-final"><AsciiField preset="band" className="pub-final-ascii" /><div><div className="eyebrow">{c.finalEyebrow}</div><h2>{c.finalTitleA}<br /><span>{c.finalTitleB}</span></h2><p>{c.finalBody}</p></div><div className="pub-actions">{start}<a className="pub-button" href={GITHUB_URL} {...EXTERNAL_LINK}><Github size={16} /> {c.viewSource}</a></div></section>
   </main><PublicFooter /></div>;
 }

@@ -11,12 +11,12 @@
 
 <div align="center">
   <a href="https://veryhappy.dev/welcome">
-    <img src=".github/readme-hero.svg" width="100%" alt="Very Happy — Every machine. Every agent. Anywhere.">
+    <img src=".github/readme-hero.svg" width="100%" alt="Very Happy — Work anywhere. Any harness. Same context. Easy to migrate.">
   </a>
 </div>
 
 <p align="center">
-  <strong>Every machine. Every agent. Anywhere.</strong>
+  <strong>Work anywhere. Any harness. Same context. Easy to migrate.</strong>
 </p>
 
 <p align="center">
@@ -39,20 +39,25 @@
 
 ---
 
-**Very Happy** is an open-source Web/PWA workspace for every computer and coding agent you run. Pair your workstation, laptop, and remote servers once—then run **Claude Code, Codex, Antigravity (`agy`), Gemini CLI, pi, DeepSeek Harness (`dsh`), OpenClaw, and durable `tmux` terminals** from one calm console on desktop, tablet, or phone.
+**Very Happy** is an open-source web workspace for coding agents and terminals. Connect one computer, start a session and reply from your phone. Use the Web or installable PWA as your daily workspace. The work runs on the connected machine. Use [Very Happy Cloud](https://veryhappy.dev/welcome) or [self-host](docs/deployment.md).
 
-It is neither a browser repaint of one vendor's CLI nor a bare remote shell. Very Happy carries the operational thread around your work: **Organizations with a top Workspace Switcher, Mixed Human×Agent Rooms, 3-layer Cross-Machine Global Context, shared Project memory, parallel Agent Teams in isolated Git worktrees, a workspace-wide Main agent with a *Needs-you* Briefing inbox, live sandboxed Artifacts, and audited team handover.**
+### Bring the work you already have
 
-> [!TIP]
-> **Make the Web or installable PWA your daily workspace.** Install the lightweight CLI once per machine to start its background daemon, then live in the responsive Web/PWA across desktop and mobile. Start in 60 seconds on [Very Happy Cloud](https://veryhappy.dev/welcome), or run the exact same MIT open-source stack on your own Docker host.
+- **Keep a conversation.** On the machine page, import a Claude Code chat or a Codex thread. Claude Code copies the conversation and Codex forks it. The original stays available. The two chats can still edit the same files.
+- **Switch agents.** Put your test command in the project instructions. After Codex makes a change, start Claude Code in the same project and working directory to review it. They can use the same instructions while keeping separate histories.
+- **Set a preference.** In **Settings → Global Context**, try “Start each review with the highest risk and one way to check it.” Edit and save, then ask for a review in a new personal session. Remove the line and save again to undo.
+
+[Follow the walkthrough](https://veryhappy.dev/docs/context) · [Check agent support](https://veryhappy.dev/docs/integrations) · [Product direction](docs/roadmap.md#north-star)
+
+> Import sends history to your [trusted server](https://veryhappy.dev/docs/security). Review sensitive content first. Local skills, credentials and tool permissions stay with their tools. Delegated Bots exclude personal context by default.
 
 ## What makes Very Happy different
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>01 · 6+ Agents, Native Parity</h3>
-      First-class structured conversations for <strong>Claude Code, Codex, Antigravity (<code>agy</code>), Gemini CLI, pi, and DeepSeek Harness</strong>—with tool result cards, file diffs, live Steer, mid-turn forking, isolated Git worktrees, custom API accounts, and one-click Web CLI install.
+      <h3>01 · Choose your coding agent</h3>
+      Structured conversations for <strong>Claude Code, Codex, Antigravity (<code>agy</code>), Gemini CLI, pi, and DeepSeek Harness</strong>. Available features vary by agent and include tool result cards, file diffs, live Steer, mid-turn forking, isolated Git worktrees, custom API accounts, and one-click Web CLI install.
     </td>
     <td width="50%" valign="top">
       <h3>02 · Parallel Agent Teams</h3>
@@ -66,7 +71,7 @@ It is neither a browser repaint of one vendor's CLI nor a bare remote shell. Ver
     </td>
     <td width="50%" valign="top">
       <h3>04 · Projects &amp; Shared Memory</h3>
-      Group sessions, teams, and terminals across machines around one initiative. Write Markdown instructions once (auto-injected into new sessions) and let agents record an append-only log of decisions, findings, and handoffs without touching Git.
+      Group sessions, teams, and terminals across machines around one initiative. Write Markdown instructions once (included in supported new sessions) and let agents record an append-only log of decisions, findings, and handoffs without touching Git.
     </td>
   </tr>
   <tr>

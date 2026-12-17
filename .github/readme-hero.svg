@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="544" viewBox="0 0 1200 544" role="img" aria-labelledby="vh-hero-title vh-hero-desc">
-  <title id="vh-hero-title">Very Happy — Every machine. Every agent. Anywhere.</title>
+  <title id="vh-hero-title">Very Happy — Work anywhere. Any harness. Same context. Easy to migrate.</title>
   <desc id="vh-hero-desc">An open-source Web and PWA console connecting Claude Code, Codex, Antigravity, Gemini CLI, pi, DeepSeek Harness, parallel Agent Teams, live Artifacts, and durable tmux terminals across all your computers.</desc>
   <defs>
     <pattern id="console-grid" width="36" height="36" patternUnits="userSpaceOnUse">
@@ -42,14 +42,15 @@
     </g>
 
     <!-- Headline -->
-    <text x="0" y="102" fill="#ecede8" font-size="48" font-weight="600" letter-spacing="-1.8">Every machine.</text>
-    <text x="0" y="154" fill="#b2b4ad" font-size="48" font-weight="600" letter-spacing="-1.8">Every agent.</text>
-    <text x="0" y="206" fill="#9a9d95" font-size="48" font-weight="600" letter-spacing="-1.8">Anywhere.</text>
+    <text x="0" y="84" fill="#ecede8" font-size="42" font-weight="600" letter-spacing="-1.8">Work anywhere.</text>
+    <text x="0" y="127" fill="#ecede8" font-size="42" font-weight="600" letter-spacing="-1.8">Any harness.</text>
+    <text x="0" y="170" fill="#b2b4ad" font-size="42" font-weight="600" letter-spacing="-1.8">Same context.</text>
+    <text x="0" y="213" fill="#b2b4ad" font-size="42" font-weight="600" letter-spacing="-1.8">Easy to migrate.</text>
 
     <!-- Concise value proposition -->
-    <text x="0" y="246" fill="#b2b4ad" font-size="14.5">One Web &amp; mobile PWA console for all your</text>
-    <text x="0" y="268" fill="#b2b4ad" font-size="14.5">coding agents, parallel Teams, shared Projects,</text>
-    <text x="0" y="290" fill="#b2b4ad" font-size="14.5">live Artifacts, and durable tmux terminals.</text>
+    <text x="0" y="246" fill="#b2b4ad" font-size="14.5">Pick up a session on your phone. Switch agents</text>
+    <text x="0" y="268" fill="#b2b4ad" font-size="14.5">with shared project instructions. Bring a copy</text>
+    <text x="0" y="290" fill="#b2b4ad" font-size="14.5">of a Claude Code or Codex chat.</text>
 
     <!-- Supported agent fabric -->
     <g transform="translate(0, 316)" class="mono">

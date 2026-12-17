@@ -1,5 +1,9 @@
 # Getting started
 
+**Work anywhere. Any harness. Same context. Easy to migrate.**
+
+Connect one computer first. Already paired? [Continue on your phone, switch agents in a project, set a personal preference or import a conversation](https://veryhappy.dev/docs/context).
+
 This path uses the maintainer-operated Cloud. For your own relay, first follow
 [Self-hosting](deployment.md), then substitute your server URL below.
 

@@ -274,6 +274,9 @@
   line-height: 1.5;
 }
 
+@media (pointer: coarse) {
+  .org-ctx-editor-pane :is(input, textarea.org-textarea) { font-size: var(--fs-16); }
+}
 .org-ctx-layout .org-textarea {
   min-height: 240px;
   font-family: var(--font-mono, monospace);

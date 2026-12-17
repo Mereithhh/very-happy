@@ -42,7 +42,7 @@ def outline(font_file, text, kern=None, cap=40.0):
 
 data = {
     "wordmark": outline(FS / "ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff", "Very Happy", {"Ve": -28, "ry": -6}),
-    "slogan": outline(FS / "ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff", "Every machine. Every agent. Anywhere."),
+    "slogan": outline(FS / "ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff", "Work anywhere. Any harness. Same context. Easy to migrate."),
     "url": outline(FS / "ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff", "veryhappy.dev"),
 }
 (Path(__file__).parent / "textOutlines.json").write_text(json.dumps(data, indent=1) + "\n")

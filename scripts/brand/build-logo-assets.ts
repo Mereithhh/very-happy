@@ -134,7 +134,7 @@ function ogSvg(theme: 'dark' | 'light', w = 1200, h = 630) {
   const y0 = Math.round(h / 2 - markSize / 2 - 48);
   const k = markSize / 96;
   const slogan = outlines.slogan;
-  const sloganScale = 28 / slogan.cap;
+  const sloganScale = Math.min(28 / slogan.cap, (w - 160) / slogan.width);
   const url = outlines.url;
   const urlScale = 18 / url.cap;
   const body = `<rect width="${w}" height="${h}" fill="${bg}"/>`
