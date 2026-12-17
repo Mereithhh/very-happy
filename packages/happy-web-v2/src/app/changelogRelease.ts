@@ -158,6 +158,18 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-18-token-usage-accounting',
+    cliVersion: '0.2.278',
+    date: '2026-12-18',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec18.title',
+    summaryKey: 'changelog.releases.dec18.summary',
+    itemKeys: [
+      'changelog.releases.dec18.agents',
+      'changelog.releases.dec18.dashboard',
+    ],
+  },
+  {
     id: '2026-12-17-google-link',
     date: '2026-12-17',
     buildVersion: __APP_VERSION__,

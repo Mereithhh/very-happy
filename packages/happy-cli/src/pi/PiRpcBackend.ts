@@ -785,6 +785,7 @@ export class PiRpcBackend implements AgentBackend {
                 const tokens = stats.tokens ?? {};
                 this.emit({
                     type: 'token-count',
+                    usageScope: 'session',
                     inputTokens: tokens.input ?? 0,
                     outputTokens: tokens.output ?? 0,
                     cacheReadTokens: tokens.cacheRead ?? 0,

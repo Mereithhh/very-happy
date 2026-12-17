@@ -1452,9 +1452,9 @@ export class AcpBackend implements AgentBackend {
         inflight,
       ]);
       if (response.usage) {
-        // ACP's unstable PromptResponse.usage is the one protocol-level token
-        // source shared by Gemini, OpenCode, and custom ACP agents.
-        this.emit({ type: 'token-count', ...response.usage });
+        // ACP's unstable PromptResponse.usage is per-turn token usage for this
+        // prompt call (shared by agy, Gemini, OpenCode, and custom ACP agents).
+        this.emit({ type: 'token-count', usageScope: 'turn', ...response.usage });
       }
       const stopReason = typeof response.stopReason === 'string' ? response.stopReason : undefined;
       const streamedError = this.takePendingAgyStreamedError();

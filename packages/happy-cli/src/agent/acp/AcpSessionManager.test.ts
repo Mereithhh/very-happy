@@ -263,6 +263,37 @@ describe('AcpSessionManager tool mapping', () => {
     expect(turn(NaN)).toBeUndefined();
   });
 
+  it('B-1084: preserves per-turn ACP PromptResponse usage without subtracting prior turns and reads Pi cacheReadTokens', () => {
+    const mapper = new AcpSessionManager();
+    mapper.resetUsage(true);
+
+    // Turn 1 (agy per-turn): 500 input, 100 output
+    mapper.startTurn();
+    mapper.mapMessage({ type: 'token-count', usageScope: 'turn', inputTokens: 500, outputTokens: 100, cachedReadTokens: 400 });
+    const end1 = mapper.endTurn('completed').find((e) => e.ev.t === 'turn-end')!.ev;
+    expect(end1.t === 'turn-end' ? end1.usage : undefined).toEqual({
+      input_tokens: 500, output_tokens: 100, cache_read_input_tokens: 400,
+    });
+
+    // Turn 2 (agy per-turn, smaller than turn 1): must still emit exact turn 2 usage!
+    mapper.startTurn();
+    mapper.mapMessage({ type: 'token-count', usageScope: 'turn', inputTokens: 80, outputTokens: 30, cachedReadTokens: 60 });
+    const end2 = mapper.endTurn('completed').find((e) => e.ev.t === 'turn-end')!.ev;
+    expect(end2.t === 'turn-end' ? end2.usage : undefined).toEqual({
+      input_tokens: 80, output_tokens: 30, cache_read_input_tokens: 60,
+    });
+
+    // Pi cumulative session stats with cacheReadTokens / cacheWriteTokens
+    const piMapper = new AcpSessionManager();
+    piMapper.resetUsage(true);
+    piMapper.startTurn();
+    piMapper.mapMessage({ type: 'token-count', usageScope: 'session', inputTokens: 100, outputTokens: 50, cacheReadTokens: 200, cacheWriteTokens: 40 });
+    const piEnd = piMapper.endTurn('completed').find((e) => e.ev.t === 'turn-end')!.ev;
+    expect(piEnd.t === 'turn-end' ? piEnd.usage : undefined).toEqual({
+      input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 200, cache_creation_input_tokens: 40,
+    });
+  });
+
   it('creates distinct call ids for multiple tool calls', () => {
     const mapper = new AcpSessionManager();
     mapper.startTurn();

@@ -162,10 +162,12 @@ export class AcpSessionManager {
   private turnStartedAt: number | null = null;
   private totals?: AcpTotals;
   private reported?: AcpTotals;
+  private reportedScope: 'turn' | 'session' = 'session';
 
   resetUsage(fresh: boolean) {
     this.totals = fresh ? { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } : undefined;
     this.reported = undefined;
+    this.reportedScope = 'session';
   }
   /** B-632 ③: ACP call id → sub-agent id of a running pi `subagent` call. */
   private readonly subagentByCall = new Map<string, string>();
@@ -325,11 +327,20 @@ export class AcpSessionManager {
     this.currentTurnId = null;
     this.turnStartedAt = null;
     this.acpCallToSessionCall.clear();
-    // A missed snapshot invalidates the baseline. Do not charge a later turn
-    // for unknown work (including a cancelled prompt or a resumed session).
-    const usage = this.reported && this.totals ? usageDelta(this.reported, this.totals) : undefined;
-    this.totals = this.reported;
+    // B-1084: ACP PromptResponse.usage is already per-turn (`usageScope: 'turn'`),
+    // while Pi `get_session_stats` is session-cumulative (`usageScope: 'session'`).
+    // Never subtract the previous turn from an already per-turn measurement.
+    let usage: AcpTotals | undefined;
+    if (this.reported && this.reportedScope === 'turn') {
+      usage = this.reported;
+    } else {
+      // A missed snapshot invalidates the baseline. Do not charge a later turn
+      // for unknown work (including a cancelled prompt or a resumed session).
+      usage = this.reported && this.totals ? usageDelta(this.reported, this.totals) : undefined;
+      this.totals = this.reported;
+    }
     this.reported = undefined;
+    this.reportedScope = 'session';
     const durationMs = this.computeDurationMs(startedAt);
     return [
       ...flushed,
@@ -348,11 +359,22 @@ export class AcpSessionManager {
   mapMessage(msg: AgentMessage): SessionEnvelope[] {
     if (msg.type === 'token-count') {
       if (this.currentTurnId && tokenCount(msg.inputTokens) && tokenCount(msg.outputTokens)) {
+        const cacheRead = tokenCount(msg.cachedReadTokens)
+          ? msg.cachedReadTokens
+          : tokenCount(msg.cacheReadTokens)
+            ? msg.cacheReadTokens
+            : undefined;
+        const cacheWrite = tokenCount(msg.cachedWriteTokens)
+          ? msg.cachedWriteTokens
+          : tokenCount(msg.cacheWriteTokens)
+            ? msg.cacheWriteTokens
+            : undefined;
         this.reported = {
           input_tokens: msg.inputTokens, output_tokens: msg.outputTokens,
-          ...(tokenCount(msg.cachedReadTokens) ? { cache_read_input_tokens: msg.cachedReadTokens } : {}),
-          ...(tokenCount(msg.cachedWriteTokens) ? { cache_creation_input_tokens: msg.cachedWriteTokens } : {}),
+          ...(cacheRead !== undefined ? { cache_read_input_tokens: cacheRead } : {}),
+          ...(cacheWrite !== undefined ? { cache_creation_input_tokens: cacheWrite } : {}),
         };
+        this.reportedScope = msg.usageScope === 'turn' ? 'turn' : 'session';
       }
       return [];
     }

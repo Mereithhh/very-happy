@@ -50,4 +50,31 @@ describe('calculateTotals', () => {
         expect(r.totalCost).toBe(0);
         expect(calculateTotals([]).totalTokens).toBe(0);
     });
+
+    it('B-1084: 历史 Codex 上报的 input 含 cache 时自动剥离缓存，不超总量也不把 reasoning 重复计入', () => {
+        const legacyCodex = {
+            tokens: { total: 1_948_491, input: 1_946_025, output: 2_466, cache_read: 1_734_029, cache_creation: 211_784, reasoning: 68 },
+            cost: { total: 0 },
+        };
+        const agy = {
+            tokens: { total: 510_013, input: 78_328, output: 14_711, cache_read: 416_974, cache_creation: 0, reasoning: 6_865 },
+            cost: { total: 0 },
+        };
+        const r = calculateTotals([legacyCodex, agy]);
+        expect(r.totalTokens).toBe(2_458_504);
+        // Codex uncached input = 1_946_025 - 1_734_029 - 211_784 = 212; Agy uncached input = 78_328
+        expect(r.tokensByKind.input).toBe(78_540);
+        expect(r.tokensByKind.cache_read).toBe(2_151_003);
+        expect(r.tokensByKind.cache_creation).toBe(211_784);
+        expect(r.tokensByKind.output).toBe(17_177);
+        expect(r.tokensByKind.reasoning).toBe(6_933);
+        // Additive kinds equal totalTokens exactly!
+        expect(r.tokensByKind.input + r.tokensByKind.cache_read + r.tokensByKind.cache_creation + r.tokensByKind.output)
+            .toBe(r.totalTokens);
+    });
+
+    it('B-1084: 缺失 total 时回落求和不重复累加 reasoning 子集', () => {
+        const r = calculateTotals([{ tokens: { input: 100, output: 40, reasoning: 25 }, cost: {} }]);
+        expect(r.totalTokens).toBe(140);
+    });
 });

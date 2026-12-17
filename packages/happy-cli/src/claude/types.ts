@@ -65,6 +65,7 @@ export const RawJSONLinesSchema = z.discriminatedUnion("type", [
     duration_ms: z.number().optional(),
     num_turns: z.number().optional(),
     usage: UsageSchema.optional(),
+    modelUsage: z.record(z.string(), z.any()).optional(),
   }).passthrough()
 ]);
 

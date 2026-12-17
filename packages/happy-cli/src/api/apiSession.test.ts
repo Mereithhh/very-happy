@@ -359,6 +359,85 @@ describe('ApiSessionClient v3 messages API migration', () => {
         expect(reports[2]).toMatchObject({ tokens: { total: 50, input: 40, output: 10 }, cost: { total: 0 } });
     });
 
+    it('B-1084: deduplicates multi-block Claude assistant messages by message.id and reconciles result.modelUsage', async () => {
+        const client = new ApiSessionClient('fake-token', session);
+        mockAxiosPost.mockResolvedValue({ data: { messages: [] } });
+        // Three streamed content blocks of the SAME API call (distinct uuids, same message.id, placeholder output_tokens=1)
+        const baseUsage = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 40_000, cache_creation_input_tokens: 5_000 };
+        for (const uuid of ['u-think', 'u-text', 'u-tool']) {
+            client.sendClaudeSessionMessage({
+                type: 'assistant',
+                uuid,
+                message: { id: 'msg_01abc', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'x' }], usage: baseUsage },
+            } as any);
+        }
+        // Only ONE usage report should be emitted for all 3 blocks sharing msg_01abc
+        const midReports = mockSocket.emit.mock.calls
+            .filter(([event]: [string]) => event === 'usage-report')
+            .map(([, payload]: [string, any]) => payload);
+        expect(midReports).toHaveLength(1);
+        expect(midReports[0].tokens).toMatchObject({ total: 45_002, input: 1, output: 1, cache_read: 40_000, cache_creation: 5_000 });
+
+        // Turn completes with SDK result.modelUsage carrying real output_tokens and total_cost_usd
+        client.sendClaudeSessionMessage({
+            type: 'result',
+            subtype: 'success',
+            is_error: false,
+            total_cost_usd: 0.42,
+            modelUsage: {
+                'claude-opus-5-5': {
+                    inputTokens: 1,
+                    outputTokens: 955,
+                    thinkingTokens: 200,
+                    cacheReadInputTokens: 40_000,
+                    cacheCreationInputTokens: 5_000,
+                    costUSD: 0.42,
+                },
+            },
+        } as any);
+
+        const afterResult = mockSocket.emit.mock.calls
+            .filter(([event]: [string]) => event === 'usage-report')
+            .map(([, payload]: [string, any]) => payload);
+        expect(afterResult).toHaveLength(2);
+        expect(afterResult[1]).toMatchObject({
+            key: 'claude-session',
+            tokens: { total: 45_956, input: 1, output: 955, cache_read: 40_000, cache_creation: 5_000, reasoning: 200 },
+        });
+        expect(afterResult[1].cost.total).toBeCloseTo(0.42, 6);
+        await client.close();
+    });
+
+    it('B-1084: accumulates per-turn ACP usage instead of overwriting prior turns and forwards Pi cost', () => {
+        const client = new ApiSessionClient('fake-token', session);
+        expect(client.sendAgentUsageSnapshot('agy', {
+            type: 'token-count', usageScope: 'turn',
+            inputTokens: 78_328, outputTokens: 14_711, cachedReadTokens: 416_974, totalTokens: 510_013,
+        })).toBe(true);
+        expect(client.sendAgentUsageSnapshot('agy', {
+            type: 'token-count', usageScope: 'turn',
+            inputTokens: 4_498, outputTokens: 3_828, cachedReadTokens: 76_262, totalTokens: 84_588,
+        })).toBe(true);
+        expect(client.sendAgentUsageSnapshot('pi', {
+            type: 'token-count', usageScope: 'session',
+            inputTokens: 100, outputTokens: 50, cacheReadTokens: 800, cacheWriteTokens: 50, totalTokens: 1_000, costUsd: 0.08,
+        })).toBe(true);
+
+        const reports = mockSocket.emit.mock.calls
+            .filter(([event]: [string]) => event === 'usage-report')
+            .map(([, payload]: [string, any]) => payload);
+        expect(reports[1]).toMatchObject({
+            key: 'usage:agy:session',
+            tokens: { total: 594_601, input: 82_826, output: 18_539, cache_read: 493_236 },
+            cost: { total: 0 },
+        });
+        expect(reports[2]).toMatchObject({
+            key: 'usage:pi:session',
+            tokens: { total: 1_000, input: 100, output: 50, cache_read: 800, cache_creation: 50 },
+            cost: { total: 0.08 },
+        });
+    });
+
     it('B-869: a dropped session socket reconnects with the same agent identity when the readiness predicate never turns true', async () => {
         vi.useFakeTimers();
         const client = new ApiSessionClient('fake-token', session);

@@ -255,6 +255,7 @@ export class SDKToLogConverter {
                     duration_ms: resultMsg.duration_ms,
                     num_turns: resultMsg.num_turns,
                     usage: resultMsg.usage as any,
+                    ...('modelUsage' in resultMsg && resultMsg.modelUsage ? { modelUsage: resultMsg.modelUsage } : {}),
                     ...(visibleErrors.length > 0 ? { errors: visibleErrors } : {}),
                     ...('terminal_reason' in resultMsg && resultMsg.terminal_reason
                         ? { terminal_reason: resultMsg.terminal_reason }

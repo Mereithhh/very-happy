@@ -14,17 +14,30 @@ export type UsageBucket = {
     reportCount: number;
 };
 
-export function usageBucketTimestamp(date: Date, groupBy: 'hour' | 'day'): number {
-    const bucket = groupBy === 'hour'
-        ? new Date(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), 0, 0, 0)
-        : new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
-    return Math.floor(bucket.getTime() / 1000);
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * Bucket timestamp in Unix seconds. Uses deterministic UTC boundaries shifted
+ * by `tzOffsetMinutes` (same sign as `Date.prototype.getTimezoneOffset()`, e.g.
+ * `-480` for UTC+8) so day/hour alignment never depends on server OS timezone.
+ */
+export function usageBucketTimestamp(date: Date, groupBy: 'hour' | 'day', tzOffsetMinutes = 0): number {
+    const offsetMs = Number.isFinite(tzOffsetMinutes) ? Math.trunc(tzOffsetMinutes) * 60_000 : 0;
+    const stepMs = groupBy === 'hour' ? HOUR_MS : DAY_MS;
+    const localMs = date.getTime() - offsetMs;
+    const bucketLocalMs = Math.floor(localMs / stepMs) * stepMs;
+    return Math.floor((bucketLocalMs + offsetMs) / 1000);
 }
 
-export function aggregateUsageReports(reports: UsageQueryReport[], groupBy: 'hour' | 'day'): UsageBucket[] {
+export function aggregateUsageReports(
+    reports: UsageQueryReport[],
+    groupBy: 'hour' | 'day',
+    tzOffsetMinutes = 0,
+): UsageBucket[] {
     const aggregated = new Map<number, UsageBucket>();
     for (const report of reports) {
-        const timestamp = usageBucketTimestamp(report.updatedAt, groupBy);
+        const timestamp = usageBucketTimestamp(report.updatedAt, groupBy, tzOffsetMinutes);
         const bucket = aggregated.get(timestamp) ?? { timestamp, tokens: {}, cost: {}, reportCount: 0 };
         bucket.reportCount++;
         for (const [key, value] of Object.entries(report.data.tokens)) {
