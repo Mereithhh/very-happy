@@ -31,7 +31,7 @@ describe('Settings → About', () => {
     const routes = src('screens/settings/SettingsRoutes.tsx');
     expect(routes).toContain('<Route path="about" element={<AboutSettings />} />');
     expect(routes).toContain("onClick={() => navigate('/settings/about')}");
-    expect(src('screens/settings/SettingsLayout.tsx')).toContain("{path:'about',key:'settings.about',icon:Info}");
+    expect(src('screens/settings/SettingsLayout.tsx')).toMatch(/path:\s*'about',\s*key:\s*'settings\.about',\s*icon:\s*Info/);
   });
 });
 

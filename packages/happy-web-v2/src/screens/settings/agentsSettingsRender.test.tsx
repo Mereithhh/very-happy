@@ -69,28 +69,33 @@ describe('Settings → Agents (B-370)', () => {
         expect(groups).toEqual(['New chat creation', 'Claude Code', 'Codex', 'Gemini CLI', 'OpenClaw', 'Pi', 'DeepSeek Harness', 'Antigravity', 'Machine']);
         // B-952: dsh's group offers its own two permission modes; the model comes from dsh's config.
         const dshGroup = html.slice(html.indexOf('eyebrow">DeepSeek Harness<'), html.indexOf('eyebrow">Machine<'));
-        expect(dshGroup).toContain('<span class="vh-item__title">Permission</span></span><span class="vh-item__right"><span class="set-value">default permissions (default)</span>');
-        expect(dshGroup).toContain('<span class="vh-item__title">Model</span></span><span class="vh-item__right"><span class="set-value">Machine config (default)</span>');
+        expect(dshGroup).toContain('<span class="vh-item__title">Permission</span>');
+        expect(dshGroup).toContain('default permissions (default)');
+        expect(dshGroup).toContain('<span class="vh-item__title">Model</span>');
+        expect(dshGroup).toContain('Machine config (default)');
         const piGroup = html.slice(html.indexOf('eyebrow">Pi<'), html.indexOf('eyebrow">DeepSeek Harness<'));
         // 「先审阅改动」 is on by default: the row says what a new pi session starts with.
-        expect(piGroup).toContain('<span class="vh-item__title">Permission</span></span><span class="vh-item__right"><span class="set-value">default permissions (review changes first)</span>');
-        expect(piGroup).toContain('<span class="vh-item__title">Model</span></span><span class="vh-item__right"><span class="set-value">Machine config (default)</span>');
+        expect(piGroup).toContain('<span class="vh-item__title">Permission</span>');
+        expect(piGroup).toContain('default permissions (review changes first)');
+        expect(piGroup).toContain('<span class="vh-item__title">Model</span>');
+        expect(piGroup).toContain('Machine config (default)');
         expect(piGroup).not.toContain('<span class="vh-item__title">Thinking</span>');
         const agyGroup = html.slice(html.indexOf('eyebrow">Antigravity<'), html.indexOf('eyebrow">Machine<'));
-        expect(agyGroup).toContain('<span class="vh-item__title">Model</span></span><span class="vh-item__right"><span class="set-value">Gemini 4 Neon (default)</span>');
+        expect(agyGroup).toContain('<span class="vh-item__title">Model</span>');
+        expect(agyGroup).toContain('Gemini 4 Neon (default)');
         expect(agyGroup).toContain('Auto (High)');
     });
 
     it('B-844b: with no session to resolve against, follow-latest says it depends on the machine (never the table head)', () => {
         const html = renderAgents();
         const codexGroup = html.slice(html.indexOf('eyebrow">Codex<'), html.indexOf('eyebrow">Gemini CLI<'));
-        expect(codexGroup).toContain('<span class="set-value">Latest</span>');
+        expect(codexGroup).toContain('Latest');
         // B-849a: review-first on → Codex starts read-only; the row must not claim auto-run.
-        expect(codexGroup).toContain('<span class="set-value">Read only (review changes first)</span>');
+        expect(codexGroup).toContain('Read only (review changes first)');
         expect(codexGroup).not.toContain('Auto-run');
         // Gemini's model defaults to Latest (matching Claude/Codex) and can now be overridden (ACP).
         const geminiGroup = html.slice(html.indexOf('eyebrow">Gemini CLI<'), html.indexOf('eyebrow">OpenClaw<'));
-        expect(geminiGroup).toContain('<span class="set-value">Latest</span>');
+        expect(geminiGroup).toContain('Latest');
         expect(html).not.toContain('default model');
     });
 

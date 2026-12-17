@@ -12,6 +12,8 @@ import {
   User,
   Palette,
   Bot,
+  Cpu,
+  BookMarked,
   Bookmark,
   Bell,
   Volume2,
@@ -42,6 +44,10 @@ import {
   Spinner,
   Badge,
   StatusDot,
+  CopyButton,
+  Segmented,
+  SelectMenu,
+  Combobox,
   useToast,
 } from '@/ui';
 import { useTheme } from '@/ui';
@@ -197,7 +203,7 @@ function Toggle({
 function Overview() {
   const navigate = useNavigate();
   const { logout } = useAuth();
-  const { t, lang } = useTranslation();
+  const { t } = useTranslation();
   const [loggingOut, setLoggingOut] = useState(false);
 
   async function onLogout() {
@@ -219,20 +225,107 @@ function Overview() {
     <Page>
       <Header title={t('settings.title')} />
       <ItemList>
-        <ItemGroup>
+        <ItemGroup title={t('settings.groupGeneral')}>
           <Item
-            title={t('settings.help')}
-            subtitle={t('settings.helpSubtitle')}
-            left={<BookOpen size={18} />}
+            title={t('settings.appearance')}
+            subtitle={t('settings.appearanceSubtitle')}
+            left={<Palette size={18} />}
             right={<ChevronRight size={16} />}
-            onClick={() => navigate('/help')}
+            onClick={() => navigate('/settings/appearance')}
           />
           <Item
-            title={t('settings.whatsNew')}
-            subtitle={t('settings.whatsNewSubtitle')}
-            left={<FileText size={18} />}
+            title={t('settings.account')}
+            subtitle={t('settings.accountSubtitle')}
+            left={<User size={18} />}
             right={<ChevronRight size={16} />}
-            onClick={() => navigate('/changelog')}
+            onClick={() => navigate('/settings/account')}
+          />
+          <Item
+            title={t('notifications.title')}
+            subtitle={t('notifications.settingsSubtitle')}
+            left={<Bell size={18} />}
+            right={<ChevronRight size={16} />}
+            onClick={() => navigate('/settings/notifications')}
+          />
+          <Item
+            title={t('settingsVoice.title')}
+            subtitle={t('settingsVoice.subtitle')}
+            left={<Volume2 size={18} />}
+            right={<ChevronRight size={16} />}
+            onClick={() => navigate('/settings/voice')}
+          />
+        </ItemGroup>
+
+        <ItemGroup title={t('settings.groupAgents')}>
+          <Item
+            title={t('accounts.pageTitle')}
+            subtitle={t('accounts.overviewSubtitle')}
+            left={<Cpu size={18} />}
+            right={<ChevronRight size={16} />}
+            onClick={() => navigate(`/settings/${MODELS_ACCOUNTS_PATH}`)}
+          />
+          <Item
+            title={t('settingsMainAgent.title')}
+            subtitle={t('settingsMainAgent.subtitle')}
+            left={<Bot size={18} />}
+            right={<ChevronRight size={16} />}
+            onClick={() => navigate('/settings/main-agent')}
+          />
+          <Item
+            title={t('settings.globalContext')}
+            subtitle={t('settings.globalContextSubtitle')}
+            left={<BookMarked size={18} />}
+            right={<ChevronRight size={16} />}
+            onClick={() => navigate('/settings/context')}
+          />
+          <Item
+            title={t('settingsSnippets.navTitle')}
+            subtitle={t('settingsSnippets.navSubtitle')}
+            left={<Bookmark size={18} />}
+            right={<ChevronRight size={16} />}
+            onClick={() => navigate('/settings/snippets')}
+          />
+        </ItemGroup>
+
+        <ItemGroup title={t('settings.groupIntegrations')}>
+          <Item
+            title={t('settingsMachines.title')}
+            subtitle={t('settingsMachines.subtitle')}
+            left={<HardDrive size={18} />}
+            right={<ChevronRight size={16} />}
+            onClick={() => navigate('/settings/machines')}
+          />
+          <Item
+            title={t('settingsChannels.title')}
+            subtitle={t('settingsChannels.subtitle')}
+            left={<Cable size={18} />}
+            right={<ChevronRight size={16} />}
+            onClick={() => navigate('/settings/channels')}
+          />
+          <PluginsOverviewItem />
+          <Item
+            title={t('share.settings.title')}
+            subtitle={t('share.settings.subtitle')}
+            left={<Share2 size={18} />}
+            right={<ChevronRight size={16} />}
+            onClick={() => navigate('/settings/shared')}
+          />
+        </ItemGroup>
+
+        <ItemGroup title={t('settings.groupSystem')}>
+          <Item
+            title={t('settings.usage')}
+            subtitle={t('settings.usageSubtitle')}
+            left={<BarChart3 size={18} />}
+            right={<ChevronRight size={16} />}
+            onClick={() => navigate('/settings/usage')}
+          />
+          <Item
+            title={t('diagnostics.title')}
+            subtitle={t('diagnostics.subtitle')}
+            left={<Stethoscope size={18} />}
+            right={<ChevronRight size={16} />}
+            onClick={() => navigate('/settings/diagnostics')}
           />
           <Item
             title={t('feedback.title')}
@@ -249,96 +342,18 @@ function Overview() {
             onClick={() => navigate('/settings/about')}
           />
           <Item
-            title={t('settings.account')}
-            subtitle={t('settings.accountSubtitle')}
-            left={<User size={18} />}
-            right={<ChevronRight size={16} />}
-            onClick={() => navigate('/settings/account')}
-          />
-          <Item
-            title={t('settings.appearance')}
-            subtitle={t('settings.appearanceSubtitle')}
-            left={<Palette size={18} />}
-            right={<ChevronRight size={16} />}
-            onClick={() => navigate('/settings/appearance')}
-          />
-          <Item
-            title={t('accounts.pageTitle')}
-            subtitle={t('accounts.overviewSubtitle')}
-            left={<Bot size={18} />}
-            right={<ChevronRight size={16} />}
-            onClick={() => navigate(`/settings/${MODELS_ACCOUNTS_PATH}`)}
-          />
-          <Item
-            title={t('settingsSnippets.navTitle')}
-            subtitle={t('settingsSnippets.navSubtitle')}
-            left={<Bookmark size={18} />}
-            right={<ChevronRight size={16} />}
-            onClick={() => navigate('/settings/snippets')}
-          />
-          <Item
-            title={lang.startsWith('zh') ? '全局上下文' : 'Global Context'}
-            subtitle={lang.startsWith('zh') ? '跨机器、跨 Harness 自动注入的个人规则与文档' : 'Cross-machine, cross-harness personal rules & docs'}
+            title={t('settings.help')}
+            subtitle={t('settings.helpSubtitle')}
             left={<BookOpen size={18} />}
-            right={<ChevronRight size={16} />}
-            onClick={() => navigate('/settings/context')}
+            right={<ExternalLink size={14} />}
+            onClick={() => navigate('/help')}
           />
           <Item
-            title={t('notifications.title')}
-            subtitle={t('notifications.settingsSubtitle')}
-            left={<Bell size={18} />}
-            right={<ChevronRight size={16} />}
-            onClick={() => navigate('/settings/notifications')}
-          />
-          <Item
-            title={t('settingsChannels.title')}
-            subtitle={t('settingsChannels.subtitle')}
-            left={<Cable size={18} />}
-            right={<ChevronRight size={16} />}
-            onClick={() => navigate('/settings/channels')}
-          />
-          <Item
-            title={t('settingsMainAgent.title')}
-            subtitle={t('settingsMainAgent.subtitle')}
-            left={<Bot size={18} />}
-            right={<ChevronRight size={16} />}
-            onClick={() => navigate('/settings/main-agent')}
-          />
-          <Item
-            title={t('settingsVoice.title')}
-            subtitle={t('settingsVoice.subtitle')}
-            left={<Volume2 size={18} />}
-            right={<ChevronRight size={16} />}
-            onClick={() => navigate('/settings/voice')}
-          />
-          <Item
-            title={t('settingsMachines.title')}
-            subtitle={t('settingsMachines.subtitle')}
-            left={<HardDrive size={18} />}
-            right={<ChevronRight size={16} />}
-            onClick={() => navigate('/settings/machines')}
-          />
-          <PluginsOverviewItem />
-          <Item
-            title={t('share.settings.title')}
-            subtitle={t('share.settings.subtitle')}
-            left={<Share2 size={18} />}
-            right={<ChevronRight size={16} />}
-            onClick={() => navigate('/settings/shared')}
-          />
-          <Item
-            title={t('settings.usage')}
-            subtitle={t('settings.usageSubtitle')}
-            left={<BarChart3 size={18} />}
-            right={<ChevronRight size={16} />}
-            onClick={() => navigate('/settings/usage')}
-          />
-          <Item
-            title={t('diagnostics.title')}
-            subtitle={t('diagnostics.subtitle')}
-            left={<Stethoscope size={18} />}
-            right={<ChevronRight size={16} />}
-            onClick={() => navigate('/settings/diagnostics')}
+            title={t('settings.whatsNew')}
+            subtitle={t('settings.whatsNewSubtitle')}
+            left={<FileText size={18} />}
+            right={<ExternalLink size={14} />}
+            onClick={() => navigate('/changelog')}
           />
         </ItemGroup>
 
@@ -429,16 +444,20 @@ function Appearance() {
           title={t('settingsAppearance.theme')}
           footer={t('settingsAppearance.themeDescription')}
         >
-          {themeOpts.map((o) => (
-            <Item
-              key={o.key}
-              title={o.label}
-              subtitle={o.desc}
-              selected={preference === o.key}
-              right={preference === o.key ? <Check size={16} /> : undefined}
-              onClick={() => setPreference(o.key)}
-            />
-          ))}
+          <div className="set-control-row">
+            <div className="set-control-row__text">
+              <span className="vh-item__title">{themeOpts.find((o) => o.key === preference)?.label}</span>
+              <span className="vh-item__subtitle">{themeOpts.find((o) => o.key === preference)?.desc}</span>
+            </div>
+            <div className="set-control-row__control">
+              <Segmented
+                label={t('settingsAppearance.theme')}
+                value={preference}
+                onChange={setPreference}
+                options={themeOpts.map((o) => ({ value: o.key, label: o.label }))}
+              />
+            </div>
+          </div>
         </ItemGroup>
 
         <ItemGroup
@@ -446,16 +465,23 @@ function Appearance() {
           title={t('settingsAppearance.chatTextSize')}
           footer={t('settingsAppearance.chatTextSizeDescription')}
         >
-          {CHAT_TEXT_SIZES.map((size) => (
-            <Item
-              key={size}
-              title={t(`settingsAppearance.chatTextSizeOptions.${size}`)}
-              detail={`${Math.round(CHAT_TEXT_SCALE[size] * 100)}%`}
-              selected={chatTextSize === size}
-              right={chatTextSize === size ? <Check size={16} /> : undefined}
-              onClick={() => setChatTextSize(size)}
-            />
-          ))}
+          <div className="set-control-row">
+            <div className="set-control-row__text">
+              <span className="vh-item__title">{t(`settingsAppearance.chatTextSizeOptions.${chatTextSize}`)}</span>
+              <span className="vh-item__detail">{`${Math.round(CHAT_TEXT_SCALE[chatTextSize] * 100)}%`}</span>
+            </div>
+            <div className="set-control-row__control">
+              <Segmented
+                label={t('settingsAppearance.chatTextSize')}
+                value={chatTextSize}
+                onChange={setChatTextSize}
+                options={CHAT_TEXT_SIZES.map((size) => ({
+                  value: size,
+                  label: t(`settingsAppearance.chatTextSizeOptions.${size}`),
+                }))}
+              />
+            </div>
+          </div>
         </ItemGroup>
 
         <ItemGroup title={t('settingsAppearance.backgroundMotion')}>
@@ -474,16 +500,23 @@ function Appearance() {
           title={t('settingsAppearance.homeView')}
           footer={t('settingsAppearance.homeViewDescription')}
         >
-          {(['normal', 'board'] as const).map((v) => (
-            <Item
-              key={v}
-              title={t(`settingsAppearance.homeViewOptions.${v}`)}
-              subtitle={t(`settingsAppearance.homeViewDescriptions.${v}`)}
-              selected={homeView === v}
-              right={homeView === v ? <Check size={16} /> : undefined}
-              onClick={() => setHomeView(v)}
-            />
-          ))}
+          <div className="set-control-row">
+            <div className="set-control-row__text">
+              <span className="vh-item__title">{t(`settingsAppearance.homeViewOptions.${homeView}`)}</span>
+              <span className="vh-item__subtitle">{t(`settingsAppearance.homeViewDescriptions.${homeView}`)}</span>
+            </div>
+            <div className="set-control-row__control">
+              <Segmented
+                label={t('settingsAppearance.homeView')}
+                value={homeView}
+                onChange={setHomeView}
+                options={(['normal', 'board'] as const).map((v) => ({
+                  value: v,
+                  label: t(`settingsAppearance.homeViewOptions.${v}`),
+                }))}
+              />
+            </div>
+          </div>
         </ItemGroup>
 
         <ItemGroup
@@ -565,24 +598,43 @@ function Appearance() {
           title={t('settingsLanguage.title')}
           footer={t('settingsLanguage.description')}
         >
-          <Item
-            title={t('settingsLanguage.automatic')}
-            subtitle={t('settingsLanguage.automaticSubtitle')}
-            selected={preferredLanguage == null}
-            right={preferredLanguage == null ? <Check size={16} /> : undefined}
-            onClick={() => pickLanguage(null)}
-          />
-          {langCodes.map((code) => (
-            <Item
-              key={code}
-              title={SUPPORTED_LANGUAGES[code].nativeName}
-              subtitle={SUPPORTED_LANGUAGES[code].englishName}
-              detail={code}
-              selected={preferredLanguage === code}
-              right={preferredLanguage === code ? <Check size={16} /> : undefined}
-              onClick={() => pickLanguage(code)}
-            />
-          ))}
+          <div className="set-control-row">
+            <div className="set-control-row__text">
+              <span className="vh-item__title">
+                {preferredLanguage && SUPPORTED_LANGUAGES[preferredLanguage as SupportedLanguage]
+                  ? SUPPORTED_LANGUAGES[preferredLanguage as SupportedLanguage].nativeName
+                  : t('settingsLanguage.automatic')}
+              </span>
+              <span className="vh-item__subtitle">
+                {preferredLanguage && SUPPORTED_LANGUAGES[preferredLanguage as SupportedLanguage]
+                  ? SUPPORTED_LANGUAGES[preferredLanguage as SupportedLanguage].englishName
+                  : t('settingsLanguage.automaticSubtitle')}
+              </span>
+            </div>
+            <div className="set-control-row__control set-picker-wrap">
+              <SelectMenu
+                label={t('settingsLanguage.title')}
+                variant="soft"
+                size="sm"
+                align="end"
+                value={preferredLanguage ?? '__auto__'}
+                onChange={(v) => pickLanguage(v === '__auto__' ? null : (v as SupportedLanguage))}
+                options={[
+                  {
+                    value: '__auto__',
+                    label: t('settingsLanguage.automatic'),
+                    description: t('settingsLanguage.automaticSubtitle'),
+                  },
+                  ...langCodes.map((code) => ({
+                    value: code,
+                    label: SUPPORTED_LANGUAGES[code].nativeName,
+                    description: SUPPORTED_LANGUAGES[code].englishName,
+                    meta: code,
+                  })),
+                ]}
+              />
+            </div>
+          </div>
         </ItemGroup>
 
         <ItemGroup
@@ -815,7 +867,11 @@ function Account() {
             }
           />
           {profile.id && (
-            <Item title={t('settingsAccount.publicId')} detail={profile.id} />
+            <Item
+              title={t('settingsAccount.publicId')}
+              detail={profile.id}
+              right={<CopyButton text={profile.id} label={t('common.copy')} />}
+            />
           )}
           <Item
             settingId="account.emailLogin"
@@ -853,20 +909,34 @@ function Account() {
               <Item
                 title={t('settingsAccount.github')}
                 subtitle={t('settings.githubConnected', { login: profile.github.login })}
-                detail={t('settingsAccount.tapToDisconnect')}
                 left={<Github size={18} />}
-                onClick={onDisconnectGithub}
-                loading={busyAction === 'github'}
+                right={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    loading={busyAction === 'github'}
+                    onClick={onDisconnectGithub}
+                  >
+                    {t('modals.disconnect')}
+                  </Button>
+                }
               />
             )}
             {otherServices.map((s) => (
               <Item
                 key={s}
                 title={s}
-                detail={t('settingsAccount.tapToDisconnect')}
                 left={<ServerIcon size={18} />}
-                onClick={() => onDisconnectService(s)}
-                loading={busyAction === `service:${s}`}
+                right={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    loading={busyAction === `service:${s}`}
+                    onClick={() => onDisconnectService(s)}
+                  >
+                    {t('modals.disconnect')}
+                  </Button>
+                }
               />
             ))}
           </ItemGroup>
@@ -1007,12 +1077,12 @@ function EmailIdentity() {
         {challengeId ? t('emailLink.verifyAndLink') : t('emailAuth.sendCode')}
       </Button>
       {challengeId && <div className="set-email-actions">
-        <button type="button" disabled={busy || resendSeconds > 0} onClick={() => void sendCode()}>
+        <Button type="button" variant="ghost" size="sm" disabled={busy || resendSeconds > 0} onClick={() => void sendCode()}>
           {resendSeconds > 0 ? t('emailAuth.resendIn', { seconds: resendSeconds }) : t('emailAuth.resend')}
-        </button>
-        <button type="button" disabled={busy} onClick={() => { setChallengeId(null); setExpiresAt(null); setCode(''); setError(null); }}>
+        </Button>
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { setChallengeId(null); setExpiresAt(null); setCode(''); setError(null); }}>
           {t('emailAuth.changeEmail')}
-        </button>
+        </Button>
       </div>}
       {needsReauth && <Button type="button" variant="secondary" fullWidth onClick={() => {
         persistAuthReturnTarget({ pathname: '/settings/email', search: '', hash: '' });
@@ -1129,8 +1199,6 @@ function AgentField({
   moreKeys?: ReadonlySet<string>;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
   const current = options.find((o) => o.key === resolvedValue);
   const nameOf = (key: string) => options.find((o) => o.key === key)?.name ?? key;
   const stateValue = (state: FollowLatestState | { kind: 'varies' }, short: boolean) => {
@@ -1150,63 +1218,70 @@ function AgentField({
       }))
     : undefined;
 
+  const displayLabel = followLatest
+    ? (override
+      ? t('settingsAgents.pinnedTo', { model: current?.name ?? override })
+      : stateValue(followLatest.summary, false))
+    : `${current?.name ?? resolvedValue ?? t('settingsAgents.useCodeDefault')}${!override ? (defaultSuffix ?? t('settingsAgents.codeDefaultSuffix')) : ''}`;
+
+  const moreGroupLabel = t('session.chat.modelPicker.more');
+  const defaultDesc = followLatest
+    ? followSubtitle
+    : resolvedValue && !override
+      ? options.find((o) => o.key === resolvedValue)?.name ?? resolvedValue
+      : codeDefault
+        ? options.find((o) => o.key === codeDefault)?.name ?? codeDefault
+        : undefined;
+
+  const pickerOptions = [
+    {
+      value: '__code_default__',
+      label: followLatest ? t('settingsAgents.followLatest') : t('settingsAgents.useCodeDefault'),
+      description: defaultDesc,
+    },
+    ...options
+      .filter((o) => !moreKeys?.has(o.key))
+      .map((o) => ({
+        value: o.key,
+        label: o.name,
+        description: o.description ?? undefined,
+        meta: o.key === 'default' ? undefined : o.key,
+        keywords: o.key,
+      })),
+    ...options
+      .filter((o) => moreKeys?.has(o.key))
+      .map((o) => ({
+        value: o.key,
+        label: o.name,
+        description: o.description ?? undefined,
+        meta: o.key === 'default' ? undefined : o.key,
+        group: moreGroupLabel,
+        keywords: o.key,
+      })),
+  ];
+
   return (
-    <>
-      <Item
-        title={label}
-        right={
-          <span className="set-value">
-            {followLatest
-              ? (override
-                ? t('settingsAgents.pinnedTo', { model: current?.name ?? override })
-                : stateValue(followLatest.summary, false))
-              : <>
-                {current?.name ?? resolvedValue ?? t('settingsAgents.useCodeDefault')}
-                {!override && (defaultSuffix ?? t('settingsAgents.codeDefaultSuffix'))}
-              </>}
-          </span>
-        }
-        onClick={() => setOpen((v) => !v)}
-      />
-      {open && (
-        <div className="set-options">
-          <Item
-            title={followLatest ? t('settingsAgents.followLatest') : t('settingsAgents.useCodeDefault')}
-            subtitle={followLatest
-              ? followSubtitle
-              : resolvedValue && !override ? options.find((o) => o.key === resolvedValue)?.name ?? resolvedValue
-                : codeDefault ? options.find((o) => o.key === codeDefault)?.name ?? codeDefault : undefined}
-            selected={!override}
-            right={!override ? <Check size={16} /> : undefined}
-            onClick={() => {
-              onPick(null);
-              setOpen(false);
-            }}
+    <Item
+      title={label}
+      right={
+        <div className="set-picker-wrap">
+          <Combobox
+            label={label}
+            variant="soft"
+            size="sm"
+            align="end"
+            value={override ?? '__code_default__'}
+            onChange={(v) => onPick(v === '__code_default__' ? null : v)}
+            options={pickerOptions}
+            renderValue={() => <span className="vh-select-value">{displayLabel}</span>}
           />
-          {options.filter((o) => !moreKeys?.has(o.key) || moreOpen || override === o.key).map((o) => (
-            <Item
-              key={o.key}
-              title={o.name}
-              subtitle={o.description ?? undefined}
-              detail={o.key === 'default' ? undefined : o.key}
-              selected={override === o.key}
-              right={override === o.key ? <Check size={16} /> : undefined}
-              onClick={() => {
-                onPick(o.key);
-                setOpen(false);
-              }}
-            />
-          ))}
-          {moreKeys && moreKeys.size > 0 && !moreOpen && (
-            <Item title={t('session.chat.modelPicker.more')} detail={String([...moreKeys].filter((key) => key !== override).length)} onClick={() => setMoreOpen(true)} />
-          )}
         </div>
-      )}
-    </>
+      }
+    />
   );
 }
 
-/** Which agent the quick "+" flow spawns — same expand-in-place pattern as AgentField. */
+/** Which agent the quick "+" flow spawns. */
 function NewSessionAgentField({
   value,
   onPick,
@@ -1215,32 +1290,27 @@ function NewSessionAgentField({
   onPick: (agent: AgentKey) => void;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
   return (
-    <>
-      <Item
-        settingId="agents.defaultAgent"
-        title={t('settingsAgents.defaultAgent')}
-        right={<span className="set-value">{sessionAgentLabel(value, value)}</span>}
-        onClick={() => setOpen((v) => !v)}
-      />
-      {open && (
-        <div className="set-options">
-          {agentKeys.map((a) => (
-            <Item
-              key={a}
-              title={sessionAgentLabel(a, a)}
-              selected={value === a}
-              right={value === a ? <Check size={16} /> : undefined}
-              onClick={() => {
-                onPick(a);
-                setOpen(false);
-              }}
-            />
-          ))}
+    <Item
+      settingId="agents.defaultAgent"
+      title={t('settingsAgents.defaultAgent')}
+      right={
+        <div className="set-picker-wrap">
+          <SelectMenu
+            label={t('settingsAgents.defaultAgent')}
+            variant="soft"
+            size="sm"
+            align="end"
+            value={value}
+            onChange={(v) => onPick(v as AgentKey)}
+            options={agentKeys.map((a) => ({
+              value: a,
+              label: sessionAgentLabel(a, a),
+            }))}
+          />
         </div>
-      )}
-    </>
+      }
+    />
   );
 }
 
@@ -1598,34 +1668,32 @@ function Snippets() {
           footer={t('settingsSnippets.presetsFooter')}
         >
           {(presets ?? []).map((p) => (
-            <Item
-              key={p.id}
-              title={
-                p.run === true ? (
-                  <>
-                    <span className="set-snippet-run" aria-hidden>$</span>
-                    {p.title || p.text.split('\n')[0]}
-                  </>
-                ) : (
-                  p.title || p.text.split('\n')[0]
-                )
-              }
-              subtitle={p.text}
-              right={
+            <div className="set-split-row" key={p.id}>
+              <Item
+                title={
+                  p.run === true ? (
+                    <>
+                      <span className="set-snippet-run" aria-hidden>$</span>
+                      {p.title || p.text.split('\n')[0]}
+                    </>
+                  ) : (
+                    p.title || p.text.split('\n')[0]
+                  )
+                }
+                subtitle={p.text}
+                onClick={() => openEditor(p)}
+              />
+              <div className="set-split-row__actions">
                 <button
                   type="button"
                   className="set-icon-btn"
                   aria-label={t('common.delete')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    del(p.id);
-                  }}
+                  onClick={() => del(p.id)}
                 >
                   <Trash2 size={16} />
                 </button>
-              }
-              onClick={() => openEditor(p)}
-            />
+              </div>
+            </div>
           ))}
           <Item
             title={t('settingsSnippets.addPreset')}
@@ -1639,7 +1707,7 @@ function Snippets() {
           title={t('settingsSnippets.startupGroup')}
           footer={t('settingsSnippets.startupFooter')}
         >
-          <div style={{ padding: '10px 16px' }}>
+          <div className="set-field-pad">
             <Input
               value={startupDraft ?? startupCommand ?? ''}
               placeholder={t('settingsSnippets.startupPlaceholder')}
@@ -1667,16 +1735,23 @@ function Snippets() {
           title={t('settingsSnippets.inputOwnershipGroup')}
           footer={t('settingsSnippets.inputOwnershipFooter')}
         >
-          {(['xterm', 'own'] as const).map((v) => (
-            <Item
-              key={v}
-              title={t(`settingsSnippets.inputOwnershipOptions.${v}`)}
-              subtitle={t(`settingsSnippets.inputOwnershipDescriptions.${v}`)}
-              selected={inputOwnership === v}
-              right={inputOwnership === v ? <Check size={16} /> : undefined}
-              onClick={() => setInputOwnership(v)}
-            />
-          ))}
+          <div className="set-control-row">
+            <div className="set-control-row__text">
+              <span className="vh-item__title">{t(`settingsSnippets.inputOwnershipOptions.${inputOwnership}`)}</span>
+              <span className="vh-item__subtitle">{t(`settingsSnippets.inputOwnershipDescriptions.${inputOwnership}`)}</span>
+            </div>
+            <div className="set-control-row__control">
+              <Segmented
+                label={t('settingsSnippets.inputOwnershipGroup')}
+                value={inputOwnership}
+                onChange={setInputOwnership}
+                options={(['xterm', 'own'] as const).map((v) => ({
+                  value: v,
+                  label: t(`settingsSnippets.inputOwnershipOptions.${v}`),
+                }))}
+              />
+            </div>
+          </div>
         </ItemGroup>
 
         {/* B-105 terminal mirror: which face a mirrored terminal opens with
@@ -1686,16 +1761,23 @@ function Snippets() {
           title={t('settingsSnippets.viewDefaultGroup')}
           footer={t('settingsSnippets.viewDefaultFooter')}
         >
-          {(['xterm', 'structured'] as const).map((v) => (
-            <Item
-              key={v}
-              title={t(`settingsSnippets.viewDefaultOptions.${v}`)}
-              subtitle={t(`settingsSnippets.viewDefaultDescriptions.${v}`)}
-              selected={viewDefault === v}
-              right={viewDefault === v ? <Check size={16} /> : undefined}
-              onClick={() => setViewDefault(v)}
-            />
-          ))}
+          <div className="set-control-row">
+            <div className="set-control-row__text">
+              <span className="vh-item__title">{t(`settingsSnippets.viewDefaultOptions.${viewDefault}`)}</span>
+              <span className="vh-item__subtitle">{t(`settingsSnippets.viewDefaultDescriptions.${viewDefault}`)}</span>
+            </div>
+            <div className="set-control-row__control">
+              <Segmented
+                label={t('settingsSnippets.viewDefaultGroup')}
+                value={viewDefault}
+                onChange={setViewDefault}
+                options={(['xterm', 'structured'] as const).map((v) => ({
+                  value: v,
+                  label: t(`settingsSnippets.viewDefaultOptions.${v}`),
+                }))}
+              />
+            </div>
+          </div>
         </ItemGroup>
       </ItemList>
     </Page>
@@ -2108,95 +2190,118 @@ function SoundGroups() {
         <Item
           title={t('notifications.soundVolume')}
           right={
-            <input
-              type="range"
-              className="set-range"
-              min={0}
-              max={100}
-              step={5}
-              value={Math.round(prefs.volume * 100)}
-              disabled={!prefs.enabled}
-              aria-label={t('notifications.soundVolume')}
-              onChange={(e) => updateSoundPrefs({ volume: Number(e.target.value) / 100 })}
-              onPointerUp={() => preview()}
-              onKeyUp={(e) => {
-                if (e.key.startsWith('Arrow')) preview();
-              }}
-            />
+            <span className="set-volume-wrap">
+              <input
+                type="range"
+                className="set-range"
+                min={0}
+                max={100}
+                step={5}
+                value={Math.round(prefs.volume * 100)}
+                disabled={!prefs.enabled}
+                aria-label={t('notifications.soundVolume')}
+                onChange={(e) => updateSoundPrefs({ volume: Number(e.target.value) / 100 })}
+                onPointerUp={() => preview()}
+                onKeyUp={(e) => {
+                  if (e.key.startsWith('Arrow')) preview();
+                }}
+              />
+              <span className="set-volume-pct">{Math.round(prefs.volume * 100)}%</span>
+            </span>
           }
         />
       </ItemGroup>
 
       <ItemGroup settingId="notifications.soundVoice" title={t('notifications.soundVoice')} footer={t('notifications.soundVoiceDescription')}>
         {CHIME_VOICES.map((voice) => (
-          <Item
-            key={voice}
-            title={t(CHIME_VOICE_LABEL[voice])}
-            selected={prefs.pack === null && prefs.voice === voice}
-            onClick={() => {
-              updateSoundPrefs({ voice, pack: null });
-              preview(voice);
-            }}
-            right={
-              <span className="set-voice-right">
-                <button
-                  type="button"
-                  className="set-voice-preview"
-                  title={t('notifications.soundPreview')}
-                  aria-label={t('notifications.soundPreview')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    preview(voice);
-                  }}
-                >
-                  <Volume2 size={15} />
-                </button>
-                {prefs.pack === null && prefs.voice === voice && <Check size={16} />}
-              </span>
-            }
-          />
+          <div className="set-split-row" key={voice}>
+            <Item
+              title={t(CHIME_VOICE_LABEL[voice])}
+              selected={prefs.pack === null && prefs.voice === voice}
+              onClick={() => {
+                updateSoundPrefs({ voice, pack: null });
+                preview(voice);
+              }}
+              right={prefs.pack === null && prefs.voice === voice ? <Check size={16} /> : undefined}
+            />
+            <div className="set-split-row__actions">
+              <button
+                type="button"
+                className="set-voice-preview"
+                title={t('notifications.soundPreview')}
+                aria-label={`${t('notifications.soundPreview')} · ${t(CHIME_VOICE_LABEL[voice])}`}
+                onClick={() => preview(voice)}
+              >
+                <Volume2 size={15} />
+              </button>
+            </div>
+          </div>
         ))}
       </ItemGroup>
 
-      {/* B-469: OpenPeon / peon-ping voice packs, fetched from their own host
-          on first use (game audio the project distributes as CC-BY-NC / fair
-          use — never bundled here). Red Alert first. */}
+      {/* B-469: OpenPeon / peon-ping voice packs — searchable Combobox instead of 52 stacked rows. */}
       <ItemGroup settingId="notifications.soundPacks" title={t('notifications.soundPacks')} footer={t('notifications.soundPacksDescription')}>
-        {SOUND_PACKS.map((pack) => {
-          const selected = prefs.pack === pack.id;
-          const state = packPreview?.id === pack.id ? packPreview.state : null;
+        {(() => {
+          const activePack = SOUND_PACKS.find((p) => p.id === prefs.pack) ?? null;
+          const activeState = activePack && packPreview?.id === activePack.id ? packPreview.state : null;
           return (
-            <Item
-              key={pack.id}
-              title={pack.name}
-              subtitle={`${pack.franchise} · ${pack.language}${state === 'unavailable' ? ` · ${t('notifications.soundPackUnavailable')}` : ''}`}
-              selected={selected}
-              onClick={() => {
-                updateSoundPrefs({ pack: pack.id });
-                void previewPack(pack.id, 'done');
-                void preloadSoundPack(pack.id);
-              }}
-              right={
-                <span className="set-voice-right" data-pack={pack.id} data-preview={state ?? 'idle'}>
+            <div className="set-control-row">
+              <div className="set-control-row__text">
+                <span className="vh-item__title">
+                  {activePack ? activePack.name : t('notifications.soundPackNone')}
+                </span>
+                {activePack && (
+                  <span className="vh-item__subtitle">
+                    {`${activePack.franchise} · ${activePack.language}${activeState === 'unavailable' ? ` · ${t('notifications.soundPackUnavailable')}` : ''}`}
+                  </span>
+                )}
+              </div>
+              <div className="set-control-row__control set-voice-right" data-pack={activePack?.id ?? 'none'} data-preview={activeState ?? 'idle'}>
+                <div className="set-picker-wrap">
+                  <Combobox
+                    label={t('notifications.soundPacks')}
+                    variant="soft"
+                    size="sm"
+                    align="end"
+                    searchable
+                    value={prefs.pack ?? '__none__'}
+                    onChange={(v) => {
+                      if (v === '__none__') {
+                        updateSoundPrefs({ pack: null });
+                        return;
+                      }
+                      updateSoundPrefs({ pack: v });
+                      void previewPack(v, 'done');
+                      void preloadSoundPack(v);
+                    }}
+                    options={[
+                      { value: '__none__', label: t('notifications.soundPackNone') },
+                      ...SOUND_PACKS.map((pack) => ({
+                        value: pack.id,
+                        label: pack.name,
+                        description: `${pack.franchise} · ${pack.language}`,
+                        group: pack.franchise,
+                        keywords: `${pack.id} ${pack.franchise} ${pack.language}`,
+                      })),
+                    ]}
+                  />
+                </div>
+                {activePack && (
                   <button
                     type="button"
                     className="set-voice-preview"
                     title={t('notifications.soundPreview')}
-                    aria-label={`${t('notifications.soundPreview')} · ${pack.name}`}
-                    aria-busy={state === 'loading'}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void previewPack(pack.id, 'permission');
-                    }}
+                    aria-label={`${t('notifications.soundPreview')} · ${activePack.name}`}
+                    aria-busy={activeState === 'loading'}
+                    onClick={() => void previewPack(activePack.id, 'permission')}
                   >
-                    {state === 'loading' ? <Spinner size={14} /> : <Volume2 size={15} />}
+                    {activeState === 'loading' ? <Spinner size={14} /> : <Volume2 size={15} />}
                   </button>
-                  {selected && <Check size={16} />}
-                </span>
-              }
-            />
+                )}
+              </div>
+            </div>
           );
-        })}
+        })()}
       </ItemGroup>
 
       <ItemGroup settingId="notifications.soundEvents" title={t('notifications.soundEvents')} footer={t('notifications.soundEventsDescription')}>
@@ -2230,15 +2335,22 @@ function InboxGroup() {
       title={t('notifications.inboxGroup')}
       footer={t('notifications.inboxRetentionDescription')}
     >
-      {RETENTION_DAY_OPTIONS.map((d) => (
-        <Item
-          key={d}
-          title={t('notifications.retentionDays', { days: d })}
-          selected={days === d}
-          right={days === d ? <Check size={16} /> : undefined}
-          onClick={() => setRetentionDays(d)}
-        />
-      ))}
+      <div className="set-control-row">
+        <div className="set-control-row__text">
+          <span className="vh-item__title">{t('notifications.retentionDays', { days })}</span>
+        </div>
+        <div className="set-control-row__control">
+          <Segmented
+            label={t('notifications.inboxGroup')}
+            value={String(days)}
+            onChange={(v) => setRetentionDays(Number(v) as (typeof RETENTION_DAY_OPTIONS)[number])}
+            options={RETENTION_DAY_OPTIONS.map((d) => ({
+              value: String(d),
+              label: t('notifications.retentionDays', { days: d }),
+            }))}
+          />
+        </div>
+      </div>
     </ItemGroup>
   );
 }
@@ -2254,7 +2366,7 @@ function Notifications() {
   if (!supported) {
     return (
       <Page>
-        <Header title={t('notifications.title')} />
+        <Header title={t('notifications.title')} subtitle={t('notifications.settingsSubtitle')} />
         <ItemList>
           <ItemGroup title={t('notifications.webOnly')}>
             <Item title={t('notifications.unsupported')} />
@@ -2452,9 +2564,17 @@ function WebBuildGroup() {
         right={<span className="set-value mono">{__APP_VERSION__}</span>}
       />
       <Item
-        title={checking ? t('diagnostics.webBuildChecking') : t('diagnostics.webBuildCheck')}
-        onClick={() => void check()}
-        loading={checking}
+        title={t('diagnostics.webBuildCheck')}
+        right={
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={checking}
+            onClick={() => void check()}
+          >
+            {checking ? t('diagnostics.webBuildChecking') : t('diagnostics.webBuildCheck')}
+          </Button>
+        }
       />
     </ItemGroup>
   );
@@ -2494,7 +2614,11 @@ function Diagnostics() {
           />
         </ItemGroup>
 
-        <ItemGroup settingId="diagnostics.machines" title={t('diagnostics.machinesAndDaemons')}>
+        <ItemGroup
+          settingId="diagnostics.machines"
+          title={t('diagnostics.machinesAndDaemons')}
+          footer={t('diagnostics.cliHint')}
+        >
           {machines.length === 0 ? (
             <Item title={t('diagnostics.noMachines')} />
           ) : (
@@ -2535,7 +2659,6 @@ function Diagnostics() {
             })
           )}
         </ItemGroup>
-        <div className="set-note">{t('diagnostics.cliHint')}</div>
 
         <WebhookDeliveryGroup />
 
@@ -2664,7 +2787,7 @@ function Password() {
       <Header title={t('settingsAccount.password')} />
       {passwordLoginEnabled === null ? <div className="set-note"><Spinner /></div> : !passwordLoginEnabled ? <div className="set-note">{t('emailAuth.passwordDisabled')}</div> : <>
       <div className="set-note">{t('setPassword.intro')}</div>
-      <form onSubmit={onSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-4)' }}>
+      <form className="set-editor set-form-stack" onSubmit={onSubmit}>
         <Input
           label={t('profile.username')}
           autoComplete="username"
@@ -2691,9 +2814,10 @@ function Password() {
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
           onBlur={() => setTouched((s) => ({ ...s, c: true }))}
-          error={confirmError ?? serverError}
+          error={confirmError}
         />
-        <Button type="submit" variant="primary" loading={busy} disabled={!canSubmit}>
+        {serverError && <div className="set-form-error" role="alert">{serverError}</div>}
+        <Button type="submit" variant="primary" fullWidth loading={busy} disabled={!canSubmit}>
           {t('setPassword.save')}
         </Button>
       </form>

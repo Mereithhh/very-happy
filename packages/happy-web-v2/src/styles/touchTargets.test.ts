@@ -101,7 +101,7 @@ describe('B-798 P1-6 coarse sizes win the cascade', () => {
     ['screens/settings/settings.css', '.set-icon-btn', 'height'],
     ['screens/settings/settings.css', '.set-voice-preview', 'width'],
     ['screens/settings/settings.css', '.set-voice-preview', 'height'],
-    ['screens/settings/settings.css', '.set-seg__btn', 'min-height'],
+    ['screens/settings/settings.css', '.set-voice-add', 'min-height'],
     ['screens/settings/settings.css', '.settings-content .vh-item.is-interactive', 'min-height'],
     ['screens/settings/settings.css', '.set-range', 'height'],
     ['screens/projects/projects.css', '.pj-settings-nav a', 'height'],

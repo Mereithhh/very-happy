@@ -215,12 +215,12 @@
   font: inherit;
   color: var(--text);
   background: var(--fill-soft);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-btn);
   min-width: 0;
   width: 100%;
   min-height: 38px;
-  padding: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
 }
 .plg-install fieldset {
   border: 0;
@@ -254,7 +254,7 @@
   gap: var(--sp-1);
   padding-inline-end: var(--sp-3);
 }
-.plg-installed-row + .plg-installed-row { border-top: 1px solid var(--line); }
+.plg-installed-row + .plg-installed-row { border-top: var(--hairline) solid var(--line); }
 .plg-installed-row > .vh-item { flex: 1; min-width: 0; border-bottom: 0; }
 .plg-installed-row > button:last-child:not(.vh-item) { flex: none; }
 .plg-example .plg-symbol {

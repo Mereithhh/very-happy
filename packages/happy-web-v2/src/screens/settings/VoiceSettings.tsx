@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Switch from '@radix-ui/react-switch';
 import { Play, Check, Server } from 'lucide-react';
 import { SettingsPage as Page, SettingsHeader as Header } from './SettingsLayout';
-import { ItemList, ItemGroup, Item, Spinner, useToast } from '@/ui';
+import { ItemList, ItemGroup, Item, Spinner, Segmented, useToast } from '@/ui';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useAuth } from '@/auth/AuthContext';
 import { useSettingMutable, useAllMachines } from '@/sync/storage';
@@ -179,7 +179,7 @@ export function VoiceSettings() {
 
     return (
         <Page>
-            <Header title={t('settingsVoice.title')} />
+            <Header title={t('settingsVoice.title')} subtitle={t('settingsVoice.subtitle')} />
             <ItemList>
                 <ItemGroup settingId="voice.voice" title={t('settingsVoice.voice')}>
                     {voicesState.kind === 'loading' && (
@@ -192,18 +192,25 @@ export function VoiceSettings() {
                         <>
                             <Item
                                 title={t('settingsVoice.voiceDefault')}
+                                selected={voiceId == null}
                                 right={voiceId == null ? <Check size={16} /> : undefined}
                                 onClick={() => setVoiceId(null)}
                             />
                             {voicesState.voices.map((voice) => (
-                                <Item
-                                    key={voice.voiceId}
-                                    title={voice.name}
-                                    subtitle={voice.labels ? Object.values(voice.labels).join(' · ') : undefined}
-                                    left={previewButton(voice.voiceId, voice.previewUrl)}
-                                    right={voiceId === voice.voiceId ? <Check size={16} /> : undefined}
-                                    onClick={() => setVoiceId(voice.voiceId)}
-                                />
+                                <div className="set-split-row" key={voice.voiceId}>
+                                    <Item
+                                        title={voice.name}
+                                        subtitle={voice.labels ? Object.values(voice.labels).join(' · ') : undefined}
+                                        selected={voiceId === voice.voiceId}
+                                        right={voiceId === voice.voiceId ? <Check size={16} /> : undefined}
+                                        onClick={() => setVoiceId(voice.voiceId)}
+                                    />
+                                    {voice.previewUrl && (
+                                        <div className="set-split-row__actions">
+                                            {previewButton(voice.voiceId, voice.previewUrl)}
+                                        </div>
+                                    )}
+                                </div>
                             ))}
                         </>
                     )}
@@ -218,23 +225,22 @@ export function VoiceSettings() {
                         <Item title={t('settingsVoice.libraryBrowse')} onClick={expandLibrary} />
                     )}
                     {library.kind !== 'collapsed' && (
-                        <Item
-                            title={t('settingsVoice.libraryLanguage')}
-                            right={
-                                <span className="set-seg">
-                                    {LIBRARY_LANGS.map(([code, label]) => (
-                                        <button
-                                            key={code}
-                                            type="button"
-                                            className={`set-seg__btn${libraryLang === code ? ' is-active' : ''}`}
-                                            onClick={() => onLibraryLang(code)}
-                                        >
-                                            {label}
-                                        </button>
-                                    ))}
-                                </span>
-                            }
-                        />
+                        <div className="set-control-row">
+                            <div className="set-control-row__text">
+                                <span className="vh-item__title">{t('settingsVoice.libraryLanguage')}</span>
+                            </div>
+                            <div className="set-control-row__control">
+                                <Segmented
+                                    label={t('settingsVoice.libraryLanguage')}
+                                    value={libraryLang}
+                                    onChange={onLibraryLang}
+                                    options={LIBRARY_LANGS.map(([code, label]) => ({
+                                        value: code,
+                                        label,
+                                    }))}
+                                />
+                            </div>
+                        </div>
                     )}
                     {library.kind === 'loading' && (
                         <Item title={t('common.loading')} left={<Spinner size={16} />} />

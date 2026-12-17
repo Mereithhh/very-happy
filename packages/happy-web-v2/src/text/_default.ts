@@ -292,6 +292,7 @@ export const en = {
         // B-469: OpenPeon / peon-ping voice packs
         soundPacks: 'Voice Packs',
         soundPacksDescription: 'Game voice lines from the peon-ping / OpenPeon packs (PeonPing/og-packs). Picking a pack plays a line and downloads the pack from its host; it is then cached in this browser. Permission requests and questions play its "input required" lines, a finished turn its "task complete" lines. If a pack cannot be loaded, the chime above rings instead. Audio belongs to the games\' publishers and is distributed by that project under CC-BY-NC-4.0 / fair use for personal notifications.',
+        soundPackNone: 'None (built-in chime)',
         soundPackUnavailable: 'could not load — check the network',
         soundEvents: 'Play For',
         soundEventsDescription: 'Which events ring. The event\'s own session stays silent while you are looking at it; a hidden tab always rings.',
@@ -440,6 +441,18 @@ export const en = {
         exchangingTokens: 'Exchanging tokens...',
         usage: 'Usage',
         usageSubtitle: 'View your API usage and costs',
+        globalContext: 'Global Context',
+        globalContextSubtitle: 'Cross-machine, cross-harness personal rules & docs',
+        groupGeneral: 'General',
+        groupAgents: 'Agents & Context',
+        groupIntegrations: 'Integrations',
+        groupSystem: 'System',
+        backToWorkspace: 'Back to workspace',
+        searchLabel: 'Search settings',
+        searchPlaceholder: 'Search settings…',
+        searchItemsLabel: 'Settings',
+        searchNoMatches: 'No matching settings',
+        aboutSubtitle: 'Build info, open source, and credits',
         // Dynamic settings messages
         accountConnected: ({ service }: { service: string }) => `${service} account connected`,
         machineStatus: ({ name, status }: { name: string; status: 'online' | 'offline' }) =>
@@ -3909,10 +3922,10 @@ export const en = {
                 task: 'Finishing a task leaves sessions running by default. If you opt to archive them too, retry only the ones that failed.',
             },
             dec18a: {
-                title: 'Redesigned Settings → Usage dashboard',
-                summary: 'Replaced the plain usage list with a stacked agent timeline, cache-efficiency breakdown, and clickable top sessions.',
-                visual: 'See total tokens, cache hit rate, and estimated cost in one unified summary strip, with stacked per-agent bars, Y-axis scale, and interactive bucket inspection.',
-                sessions: 'Jump directly from the Top sessions list to the conversations consuming the most tokens in the selected period.',
+                title: 'Redesigned Settings & Usage dashboard',
+                summary: 'Rebuilt Settings → Usage with a stacked agent timeline and top sessions, and polished navigation, compact controls, and card framing across all Settings screens.',
+                visual: 'Settings → Usage now combines a unified KPI strip, cache hit rate, stacked per-agent bars with Y-axis ticks, token composition bar, and clickable top sessions.',
+                sessions: 'Grouped the Settings sidebar by domain on a recessed surface, replaced long radio stacks in Appearance, Notifications (52 voice packs), Models, Voice, and Snippets with segmented controls and searchable pickers, and fixed Global Context and Shared list layout glitches.',
             },
             dec18b: {
                 title: 'Antigravity in-place edit/delete, immediate image uploads, and model alias fix',

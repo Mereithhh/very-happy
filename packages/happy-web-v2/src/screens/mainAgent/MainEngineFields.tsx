@@ -25,7 +25,7 @@ export function MainEngineFields({ machine, value, change }: {
     return (
         <div className="ma-engine-fields">
             <span id={id} className="ma-machine-meta">{label}</span>
-            <Combobox label={label} labelledBy={id} size="md" searchable={false} value={value.engine} options={options}
+            <Combobox label={label} labelledBy={id} variant="soft" size="md" searchable={false} value={value.engine} options={options}
                 onChange={engine => { if (engine !== value.engine) change({ engine }); }} />
             {supportsAgentRoles(machine.metadata) && <SpawnAccountPicker machine={machine} machineName={machineLabel(machine)}
                 agent={value.engine} value={value.agentProfileId} onChange={agentProfileId => change({ ...value, agentProfileId })}

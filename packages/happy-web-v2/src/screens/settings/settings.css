@@ -102,18 +102,14 @@
   width: 38px;
   height: 22px;
   background: var(--bg-3);
-  border: 1px solid var(--line-2);
   border-radius: var(--r-pill);
   position: relative;
   cursor: pointer;
   flex-shrink: 0;
-  transition:
-    background var(--motion-fast),
-    border-color var(--motion-fast);
+  transition: background var(--motion-fast);
 }
 .set-switch[data-state='checked'] {
   background: var(--accent);
-  border-color: var(--text-dim);
 }
 .set-switch:disabled {
   opacity: 0.4;
@@ -140,37 +136,37 @@
   font-size: var(--fs-12);
   color: var(--text-dim);
 }
-/* the quiet-hours <input type="time"> reuses .set-value — without an explicit
-   surface the UA paints its default (near-white) field background */
+/* the quiet-hours <input type="time"> reuses .set-value — borderless surface step inside .vh-itemgroup */
 input.set-value {
-  background: var(--bg-2);
-  border: 1px solid var(--line);
+  background: var(--fill-soft);
+  border: 0;
   border-radius: var(--r-sm);
-  padding: 3px 8px;
+  padding: 5px 10px;
+  min-height: 32px;
   color: var(--text);
 }
 input.set-value:focus {
   outline: none;
-  border-color: var(--text-dim);
+  background: var(--bg-3);
   box-shadow: none;
 }
 
-/* inline editor card (snippets) */
+/* inline editor card (snippets / identity forms): .vh-panel elevation, borderless inside */
 .set-editor {
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
   padding: var(--sp-4);
   background: var(--bg-1);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-md);
+  box-shadow: var(--panel-shadow);
 }
 .set-editor__textarea {
   width: 100%;
   min-height: 96px;
   resize: vertical;
   background: var(--bg-2);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-md);
   padding: 10px 12px;
   font-family: var(--font-mono);
@@ -179,15 +175,17 @@ input.set-value:focus {
   outline: none;
 }
 .set-editor__textarea:focus {
-  border-color: var(--text-dim);
+  background: var(--bg-3);
   box-shadow: none;
 }
-/* touch: 16px floor stops iOS focus auto-zoom (snippet editor + the
- * <input type="time"> quiet-hours fields that reuse .set-value). */
+/* touch: 16px floor stops iOS focus auto-zoom + 44px hit floor on time fields */
 @media (pointer: coarse) {
   .set-editor__textarea,
   input.set-value {
     font-size: var(--fs-16);
+  }
+  input.set-value {
+    min-height: var(--hit);
   }
 }
 /* B-915 收尾模板 (snippets) */
@@ -195,6 +193,7 @@ input.set-value:focus {
 .set-wrapup__textarea { min-height: 132px; line-height: 1.5; }
 .set-editor__row {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-2);
   justify-content: flex-end;
   align-items: center;
@@ -275,6 +274,121 @@ input.set-value:focus {
 .set-channel .set-note {
   margin: 0;
 }
+/* 1-Border Rule: code blocks inside .vh-itemgroup stay borderless */
+.vh-itemgroup__body .cv {
+  box-shadow: none;
+  border: 0;
+}
+/* 1-Border Rule: inputs inside .vh-itemgroup or .set-editor stay fill-only */
+.vh-itemgroup__body .vh-input,
+.set-editor .vh-input {
+  border-color: transparent;
+}
+.vh-itemgroup__body .vh-input:focus,
+.set-editor .vh-input:focus {
+  border-color: transparent;
+  background: var(--bg-3);
+}
+/* Compact inline controls (segmented / select / slider / split action rows) inside settings Items */
+.set-control-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+  padding: 10px var(--sp-4);
+  border-bottom: var(--hairline) solid var(--line);
+}
+.set-control-row:last-child {
+  border-bottom: none;
+}
+.set-control-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+.set-control-row__control {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+.set-control-row__control .vh-segmented {
+  container-type: normal;
+}
+.set-picker-wrap {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 180px;
+  max-width: 280px;
+}
+.set-picker-wrap > .vh-select-trigger {
+  width: 100%;
+}
+.set-split-row {
+  display: flex;
+  align-items: center;
+  border-bottom: var(--hairline) solid var(--line);
+}
+.set-split-row:last-child {
+  border-bottom: none;
+}
+.set-split-row > .vh-item {
+  flex: 1;
+  min-width: 0;
+  border-bottom: none;
+}
+.set-split-row__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding-right: var(--sp-3);
+  flex-shrink: 0;
+}
+.set-volume-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.set-volume-pct {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-11);
+  color: var(--text-dim);
+  min-width: 34px;
+  text-align: right;
+}
+.set-field-pad {
+  padding: 10px var(--sp-4);
+}
+.set-machine-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-shrink: 0;
+}
+.set-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.set-form-error {
+  font-size: var(--fs-12);
+  color: var(--danger);
+}
+@media (max-width: 480px) {
+  .set-picker-wrap {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+  }
+  .set-control-row__control {
+    width: 100%;
+  }
+  .set-control-row__control .vh-segmented {
+    width: 100%;
+  }
+}
 
 /* expandable option group (agents / pickers) */
 .set-options {
@@ -282,35 +396,6 @@ input.set-value:focus {
   flex-direction: column;
   background: var(--bg-2);
   border-top: 1px solid var(--line);
-}
-
-/* segmented period selector */
-/* B-614: the shared segmented-control look (styles/surfaces.css .vh-segmented):
-   999 track, 2px inset, neutral thumb, 120ms snap */
-.set-seg {
-  display: inline-flex;
-  background: var(--segmented-track);
-  border: 0;
-  border-radius: var(--r-pill);
-  padding: 2px;
-  gap: 0;
-}
-.set-seg__btn {
-  padding: 5px 12px;
-  font-size: var(--fs-12);
-  border-radius: var(--r-pill);
-  color: var(--text-dim);
-  transition:
-    background-color var(--dur-snap) var(--ease-snap),
-    color var(--dur-snap) var(--ease-snap),
-    box-shadow var(--dur-snap) var(--ease-snap);
-}
-@media (hover: hover) and (pointer: fine) { .set-seg__btn:hover { color: var(--text); } }
-.set-seg__btn.is-active {
-  background: var(--segmented-thumb);
-  color: var(--text);
-  font-weight: 500;
-  box-shadow: var(--segmented-thumb-shadow);
 }
 
 .set-center {
@@ -381,54 +466,57 @@ input.set-value:focus {
     color: var(--text);
   }
 }
-/* voice library "add to account" button (B-081) */
+/* voice library "add to account" button (B-081): fill-only per 1-Border Rule */
 .set-voice-add {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-width: 48px;
+  min-height: 28px;
   padding: 4px 10px;
   font-size: var(--fs-12);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-sm);
-  background: var(--bg-2);
-  color: var(--text-dim);
+  background: var(--fill-soft);
+  color: var(--text);
   transition:
     background var(--motion-fast),
     color var(--motion-fast);
 }
 @media (hover: hover) and (pointer: fine) {
   .set-voice-add:hover:not(:disabled) {
-    background: var(--bg-0);
-    color: var(--text);
+    background: var(--fill-soft-hover);
   }
 }
 .set-voice-add:disabled {
   opacity: 0.5;
 }
 
-/* Shared settings shell: one category sidebar, all real route contents. */
+/* Shared settings shell: recessed CDS sidebar (surface-0) + main canvas (bg-0). */
 .settings-workspace { height:100%; min-height:0; width:100%; container-type:inline-size; }
-/* B-611: the nav paints its column via the layout so .vh-scroll-fade on the nav fades rows, not the bg-1 column */
-.settings-layout { display:grid; grid-template-columns:240px minmax(0,1fr); height:100%; min-height:0; background:var(--bg-1); }
-.settings-navigation { flex:none; width:240px; background:var(--bg-1); padding:var(--sp-3); overflow-y:auto; }
+/* B-611: the nav paints its column via the layout so .vh-scroll-fade on the nav fades rows, not the column */
+.settings-layout { display:grid; grid-template-columns:240px minmax(0,1fr); height:100%; min-height:0; background:var(--surface-sidebar); }
+.settings-navigation { flex:none; width:240px; background:var(--surface-sidebar); border-right:var(--hairline) solid var(--line); padding:var(--sp-3); overflow-y:auto; }
 .settings-navigation-top { display:flex; align-items:center; justify-content:space-between; }
-.settings-return { display:flex; gap:var(--sp-2); align-items:center; min-height:36px; color:var(--text); font-size:var(--fs-13); padding:0 var(--sp-2); }
-.settings-search { display:flex; align-items:center; gap:var(--sp-2); background:var(--bg-2); border-radius:var(--r-sm); padding:6px var(--sp-2); margin:var(--sp-3) 0; color:var(--text-faint); }
+.settings-return { display:flex; gap:var(--sp-2); align-items:center; min-height:36px; color:var(--text-dim); font-size:var(--fs-13); padding:0 var(--sp-2); border-radius:var(--r-sm); transition:background var(--motion-fast), color var(--motion-fast); }
+@media (hover: hover) and (pointer: fine) { .settings-return:hover { background:var(--fill-hover); color:var(--text); } }
+.settings-search { display:flex; align-items:center; gap:var(--sp-2); background:var(--fill-soft); border-radius:var(--r-sm); padding:6px var(--sp-2); margin:var(--sp-3) 0; color:var(--text-faint); }
 .settings-search input { min-width:0; width:100%; border:0; background:transparent; font-size:var(--fs-12); }
 .settings-search input:focus { outline:none; box-shadow:none; }
-.settings-navigation nav { display:grid; gap:2px; }
-.settings-navigation nav a { display:flex; align-items:center; gap:var(--sp-2); padding:6px var(--sp-2); border-radius:var(--r-sm); color:var(--text-dim); font-size:var(--fs-13); }
-.settings-navigation nav a[aria-current='page'] { background:var(--bg-2); color:var(--text); }
-@media (hover: hover) and (pointer: fine) { .settings-navigation nav a:hover { background:var(--bg-2); color:var(--text); } }
-.settings-navigation nav a[aria-current='page'] { font-weight:500; }
+.settings-navigation nav { display:flex; flex-direction:column; gap:2px; }
+.settings-nav-group { display:flex; flex-direction:column; gap:2px; }
+.settings-nav-group + .settings-nav-group { margin-top:var(--sp-3); padding-top:var(--sp-3); border-top:var(--hairline) solid var(--line); }
+.settings-nav-group__label { padding:0 var(--sp-2) 4px; font-size:var(--fs-10); font-weight:600; letter-spacing:0.06em; text-transform:uppercase; color:var(--text-faint); }
+.settings-navigation nav a { display:flex; align-items:center; gap:var(--sp-2); padding:6px var(--sp-2); border-radius:var(--r-sm); color:var(--text-dim); font-size:var(--fs-13); transition:background var(--motion-fast), color var(--motion-fast); }
+.settings-navigation nav a[aria-current='page'] { background:var(--fill-selected); color:var(--text); font-weight:500; }
+@media (hover: hover) and (pointer: fine) { .settings-navigation nav a:hover { background:var(--fill-hover); color:var(--text); } }
 .settings-content { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; background:var(--bg-0); }
 .settings-content .vh-item { padding:10px var(--sp-4); font-size:var(--fs-13); }
 .settings-content .vh-item__subtitle { font-size:var(--fs-12); }
 .settings-content .set-header__title { margin:0; font-size:var(--fs-20); }
 @container (max-width:700px) {
- .settings-layout { grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr); }
- .settings-navigation { width:100%; padding:var(--sp-2); overflow:visible; }
+ .settings-layout { grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr); background:var(--bg-0); }
+ .settings-navigation { width:100%; padding:var(--sp-2) var(--sp-4); overflow:visible; background:var(--bg-0); border-right:0; }
  /* B-714: no select, no second back row — root keeps just the search; subpages hide the aside */
  .settings-navigation[data-root="false"], .settings-navigation-top, .settings-navigation nav { display:none; }
  .settings-search { margin:0; min-height:44px; }
@@ -480,7 +568,7 @@ input.set-value:focus {
 @media (pointer: coarse) {
   .set-icon-btn,
   .set-voice-preview { width: var(--hit); height: var(--hit); }
-  .set-seg__btn,
+  .set-voice-add,
   .settings-return { min-height: var(--hit); }
   .settings-content .vh-item.is-interactive { min-height: var(--hit); }
   /* the volume slider was a 4px input: the input grows, the track stays a 4px band */

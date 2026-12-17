@@ -95,7 +95,7 @@ export function OfficialInstallation({ id, machines, installs, openInstall }: Pr
       {machines.length > 0 && (
         <div>
           {t('plugins.one.machine')}
-          <Combobox label={t('plugins.one.machine')} placeholder={t('plugins.one.choose')} value={machineId || null}
+          <Combobox label={t('plugins.one.machine')} variant="soft" placeholder={t('plugins.one.choose')} value={machineId || null}
             disabled={busy} onChange={value => { setChoice(value); setError(''); }}
             options={machines.map(m => ({ value: m.id, label: machineLabel(m),
               meta: isMachineOnline(m) ? undefined : t('plugins.machineOffline') }))} />

@@ -18,7 +18,7 @@ export function AboutSettings() {
   const external = <ExternalLink size={14} aria-hidden />;
   return (
     <Page>
-      <Header title={t('settings.about')} />
+      <Header title={t('settings.about')} subtitle={t('settings.aboutSubtitle')} />
       <ItemList>
         <ItemGroup settingId="about.project" title={BRAND.name} footer={t('settings.aboutFooter')}>
           <Item
