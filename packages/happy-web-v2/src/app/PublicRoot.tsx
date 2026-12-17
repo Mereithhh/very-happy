@@ -7,7 +7,8 @@ import { RouteError } from './RouteError';
  * crypto, sync, realtime, or the authenticated application. Auth links use
  * normal navigation so the next load selects AppRoot.
  */
-import { lazy, Suspense } from 'react';
+import { isContextTask } from './entryKind';
+import { lazy, Suspense, useSyncExternalStore } from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { LandingScreen } from '@/screens/public/LandingScreen';
 import { DocsScreen } from '@/screens/public/DocsScreen';
@@ -35,11 +36,13 @@ const publicRouter = createBrowserRouter(
 );
 
 export function PublicRoot() {
+  const readingGuide = useSyncExternalStore(publicRouter.subscribe, () =>
+    isContextTask(publicRouter.state.location.pathname));
   return (
     <ThemeProvider>
       <RouterProvider router={publicRouter} />
       {/* B-701 / B-994: a share-link viewer came to read one conversation or artifact, not to install the app. */}
-      {!/^\/[sa]\//.test(window.location.pathname) && <PwaInstallPrompt />}
+      {!/^\/[sa]\//.test(window.location.pathname) && !readingGuide && <PwaInstallPrompt />}
     </ThemeProvider>
   );
 }

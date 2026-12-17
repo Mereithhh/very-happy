@@ -1,5 +1,9 @@
 # very-happy-cli
 
+**Work anywhere. Any harness. Same context. Easy to migrate.**
+
+[Continue a session on your phone, reuse project instructions or import a local Claude Code or Codex conversation](https://veryhappy.dev/docs/context).
+
 The machine-side CLI and daemon for **Very Happy**, an open agent workspace.
 The responsive Web UI or installable PWA is the recommended daily interface;
 this package pairs the machine, runs its background bridge, provides diagnostics

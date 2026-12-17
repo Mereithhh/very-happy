@@ -24,6 +24,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1089 | 官网、README 与新人引导用真实任务解释产品定位，全局上下文可试填一条偏好 | ux | 产品定位 12-18 | done | [接续指南](https://veryhappy.dev/docs/context) · 原生配置迁移另见 B-1088 |
 | B-1088 | 我的上下文：跨工具无损试用、来源对比、原处编辑与撤销 | feat | 产品定位 12-18 | todo | [方案与分期验收](../specs/2026-12-my-context.md) · 先做 Codex 与 Antigravity |
 | B-1086 | **保留最后一次工具调用后的全部非思考正文不被折叠**：`chatTurns.ts` 在结束回合时不再只提取最后 1 条非思考 `agent-text`，而是保留最后一次工作边界（`tool-call` / 回合中 `user-text` 通知）之后的全部非思考正文在折叠区外按序展示（中间穿插的 `thinking` 归入折叠区），与 CLI `sessions read --answer` 口径对齐，修复 Antigravity (`agy`) 后台任务异步唤醒续答或 `text ↔ thinking` 分段刷出时前面实质正文被吞进「N 步」抽屉的问题 | bug | Owner 12-18 | done | Web only；更新说明 `dec18c` |
 | B-1085 | **重构「设置 → 用量」与全套设置页视觉体验**：① 用量页抽出 `UsageSettings`：1-Border Rule 4 栏 Hero Ledger（含缓存命中率）、按 Agent 品牌色堆叠柱状图（Y 轴刻度/虚线/图例/悬停拆解/Agent 联动）、双栏 Agent 与 Token 构成、可直达会话的 Top 8 高消耗榜与失败重试；② 设置壳层与底座：侧栏改 `--surface-sidebar` 按 4 组分类、收起账号子页、补齐「全局上下文」入口、去重撞图标与硬编码中英文，`.vh-itemgroup__body` 对齐 `--panel-shadow` 且不裁焦点环/触控热区；③ 紧凑控件化：外观主题/字号/首页/语言、通知 52 套语音包（改搜索 `Combobox`）+ 留存天数 + 音量百分比、模型默认值（改 `Combobox`/`SelectMenu`）、语音语言与快捷指令终端项统一换现代控件；④ 1-Border Rule 与页面 Bug 修复：修 `GlobalContextSettings` 壳层/选中态/修订嵌套卡、`SharedSettings` 漏引 CSS 与丢分割线、`Snippets`/`Notifications`/`Voice`/`Shared` 嵌套 `<button>`、账号 ID 复制与密码表单统一样式、主 Agent/Feedback/Plugins 双重边框与对齐 | ux | Owner 12-18 | done | Web only；更新说明 `dec18a` |

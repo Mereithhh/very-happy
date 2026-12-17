@@ -371,7 +371,7 @@ describe('public documentation registry', () => {
     const schedulerStyles = readFileSync(new URL('./schedulerTopologyProof.css', import.meta.url), 'utf8');
     expect(landing).toContain('pub-product-frame');
     expect(landing).toContain('pub-product-facts');
-    expect(landing).toContain('ACCOUNT WORKSPACE · PRODUCTION UI CONTRACTS');
+    expect(landing).toContain('EXAMPLE WORKSPACE · DEMO DATA');
     expect(landing).toContain('PASTE FILE → SELECTED MACHINE');
     expect(landing).not.toContain('CONNECTED · 42 MS');
     expect(landing).not.toContain('FLEET / LIVE NOW');
@@ -438,7 +438,7 @@ describe('public documentation registry', () => {
     expect(schedulerStyles).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 
-  it('places the concise Why Very Happy narrative between product proof and onboarding', () => {
+  it('shows personal workflows before the workspace demo and optional Teams tour', () => {
     const landing = readFileSync(new URL('./LandingScreen.tsx', import.meta.url), 'utf8');
     const why = readFileSync(new URL('./WhyVeryHappy.tsx', import.meta.url), 'utf8');
     const whyStyles = readFileSync(new URL('./whyVeryHappy.css', import.meta.url), 'utf8');
@@ -446,7 +446,7 @@ describe('public documentation registry', () => {
     const pageOrder = landing.slice(landing.indexOf('return <div className="pub-page pub-landing"'));
     const readmeWhy = readme.slice(readme.indexOf('## Why choose Very Happy?'), readme.indexOf('## One command to your first machine'));
 
-    expect(pageOrder).toContain('<HeroProductStage /></section>\n    <TeamsStory />');
+    expect(pageOrder).toContain('<HeroProductStage />');
     const teamsStory = readFileSync(new URL('./TeamsStory.tsx', import.meta.url), 'utf8');
     expect(teamsStory).toContain('<TeamsDiagram />');
     expect(pageOrder).toContain('<TeamsStory />');
@@ -455,17 +455,13 @@ describe('public documentation registry', () => {
     expect(pageOrder).toContain('<StartAndTrust />');
     expect(pageOrder).toContain('<MobileContinuityProof />');
     expect(pageOrder).toContain('<CoreFeatureProofs />');
-    expect(pageOrder.indexOf('<TeamsStory />')).toBeLessThan(pageOrder.indexOf('<ProductShowcase />'));
+    expect(pageOrder.indexOf('<ProductShowcase />')).toBeLessThan(pageOrder.indexOf('<TeamsStory />'));
     expect(pageOrder.indexOf('<ProductShowcase />')).toBeLessThan(pageOrder.indexOf('<RuntimeArchitectureProof />'));
-    expect(pageOrder.indexOf('<ProductShowcase />')).toBeLessThan(pageOrder.indexOf('<WhyVeryHappy />'));
+    expect(pageOrder.indexOf('<WhyVeryHappy />')).toBeLessThan(pageOrder.indexOf('<ProductShowcase />'));
     expect(pageOrder.indexOf('<WhyVeryHappy />')).toBeLessThan(pageOrder.indexOf('<StartAndTrust />'));
     expect(pageOrder.indexOf('<StartAndTrust />')).toBeLessThan(pageOrder.indexOf('<MobileContinuityProof />'));
     expect(pageOrder.indexOf('<MobileContinuityProof />')).toBeLessThan(pageOrder.indexOf('<CoreFeatureProofs />'));
     expect(why).toContain('routes.map');
-    expect(why).toContain('One panel holds the fleet.');
-    expect(why).toContain('Structured when useful. Native when necessary.');
-    expect(why).toContain('Carry the work between screens.');
-    expect(why).toContain('Choose the operator—not another silo.');
     expect(whyStyles).toContain('@keyframes why-vh-packet');
     expect(whyStyles).toContain('@media (prefers-reduced-motion: reduce)');
     expect(readmeWhy.match(/^\| “/gm)).toHaveLength(5);

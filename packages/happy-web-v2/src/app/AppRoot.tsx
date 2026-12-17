@@ -10,6 +10,7 @@ import {
   useNavigate,
   useParams,
 } from 'react-router-dom';
+import { isContextTask } from './entryKind';
 import { TokenStorage, type AuthCredentials } from '@/auth/tokenStorage';
 import { AuthProvider, useAuth } from '@/auth/AuthContext';
 import { syncRestore } from '@/sync/sync';
@@ -201,6 +202,7 @@ function DeferredPwaInstallPrompt() {
 function WorkspaceInstallPrompt() {
   // A delayed install invitation can cover the active composer or thread actions.
   const working = useSyncExternalStore(router.subscribe, () =>
+    isContextTask(router.state.location.pathname) ||
     /\/(?:org\/[^/]+\/rooms|session|terminal|main-agent|issues|automations)(?:\/|$)/.test(router.state.location.pathname));
   if (working) return null;
   return <Suspense fallback={null}><PwaInstallPrompt /></Suspense>;

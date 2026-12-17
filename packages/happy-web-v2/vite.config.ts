@@ -31,7 +31,7 @@ export default defineConfig({
         id: BASE,
         name: 'Very Happy',
         short_name: 'Very Happy',
-        description: 'An open agent workspace for your machines. Work anywhere and keep the thread.',
+        description: 'Work anywhere. Any harness. Same context. Easy to migrate. Open your session on your phone, use the same project instructions with Claude Code and Codex, or import an existing chat and keep the original.',
         theme_color: '#151515',
         background_color: '#151515',
         display: 'standalone',

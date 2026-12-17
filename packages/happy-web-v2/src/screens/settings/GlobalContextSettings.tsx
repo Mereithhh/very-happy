@@ -20,8 +20,8 @@ export function GlobalContextSettings() {
                 canEdit={true}
                 heading={c.zh ? '我的个人全局上下文' : 'Personal Global Context'}
                 description={c.zh
-                    ? '优先级：组织上下文 → 个人全局上下文 → 项目/群聊上下文'
-                    : 'Layer order: Org Context → Personal Global Context → Project / Room Context'}
+                    ? '直接编辑主索引。子文档可供支持的工具按需读取。这里不会修改本地技能或配置文件。'
+                    : 'Edit the index here. Compatible tools can read sub-documents on demand. Local skills and configuration files stay unchanged.'}
             />
         </Page>
     );

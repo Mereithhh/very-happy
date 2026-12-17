@@ -62,6 +62,7 @@ export function FirstRunScreen() {
         <Button variant="secondary" rightIcon={<ExternalLink size={14} />} onClick={() => navigate('/docs/quickstart')}>
           {t('onboarding.readQuickStart')}
         </Button>
+        <Button variant="secondary" onClick={() => navigate('/docs/context')}>{t('onboarding.continueGuide')}</Button>
         <Button variant="secondary" onClick={() => navigate('/docs/troubleshooting')}>{t('onboarding.troubleshooting')}</Button>
       </div>
     </main>

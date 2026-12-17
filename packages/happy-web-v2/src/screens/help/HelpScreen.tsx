@@ -82,6 +82,8 @@ export function HelpScreen() {
           </div>
         </section>
         <div className="help-screen__actions">
+          <Button variant="ghost" onClick={() => navigate('/settings/context')}>{zh ? '设置个人偏好' : 'Set personal preferences'}</Button>
+          <Button variant="ghost" onClick={() => navigate('/docs/context')}>{t('onboarding.continueGuide')}</Button>
           <Button variant="ghost" onClick={() => navigate('/changelog')}>{t('settings.whatsNew')}</Button>
           <Button variant="ghost" onClick={() => navigate('/whats-new')}>{zh ? '精选亮点' : 'Highlights'}</Button>
         </div>

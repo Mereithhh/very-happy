@@ -1,12 +1,17 @@
 # Very Happy
 
-> Coding agent hub connecting computers, coding agents (Claude Code, Codex, and more), real terminals, files, and tasks in one web workspace. Built by Wang Lu (Mereith).
+> Work anywhere. Any harness. Same context. Easy to migrate. Open your session on your phone, use the same project instructions with Claude Code and Codex, or import an existing chat and keep the original. Built by Wang Lu (Mereith).
 
 ## Core Capabilities
 - **Multi-machine fleet**: Connect macOS and Linux machines via a lightweight daemon (`very-happy-cli`) and switch between them from desktop or mobile browsers.
 - **Unified agent workspace**: Run, monitor, resume, and steer multiple coding agents side-by-side with live streaming, diffs, file browsing, and full interactive terminals.
 - **Self-hostable & cloud**: Deploy on your own server in one container or use `veryhappy.dev`.
 - **Automation & Teams**: Scheduled tasks, webhooks, decision queues, and multi-agent coordination.
+
+## Context and migration
+- Reuse personal preferences from Settings → Global Context and project instructions in supported new sessions. Delegated runs exclude personal context by default. Agent capabilities vary.
+- Import a local Claude Code conversation as a copy or fork a Codex thread. Changing agents starts a separate conversation. Credentials and local skills stay on the original machine.
+- Guide: https://veryhappy.dev/docs/context
 
 ## Key Links
 - Landing Page: https://veryhappy.dev/welcome
