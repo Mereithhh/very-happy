@@ -69,6 +69,15 @@
   color: var(--text-faint);
   font-size: var(--chat-fs-caption);
 }
+.tg-tool-background {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--bg-3);
+  color: var(--text-dim);
+  font-size: var(--chat-fs-caption);
+  line-height: 1.5;
+}
 .tg-chevron {
   flex: none;
   color: var(--text-faint);

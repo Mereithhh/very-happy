@@ -1,6 +1,7 @@
-.lsb { width:100%; max-width:440px; padding:0; box-sizing:border-box; margin:0; flex:none; color:var(--text-dim); }
+.lsb { width:100%; max-width:100%; padding:0; box-sizing:border-box; margin:0; flex:none; color:var(--text-dim); }
 .lsb-content { display:flex; width:fit-content; max-width:100%; align-items:center; gap:calc(var(--chat-space) * 2); min-width:0; height:calc(var(--chat-space) * 8); padding-inline:0; box-sizing:border-box; cursor:default; border-radius:var(--r-sm); background:transparent; }
-.lsb-label { min-width:0; flex:0 1 auto; font-family:var(--font-sans); font-size:var(--chat-fs-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1.5; }
+.lsb-label { min-width:0; flex:0 0 auto; max-width:100%; font-family:var(--font-sans); font-size:var(--chat-fs-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1.5; }
+.lsb-detail { min-width:0; flex:0 1 auto; font-family:var(--font-mono); font-size:var(--chat-fs-caption); color:var(--text-faint); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1.5; }
 .lsb-elapsed { flex:none; color:var(--text-faint); }
 .lsb-elapsed, .lsb-metric { font-family:var(--font-mono); font-size:var(--chat-fs-caption); font-variant-numeric:tabular-nums; }
 .lsb-separator { color:var(--text-faint); flex:none; }
@@ -18,6 +19,9 @@
 .ls:not([hidden]):has(> .msg:not([hidden]) .ls-cursor) ~ .lsb:is([data-phase="working"],[data-phase="thinking"]) .lsb-orbit { opacity: 0; animation-play-state: paused; }
 .ls:not([hidden]):has(> .msg:not([hidden]) .ls-cursor) ~ .lsb:is([data-phase="working"],[data-phase="thinking"]) .lsb-core { opacity: 1; }
 .lsb[data-phase="tool"] .lsb-orbit { animation-duration: 1.4s; }
+.lsb[data-phase="background"] .lsb-mark { color: var(--text-dim); }
+.lsb[data-phase="background"] .lsb-orbit { animation-duration: 3.6s; }
+.lsb[data-phase="background"] .lsb-track { opacity: .45; }
 .lsb[data-phase="compacting"] .lsb-orbit { animation-direction: reverse; animation-duration: 3.6s; }
 .lsb[data-phase="requesting"] .lsb-orbit { animation-duration: 3.6s; }
 @keyframes lsb-orbit { to { transform: rotate(360deg); } }

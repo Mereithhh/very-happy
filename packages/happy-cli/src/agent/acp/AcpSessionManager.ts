@@ -400,6 +400,14 @@ export class AcpSessionManager {
       ];
     }
 
+    if (msg.type === 'event' && msg.name === 'usage_update') {
+      // B-1091: `agy` and `dsh` emit `usage_update` at the end of each committed
+      // model generation step. Flush any buffered text/thinking now so replies
+      // persist immediately instead of staying trapped in memory while a
+      // background command keeps `session/prompt` open for minutes.
+      return this.flush();
+    }
+
     if (msg.type === 'status') {
       return [];
     }

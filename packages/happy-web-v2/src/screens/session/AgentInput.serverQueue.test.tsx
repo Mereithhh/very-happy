@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     },
     settings: { agentInputEnterToSend: true, agentDefaultOverrides: {} },
     working: true,
+    runningTool: null as null | { name: string; startedAt: number; detail: string | null; background: boolean; repliedAfter: boolean; count: number },
     gate: 'send' as 'send' | 'restore-first',
     queues: {} as Record<string, unknown>,
     queueState: {
@@ -38,6 +39,7 @@ vi.mock('@/sync/storage', () => ({
     useMachine: () => null, // B-688 picker 「自定义…」 (no machine → no entry)
     useSession: () => mocks.session,
     useSessionUsage: () => null,
+    useSessionRunningTool: () => mocks.runningTool,
     useSessionProjectFiles: () => null, // B-035 @ mentions (unused until `@` is typed)
     useSetting: (key: keyof typeof mocks.settings) => mocks.settings[key],
     storage: { getState: () => ({ settings: mocks.settings, updateSessionDraft: mocks.draft }) },
@@ -80,8 +82,10 @@ beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     vi.clearAllMocks();
     mocks.session.draft = '  Queue me  ';
+    mocks.session.metadata.flavor = 'claude';
     mocks.session.metadata.capabilities = ['claude-steer-v1', 'prompt-queue-v1'];
     mocks.working = true;
+    mocks.runningTool = null;
     mocks.gate = 'send';
     mocks.queues = {};
     mocks.queueState = { items: [], status: 'ready', pending: undefined };
@@ -371,5 +375,27 @@ describe('AgentInput offline send (B-799)', () => {
         // 「已恢复」 is not offline: the button is the ordinary one again.
         act(() => networkStore.setState({ phase: 'recovered' }));
         expect(sendButton().dataset.offlineSend).toBeUndefined();
+    });
+});
+
+describe('AgentInput background task interrupt warning (B-1091)', () => {
+    it('warns that interrupting an agy turn with a background task will stop it', () => {
+        mocks.session.metadata.flavor = 'agy';
+        mocks.session.metadata.capabilities = ['agy-steer-v1', 'prompt-queue-v1'];
+        mocks.working = true;
+        mocks.runningTool = {
+            name: 'execute',
+            startedAt: 1000,
+            detail: 'uv run scripts/aliyun/eas.py rollwatch',
+            background: true,
+            repliedAfter: true,
+            count: 1,
+        };
+        render();
+        expect(host.querySelector('.ci-hint')!.textContent).toBe('session.chat.queueInterruptBackgroundHint');
+
+        mocks.runningTool = { ...mocks.runningTool, background: false };
+        render();
+        expect(host.querySelector('.ci-hint')!.textContent).toBe('session.chat.queueInterruptHint');
     });
 });

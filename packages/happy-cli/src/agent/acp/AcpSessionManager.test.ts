@@ -805,3 +805,82 @@ describe('AcpSessionManager turn-end.durationMs (B-1033)', () => {
     expect(source).toContain('sendEnvelopes(sessionManager.startTurn({ trackDuration: false }));');
   });
 });
+
+describe('AcpSessionManager usage_update flush (B-1091)', () => {
+  it('persists buffered model output on usage_update while a background tool stays open', () => {
+    const events: string[] = [];
+    const mapper = new AcpSessionManager({
+      stream: {
+        openBlock: (mid, idx, kind) => events.push(`open:${mid}:${idx}:${kind}`),
+        appendDelta: (mid, idx, text) => events.push(`delta:${mid}:${idx}:${text}`),
+        closeBlock: (mid, idx) => events.push(`close:${mid}:${idx}`),
+      },
+      monotonicNow: () => 1000,
+    });
+
+    const [turnStart] = mapper.startTurn();
+    const turnId = turnStart.turn!;
+
+    // Background tool starts and remains open across the reply.
+    mapper.mapMessage({ type: 'tool-call', callId: 'bg-1', toolName: 'execute', args: { acpTitle: 'rollwatch' } });
+    expect(mapper.mapMessage({ type: 'model-output', textDelta: 'Rolling out, ' })).toEqual([]);
+    expect(mapper.mapMessage({ type: 'model-output', textDelta: 'watching in background.' })).toEqual([]);
+
+    // `agy`/`dsh` emit `usage_update` at the end of the LLM response step.
+    const flushed = mapper.mapMessage({ type: 'event', name: 'usage_update', payload: { used: 1000, size: 1048576 } });
+    expect(flushed).toHaveLength(1);
+    expect(flushed[0].turn).toBe(turnId);
+    expect(flushed[0].streamKey).toBe(`${turnId}:0`);
+    expect(flushed[0].ev).toEqual({ t: 'text', text: 'Rolling out, watching in background.' });
+    expect(events).toEqual([
+      `open:${turnId}:0:text`,
+      `delta:${turnId}:0:Rolling out, `,
+      `delta:${turnId}:0:watching in background.`,
+      `close:${turnId}:0`,
+    ]);
+
+    // No-op when another usage_update arrives with no buffered text.
+    expect(mapper.mapMessage({ type: 'event', name: 'usage_update', payload: { used: 1000, size: 1048576 } })).toEqual([]);
+
+    // Later cancelling the background tool ends the turn without duplicating the reply.
+    const ended = mapper.endTurn('cancelled');
+    expect(ended).toHaveLength(1);
+    expect(ended[0].ev).toEqual({ t: 'turn-end', status: 'cancelled', durationMs: 0 });
+  });
+
+  it('allocates a fresh streamKey for a second reply after background wakeup in the same turn', () => {
+    const mapper = new AcpSessionManager({
+      stream: { openBlock: () => {}, appendDelta: () => {}, closeBlock: () => {} },
+    });
+    const [turnStart] = mapper.startTurn();
+    const turnId = turnStart.turn!;
+
+    mapper.mapMessage({ type: 'model-output', textDelta: 'First reply' });
+    const first = mapper.mapMessage({ type: 'event', name: 'usage_update', payload: { used: 100, size: 1000 } });
+    expect(first[0].streamKey).toBe(`${turnId}:0`);
+
+    mapper.mapMessage({ type: 'model-output', textDelta: 'Follow-up after wakeup' });
+    const second = mapper.mapMessage({ type: 'event', name: 'usage_update', payload: { used: 200, size: 1000 } });
+    expect(second[0].streamKey).toBe(`${turnId}:1`);
+    expect(second[0].ev).toEqual({ t: 'text', text: 'Follow-up after wakeup' });
+  });
+
+  it('flushes buffered streaming thinking on usage_update', () => {
+    const mapper = new AcpSessionManager();
+    mapper.startTurn();
+    expect(mapper.mapMessage({ type: 'event', name: 'thinking', payload: { text: 'Planning next step', streaming: true } })).toEqual([]);
+    const flushed = mapper.mapMessage({ type: 'event', name: 'usage_update', payload: { used: 50, size: 1000 } });
+    expect(flushed).toHaveLength(1);
+    expect(flushed[0].ev).toEqual({ t: 'text', text: 'Planning next step', thinking: true });
+  });
+
+  it('wiring: runAcp forwards usage_update to sessionManager.mapMessage without early return', () => {
+    const source = readFileSync(join(__dirname, 'runAcp.ts'), 'utf8');
+    const agyUsageIdx = source.indexOf("if (msg.type === 'event' && msg.name === 'usage_update' && opts.agentName === 'agy')");
+    const mapIdx = source.indexOf('sendEnvelopes(sessionManager.mapMessage(msg));');
+    expect(agyUsageIdx).toBeGreaterThan(-1);
+    expect(mapIdx).toBeGreaterThan(agyUsageIdx);
+    const agyUsageBlock = source.slice(agyUsageIdx, source.indexOf('\n    }', agyUsageIdx) + 6);
+    expect(agyUsageBlock).not.toContain('return');
+  });
+});

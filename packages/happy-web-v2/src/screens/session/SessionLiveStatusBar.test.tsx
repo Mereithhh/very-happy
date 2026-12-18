@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({
     session: { presence: 'online', thinking: true, thinkingStartedAt: 1000 },
     progress: {} as Record<string, number | string>,
-    tool: null as null | { name: string; startedAt: number },
+    tool: null as null | { name: string; startedAt: number; detail?: string | null; background?: boolean; repliedAfter?: boolean; count?: number },
 }));
 vi.mock('@/sync/storage', () => ({ useSession: () => state.session, useSessionRunningTool: () => state.tool }));
 vi.mock('@/sync/liveStreamStore', () => ({ useLiveStreamProgress: () => state.progress }));
@@ -60,5 +60,27 @@ describe('SessionLiveStatusBar', () => {
         state.progress = { outputTokens: 100 };
         expect(render()).toBe('');
         state.session.thinking = true;
+    });
+
+    it('B-1091: surfaces background phase, replied state, and truncated command detail', () => {
+        state.progress = {};
+        state.tool = {
+            name: 'execute',
+            startedAt: 1000,
+            detail: 'uv run scripts/aliyun/eas.py rollwatch a7b',
+            background: true,
+            repliedAfter: true,
+            count: 1,
+        };
+        const html = render();
+        expect(html).toContain('data-phase="background"');
+        expect(html).toContain('liveRepliedBackgroundTask');
+        expect(html).toContain('class="lsb-detail"');
+        expect(html).toContain('uv run scripts/aliyun/eas.py rollwatch a7b');
+        expect(html).not.toMatch(/<(details|summary|button)\b/);
+
+        state.tool = { ...state.tool, repliedAfter: false };
+        expect(render()).toContain('liveBackgroundTask');
+        state.tool = null;
     });
 });

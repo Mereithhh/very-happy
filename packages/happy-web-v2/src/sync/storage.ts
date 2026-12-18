@@ -15,7 +15,7 @@ import type { GitStatusFiles } from "./gitStatusFiles";
 import type { ProjectFilesList } from "./projectFiles";
 import { applySendStateUpdate, createReducer, isDroppedBySeq, reducer, ReducerState, type SendStateUpdate } from "./reducer/reducer";
 import { Message } from "./typesMessage";
-import { currentRunningTool } from "./runningTool";
+import { currentRunningTool, type RunningToolInfo } from "./runningTool";
 import { interruptsTurn, orderInterrupts } from "./interruptOrder";
 import { compareMessagesNewestFirst, sortIncomingBySeq } from "./messageOrder";
 
@@ -1818,9 +1818,9 @@ export function useMessage(sessionId: string, messageId: string): Message | null
  * every beat is pure waste. The array is replaced whenever messages actually
  * change, so identity is an exact cache key.
  */
-const runningToolCache = new WeakMap<object, { name: string; startedAt: number } | null>();
+const runningToolCache = new WeakMap<object, RunningToolInfo | null>();
 
-export function useSessionRunningTool(sessionId: string): { name: string; startedAt: number } | null {
+export function useSessionRunningTool(sessionId: string): RunningToolInfo | null {
     return storage(useShallow((state) => {
         const session = state.sessionMessages[sessionId];
         if (!session) return null;
