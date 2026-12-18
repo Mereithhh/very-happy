@@ -24,7 +24,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
-| B-1091 | **修复 Antigravity (`agy`) 后台长任务时回复不落库、刷新消失且状态条像卡死的问题**：① CLI `AcpSessionManager.mapMessage` 在收到 `usage_update`（`agy`/`dsh` 每步生成结束信号）时立即 `flush()` 缓冲正文与思考块并关闭对应流式草稿，彻底消除后台命令未退时回复只留在内存、刷新页面丢失、直到中断才突然跳出历史的割裂感；② Web `runningTool.ts` 识别仍在运行但 agent 已继续推进/回复的后台工具及显式定时/监控工具，前台优先于后台并提取命令摘要；③ `SessionLiveStatusBar` 区分「正在执行命令」与柔和态「已回复 · 后台运行中 / 后台运行中」并展示截断命令详情，`ToolGroupView` 给后台工具打「后台运行」标签且默认折叠防大块原始 JSON 占屏，`ActivityMessages` 允许运行中回合末尾已落库回复直接展示操作栏，`AgentInput` 在 `agy`/`dsh` 后台任务运行中明确提示打断发送会中止后台任务 | ux | Owner 12-18（实测反馈） | doing | CLI 0.2.280 + Web；更新说明 `dec18f` |
+| B-1091 | **修复 Antigravity (`agy`) 后台长任务时回复不落库、刷新消失且状态条像卡死的问题**：① CLI `AcpSessionManager.mapMessage` 在收到 `usage_update`（`agy`/`dsh` 每步生成结束信号）时立即 `flush()` 缓冲正文与思考块并关闭对应流式草稿，彻底消除后台命令未退时回复只留在内存、刷新页面丢失、直到中断才突然跳出历史的割裂感；② Web `runningTool.ts` 识别仍在运行但 agent 已继续推进/回复的后台工具及显式定时/监控工具，前台优先于后台并提取命令摘要；③ `SessionLiveStatusBar` 区分「正在执行命令」与柔和态「已回复 · 后台运行中 / 后台运行中」并展示截断命令详情，`ToolGroupView` 给后台工具打「后台运行」标签且默认折叠防大块原始 JSON 占屏，`AgentInput` 在 `agy`/`dsh` 后台任务运行中明确提示打断发送会中止后台任务 | ux | Owner 12-18（实测反馈） | doing | CLI 0.2.280 + Web；更新说明 `dec18f` |
 | B-1090 | 用大更新介绍个人偏好与接续指南，已读普通版也能收到，两版未读只提示一次 | ux | 更新通知 12-18 | done | [大更新](https://veryhappy.dev/whats-new) · B-1089 |
 | B-1089 | 官网、README 与新人引导用真实任务解释产品定位，全局上下文可试填一条偏好 | ux | 产品定位 12-18 | done | [接续指南](https://veryhappy.dev/docs/context) · 原生配置迁移另见 B-1088 |
 | B-1088 | 我的上下文：跨工具无损试用、来源对比、原处编辑与撤销 | feat | 产品定位 12-18 | todo | [方案与分期验收](../specs/2026-12-my-context.md) · 先做 Codex 与 Antigravity |
