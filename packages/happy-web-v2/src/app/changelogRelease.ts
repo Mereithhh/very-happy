@@ -71,6 +71,8 @@ export interface ChangelogRelease {
   date: string;
   buildVersion?: string;
   cliVersion?: string;
+  /** Earlier Web note covered by this announcement. Keep it in history and as a receipt anchor. */
+  supersedes?: string;
   featured?: boolean;
   /**
    * B-974g: shown only while the server's `/v1/features` lists this value
@@ -157,6 +159,34 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 }
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
+  {
+    id: '2026-12-18-work-anywhere',
+    date: '2026-12-18',
+    buildVersion: __APP_VERSION__,
+    major: true,
+    featured: true,
+    supersedes: '2026-12-18-continue-work',
+    featuredTaglineKey: 'changelog.releases.dec18e.tagline',
+    titleKey: 'changelog.releases.dec18e.title',
+    summaryKey: 'changelog.releases.dec18e.summary',
+    highlights: [
+      {
+        key: 'pref',
+        titleKey: 'changelog.releases.dec18e.prefTitle',
+        bodyKey: 'changelog.releases.dec18e.prefBody',
+        image: changelogShots('2026-12-18e', 'pref', { width: 1152, height: 720 }, 'changelog.releases.dec18e.prefAlt'),
+        action: { kind: 'link', href: '/settings/context', newTab: true },
+      },
+      {
+        key: 'guide',
+        titleKey: 'changelog.releases.dec18e.guideTitle',
+        bodyKey: 'changelog.releases.dec18e.guideBody',
+        image: changelogShots('2026-12-18e', 'guide', { width: 1600, height: 1000 }, 'changelog.releases.dec18e.guideAlt'),
+        docsHref: '/docs/context',
+      },
+    ],
+    itemKeys: ['changelog.releases.dec18e.limit', 'changelog.releases.dec18e.imports'],
+  },
   {
     id: '2026-12-18-continue-work',
     date: '2026-12-18',

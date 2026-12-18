@@ -49,6 +49,10 @@ export function pendingChangelogReleases(
   const unseen = releases.some((release) => release.id === seenId)
     ? visibleChangelogReleases(features, unseenChangelogReleases(state.seen, releases))
     : visibleChangelogReleases(features, releases).slice(0, 1);
+  // A visible replacement covers the earlier note even before the reader acknowledges it.
+  for (const release of unseen) {
+    if (release.supersedes) read.add(release.supersedes);
+  }
   return unseen.filter((release) => !read.has(release.id));
 }
 
@@ -132,6 +136,10 @@ export function markChangelogRead(
   if (releases.length === 0) return state;
   const read = new Set([...state.read, ...ids]);
   const seenId = normalizeChangelogSeen(state.seen);
+  // Advance past the covered note too, without swallowing unrelated unread releases.
+  for (const release of releases) {
+    if (release.supersedes && read.has(release.id)) read.add(release.supersedes);
+  }
   const seenIndex = seenId === null ? -1 : releases.findIndex((release) => release.id === seenId);
   // Index of the newest release counted as read; `releases.length` = nothing read.
   let floor = seenIndex;
