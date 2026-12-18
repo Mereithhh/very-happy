@@ -82,6 +82,7 @@ function ToolRow({
     collapseOnComplete = false,
     stalled = false,
     abortedAt = null,
+    isBackground = false,
 }: {
     message: ToolCallMessage;
     defaultOpen: boolean;
@@ -90,6 +91,8 @@ function ToolRow({
     stalled?: boolean;
     /** B-317: time of the user abort that ended this turn, if any. */
     abortedAt?: number | null;
+    /** B-1091: running in the background while the agent moved on in the same turn. */
+    isBackground?: boolean;
 }) {
     const { t, lang } = useTranslation();
     const subagentNavigation = useSubagentNavigation();
@@ -111,6 +114,7 @@ function ToolRow({
     const isAborted = abortedAt !== null && message.createdAt <= abortedAt;
     const [open, setOpen] = useState(defaultOpen);
     const wasRunningRef = useRef(tool.state === 'running');
+    const wasBackgroundRef = useRef(isBackground);
     const bodyId = useId();
     // 与 ToolView 同一手法（它也是 useParams），避免为了一个 id 改整条 props 链
     const { id: sessionId } = useParams();
@@ -120,6 +124,7 @@ function ToolRow({
     const artifactsUnsupported = useAgentArtifactsStore((s) => s.support === 'unsupported');
     const artifactReceipt = artifactsUnsupported ? null : artifactCardReceipt(tool);
     const isStalled = stalled && tool.state === 'running';
+    const isBackgroundRunning = !isStalled && tool.state === 'running' && isBackground;
     const status = isStalled
         ? 'offline'
         : tool.state === 'running' ? 'thinking' : tool.state === 'error' ? 'permission' : 'connected';
@@ -129,12 +134,15 @@ function ToolRow({
     const detailClass = `tg-tool-detail${toolDetailIsProse(tool) ? ' tg-tool-detail--prose' : ''}`;
     // A live or failed operation must surface itself even when the mobile
     // overview initially collapsed this row. Turn activity rows fold exactly
-    // once on running→completed; legacy tool groups preserve their old state.
+    // once on running→completed (or once a running tool moves to background,
+    // B-1091); legacy tool groups preserve their old state.
     useEffect(() => {
-        if ((tool.state === 'running' && !stalled) || tool.state === 'error') setOpen(true);
+        if ((tool.state === 'running' && !stalled && !isBackground) || tool.state === 'error') setOpen(true);
         if (collapseOnComplete && !isSubagent && tool.state === 'completed' && wasRunningRef.current) setOpen(false);
+        if (collapseOnComplete && !isSubagent && isBackground && !wasBackgroundRef.current && tool.state === 'running') setOpen(false);
         wasRunningRef.current = tool.state === 'running';
-    }, [collapseOnComplete, isSubagent, stalled, tool.state]);
+        wasBackgroundRef.current = isBackground;
+    }, [collapseOnComplete, isBackground, isSubagent, stalled, tool.state]);
     const subagentLine = subagentSummary && (subagentSummary.toolCount > 0 || subagentStatus) ? (
         <div className="tg-subagent-line">
             {subagentStatus
@@ -225,6 +233,7 @@ function ToolRow({
                 {detail && detail !== label && filePath && !sessionId && (
                     <span className="tg-tool-detail">{detail}</span>
                 )}
+                {isBackgroundRunning && <span className="tg-tool-background">{t('session.chat.toolBackground')}</span>}
                 {isStalled && <span className="tg-tool-stalled">{t('session.chat.toolInterrupted')}</span>}
             </div>
             {subagentLine}
@@ -240,6 +249,7 @@ function ToolGroupViewImpl({
     collapseCompleted = false,
     stalled = false,
     abortedAt = null,
+    backgroundToolIds,
 }: {
     tools: ToolCallMessage[];
     collapseCompleted?: boolean;
@@ -247,6 +257,8 @@ function ToolGroupViewImpl({
     stalled?: boolean;
     /** B-317: time of the user abort that ended this turn, if any. */
     abortedAt?: number | null;
+    /** B-1091: running tool ids currently executing in the background. */
+    backgroundToolIds?: ReadonlySet<string>;
 }) {
     const { t, lang } = useTranslation();
     const state = groupState(tools, stalled);
@@ -277,6 +289,7 @@ function ToolGroupViewImpl({
         : toolRunSummary(tools.map(m => m.tool));
     const single = tools.length === 1;
     if (single) {
+        const isBackground = !stalled && backgroundToolIds?.has(tools[0].id) === true;
         // Single tool: render directly without a group header.
         return (
             <div className={`tg tg--${state}`}>
@@ -284,10 +297,11 @@ function ToolGroupViewImpl({
                     <RecoverableBoundary region="tool-row" resetKey={tools[0]} compact>
                     <ToolRow
                         message={tools[0]}
-                        defaultOpen={collapseCompleted ? running || state === 'error' : !compact || running || state === 'error'}
+                        defaultOpen={collapseCompleted ? (running && !isBackground) || state === 'error' : !compact || (running && !isBackground) || state === 'error'}
                         collapseOnComplete={collapseCompleted}
                         stalled={stalled}
                         abortedAt={abortedAt}
+                        isBackground={isBackground}
                     />
                     </RecoverableBoundary>
                 </div>
@@ -331,17 +345,21 @@ function ToolGroupViewImpl({
                 <CollapsePanel id={rowsId} className="tg-rows tg-flow-inner" open={expanded}>
                     {/* Unmount pinned cards immediately on close to avoid duplicate actions. */}
                     {(expanded || !pinnedArtifacts.length) && <>
-                        {tools.map((m) => (
-                            <RecoverableBoundary key={m.id} region="tool-row" resetKey={m} compact>
-                            <ToolRow
-                                message={m}
-                                defaultOpen={(m.tool.state === 'running' && !stalled) || m.tool.state === 'error'}
-                                collapseOnComplete={collapseCompleted}
-                                stalled={stalled}
-                                abortedAt={abortedAt}
-                            />
-                            </RecoverableBoundary>
-                        ))}
+                        {tools.map((m) => {
+                            const isBackground = !stalled && backgroundToolIds?.has(m.id) === true;
+                            return (
+                                <RecoverableBoundary key={m.id} region="tool-row" resetKey={m} compact>
+                                <ToolRow
+                                    message={m}
+                                    defaultOpen={(m.tool.state === 'running' && !stalled && !isBackground) || m.tool.state === 'error'}
+                                    collapseOnComplete={collapseCompleted}
+                                    stalled={stalled}
+                                    abortedAt={abortedAt}
+                                    isBackground={isBackground}
+                                />
+                                </RecoverableBoundary>
+                            );
+                        })}
                     </>}
                 </CollapsePanel>
                 {!expanded && pinnedArtifacts.map((a) => (
@@ -368,4 +386,18 @@ export const ToolGroupView = memo(function ToolGroupView(props: Parameters<typeo
     && prev.collapseCompleted === next.collapseCompleted
     && prev.stalled === next.stalled
     && prev.abortedAt === next.abortedAt
+    && sameBackgroundTools(prev.tools, prev.backgroundToolIds, next.backgroundToolIds)
 ));
+
+function sameBackgroundTools(
+    tools: readonly ToolCallMessage[],
+    prev?: ReadonlySet<string>,
+    next?: ReadonlySet<string>,
+): boolean {
+    if (prev === next) return true;
+    for (let i = 0; i < tools.length; i++) {
+        const id = tools[i].id;
+        if ((prev?.has(id) === true) !== (next?.has(id) === true)) return false;
+    }
+    return true;
+}

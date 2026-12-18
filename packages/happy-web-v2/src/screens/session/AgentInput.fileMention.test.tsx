@@ -33,6 +33,7 @@ vi.mock('@/sync/storage', () => ({
     useMachine: () => null, // B-688 picker 「自定义…」 (no machine → no entry)
     useSession: () => mocks.session,
     useSessionUsage: () => null,
+    useSessionRunningTool: () => null,
     useSessionProjectFiles: () => mocks.projectFiles,
     useSetting: (key: keyof typeof mocks.settings) => mocks.settings[key],
     storage: { getState: () => ({ settings: mocks.settings, updateSessionDraft: mocks.draft, getSessionPathKey: () => 'm1:/repo', applyProjectFiles: mocks.applyProjectFiles }) },

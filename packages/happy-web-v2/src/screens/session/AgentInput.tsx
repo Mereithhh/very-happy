@@ -35,6 +35,7 @@ import { sync } from '@/sync/sync';
 import { sessionAbort, sessionSetPermissionMode } from '@/sync/ops';
 import {
     useSession,
+    useSessionRunningTool,
     useSessionUsage,
     useSetting,
     useMachine,
@@ -361,6 +362,9 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
         runningSubagentsInTurn: 0,
         heartbeatFresh: leaseFresh,
     });
+    // B-1091: display-only hint so interrupting an `agy`/`dsh` background task
+    // warns that the running background command will also be stopped. Never feeds `isWorking`.
+    const backgroundTaskRunning = useSessionRunningTool(sessionId)?.background === true;
     // B-265: an archived session's composer restores first and queues; the
     // queue releases once the session is back (archivedAt cleared + online).
     const gate = composerGate(session);
@@ -2201,7 +2205,11 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                     {offlineSend === 'blocked' ? t('session.chat.sendOfflineAttachments')
                         : offlineSend === 'queue' ? t('session.chat.sendOfflineHint')
                         : isWorking
-                        ? supportsSteer ? (interruptsTurn ? t('session.chat.queueInterruptHint') : t('session.chat.queueSteerHint')) : t('session.chat.queueHint')
+                        ? supportsSteer
+                            ? (interruptsTurn
+                                ? (backgroundTaskRunning ? t('session.chat.queueInterruptBackgroundHint') : t('session.chat.queueInterruptHint'))
+                                : t('session.chat.queueSteerHint'))
+                            : t('session.chat.queueHint')
                         : isSoftKeyboardDevice() ? t('session.chat.touchEnterHint')
                         : enterToSend ? t('session.chat.enterToSend') : t('session.chat.shiftEnterToSend')}
                 </span>

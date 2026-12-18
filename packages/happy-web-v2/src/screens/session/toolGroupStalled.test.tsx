@@ -81,4 +81,14 @@ describe('ToolGroupView stalled state', () => {
         };
         expect(render(<ToolGroupView tools={[done]} stalled />)).not.toContain('tg--stalled');
     });
+
+    it('B-1091: backgrounded running tool shows Background badge and defaults collapsed inside turn activity', () => {
+        const bgIds = new Set(['t1']);
+        const collapsed = render(<ToolGroupView tools={[tools[0]]} collapseCompleted backgroundToolIds={bgIds} />);
+        const foreground = render(<ToolGroupView tools={[tools[0]]} collapseCompleted />);
+        expect(collapsed).toContain('tg-tool-background');
+        expect(collapsed).toContain('aria-expanded="false"');
+        expect(foreground).not.toContain('tg-tool-background');
+        expect(foreground).toContain('aria-expanded="true"');
+    });
 });

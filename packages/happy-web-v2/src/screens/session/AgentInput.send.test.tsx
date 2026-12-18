@@ -24,6 +24,7 @@ vi.mock('@/sync/storage', () => ({
     useMachine: () => null, // B-688 picker 「自定义…」 (no machine → no entry)
     useSession: () => mocks.session,
     useSessionUsage: () => null,
+    useSessionRunningTool: () => null,
     useSessionProjectFiles: () => null, // B-035 @ mentions (unused until `@` is typed)
     useSetting: (key: keyof typeof mocks.settings) => mocks.settings[key],
     storage: { getState: () => ({ settings: mocks.settings, updateSessionDraft: mocks.draft }) },

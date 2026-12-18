@@ -63,20 +63,24 @@ export const SessionLiveStatusBar = memo(function SessionLiveStatusBar({ session
         thinkingTokens: progress.thinkingTokens,
     });
     const phase = progress.status === 'compacting' ? 'compacting'
-        : kind === 'tool' ? 'tool'
+        : kind === 'tool' ? (runningTool!.background ? 'background' : 'tool')
         : progress.status === 'requesting' ? 'requesting'
         : 'working';
     const label = phase === 'compacting' ? t('session.chat.liveCompacting')
+        : phase === 'background'
+            ? t(runningTool!.repliedAfter ? 'session.chat.liveRepliedBackgroundTask' : 'session.chat.liveBackgroundTask', { count: runningTool!.count ?? 1 })
         : phase === 'tool' ? t('session.chat.liveExecutingTool', { tool: isTerminalToolName(runningTool!.name) ? 'Bash' : runningTool!.name })
         : phase === 'requesting' ? t('session.chat.liveRequesting')
         : t('session.chat.liveProcessing');
-    return <LiveStatusRow phase={phase} label={label} elapsed={elapsed} metrics={metrics} />;
+    const detail = (phase === 'tool' || phase === 'background') ? (runningTool?.detail ?? null) : null;
+    return <LiveStatusRow phase={phase} label={label} detail={detail} elapsed={elapsed} metrics={metrics} />;
 });
 
 /** Passive progress, never a disclosure. Shared by the real chat and visual fixtures. */
-export function LiveStatusRow({ phase, label, elapsed, metrics }: {
-    phase: 'tool' | 'thinking' | 'working' | 'requesting' | 'compacting';
+export function LiveStatusRow({ phase, label, detail, elapsed, metrics }: {
+    phase: 'tool' | 'background' | 'thinking' | 'working' | 'requesting' | 'compacting';
     label: string;
+    detail?: string | null;
     elapsed: number;
     metrics: LiveTokenMetric[];
 }) {
@@ -98,6 +102,10 @@ export function LiveStatusRow({ phase, label, elapsed, metrics }: {
         <div className="lsb-content">
             <LiveActivityMark />
             <span className="lsb-label" role="status" aria-live="polite" title={label}>{label}</span>
+            {detail && <>
+                <span className="lsb-separator" aria-hidden="true">·</span>
+                <span className="lsb-detail" title={detail}>{detail}</span>
+            </>}
             <span className="lsb-separator" aria-hidden="true">·</span>
             <span className="lsb-elapsed">{formatElapsed(elapsed)}</span>
             {visibleMetrics.length > 0 && <>
