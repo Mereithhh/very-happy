@@ -124,3 +124,51 @@ describe('B-842 sidebar entry + held-back hint', () => {
     expect(changelogAutoAction({ pending: 0, deepLink: false, interacted: false })).toBe('none');
   });
 });
+
+describe('B-1090 major announcement for an earlier Web note', () => {
+  const major = '2026-12-18-work-anywhere';
+  const minor = '2026-12-18-continue-work';
+  const before = '2026-12-18-preserve-trailing-answers';
+  const start = CHANGELOG_RELEASES.findIndex((r) => r.id === major);
+  const releases = CHANGELOG_RELEASES.slice(start, start + 4);
+
+  it.each([null, minor, before, minor + ':202612180537'])('shows exactly one major page after receipt %s', (seen) => {
+    const state = { seen, read: [] };
+    const pending = pendingChangelogReleases(state, releases);
+    expect(changelogEntry(pending)).toEqual({ kind: 'major', count: 1 });
+    expect(changelogPages(pending).map(pageReleaseIds)).toEqual([[major]]);
+    const next = markChangelogRead(state, [major], releases);
+    expect(next).toEqual({ seen: major, read: [] });
+    expect(pendingChangelogReleases(next, releases)).toEqual([]);
+  });
+
+  it('keeps unrelated updates unread and never lets the old note resurface', () => {
+    const state = { seen: releases[3].id, read: [] };
+    const next = markChangelogRead(state, [major], releases);
+    expect(pendingChangelogReleases(next, releases).map((r) => r.id)).toEqual([before]);
+    expect(markChangelogRead(next, [before], releases)).toEqual({ seen: major, read: [] });
+    expect(pendingChangelogReleases({ ...state, read: [minor] }, releases).map((r) => r.id)).toEqual([major, before]);
+  });
+
+  it('only replaces a preceding minor Web note for the same audience', () => {
+    for (const [index, release] of CHANGELOG_RELEASES.entries()) {
+      if (!release.supersedes) continue;
+      const prior = CHANGELOG_RELEASES[index + 1];
+      expect(prior.id).toBe(release.supersedes);
+      expect(prior.requiresFeature).toBe(release.requiresFeature);
+      expect(prior.cliVersion || prior.major || prior.supersedes).toBeFalsy();
+      expect(release.major).toBe(true);
+    }
+  });
+
+  it('features the editor and guide with bilingual captures', () => {
+    const [announcement] = releases;
+    expect(announcement.featured).toBe(true);
+    expect(announcement.highlights?.map((h) => h.action?.kind === 'link' ? h.action.href : h.docsHref))
+      .toEqual(['/settings/context', '/docs/context']);
+    for (const highlight of announcement.highlights!) {
+      expect(highlight.image?.zh?.light).toBeTruthy();
+      expect(highlight.image?.zh?.dark).toBeTruthy();
+    }
+  });
+});

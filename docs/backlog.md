@@ -24,6 +24,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1090 | 用大更新介绍个人偏好与接续指南，已读普通版也能收到，两版未读只提示一次 | ux | 更新通知 12-18 | done | [大更新](https://veryhappy.dev/whats-new) · B-1089 |
 | B-1089 | 官网、README 与新人引导用真实任务解释产品定位，全局上下文可试填一条偏好 | ux | 产品定位 12-18 | done | [接续指南](https://veryhappy.dev/docs/context) · 原生配置迁移另见 B-1088 |
 | B-1088 | 我的上下文：跨工具无损试用、来源对比、原处编辑与撤销 | feat | 产品定位 12-18 | todo | [方案与分期验收](../specs/2026-12-my-context.md) · 先做 Codex 与 Antigravity |
 | B-1086 | **保留最后一次工具调用后的全部非思考正文不被折叠**：`chatTurns.ts` 在结束回合时不再只提取最后 1 条非思考 `agent-text`，而是保留最后一次工作边界（`tool-call` / 回合中 `user-text` 通知）之后的全部非思考正文在折叠区外按序展示（中间穿插的 `thinking` 归入折叠区），与 CLI `sessions read --answer` 口径对齐，修复 Antigravity (`agy`) 后台任务异步唤醒续答或 `text ↔ thinking` 分段刷出时前面实质正文被吞进「N 步」抽屉的问题 | bug | Owner 12-18 | done | Web only；更新说明 `dec18c` |
