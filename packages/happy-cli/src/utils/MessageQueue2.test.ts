@@ -29,7 +29,7 @@ describe('MessageQueue2', () => {
         queue.pushNonUser('peer 3', 'm', undefined, 'p3');
         expect(queue.ownerHead()).toBeNull();
         queue.push('owner A', 'm', undefined, 'oA');
-        expect(queue.ownerHead()).toEqual({ modeHash: 'm', isolate: false });
+        expect(queue.ownerHead()).toEqual({ modeHash: 'm', isolate: false, message: 'owner A' });
         queue.pushIsolate('/compact', 'm', undefined, 'oC');
         queue.push('owner B', 'm', undefined, 'oB');
         queue.pushNonUser('peer 4', 'm', undefined, 'p4');
