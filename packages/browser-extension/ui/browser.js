@@ -1,6 +1,6 @@
 import { rules, setRule, site } from './sites.js';
 
-// No persistent pairing token. Every new session needs a gesture on this page.
+// This profile stores only a public verification key and the owner's site rules.
 const zh = navigator.language.startsWith('zh');
 const t = (a, b) => zh ? a : b;
 document.documentElement.lang = zh ? 'zh' : 'en';
@@ -93,6 +93,95 @@ function renderTabs(tabs, selected, prefs) {
     refresh();
 }
 
+// A launch URL, even one copied from Chrome history, never proves desktop
+// identity. Verify a new challenge bound to this specific local connection.
+async function verifyDesktop(device, mode, relay, code, approve) {
+    const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+    const socket = new WebSocket(relay, 'very-happy-pair-v1');
+    const timeout = setTimeout(() => socket.close(), 8000);
+    try {
+        const waitFor = name => new Promise((resolve, reject) => {
+            socket['on' + name] = resolve;
+            socket.onerror = socket.onclose = () => reject(new Error('Pairing unavailable'));
+        });
+        await waitFor('open');
+        if (mode === 'open' && (await chrome.storage.local.get('pairedDevice')).pairedDevice !== device) {
+            socket.send('unpaired');
+            throw new Error('Device not paired');
+        }
+        const key = await crypto.subtle.importKey('spki', bytes(device), 'Ed25519', false, ['verify']);
+        const nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
+        const proof = waitFor('message');
+        socket.send(nonce);
+        const message = new TextEncoder().encode(JSON.stringify(['very-happy-browser-v1', mode, relay, code, nonce]));
+        if (!await crypto.subtle.verify('Ed25519', key, bytes((await proof).data), message))
+            throw new Error('Device proof rejected');
+        if (approve) await approve();
+        const done = waitFor('message');
+        socket.send('confirmed');
+        if ((await done).data !== 'ok') throw new Error('Connection ended');
+    } finally {
+        clearTimeout(timeout);
+        socket.close();
+    }
+}
+
+async function pairComputer(device, relay, code) {
+    heading(t('配对这台电脑', 'Pair this computer'));
+    const instruction = element('div');
+    instruction.append(element('b', t('核对设置里的配对码', 'Match the code in Settings')),
+        element('small', t('只确认你刚刚发起的配对。', 'Continue only if you requested this pairing.')));
+    note.append(instruction, connectionCode(code));
+    const prefs = await rules();
+    const origins = new Set((await chrome.tabs.query({})).filter(tab => !tab.incognito).map(tab => site(tab.url)).filter(Boolean));
+    const selected = new Set();
+    $('#tabs-label').textContent = t('允许访问的站点', 'Allowed sites');
+    $('#count').textContent = t('可在扩展中更改', 'Edit from the toolbar');
+    $('#search').hidden = true;
+    for (const url of origins) {
+        if (prefs.get(url) === 'block') continue;
+        const label = element('label');
+        const box = element('input');
+        box.type = 'checkbox';
+        box.checked = box.disabled = prefs.get(url) === 'allow';
+        box.onchange = () => box.checked ? selected.add(url) : selected.delete(url);
+        label.append(box, element('span', url));
+        list.append(label);
+    }
+    if (!list.childElementCount) {
+        $('#empty').hidden = false;
+        $('#empty').textContent = t('可稍后从工具栏添加站点。', 'Add sites from the extension toolbar later.');
+    }
+    $('.privacy span').textContent = t(
+        '个人会话需要时可自动打开新标签页，访问已允许和本次勾选的站点，沿用登录态。不会接管现有页。网页内容和操作结果可发送给会话及模型。可在扩展里取消配对。',
+        'Personal chats can automatically open new tabs on allowed and newly selected sites, using your sign-ins. Existing tabs stay private. Page data and results can reach the chat and model. Unpair from the toolbar.');
+    const expire = setTimeout(() => window.close(), 90000);
+    $('#cancel').textContent = t('取消', 'Cancel');
+    $('#cancel').onclick = () => window.close();
+    const allow = $('#allow');
+    allow.textContent = t('确认配对', 'Confirm pairing');
+    allow.onclick = async () => {
+        allow.disabled = true;
+        picker.inert = true;
+        try {
+            await verifyDesktop(device, 'pair', relay, code, async () => {
+                const current = await rules();
+                for (const url of selected) if (!current.has(url)) await setRule(url, 'allow');
+                await chrome.storage.local.set({ pairedDevice: device });
+            });
+            clearTimeout(expire);
+            window.close();
+        } catch {
+            clearTimeout(expire);
+            picker.hidden = $('footer').hidden = true;
+            heading(t('配对未完成', 'Pairing not completed'));
+            note.textContent = t('回到浏览器设置重新配对。', 'Return to browser settings and try again.');
+            showDismiss();
+        }
+    };
+    picker.hidden = $('footer').hidden = false;
+}
+
 async function connect() {
     const params = new URLSearchParams(location.hash.slice(1));
     const relay = params.get('relay') ?? '';
@@ -113,6 +202,29 @@ async function connect() {
         showDismiss();
     }
     if (params.get('version') !== '2' || !/^ws:\/\/127\.0\.0\.1:\d{1,5}\/browser\/[a-f0-9]{64}$/.test(relay) || !/^[A-F0-9]{8}$/.test(code)) return failed();
+    const mode = params.get('mode');
+    const device = params.get('device');
+    if (mode === 'pair' && device) {
+        try { return await pairComputer(device, relay, code); }
+        catch { return failed(); }
+    }
+    if (mode === 'open' && device) {
+        heading(t('正在打开专用标签页…', 'Opening a new tab…'));
+        try {
+            await verifyDesktop(device, 'open', relay, code);
+            await send('connectionRequested', { mcpRelayUrl: relay });
+            await send('connect', { selection: {tabIds: []}, options: {
+                protocolVersion: 3, clientName, pairedDevice: device, tabGroup: {title: clientName, color: 'cyan'},
+                background: false, closeTabsOnDisconnect: false,
+            } });
+        } catch {
+            heading(t('需要重新配对', 'Pair again'));
+            note.textContent = t('请在 Very Happy 的「设置 → 浏览器」中重新配对。', 'Pair this computer again in Very Happy Settings → Browser.');
+            showDismiss();
+        }
+        return;
+    }
+    if (mode) return failed();
     heading(t('允许会话操作浏览器？', 'Allow this chat to control your browser?'));
     const instruction = element('div');
     instruction.append(element('b', t('核对连接码', 'Check the connection code')),
@@ -206,6 +318,13 @@ function manageSites() {
 }
 
 function manage() {
+    const pairing = $('#pairing');
+    const showPairing = async () => { pairing.hidden = !(await chrome.storage.local.get('pairedDevice')).pairedDevice; };
+    $('#pairing span').textContent = t('已配对 · 允许按需开新页', 'Paired · New tabs on demand');
+    $('#pairing button').textContent = t('取消配对', 'Unpair');
+    $('#pairing button').onclick = () => chrome.storage.local.remove('pairedDevice');
+    chrome.storage.local.onChanged.addListener(showPairing);
+    void showPairing();
     manageSites();
     let generation = 0;
     const rows = new Map();

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Very Happy Browser",
-  "version": "0.2.0",
-  "description": "Connect selected tabs to a Very Happy session. Disconnect from the toolbar at any time.",
+  "version": "0.2.1",
+  "description": "Pair your computer for new tabs on allowed sites or share selected tabs with a Very Happy chat. Take over at any time.",
   "permissions": [
     "debugger",
     "tabs",

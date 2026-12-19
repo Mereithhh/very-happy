@@ -10,12 +10,13 @@ import { once, EventEmitter } from 'node:events';
 import { io } from 'socket.io-client';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { BROWSER_CHUNK, BROWSER_CAPABILITY, BROWSER_CONTROL, BROWSER_LEASE } from '../happy-wire/src/browserControl';
+import { BROWSER_CHUNK, BROWSER_CAPABILITY, BROWSER_CONTROL, BROWSER_LEASE, BROWSER_PAIR } from '../happy-wire/src/browserControl';
 import { EXTENSION_ID } from '../happy-cli/src/browser/extensionId';
 
 const profile = process.env.VH_TMP_PROFILE;
 if (!profile || !process.env.VH_CHROME_PATH) throw Error('Use a disposable profile and launcher');
-const dist = fileURLToPath(new URL('./dist', import.meta.url));
+const dist = process.env.VH_TEST_EXTENSION || fileURLToPath(new URL('./dist', import.meta.url));
+const persistent = JSON.parse(await readFile(dist + '/manifest.json','utf8')).version !== '0.2.0';
 const payload = randomBytes(233333);
 const fixture = createServer((req, res) => {
     if (req.url === '/download') {
@@ -40,12 +41,17 @@ const { createRpcHandlerManager } = await import('../happy-cli/src/api/rpc/RpcHa
 const { encrypt, decrypt, getRandomBytes, encodeBase64, decodeBase64 } = await import('../happy-cli/src/api/encryption');
 const key = getRandomBytes(32);
 const manager = (scopePrefix:string) => createRpcHandlerManager({scopePrefix,encryptionKey:key,encryptionVariant:'dataKey'});
-const leases = new BrowserLeases();
+const { BrowserPairStore } = await import('../happy-cli/src/browser/pairing');
+const store = new BrowserPairStore(profile, endpoint, 'desktop');
+let leases = new BrowserLeases(undefined, store);
 const machine = manager('desktop');
 const chat = manager('chat');
+machine.registerHandler(BROWSER_PAIR, x => leases.pair(x));
 machine.registerPlainHandler(BROWSER_LEASE, x => leases.handle(x));
+let preferred: import('../happy-wire/src/browserControl').BrowserTarget | null = null;
+const readBrowserTarget = async () => preferred;
 const session = Object.assign(new EventEmitter(), {
-    sessionId:'chat', rpcHandlerManager:chat,
+    sessionId:'chat', rpcHandlerManager:chat, readBrowserTarget,
     callBrowserMachine: (id,req) => browserRpc('fixture',id,req),
     getMetadata: () => ({ flavor:'codex',path:profile }), updateMetadata: () => {},
 });
@@ -72,9 +78,9 @@ for (const [i, handler] of [machine,chat].entries()) {
     socket.on('rpc-request', async (data,cb) => cb(await handler.handleRequest(data)));
     await handler.onSocketConnectAndWait(socket);
 }
-async function control(input:object) {
+async function control(input:object, method = 'chat:'+BROWSER_CONTROL) {
     const response = await sockets[2].timeout(12000).emitWithAck('rpc-call',{
-        method:'chat:'+BROWSER_CONTROL, params:encodeBase64(encrypt(key,'dataKey',input)),
+        method, params:encodeBase64(encrypt(key,'dataKey',input)),
     });
     assert.ok(response.ok);
     return decrypt(key,'dataKey',decodeBase64(response.result));
@@ -90,13 +96,14 @@ const act = async (input:Record<string,unknown>) => {
     return (reply.content as Array<{text?:string;data?:string}>)[0];
 };
 const status = () => control({op:'status'});
-const ctx = await chromium.launchPersistentContext(profile, {
+const launch = () => chromium.launchPersistentContext(profile, {
     locale: process.env.VH_BROWSER_LOCALE || 'en-US',
     headless: false, executablePath: process.env.CHROME_BIN, args: ['--disable-extensions-except='+dist,'--load-extension='+dist],
 });
+let ctx = await launch();
 try {
     await harnesses.denied();
-    const target = ctx.pages()[0];
+    let target = ctx.pages()[0];
     await target.goto(origin + '/test');
     const other = await ctx.newPage();
     await other.goto(origin + '/private?demo=not-displayed#hidden');
@@ -127,13 +134,13 @@ try {
     }
     await page.locator('#remember').check();
     await page.locator('#allow').click();
-    const waitConnected = () => new Promise<void>((resolve,reject) => {
+    const waitStatus = (get = status, phase = 'connected') => new Promise<void>((resolve,reject) => {
         const timer = setInterval(async () => {
-            if ((await status()).phase === 'connected') { clearInterval(timer); clearTimeout(deadline); resolve(); }
+            if ((await get()).phase === phase) { clearInterval(timer); clearTimeout(deadline); resolve(); }
         }, 80);
-        const deadline = setTimeout(() => { clearInterval(timer); reject(Error('Not connected')); }, 8000);
+        const deadline = setTimeout(() => { clearInterval(timer); reject(Error('Did not reach ' + phase)); }, 8000);
     });
-    await waitConnected();
+    await waitStatus();
     assert.equal((await status()).tabs,1);
     const scope = mcp.browserApprovalScope();
     assert.equal(typeof scope, 'symbol');
@@ -199,7 +206,7 @@ try {
     assert.equal((await act({action:'record_cancel',tab})).text,'OK');
     assert.equal((await status()).recording,undefined);
     console.log('PASS animated GIF and cancellation');
-    const manage = await ctx.newPage();
+    let manage = await ctx.newPage();
     await manage.goto('chrome-extension://'+EXTENSION_ID+'/manage.html');
     await manage.locator('article button').first().waitFor({timeout:4000});
     await manage.locator('#rules b').filter({hasText:origin}).waitFor({timeout:3000});
@@ -234,7 +241,7 @@ try {
     const again = await approved;
     await again.locator('#allow').click({timeout:4000});
     await again.waitForURL('about:blank',{timeout:5000});
-    await waitConnected();
+    await waitStatus();
     assert.equal((await status()).tabs,1);
     assert.notEqual(mcp.browserApprovalScope(), scope);
     const blank = JSON.parse((await act({action:'tabs'})).text!)[0].tab;
@@ -257,7 +264,7 @@ try {
     const third = await next;
     await third.getByText('VH sample',{exact:true}).click({timeout:4000});
     await third.locator('#allow').click();
-    await waitConnected();
+    await waitStatus();
     // Re-attach to the same live document without a reload. The isolated world
     // can see the input even if the main execution context was lost on attach.
     const reattached = JSON.parse((await act({action:'tabs'})).text!)[0].tab;
@@ -266,6 +273,79 @@ try {
     assert.equal(await target.locator('[type=file]').evaluate((el:HTMLInputElement) => el.files![0].size),1);
     console.log('PASS upload on re-attached page without reloading');
     await control({op:'release',code:(await status()).code});
+    const cancelling = ctx.waitForEvent('page', {timeout:9000});
+    await control({op:'connect',machineId:'desktop'});
+    const cancelled = await cancelling;
+    await cancelled.locator('#allow').waitFor({timeout:5000});
+    await cancelled.close();
+    await waitStatus(status, 'idle');
+    console.log('PASS closing an approval page cancels the pending connection');
+    // Pair via encrypted settings RPC, then use two isolated chats. The page
+    // selected at pairing authorizes a site but is never a chat's target.
+    const pairingId = randomBytes(16).toString('hex');
+    const pair = (op: string) => control({ op, pairingId, ...(op === 'pair' ? { browser: 'chrome' } : {}) }, 'desktop:'+BROWSER_PAIR);
+    const pairing = ctx.waitForEvent('page', {timeout:9000});
+    const started = await pair('pair');
+    const pairPage = await pairing;
+    assert.equal(started.phase, 'pending');
+    assert.equal(await pairPage.locator('#note code').textContent({timeout:5000}), started.code);
+    if (persistent) {
+        await pairPage.locator('label').filter({hasText:origin}).locator('input').check({timeout:5000});
+        assert.equal(await pairPage.getByText('VH sample',{exact:true}).count(),0);
+    } else await pairPage.getByText('VH sample',{exact:true}).click({timeout:4000});
+    await Promise.all([pairPage.waitForEvent('close',{timeout:5000}), pairPage.locator('#allow').click()]);
+    await waitStatus(() => pair('status'));
+    assert.equal((await pair('status')).phase, 'connected');
+    assert.equal((await pair('status')).persistent, persistent);
+    if (persistent) {
+        leases.shutdown();
+        leases = new BrowserLeases(undefined, store);
+        assert.equal((await pair('status')).phase, 'connected');
+        await ctx.close();
+        ctx = await launch();
+        target = ctx.pages()[0];
+        await target.goto(origin+'/test');
+        manage = await ctx.newPage();
+        await manage.goto('chrome-extension://'+EXTENSION_ID+'/manage.html');
+        await manage.locator('#pairing button').waitFor({timeout:4000});
+        console.log('PASS saved pairing restored after restarting both Chrome and the daemon');
+    }
+    preferred = { machineId:'desktop',browser:'chrome',pairingId };
+    const pageCount = ctx.pages().length;
+    assert.equal((await status()).phase, 'idle');
+    assert.equal(ctx.pages().length, pageCount);
+    const freshTabs = await act({action:'tabs'});
+    assert.match(freshTabs.text!, /^\[\{/, freshTabs.text);
+    const fresh = JSON.parse(freshTabs.text!);
+    assert.equal(fresh.length, 1);
+    assert.equal(fresh[0].origin, 'null');
+    assert.equal((await act({action:'navigate',tab:fresh[0].tab,url:origin+'/paired'})).text,'OK');
+    const { BrowserSession } = await import('../happy-cli/src/browser/session');
+    const sibling = new BrowserSession(session.callBrowserMachine,profile,undefined,readBrowserTarget);
+    const isolated = JSON.parse((await sibling.act({action:'tabs'})).text!);
+    assert.equal(isolated.length,1);
+    assert.equal(isolated[0].origin, 'null');
+    assert.equal((await pair('status')).tabs,2);
+    await control({op:'release',code:(await status()).code});
+    assert.match((await act({action:'tabs'})).text!, /No connected/);
+    assert.equal((await pair('status')).tabs,1);
+    if (persistent) {
+        await manage.locator('#pairing button').click({timeout:4000});
+        await manage.locator('#pairing').waitFor({state:'hidden',timeout:4000});
+        await manage.locator('article').waitFor({state:'detached', timeout:4000});
+        assert.equal((await sibling.act({action:'tabs'})).phase,'idle');
+        const untrusted = ctx.waitForEvent('page',{timeout:9000});
+        const denied = await control({op:'open'});
+        assert.notEqual(denied.phase,'connected');
+        await (await untrusted).close();
+        assert.equal((await pair('status')).phase, 'idle');
+        console.log('PASS extension unpair disconnects active sessions and refuses an old auto-open');
+    }
+    assert.equal((await pair('unpair')).phase, 'idle');
+    assert.equal(store.load(),undefined);
+    assert.equal((await sibling.act({action:'tabs'})).phase,'idle');
+    preferred = null;
+    console.log('PASS settings pairing, on-demand blank tabs, cross-chat isolation, takeover and unpair');
     // A tab that navigates between selection and approval must not be granted.
     for (let i = 0; i < 5; i++) {
         const extra = await ctx.newPage();
@@ -288,7 +368,7 @@ try {
     await control({op:'connect',machineId:'desktop'});
     const finalApproval = await finalTab;
     await finalApproval.locator('#allow').click({timeout:4000});
-    await waitConnected();
+    await waitStatus();
     session.emit('user-message-routed', {message:{meta:{sentFrom:'shared'}}});
     assert.match((await act({action:'tabs'})).text!, /No connected/);
     assert.equal((await status()).phase,'idle');

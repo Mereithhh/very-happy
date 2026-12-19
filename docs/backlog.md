@@ -24,6 +24,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1096 | 设置中配对浏览器，个人会话按需开独立标签页，取消顶部常驻栏 | ux | Owner 12-19 | done | [浏览器控制](../specs/2026-12-browser-control.md) |
 | B-1095 | **后台任务期间支持原地 `/compact` 且 UI/交互绝不假死**：① CLI：`claudeRemoteLauncher`/`messageRelaunch` 让 `/compact` 在当前 live Query 原地执行（不再触发 `requiresRelaunch` + `messages.end()` 死等后台任务退出），`runClaude` 改用 `pushIsolate` 不清掉其他排队消息，`claudeRemote` 在 `pullNextMessage` 同样识别 `/compact` 并上报 `Compaction started`/`completed`/`failed` 与 `isCompactSummary`，真正需要 relaunch（如 `/clear` 或模式切换）遇运行中后台任务时显式发送等待提示；② Web UI/交互：新增 `PendingResponseNotice`（`/compact` 0ms 即时转圈、普通消息 1.5s 后显式「已送达 · 等待会话响应」、超 10s 升级 `--warn` 并指明后台任务占用与一键「重启会话」恢复），上下文用量条旁新增一键「压缩」按钮（不清空草稿、运行中自动排队并轻提示） | ux | C-692 Tao GE 12-19 | done | CLI 0.2.282 + Web；更新说明 `dec19e` |
 | B-1094 | 浏览器商店安装、默认连接栏、对话链接内嵌预览和技能入口 | feat | Owner 12-19 | doing | [浏览器控制](../specs/2026-12-browser-control.md) |
 | B-1093 | 账号开箱即用、DeepSeek Harness 会话切换和自动选择 Flash、各运行器默认使用同系列新版并保留手动选择 | ux | Owner 12-19 | doing | [设计](../specs/2026-12-harness-model-defaults.md) |

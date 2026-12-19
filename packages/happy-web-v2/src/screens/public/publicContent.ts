@@ -363,7 +363,7 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
       { heading: 'Control a browser from a chat', blocks: [
         { type: 'link', href: BROWSER_STORE_URL, label: 'Install Very Happy Browser for Chrome' },
         { type: 'link', href: '/docs/browser', label: 'Preview, connect and troubleshoot' },
-        { type: 'p', text: 'Install Very Happy Browser on a computer running a compatible daemon. In a new personal chat, choose ⋯ → Browser, select the computer and browser and click Connect. In the extension, compare both halves of the connection code. Check the titles and addresses before allowing individual tabs, or allow a new blank tab. Ask the agent to fill a form, inspect console logs or network activity, or record a GIF. Use the paperclip to select a file for upload or open the latest result. Each file is limited to 8 MiB.' },
+        { type: 'p', text: 'In Settings → Browser, pair a computer once and allow sites. Each personal chat opens its own tab when needed. For existing tabs, use ⋯ → Browser, compare codes and pick the tabs to share. Ask the agent to fill a form, inspect console logs or network activity, or record a GIF. Use the paperclip to select a file for upload or open the latest result. Each file is limited to 8 MiB.' },
         { type: 'note', text: 'Shared tabs and their pop-ups are limited to selected or allowed sites. Use the extension to remember or block sites. Content and screenshots can appear in chat. Use a private chat. Take over from the chat or the extension to disconnect and keep the pages open.' },
       ] },
       { heading: 'Continuity across devices', blocks: [
@@ -383,18 +383,18 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
         { type: 'link', href: BROWSER_STORE_URL, label: 'Install Very Happy Browser from the Chrome Web Store' },
         { type: 'list', items: [
           'Install in the Chrome profile you use on the target computer. Update Very Happy CLI on both the chat and browser computers. Start the daemon under the same account. Open a new personal chat or restart the existing one.',
-          'From the chat on your phone or desktop, choose ⋯ → Browser. Select the online computer and Chrome, then Connect.',
-          'On the computer, match both halves of the code within 90 seconds. Select specific tabs or start with a blank one. Never approve an unexpected request.',
-          'Try asking “Read the title of the shared tab without changing anything.” Check the device and tab count in chat. Take over from the chat or extension to disconnect and leave your tabs open.',
+          'On your phone or desktop, open Settings → Browser. Turn on on-demand access, choose an online computer and click Pair browser.',
+          'Within 90 seconds, match the code on your computer, choose trusted sites and confirm. Extension 0.2.1 saves this pairing. With 0.2.0, select a tab for temporary access and pair again after restarting Chrome or the daemon.',
+          'Ask the agent to open an allowed site and read its title. Each chat starts with a new tab. For existing tabs, files or takeover, open ⋯ → Browser.',
         ] },
         { type: 'note', text: 'Page content, files and screenshots can enter the conversation. Share only trusted tabs. You can allow or block sites in the extension. Take over for passwords and payments. A guest message disconnects the browser. Use a new personal chat to reconnect.' },
       ] },
       { heading: 'Choose your defaults', blocks: [
-        { type: 'p', text: 'In Settings → Browser, show the connection bar automatically in compatible chats or open external chat links in the workspace. Both preferences sync and can be turned off independently. Neither grants access.' },
+        { type: 'p', text: 'Turn off automatic browser access or unpair in Settings → Browser to stop paired sessions. If the computer is offline, also unpair from the extension. Workspace link previews have a separate switch and never grant control.' },
         { type: 'link', href: '/settings/browser', label: 'Open browser settings' },
       ] },
       { heading: 'Files, diagnostics and skills', blocks: [
-        { type: 'p', text: 'Use the paperclip on the connected bar to stage a file for upload or retrieve the latest download (8 MiB per file). Request a screenshot, console errors, a network summary or a short silent GIF. The agent can read the bundled guide on demand.' },
+        { type: 'p', text: 'Use the paperclip in ⋯ → Browser to stage a file for upload or retrieve the latest download (8 MiB per file). Request a screenshot, console errors, a network summary or a short silent GIF. The agent can read the bundled guide on demand.' },
         { type: 'code', code: 'very-happy skill browser' },
       ] },
       { heading: 'If the controls are missing', blocks: [

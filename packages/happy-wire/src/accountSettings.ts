@@ -154,6 +154,7 @@ export const AccountSettingsSchema = z.object({
     // Quick new-chat flow. Synced; NO zod .default() (ghost-pending footgun
     // above) — defaults live in settingsDefaults.
     newSessionAgent: z.string().describe('Agent used by quick new-chat creation (claude/codex/gemini/openclaw/pi)'),
+    // Compatibility only. Never promote the old display preference to authority.
     browserOpenByDefault: z.boolean().optional().describe('Show browser controls in supported personal chats'),
     previewChatLinks: z.boolean().optional().describe('Open external chat links in the workspace preview'),
     newSessionAlwaysAsk: z.boolean().describe('Always open the full options dialog on new chat instead of quick-creating'),

@@ -9,10 +9,14 @@ import { watchPage, uploadFile, downloadLink } from './pageTools';
 import { Recording } from './recording';
 import type { FileBytes } from './files';
 import type { BrowserAction, BrowserFamily, BrowserReply } from '@slopus/happy-wire';
+import { publicId, signLaunch, type PairHandshake } from './pairing';
 import { EXTENSION_ID } from './extensionId';
 
 export type ApprovedTabs = {
+    paired?: boolean;
     count(): number;
+    /** Creates a fresh single-page view, never exposing the pairing tabs or siblings. */
+    openPage?(ended: () => void): Promise<ApprovedTabs>;
     recording?(): number | undefined;
     run(action: BrowserAction, upload?: FileBytes): Promise<Pick<BrowserReply, 'text' | 'jpeg' | 'reason'> & { output?: FileBytes }>;
     close(): void;
@@ -56,7 +60,7 @@ function launchApproval(url: string, failed: () => void, family: BrowserFamily) 
 
 /** The extension dials out once, only after the user picks tabs. No public CDP listener. */
 export function connectChrome(
-    code: string, signal: AbortSignal, disconnected: () => void, launch = launchApproval, family: BrowserFamily = 'chrome',
+    code: string, signal: AbortSignal, disconnected: () => void, launch = launchApproval, family: BrowserFamily = 'chrome', proof?: PairHandshake,
 ): Promise<ApprovedTabs> {
     return new Promise((resolve, reject) => {
         signal.throwIfAborted();
@@ -66,12 +70,16 @@ export function connectChrome(
             verifyClient: ({ origin }: { origin: string }) => origin === 'chrome-extension://' + EXTENSION_ID,
         });
         let socket: WebSocket | undefined;
+        let relay = '';
+        let challenge: WebSocket | undefined;
+        let authenticated = false;
         let closed = false;
         const close = () => {
             if (closed) return;
             closed = true;
             signal.removeEventListener('abort', close);
             server.close();
+            challenge?.terminate();
             socket?.terminate();
             reject(new Error('Browser disconnected'));
             disconnected();
@@ -81,13 +89,48 @@ export function connectChrome(
         server.once('listening', () => {
             const addr = server.address();
             if (closed || !addr || typeof addr === 'string') return close();
-            const relay = 'ws://127.0.0.1:' + addr.port + path;
+            relay = 'ws://127.0.0.1:' + addr.port + path;
             const hash = new URLSearchParams({ relay, code, version: '2' });
+            if (proof) {
+                hash.set('mode', proof.mode);
+                hash.set('device', publicId(proof.identity));
+            }
             try { launch('chrome-extension://' + EXTENSION_ID + '/connect.html#' + hash, close, family); }
             catch { close(); }
         });
         server.on('connection', ws => {
             if (socket || closed) { ws.terminate(); return; }
+            if (ws.protocol === 'very-happy-pair-v1') {
+                if (!proof || challenge) { ws.terminate(); return; }
+                challenge = ws;
+                ws.once('error', close);
+                ws.once('message', raw => {
+                    if (closed) return;
+                    try {
+                        if (proof.mode === 'open' && raw.toString() === 'unpaired') {
+                            proof.revoked?.();
+                            return close();
+                        }
+                        ws.send(signLaunch(proof, relay, code, raw.toString()));
+                        ws.once('message', reply => {
+                            if (closed || reply.toString() !== 'confirmed') return close();
+                            authenticated = true;
+                            if (proof.mode === 'pair') {
+                                closed = true;
+                                server.close();
+                                signal.removeEventListener('abort', close);
+                                resolve({ paired: true, count: () => 0, close() {}, async run() { return { reason: 'denied' }; } });
+                            }
+                            ws.send('ok', () => ws.close());
+                        });
+                    } catch { close(); }
+                });
+                ws.once('close', () => { if (!authenticated) close(); });
+                return;
+            }
+            // 0.2.0 has no signing ceremony. It can approve a live pairing
+            // manually but can never satisfy an unattended reopen.
+            if (proof?.mode === 'open' && !authenticated || proof?.mode === 'pair' && challenge) { ws.terminate(); close(); return; }
             socket = ws;
             server.close();
             const transport: ConnectOverCDPTransport = {
@@ -129,7 +172,7 @@ export function connectChrome(
                 if (closed) { await browser.close(); return; }
                 browser.once('disconnected', close);
                 if (!policyReady) { close(); return; }
-                const tabs = approvedTabs(browser, close, sites);
+                const tabs = proof?.mode === 'pair' ? pairedBrowser(browser, close, sites) : approvedTabs(browser, close, sites);
                 recheck = tabs.recheck;
                 resolve(tabs);
             }).catch(close);
@@ -151,7 +194,32 @@ export function browserList(rows: readonly (object | null)[]) {
     return '[' + kept.join(',') + ']';
 }
 
-function approvedTabs(browser: Browser, close: () => void, sites: Set<string>): ApprovedTabs & { recheck(): void } {
+// A paired connection is only a factory. Its original tabs are never returned
+// to any chat. Each lease receives exactly the page it created, even if several
+// chats are using the same Chrome profile and site at once.
+function pairedBrowser(browser: Browser, close: () => void, sites: Set<string>): ApprovedTabs & { recheck(): void } {
+    const children = new Set<ApprovedTabs & { recheck(): void }>();
+    return {
+        count: () => children.size,
+        async run() { return { reason: 'denied' }; },
+        close,
+        recheck() { for (const child of children) child.recheck(); },
+        async openPage(ended) {
+            const page = await browser.contexts()[0].newPage();
+            if (!browser.isConnected() || page.isClosed() || page.url() !== 'about:blank') throw Error('New page unavailable');
+            const child = approvedTabs(browser, () => {
+                page.off('close', ended);
+                children.delete(child);
+            }, sites, page);
+            children.add(child);
+            page.once('close', ended);
+            await page.bringToFront().catch(() => {});
+            return child;
+        },
+    };
+}
+
+function approvedTabs(browser: Browser, close: () => void, sites: Set<string>, only?: Page): ApprovedTabs & { recheck(): void } {
     const context = browser.contexts()[0];
     const ids = new WeakMap<Page, number>();
     let next = 1;
@@ -160,8 +228,10 @@ function approvedTabs(browser: Browser, close: () => void, sites: Set<string>): 
         return ids.get(page)!;
     }
     const allowedUrl = (url: string) => url === 'about:blank' || (/^https?:\/\//i.test(url) && sites.has(new URL(url).origin));
-    const allowed = (page: Page) => !page.isClosed() && browser.isConnected() && allowedUrl(page.url());
-    const pages = () => context.pages().filter(allowed);
+    let live = true;
+    const allowed = (page: Page) => live && (!only || page === only) && !page.isClosed() && browser.isConnected() && allowedUrl(page.url());
+    const candidates = () => only ? [only] : context.pages();
+    const pages = () => candidates().filter(allowed);
     const diagnostics = new WeakMap<Page, ReturnType<typeof watchPage>>();
     let recording: Recording | undefined;
     const dropRecording = () => {
@@ -171,7 +241,7 @@ function approvedTabs(browser: Browser, close: () => void, sites: Set<string>): 
     };
     const recheck = () => {
         if (recording && !allowed(recording.page)) void dropRecording();
-        for (const page of context.pages()) if (!allowed(page)) diagnostics.get(page)?.clear();
+        for (const page of candidates()) if (!allowed(page)) diagnostics.get(page)?.clear();
     };
     function watch(page: Page) {
         if (diagnostics.has(page)) return;
@@ -179,12 +249,25 @@ function approvedTabs(browser: Browser, close: () => void, sites: Set<string>): 
         page.on('framenavigated', recheck);
         page.once('close', recheck);
     }
-    context.on('page', watch);
-    context.pages().forEach(watch);
-    browser.once('disconnected', () => void dropRecording());
+    if (!only) context.on('page', watch);
+    candidates().forEach(watch);
+    const disconnected = () => { void dropRecording(); };
+    browser.once('disconnected', disconnected);
     const timeout = 8000;
     return {
-        close() { void dropRecording(); close(); },
+        close() {
+            if (!live) return;
+            live = false;
+            browser.off('disconnected', disconnected);
+            context.off('page', watch);
+            for (const page of candidates()) {
+                page.off('framenavigated', recheck);
+                page.off('close', recheck);
+                diagnostics.get(page)?.dispose();
+            }
+            void dropRecording();
+            close();
+        },
         recheck,
         recording: () => recording?.active ? recording.tab : undefined,
         count: () => pages().length,

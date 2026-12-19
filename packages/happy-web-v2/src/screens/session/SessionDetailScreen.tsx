@@ -25,9 +25,9 @@ import { composerKey, isPendingSessionId, landingRedirect } from '@/sync/pending
 import { clearPendingSessionKeys, pendingDraft, pendingSessions, usePendingRecord } from '@/sync/pendingSessionsRuntime';
 import { notesPanelTransition, type NotesPanelSnapshot } from './notesPanelTransition';
 import { setNotesPanelOpen } from '../notes/notesPanelState';
-import { BROWSER_CAPABILITY } from '@slopus/happy-wire';
+import { BROWSER_CAPABILITY, BROWSER_ON_DEMAND } from '@slopus/happy-wire';
 import { previewChatLink, type PreviewRequest } from '../workspace/browserAddress';
-import { BrowserStrip } from './BrowserStrip';
+import { BrowserPanel } from './BrowserPanel';
 import { SessionWorkspacePanel } from './SessionWorkspacePanel';
 import { HumanAttentionBanner } from './HumanAttentionBanner';
 import { TurnFailureBanner } from './TurnFailureBanner';
@@ -181,9 +181,8 @@ export function SessionDetailScreen({
     useEffect(() => { if (boardLoadable) void loadAttentionItems(id!); }, [id, boardLoadable]);
     const boardOpen = panelTab === 'board' && boardAllowed;
     const boardPhone = useMediaQuery('(max-width: 767px)');
-    const browserDefault = useSetting('browserOpenByDefault');
     const previewLinks = useSetting('previewChatLinks');
-    const [browserOverride, showBrowser] = useState<{ id: string; open: boolean }>();
+    const [browserSessionId, showBrowser] = useState<string>();
     const [previewRequest, setPreviewRequest] = useState<PreviewRequest>();
     const previewAllowed = !!session && !sharedWithMe && !isMirrorSession(session);
     const browserAllowed = !!session?.active && !session.archivedAt && !sharedWithMe && !isMirrorSession(session)
@@ -465,7 +464,7 @@ export function SessionDetailScreen({
                 {!hideHeader && (!session ? <PendingSessionHeader record={pending!} /> : <ChatHeader
                     sessionId={id}
                     onPreview={previewAllowed ? () => setPanel('web', panelOpen) : undefined}
-                    onBrowser={browserAllowed ? () => showBrowser({ id, open: true }) : undefined}
+                    onBrowser={browserAllowed ? () => showBrowser(id) : undefined}
                     onInspectIssue={sharedWithMe ? undefined : () => setPanel('issue', panelOpen)}
                     filesOpen={panelOpen && filesOpen}
                     onToggleFiles={sharedWithMe ? undefined : () => visiblePanelTab === 'browse' ? setPanel(null, true) : setPanel('browse')}
@@ -476,10 +475,11 @@ export function SessionDetailScreen({
                     boardAction={boardAllowed ? <BoardHeaderButton sessionId={id} active={boardPhone ? boardSheet : visiblePanelTab === 'board'}
                         onClick={() => boardPhone ? setBoardSheet((v) => !v) : visiblePanelTab === 'board' ? setPanel(null, true) : setPanel('board', panelOpen)} /> : undefined}
                 />)}
-                {browserAllowed && <BrowserStrip key={`browser:${id}`} sessionId={id}
-                    open={browserOverride?.id === id ? browserOverride.open : browserDefault === true}
-                    onClose={() => showBrowser({ id, open: false })}
-                    onPreview={() => setPanel('web', panelOpen)} />}
+                {browserAllowed && browserSessionId === id && <BrowserPanel key={`browser:${id}`} sessionId={id}
+                    supported={!!session.metadata?.capabilities?.includes(BROWSER_ON_DEMAND)}
+                    open
+                    onClose={() => showBrowser(undefined)}
+                    onPreview={() => { showBrowser(undefined); setPanel('web', panelOpen); }} />}
                 {/* B-976: 「有 N 条更新说明」 under the title bar (phones; desktop with the sidebar folded) */}
                 <ChangelogHintSlot key="changelog-hint-slot" kind="session" />
                 {session?.metadata?.parentSessionId && <ForkOrigin parentSessionId={session.metadata.parentSessionId} />}
@@ -586,7 +586,7 @@ export function SessionDetailScreen({
                             previewRequest={previewAllowed && previewRequest?.sessionId === id ? previewRequest : undefined}
                             onPreviewHandled={() => setPreviewRequest(undefined)}
                             onBrowser={browserAllowed ? () => {
-                                showBrowser({ id, open: true });
+                                showBrowser(id);
                                 if (!filesWide || embedded) setPanel(null, true);
                             } : undefined}
                             btwAllowed={btwAllowed} onPanel={tab=>setPanel(tab,true)}

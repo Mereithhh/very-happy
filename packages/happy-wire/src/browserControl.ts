@@ -3,6 +3,9 @@ import { z } from 'zod';
 export const BROWSER_STORE_URL = 'https://chromewebstore.google.com/detail/very-happy-browser/kmplibijeangjbbjcmkmicjejfcofmml';
 export const BROWSER_CAPABILITY = 'browser-control-v2';
 export const BROWSER_CONTROL = 'browser-control';
+export const BROWSER_PREFERENCE = 'vh.browser.v1';
+export const BROWSER_PAIR = 'browser-pair-v1';
+export const BROWSER_ON_DEMAND = 'browser-on-demand-v1';
 export const BROWSER_LEASE = 'browser-lease-v2';
 export const BROWSER_FILE_LIMIT = 8 * 1024 * 1024;
 export const BROWSER_CHUNK = 96 * 1024;
@@ -18,7 +21,32 @@ const offset = z.number().int().min(0).max(BROWSER_FILE_LIMIT - 1);
 const data = z.string().min(4).max(BROWSER_CHUNK / 3 * 4).regex(/^[A-Za-z0-9+/]+={0,2}$/);
 const transfer = z.string().regex(/^[a-f0-9]{32}$/);
 const chunk = { file, size, offset, data, transfer };
+// This identifier selects an explicitly approved desktop connection. It is not a tab lease.
+const pairingId = z.string().regex(/^[a-f0-9]{32}$/);
+export const BrowserTargetSchema = z.strictObject({ machineId, browser: BrowserFamilySchema, pairingId });
+export type BrowserTarget = z.infer<typeof BrowserTargetSchema>;
+// Account KV is visible to the relay. Keep all authority, private keys,
+// selected sites and tab data out of this routing preference.
+export const BrowserPreferenceSchema = z.discriminatedUnion('enabled', [
+    z.strictObject({ enabled: z.literal(false), target: z.null() }),
+    z.strictObject({ enabled: z.literal(true), target: BrowserTargetSchema.nullable() }),
+]);
+export type BrowserPreference = z.infer<typeof BrowserPreferenceSchema>;
+// Account KV carries base64 bytes. The strict schema above permits only ASCII.
+export function encodeBrowserPreference(preference: BrowserPreference): string {
+    return btoa(JSON.stringify(BrowserPreferenceSchema.parse(preference)));
+}
+export function decodeBrowserPreference(value: string): BrowserPreference {
+    return BrowserPreferenceSchema.parse(JSON.parse(atob(value)));
+}
+export const BrowserPairRequestSchema = z.discriminatedUnion('op', [
+    z.strictObject({ op: z.literal('pair'), browser: BrowserFamilySchema, pairingId }),
+    z.strictObject({ op: z.literal('status'), pairingId }),
+    z.strictObject({ op: z.literal('unpair'), pairingId }),
+]);
+export type BrowserPairRequest = z.infer<typeof BrowserPairRequestSchema>;
 export const BrowserControlSchema = z.discriminatedUnion('op', [
+    z.strictObject({ op: z.literal('open') }),
     z.strictObject({ op: z.literal('connect'), machineId, browser: BrowserFamilySchema.optional() }),
     z.strictObject({ op: z.literal('status') }),
     z.strictObject({ op: z.literal('release'), code }),
@@ -56,6 +84,7 @@ export type BrowserAction = z.infer<typeof BrowserActionSchema>;
 // Only the wrapper and target daemon hold the lease. Never return it to Web or MCP.
 const lease = z.string().regex(/^[0-9a-f]{64}$/);
 export const BrowserLeaseSchema = z.discriminatedUnion('op', [
+    z.strictObject({ op: z.literal('open'), lease, pairingId }),
     z.strictObject({ op: z.literal('connect'), lease, code, browser: BrowserFamilySchema.optional() }),
     z.strictObject({ op: z.literal('status'), lease }),
     z.strictObject({ op: z.literal('release'), lease }),
@@ -69,6 +98,7 @@ export const BrowserStatusSchema = z.object({
     code: code.optional(),
     machineId: machineId.optional(),
     browser: BrowserFamilySchema.optional(),
+    persistent: z.boolean().optional(),
     tabs: z.number().int().nonnegative().optional(),
     action: z.enum(['tabs', 'snapshot', 'screenshot', 'navigate', 'click', 'fill', 'press', 'files', 'upload', 'download', 'console', 'network', 'record_start', 'record_stop', 'record_cancel']).optional(),
     busy: z.boolean().optional(),

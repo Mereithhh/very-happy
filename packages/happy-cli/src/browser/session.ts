@@ -3,7 +3,7 @@ import { Incoming, saveResult, transferId } from './files';
 import { randomBytes } from 'node:crypto';
 import {
     BROWSER_CHUNK, BROWSER_LEASE, type BrowserFamily, BrowserControlSchema, BrowserReplySchema, BrowserStatusSchema,
-    type BrowserAction, type BrowserLease, type BrowserReply, type BrowserStatus,
+    type BrowserAction, type BrowserTarget, type BrowserLease, type BrowserReply, type BrowserStatus,
 } from '@slopus/happy-wire';
 import { openUserScopedSocket } from '@/api/userSocket';
 
@@ -14,7 +14,7 @@ export async function browserRpc(token: string, machine: string, request: Browse
     const socket = await openUserScopedSocket(token, { connectTimeoutMs: 4000 });
     try {
         const ack = await socket.rpcCall({ method: machine + ':' + BROWSER_LEASE, params: JSON.stringify(request) },
-            request.op === 'act' ? 20_000 : 6000);
+            request.op === 'act' ? 20_000 : request.op === 'open' ? 12_000 : 6000);
         if (!ack.ok || typeof ack.result !== 'string') throw new Error('Browser machine unavailable');
         return BrowserReplySchema.parse(JSON.parse(ack.result));
     } finally { socket.close(); }
@@ -25,7 +25,7 @@ export function browserEligible(env: NodeJS.ProcessEnv = process.env): boolean {
         env.VH_ORG_DELEGATED !== '1' && env.VH_ORG_READONLY !== '1';
 }
 
-type Target = { machineId: string; lease: string; code: string; revoked: boolean; approvalScope?: symbol;
+type Target = { pairingId?: string; machineId: string; lease: string; code: string; revoked: boolean; approvalScope?: symbol;
     browser?: BrowserFamily; incoming: Incoming; saved?: string; transferring?: boolean };
 const idle = { phase: 'idle' } as const;
 
@@ -39,9 +39,12 @@ export class BrowserSession {
         this.stop();
     }
 
+    private paused?: string;
+    private opening?: Promise<BrowserStatus>;
     private current?: Target;
     constructor(private call: BrowserRpc, private cwd = process.cwd(),
-        private preview?: (path: string) => Promise<boolean>) {}
+        private preview?: (path: string) => Promise<boolean>,
+        private readTarget?: () => Promise<BrowserTarget | null>) {}
 
     // Process-local identity, never the lease or the short code shown to the user.
     approvalScope(): symbol | undefined {
@@ -61,34 +64,69 @@ export class BrowserSession {
         }
     }
 
+    private stopped = false;
     stop() {
+        this.stopped = true;
         if (this.current) void this.release(this.current);
+    }
+
+    // Read on first real use (including sessions with no Web client attached).
+    // A concurrent open joins the same request. No selector is model-controlled.
+    private async openPreferred(manual = false): Promise<BrowserStatus> {
+        if (!this.readTarget || this.shared || !browserEligible()) return idle;
+        if (this.opening) return this.opening;
+        if (this.current) return this.control({ op: 'status' });
+        const read = this.readTarget;
+        this.opening = (async (): Promise<BrowserStatus> => {
+            let pref: BrowserTarget | null;
+            try { pref = await read(); }
+            catch { return { phase: 'failed', reason: 'unavailable' }; }
+            if (!pref || this.shared || !browserEligible() || this.stopped) return idle;
+            if (this.current) return this.control({ op: 'status' });
+            if (manual) this.paused = undefined;
+            if (this.paused === '*' || this.paused === pref.pairingId) return idle;
+            return this.start(pref, pref.pairingId);
+        })();
+        try { return await this.opening; }
+        finally { this.opening = undefined; }
+    }
+
+    private async start(req: { machineId: string; browser?: BrowserFamily }, pairingId?: string): Promise<BrowserStatus> {
+        const target: Target = { machineId: req.machineId, browser: req.browser, pairingId, incoming: new Incoming(),
+            lease: randomBytes(32).toString('hex'), code: randomBytes(4).toString('hex').toUpperCase(), revoked: false };
+        this.current = target;
+        try {
+            const result = await this.call(target.machineId, pairingId
+                ? { op: 'open', lease: target.lease, pairingId }
+                : { op: 'connect', lease: target.lease, code: target.code, ...(target.browser ? { browser: target.browser } : {}) });
+            if (this.current !== target || target.revoked) return this.release(target);
+            return this.view(target, result);
+        } catch {
+            target.revoked = true;
+            const status = await this.release(target);
+            return { ...status, phase: 'failed', reason: 'unavailable' };
+        }
     }
 
     async control(raw: unknown): Promise<BrowserStatus> {
         const parsed = BrowserControlSchema.safeParse(raw);
         if (!parsed.success || !browserEligible()) return { phase: 'failed', reason: 'denied' };
         const req = parsed.data;
-        if (this.shared && req.op === 'connect') return { phase: 'failed', reason: 'denied' };
-        if (req.op === 'connect' && !this.current) {
-            this.current = { machineId: req.machineId, browser: req.browser, incoming: new Incoming(), lease: randomBytes(32).toString('hex'),
-                code: randomBytes(4).toString('hex').toUpperCase(), revoked: false };
-            const target = this.current;
-            try {
-                const result = await this.call(target.machineId, { op: 'connect', lease: target.lease, code: target.code, ...(target.browser ? { browser: target.browser } : {}) });
-                // A release may have overtaken the initial call on a second socket.
-                if (this.current !== target || target.revoked) return this.release(target);
-                return this.view(target, result);
-            } catch {
-                // Delivery is uncertain. No actions are allowed until explicitly connected again.
-                target.revoked = true;
-                const status = await this.release(target);
-                return { ...status, phase: 'failed', reason: 'unavailable' };
-            }
-        }
+        if ((this.shared || this.stopped) && (req.op === 'connect' || req.op === 'open')) return { phase: 'failed', reason: 'denied' };
+        if (req.op === 'open') return this.openPreferred(true);
+        if (req.op === 'connect' && !this.current) return this.start(req);
         const target = this.current;
         if (!target) return idle;
-        if (req.op === 'release' && req.code === target.code) return this.release(target);
+        if (req.op === 'release' && req.code === target.code) {
+            this.paused = target.pairingId ?? '*';
+            const released = this.release(target);
+            if (!target.pairingId && this.readTarget) {
+                // Taking over a manual session must not suppress a later pairing.
+                const choice = await this.readTarget().catch(() => undefined);
+                if (this.paused === '*' && choice !== undefined) this.paused = choice?.pairingId;
+            }
+            return released;
+        }
         if (target.revoked) return this.release(target);
         if (req.op === 'stage' || req.op === 'clear' || req.op === 'show') {
             if (!target.approvalScope || req.code !== target.code) throw Error('Inactive browser grant');
@@ -110,6 +148,7 @@ export class BrowserSession {
         if (this.current !== target || target.revoked) return idle;
         const status = BrowserStatusSchema.parse(reply);
         if (status.phase === 'idle' || status.phase === 'failed') {
+            if (target.pairingId && status.reason === 'closed') this.paused = target.pairingId;
             this.current = undefined;
             return status;
         }
@@ -119,14 +158,32 @@ export class BrowserSession {
     }
 
     async act(input: BrowserAction): Promise<BrowserReply> {
+        return this.perform(input, true);
+    }
+
+    private async perform(input: BrowserAction, retry: boolean): Promise<BrowserReply> {
+        if (input.action === 'tabs' && (!this.current || this.opening) && !this.shared && !this.stopped && browserEligible()) {
+            const started = await this.openPreferred();
+            if (started.phase !== 'connected') return started;
+        }
         const target = this.current;
-        if (!target || target.revoked || !browserEligible()) return idle;
+        if (!target || target.revoked || this.shared || !browserEligible()) return idle;
         if (target.transferring) return { phase: 'connected', reason: 'busy' };
         const active = () => this.current === target && !target.revoked && browserEligible();
         const call = (req: BrowserLease) => this.call(target.machineId, req);
         const { lease } = target;
         target.transferring = true;
         try {
+            // An offline device may have missed the explicit release. Before
+            // every paired action verify that the account still selects it.
+            if (target.pairingId) {
+                const selected = await this.readTarget?.();
+                if (!active()) return idle;
+                if (selected?.pairingId !== target.pairingId || selected.machineId !== target.machineId) {
+                    await this.release(target);
+                    return idle;
+                }
+            }
             const staged = target.incoming.complete();
             if (input.action === 'files') {
                 const status = this.view(target, await call({ op: 'status', lease }));
@@ -150,7 +207,12 @@ export class BrowserSession {
             }
             const result = await call({ op: 'act', lease, input, ...(transfer ? { transfer } : {}) });
             if (!active()) return idle;
-            if (result.phase === 'idle') this.current = undefined;
+            if (result.phase === 'idle') {
+                this.view(target, result);
+                if (retry && target.pairingId && result.reason === 'expired' && input.action === 'tabs') {
+                    return this.perform(input, false);
+                }
+            }
             if (result.phase !== 'connected' || result.reason) return result;
             if (transfer && staged === target.incoming.complete()) target.incoming.clear();
             if (!result.asset) return result;
