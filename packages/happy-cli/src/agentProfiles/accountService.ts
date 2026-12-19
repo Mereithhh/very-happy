@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import {
     AGENT_PROFILE_FEATURE_ACCOUNT_MODELS,
     AGENT_PROFILE_FEATURE_DSH_BASE_URL,
+    AGENT_PROFILE_FEATURE_DSH_MODELS,
     ACCOUNT_MODELS_MAX,
     accountModelNameOk,
     AGENT_PROFILE_FEATURE_LAUNCH,
@@ -23,7 +24,7 @@ import {
     pickMachineLoginFallback,
 } from '@slopus/happy-wire';
 import { checkApiAccount, checkDshAccount, checkGeminiApiAccount, checkSubscriptionAccount } from './checkAccount';
-import { dshBaseUrlProblem, dshMachineLoginHasKey } from './dshAccount';
+import { dshAccountRoot, dshBaseUrlProblem, dshMachineLoginHasKey } from './dshAccount';
 import { geminiBaseUrlProblem } from './geminiAccount';
 import { SetupTokenLoginManager, type SpawnPty } from './setupTokenLogin';
 import { baseCodexHome, readCodexProviders } from './codexConfig';
@@ -40,6 +41,7 @@ import {
     readAccounts,
     readAccountsFileV2,
     readSessionBindingV2,
+    DSH_OFFICIAL_ROOT,
     readSessionBindings,
     removeAccountSecret,
     sessionsBoundTo,
@@ -130,7 +132,7 @@ export class AccountService {
         // B-850d: project / team / automation / fork accounts are honoured (and refuse when unusable).
         // B-957: a dsh-api account keeps an optional baseUrl.
         // B-960: whether dsh's machine login has a key — a boolean, never the value.
-        const withFeatures = { ...state, features: [AGENT_PROFILE_FEATURE_LAUNCH, AGENT_PROFILE_FEATURE_DSH_BASE_URL, AGENT_PROFILE_FEATURE_ACCOUNT_MODELS], machineLoginKey: { dsh: this.dshMachineKey() } };
+        const withFeatures = { ...state, features: [AGENT_PROFILE_FEATURE_LAUNCH, AGENT_PROFILE_FEATURE_DSH_BASE_URL, AGENT_PROFILE_FEATURE_DSH_MODELS, AGENT_PROFILE_FEATURE_ACCOUNT_MODELS], machineLoginKey: { dsh: this.dshMachineKey() } };
         return codexProviders.length > 0 ? { ...withFeatures, codexProviders } : withFeatures;
     }
 
@@ -167,6 +169,9 @@ export class AccountService {
         const parsed = AgentProfileAddRequestSchema.safeParse(params);
         if (!parsed.success) throw new AccountError('invalid-params', parsed.error.issues[0]?.message ?? 'invalid params');
         const req = parsed.data;
+        if (req.agent === 'dsh' && req.models?.some(m => !accountModelNameOk(typeof m === 'string' ? m : m.id))) {
+            throw new AccountError('invalid-params', 'Invalid DeepSeek model id');
+        }
         if (req.agent === 'dsh' && req.baseUrl) {
             const problem = dshBaseUrlProblem(req.baseUrl);
             if (problem) throw new AccountError('invalid-params', problem);
@@ -194,6 +199,7 @@ export class AccountService {
             agent: req.agent,
             kind: req.kind,
             createdAt: this.now(),
+            ...(req.agent === 'dsh' && !req.baseUrl ? { baseUrl: DSH_OFFICIAL_ROOT } : {}),
             ...('baseUrl' in req && req.baseUrl ? { baseUrl: req.baseUrl.replace(/\/+$/, '') } : {}),
             ...(req.agent === 'codex' && req.provider ? { provider: req.provider } : {}),
             ...(req.agent === 'codex' && req.wireApi ? { wireApi: req.wireApi } : {}),
@@ -232,12 +238,13 @@ export class AccountService {
             if (!accountModelNameOk(name)) throw new AccountError('invalid-params', `"${String(m)}" is not a valid model name`);
             if (!list.includes(name)) list.push(name);
         }
-        if (list.length === 0 || list.length > ACCOUNT_MODELS_MAX) throw new AccountError('invalid-params', `1–${ACCOUNT_MODELS_MAX} models are required`);
         const { file, record } = this.editable(accountId);
-        if (record.kind !== 'claude-api' && record.kind !== 'codex-provider' && record.kind !== 'gemini-api' && record.kind !== 'agy-api') {
+        if ((list.length === 0 && record.kind !== 'dsh-api') || list.length > ACCOUNT_MODELS_MAX) throw new AccountError('invalid-params', `1–${ACCOUNT_MODELS_MAX} models are required`);
+        if (record.kind !== 'dsh-api' && record.kind !== 'claude-api' && record.kind !== 'codex-provider' && record.kind !== 'gemini-api' && record.kind !== 'agy-api') {
             throw new AccountError('invalid-params', 'only API accounts have a model list');
         }
-        record.models = list;
+        if (list.length) record.models = list;
+        else delete record.models;
         if (record.contextWindows) {
             for (const id of Object.keys(record.contextWindows)) if (!list.includes(id)) delete record.contextWindows[id];
             if (Object.keys(record.contextWindows).length === 0) delete record.contextWindows;
@@ -269,7 +276,8 @@ export class AccountService {
         if (record.kind !== 'dsh-api' && record.kind !== 'gemini-api' && record.kind !== 'agy-api') {
             throw new AccountError('invalid-params', 'only dsh-api, gemini-api, or agy-api accounts take an optional Base URL here');
         }
-        if (baseUrl === null) delete record.baseUrl;
+        if (baseUrl === null && record.kind === 'dsh-api') record.baseUrl = DSH_OFFICIAL_ROOT;
+        else if (baseUrl === null) delete record.baseUrl;
         else {
             const trimmed = baseUrl.trim().replace(/\/+$/, '');
             const problem = record.kind === 'dsh-api' ? dshBaseUrlProblem(trimmed) : geminiBaseUrlProblem(trimmed);
@@ -397,7 +405,7 @@ export class AccountService {
                     : record.kind === 'codex-provider'
                         ? await this.checkCodexProvider(record, secret)
                         : record.kind === 'dsh-api'
-                            ? await checkDshAccount(secret, this.now, fetch, record.baseUrl)
+                            ? await checkDshAccount(secret, this.now, fetch, dshAccountRoot(record, this.env), record.models?.[0])
                             : record.kind === 'gemini-api' || record.kind === 'agy-api'
                                 ? await checkGeminiApiAccount(record.kind, secret, this.now, fetch, record.baseUrl)
                                 : await checkApiAccount(record, secret, this.now);
@@ -617,6 +625,7 @@ export class AccountService {
             const agent = this.deps.sessionAgent?.(sessionId);
             if (agent && agent !== record.agent) throw new AccountError('invalid-params', `"${accountId}" is a ${record.agent} account; this session runs ${agent}`);
             if (model !== undefined) {
+                if (record.kind === 'dsh-api' && !accountModelNameOk(model)) throw new AccountError('invalid-params', 'Invalid DeepSeek model id');
                 if (record.kind === 'claude-subscription') throw new AccountError('invalid-params', 'model applies to API and Codex accounts only');
                 // B-1005: any model name the gateway may serve; a new one joins the account's list
                 // (so the picker offers it next time). Global / legacy accounts are not ours to edit.

@@ -109,19 +109,25 @@ export function resolveMessageModeMeta(
     // send null — reset to the machine default the picker shows.
     // B-848: a session that picked 「跟随最新」 itself follows latest whatever the account default pins.
     const sessionFollowsLatest = isLatestModelMode(session.modelMode);
-    const followsLatest = sessionFollowsLatest || isLatestModelMode(agentOverrides.modelMode ?? getCodeAgentDefaults(session.metadata?.flavor).modelMode);
-    const isAgy = normalizeAgentKey(session.metadata?.flavor) === 'agy';
+    const agent = normalizeAgentKey(session.metadata?.flavor);
+    const isAgy = agent === 'agy';
+    // These wrappers resolve the account and native selection at startup.
+    // Do not overwrite a restored model or a binding with a stale Web catalog.
+    const wrapperSelected = (isAgy || agent === 'dsh') && (!!session.metadata?.agentProfile
+        || (!!session.metadata?.currentModelCode && !agentOverrides.modelMode));
+    const followsLatest = sessionFollowsLatest || (!wrapperSelected && isLatestModelMode(agentOverrides.modelMode ?? getCodeAgentDefaults(agent).modelMode));
     const resolvedDefault = isClaude || followsLatest
         ? resolveDefaultModelMode(sessionFollowsLatest ? undefined : settings?.agentDefaultOverrides, session.metadata?.flavor, session.metadata ?? {}, { table: latestTable, longContextOptOut: settings?.claudeLongContextOptOut === true })
-        : agentOverrides.modelMode ?? (isAgy && !session.metadata?.currentModelCode && (!session.metadata?.models?.length || session.metadata.models.some((m) => m.code === getCodeAgentDefaults('agy').modelMode))
-            ? getCodeAgentDefaults('agy').modelMode
-            : undefined);
+        : wrapperSelected ? undefined : agentOverrides.modelMode;
     const modelMode = session.modelMode && !isLatestModelMode(session.modelMode)
         ? session.modelMode
         : (!isClaude && followsLatest && resolvedDefault === 'default'
             ? (typeof session.metadata?.stickyModel === 'string' ? 'default' : undefined)
             : resolvedDefault);
-    const sendModel = session.metadata?.flavor !== 'gemini' || canSetGeminiModel(session.metadata);
+    // Bound API sessions change model through account bind/restart. A local
+    // selection saved before switching accounts belongs to the old provider.
+    const sendModel = !(agent === 'dsh' && session.metadata?.agentProfile)
+        && (agent !== 'gemini' || canSetGeminiModel(session.metadata));
     if (modelMode !== undefined && sendModel) {
         meta.model = modelMode === 'default' ? null : modelMode;
         // B-849b: the choice, not just its resolution — 「跟随最新」 stays latest.

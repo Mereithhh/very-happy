@@ -100,13 +100,13 @@ export const AGENT_CODE_DEFAULTS: Readonly<Record<AgentKey, AgentDefaultConfig>>
     // B-952 dsh (DeepSeek Harness, `dsh --profile acp`): no ACP permission modes, so
     // Very Happy asks for every tool unless the session runs yolo (`bypassPermissions`,
     // auto-approved by the runner). Model / reasoning effort come from dsh's own ACP
-    // config options; 'default' = whatever dsh is configured with.
-    dsh: { permissionMode: 'default', modelMode: 'default', effortLevel: null },
+    // config options. The runner chooses Flash on a fresh, unpinned login.
+    dsh: { permissionMode: 'default', modelMode: LATEST_MODEL_MODE, effortLevel: null },
     // Antigravity CLI (`agy acp --process-per-session`): ACP session config options
-    // expose model + thinking level natively. Default to `gemini-4-neon` + `high`
+    // expose model + thinking level natively. Follow the newest available Gemini flagship with high
     // thinking (matches personal Google account default and keeps custom API-key
     // sessions out of `gemini-3.1-pro` + `low` thinking unless overridden).
-    agy: { permissionMode: 'default', modelMode: 'gemini-4-neon', effortLevel: 'high' },
+    agy: { permissionMode: 'default', modelMode: LATEST_MODEL_MODE, effortLevel: 'high' },
 };
 
 /**

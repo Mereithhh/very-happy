@@ -677,6 +677,9 @@ export class PiRpcBackend implements AgentBackend {
         }
     }
 
+    /** Unlike the selector's placeholder, this only comes from get_state / set_model. */
+    get confirmedModel(): string | null { return this.currentModelKey; }
+
     private emitSessionConfigUpdate(): void {
         const configOptions: Array<Record<string, unknown>> = [];
         if (this.availableModels.length > 0) {

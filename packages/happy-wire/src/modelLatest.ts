@@ -22,7 +22,7 @@ export function isLatestModelMode(model: string | null | undefined): boolean {
     return model === LATEST_MODEL_MODE;
 }
 
-export const LATEST_MODEL_AGENTS = ['claude', 'codex', 'gemini'] as const;
+export const LATEST_MODEL_AGENTS = ['claude', 'codex', 'gemini', 'agy', 'dsh'] as const;
 export type LatestModelAgent = typeof LATEST_MODEL_AGENTS[number];
 
 export const LatestModelEntrySchema = z.object({
@@ -65,6 +65,8 @@ export const LatestModelTableSchema = z.object({
         claude: LatestModelTierSchema.optional(),
         codex: LatestModelTierSchema.optional(),
         gemini: LatestModelTierSchema.optional(),
+        agy: LatestModelTierSchema.optional(),
+        dsh: LatestModelTierSchema.optional(),
     }).passthrough(),
 }).passthrough();
 export type LatestModelTable = z.infer<typeof LatestModelTableSchema>;
@@ -139,7 +141,7 @@ export const MACHINE_CONFIG_AGENTS: readonly string[] = ['codex', 'gemini'];
  * (absent: an older wrapper, or one that reports it only after a turn) still
  * follows latest — Claude's default model was always sent.
  */
-export const CONFIG_PIN_AGENTS: readonly string[] = [...MACHINE_CONFIG_AGENTS, 'claude'];
+export const CONFIG_PIN_AGENTS: readonly string[] = [...MACHINE_CONFIG_AGENTS, 'claude', 'agy', 'dsh'];
 
 export const LONG_CONTEXT_MARKER = '[1m]';
 
@@ -244,7 +246,8 @@ function entryRunnable(entry: LatestModelEntry, ctx: LatestModelContext, catalog
 }
 
 export function getLatestModelTier(table: LatestModelTable | null | undefined, agent: string | null | undefined): LatestModelTier | null {
-    if (agent !== 'claude' && agent !== 'codex' && agent !== 'gemini') return null;
+    if (agent === 'agy' && !table?.agents.agy) return getLatestModelTier(table, 'gemini');
+    if (agent !== 'claude' && agent !== 'codex' && agent !== 'gemini' && agent !== 'dsh' && agent !== 'agy') return null;
     const tier = table?.agents?.[agent] ?? BUNDLED_LATEST_MODELS.agents[agent];
     return tier && compilePattern(tier.pattern) ? tier : (BUNDLED_LATEST_MODELS.agents[agent] ?? null);
 }
@@ -261,6 +264,9 @@ export function resolveLatestModel(
 ): LatestModelResolution {
     const tier = getLatestModelTier(table, agent);
     if (!tier) return { model: null, newest: null, label: null, limited: false, configured: null };
+    // DeepSeek ACP wraps ids in opaque provider/model pairs. Keep their wire
+    // values for selection, and compare only models on the API-key route.
+    if (agent === 'dsh') return resolveFlash(ctx, tier);
     const catalogIds = catalogTierIds(tier, ctx.catalog);
     const labels = new Map<string, string>();
     const known: string[] = [];
@@ -332,4 +338,40 @@ export function parseLatestModelTable(value: unknown): LatestModelTable | null {
         if (tier && !compilePattern(tier.pattern)) return null;
     }
     return parsed.data;
+}
+
+/** DSH returns JSON tuples, while older adapters return bare model ids. */
+export function dshApiModelId(code: string): string | null {
+    if (!code.startsWith('[')) return code;
+    try {
+        const route: unknown = JSON.parse(code);
+        return Array.isArray(route) && route.length === 2 && route[0] === 'deepseek-official' && typeof route[1] === 'string'
+            ? route[1] : null;
+    } catch { return null; }
+}
+
+export const DSH_FLASH_ALIAS = 'deepseek-flash';
+
+/** The official name follows releases. A gateway may instead publish only
+ * versioned snapshots. Never infer a model from catalog order or another tier. */
+export function latestFlashCode(codes: readonly string[], tier = BUNDLED_LATEST_MODELS.agents.dsh!): string | null {
+    let best: { code: string; version: number[] } | undefined;
+    for (const code of codes) {
+        const id = dshApiModelId(code);
+        if (id === DSH_FLASH_ALIAS) return code;
+        if (!id || !tierVersion(tier, id)) continue;
+        const parts = /^deepseek-v(\d+)(?:[.-](\d+))?-flash(?:-(\d{4,8}))?$/.exec(id);
+        if (!parts) continue;
+        const version = [Number(parts[1]), Number(parts[2] ?? 0), Number(parts[3] ?? 0)];
+        if (!best || compareTierVersions(version, best.version) > 0) best = { code, version };
+    }
+    return best?.code ?? null;
+}
+
+function resolveFlash(ctx: LatestModelContext, tier: LatestModelTier): LatestModelResolution {
+    const pin = ctx.configuredModel?.trim() || null;
+    const current = latestFlashCode((ctx.catalog ?? []).map(entry => entry.code), tier);
+    const model = pin ? null : current ?? (ctx.kind === 'session' ? null : DSH_FLASH_ALIAS);
+    return { model, newest: current ?? DSH_FLASH_ALIAS, configured: pin, limited: false,
+        label: pin ?? ctx.catalog?.find(entry => entry.code === model)?.value ?? model };
 }

@@ -92,6 +92,8 @@ describe('B-957 dsh-api Base URL', () => {
         expect(dshBaseUrlProblem('http://10.0.0.5:8080/anthropic')).toBeNull();
         expect(dshBaseUrlProblem('ftp://example.com')).toMatch(/http/);
         expect(dshBaseUrlProblem('not a url')).toMatch(/http/);
+        expect(dshBaseUrlProblem('HTTPS://gateway.example.com')).toMatch(/http/);
+        expect(dshBaseUrlProblem('https:gateway.example.com')).toMatch(/http/);
         expect(dshBaseUrlProblem('https://u:p@example.com')).toMatch(/credentials/);
         expect(dshBaseUrlProblem('https://example.com/?a=1')).toMatch(/query/);
         expect(dshBaseUrlProblem('https://example.com/#x')).toMatch(/fragment/);
@@ -108,6 +110,20 @@ describe('B-957 dsh-api Base URL', () => {
         await expect(svc.add({ agent: 'dsh', kind: 'dsh-api', label: 'Bad', baseUrl: 'https://example.com/?k=1', key: { source: 'paste', value: KEY } })).rejects.toMatchObject({ code: 'invalid-params' });
         await expect(svc.add({ agent: 'dsh', kind: 'dsh-api', label: 'Bad', baseUrl: 'ftp://example.com', key: { source: 'paste', value: KEY } })).rejects.toMatchObject({ code: 'invalid-params' });
         expect(Object.keys(svc.state().accounts.map((a) => a.id))).toHaveLength(2);
+    });
+
+    it('saves ordered model choices, binds one and clears the account default without changing a session pin', async () => {
+        const home = mkdtempSync(join(tmpdir(), 'vh-dsh-models-'));
+        const env = { DEEPSEEK_BASE_URL: GW };
+        const svc = new AccountService({ home, env, now: () => 5, daemonPid: 1, check: async () => ({ status: 'ok', at: 7 }) });
+        const account = await svc.add({ agent: 'dsh', kind: 'dsh-api', label: 'DS', models: ['first', 'second'], key: { source: 'paste', value: KEY } });
+        expect(account.models).toEqual(['first', 'second']);
+        svc.writeBinding('s', account.id, 'second');
+        expect(svc.setModels(account.id, []).models).toBeUndefined();
+        const loaded = loadDshWrapperAccount(home, 's', undefined, env);
+        expect(loaded.boundModel).toBe('second');
+        expect(loaded.childEnv.DEEPSEEK_BASE_URL).toBeUndefined();
+        expect(() => svc.setModels(account.id, ['bad name'])).toThrow();
     });
 
     it('the Base URL reaches the dsh child only, as DEEPSEEK_BASE_URL — never the wrapper env or metadata', async () => {
@@ -182,7 +198,10 @@ describe('B-957 dsh-api Base URL', () => {
         const fetchStub = vi.fn(async (url: string) => (String(url).startsWith(GW) ? new Response('nope', { status: 404 }) : new Response('{}', { status: 200 })));
         vi.stubGlobal('fetch', fetchStub);
         try {
-            const svc = new AccountService({ home, env: {}, now: () => 5, daemonPid: 1 });
+            const svc = new AccountService({ home, env: { DEEPSEEK_BASE_URL: GW }, now: () => 5, daemonPid: 1 });
+            await svc.add({ agent: 'dsh', kind: 'dsh-api', label: 'Plain', key: { source: 'paste', value: KEY } });
+            expect(String(fetchStub.mock.calls[0][0])).toBe(DSH_CHECK_URL);
+            fetchStub.mockClear();
             const added = await svc.add({ agent: 'dsh', kind: 'dsh-api', label: 'Gateway', baseUrl: GW, key: { source: 'paste', value: KEY } });
             expect(added).toMatchObject({ status: 'unverified', statusReason: 'unreachable', statusDetail: 'HTTP 404' });
             expect(String(fetchStub.mock.calls[0][0])).toBe(`${GW}/v1/models`);
@@ -192,6 +211,9 @@ describe('B-957 dsh-api Base URL', () => {
             expect(cleared.statusReason).toBeUndefined();
             expect(String(fetchStub.mock.calls.at(-1)![0])).toBe(DSH_CHECK_URL);
             await expect(svc.setBaseUrl('gateway', 'https://example.com/?q')).rejects.toMatchObject({ code: 'invalid-params' });
+            const tests = fetchStub.mock.calls.length;
+            await expect(svc.setBaseUrl('gateway', 'HTTPS://another.example.com')).rejects.toMatchObject({ code: 'invalid-params' });
+            expect(fetchStub.mock.calls).toHaveLength(tests);
             expect((await svc.setBaseUrl('gateway', `${GW}/`)).baseUrl).toBe(GW);
             await svc.storeSubscriptionToken('sk-ant-oat01-' + 'T'.repeat(20), { label: 'Sub' });
             await expect(svc.setBaseUrl('sub', GW)).rejects.toMatchObject({ code: 'invalid-params' });

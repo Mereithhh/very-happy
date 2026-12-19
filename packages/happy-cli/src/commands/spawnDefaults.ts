@@ -80,7 +80,8 @@ export function resolveFirstMessageMeta(input: {
         permissionMode: outboundPermissionMode(input.agent, input.permissionMode),
     }
     const key = normalizeAgentKey(input.agent ?? 'claude')
-    if (key === 'agy' && input.useAgentDefaults && input.explicitModel === undefined) return meta
+    // DSH knows the native provider, account and resumed model at startup.
+    if ((key === 'dsh' || (key === 'agy' && input.useAgentDefaults)) && input.explicitModel === undefined) return meta
     const wanted = input.explicitModel ?? getAgentCodeDefaults(key).modelMode
     if (isLatestModelMode(wanted)) {
         const resolved = resolveLatestModel(input.latestTable, key, {
@@ -100,12 +101,6 @@ export function resolveFirstMessageMeta(input: {
     } else if (key === 'claude') {
         meta.model = wanted === 'default' ? null : wanted
         meta.modelIntent = wanted
-    } else if (key === 'agy' && wanted !== 'default') {
-        const hasCatalog = (input.catalog?.length ?? 0) > 0
-        if (!hasCatalog || input.catalog!.some((entry) => entry.code === wanted)) {
-            meta.model = wanted
-            meta.modelIntent = wanted
-        }
     }
     if (key === 'claude') {
         meta.effort = null

@@ -211,7 +211,7 @@ export const pendingSessions = createPendingSessionStore({
     hasModelFacts: (id, agent, hasFiles) => {
         const metadata = storage.getState().sessions[id]?.metadata;
         if (hasFiles && !pendingAttachmentsReady(agent, metadata)) return false;
-        return !MACHINE_CONFIG_AGENTS.includes(normalizeAgentKey(agent)) || !!metadata?.models?.length;
+        return !MACHINE_CONFIG_AGENTS.includes(normalizeAgentKey(agent)) || !!metadata?.models?.length || !!metadata?.configuredModel?.trim();
     },
     modelFactsWaitMs: MODEL_FACTS_WAIT_MS,
     notifyModelFactsTimeout(record) {

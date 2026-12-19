@@ -31,6 +31,13 @@ describe('B-957 DeepSeek account Base URL', () => {
         expect(dshAddFields({ label: ' ', baseUrl: '', withBaseUrl: true })).toBeNull();
     });
 
+    it('keeps the account model order, validates ids and omits an empty list', () => {
+        const fields = { label: 'DS', baseUrl: '', withBaseUrl: true };
+        expect(dshAddFields({ ...fields, models: ' old, new, old ' })?.models).toEqual(['old', 'new']);
+        expect(dshAddFields({ ...fields, models: ' ' })).toEqual({ label: 'DS' });
+        expect(dshAddFields({ ...fields, models: 'wrong id' })).toBeNull();
+    });
+
     it('a failed test says whether the key or the address is wrong, with the HTTP code', () => {
         const rejected = account({ status: 'invalid', statusDetail: 'HTTP 401', baseUrl: GW });
         expect(accountTestFailureText(rejected, 'invalid', t)).toBe('accounts.statusInvalid · HTTP 401');

@@ -257,7 +257,7 @@ Codex 的 `--profile` 和 `--worktree` 用于本地启动。Antigravity 使用�
 - **Claude Code**：在启动 daemon 的系统用户环境中配置 `ANTHROPIC_API_KEY`（或 Bedrock / Vertex AI / Foundry），或在网页 **设置 → 模型与账号** 中添加自定义网关账号。若需镜像在 Web 终端里手动敲 `claude` 启动的会话，执行一次 `very-happy install-terminal-hooks`。
 - **Antigravity (`agy`) 与 Gemini CLI**：可先在本机完成 Google 登录（`agy acp --login` / `gemini`），也可在 **设置 → 模型与账号** 中添加 `agy-api` / `gemini-api` 密钥与自定义 Base URL。
 - **pi**：在网页新建会话弹窗点击 **在此机器安装 pi**（或手动 `npm install -g @earendil-works/pi-coding-agent pi-acp@0.0.33`）。执行一次 `very-happy install-pi-tools` 可让纯终端里的 `pi` 获得自动命名、剪贴板与文件预览能力。
-- **DeepSeek Harness (`dsh`)**：在 Node 24.9+ 环境执行 `npm install -g @deepseek-ai/dsh`，随后在 **设置 → 模型与账号** 添加 DeepSeek API Key（仅保存在该机器本地）。
+- **DeepSeek Harness (`dsh`)**：在 Node 24.9+ 环境执行 `npm install -g @deepseek-ai/dsh`，随后在 **设置 → 模型与账号** 添加 DeepSeek API Key（仅保存在该机器本地）。使用网关 Key 时再填写对应的 Messages 接口根地址。点击「添加并测试」，新会话会自动跟随最新 Flash。需要固定版本时，展开「模型」填写。
 
 </details>
 

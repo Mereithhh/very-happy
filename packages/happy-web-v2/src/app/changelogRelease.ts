@@ -160,6 +160,23 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-19-add-api-account',
+    date: '2026-12-19',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec19a.title',
+    summaryKey: 'changelog.releases.dec19a.summary',
+    itemKeys: ['changelog.releases.dec19a.paste', 'changelog.releases.dec19a.switching'],
+  },
+  {
+    id: '2026-12-19-model-defaults',
+    cliVersion: '0.2.281',
+    date: '2026-12-19',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec19b.title',
+    summaryKey: 'changelog.releases.dec19b.summary',
+    itemKeys: ['changelog.releases.dec19b.gateway', 'changelog.releases.dec19b.models'],
+  },
+  {
     id: '2026-12-19-never-auto-update-or-archive',
     cliVersion: '0.2.281',
     date: '2026-12-19',

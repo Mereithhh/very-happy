@@ -67,12 +67,12 @@ describe('Settings → Agents (B-370)', () => {
         const groups = [...html.matchAll(/<div class="vh-itemgroup__title eyebrow">([^<]+)<\/div>/g)].map((m) => m[1]);
         // B-850c: one page — the account-level defaults, then the per-machine part (accounts + machine config).
         expect(groups).toEqual(['New chat creation', 'Claude Code', 'Codex', 'Gemini CLI', 'OpenClaw', 'Pi', 'DeepSeek Harness', 'Antigravity', 'Machine']);
-        // B-952: dsh's group offers its own two permission modes; the model comes from dsh's config.
+        // B-952: dsh's group offers its own two permission modes; new sessions follow the newest supported Flash model.
         const dshGroup = html.slice(html.indexOf('eyebrow">DeepSeek Harness<'), html.indexOf('eyebrow">Machine<'));
         expect(dshGroup).toContain('<span class="vh-item__title">Permission</span>');
         expect(dshGroup).toContain('default permissions (default)');
         expect(dshGroup).toContain('<span class="vh-item__title">Model</span>');
-        expect(dshGroup).toContain('Machine config (default)');
+        expect(dshGroup).toContain('Latest');
         const piGroup = html.slice(html.indexOf('eyebrow">Pi<'), html.indexOf('eyebrow">DeepSeek Harness<'));
         // 「先审阅改动」 is on by default: the row says what a new pi session starts with.
         expect(piGroup).toContain('<span class="vh-item__title">Permission</span>');
@@ -82,7 +82,7 @@ describe('Settings → Agents (B-370)', () => {
         expect(piGroup).not.toContain('<span class="vh-item__title">Thinking</span>');
         const agyGroup = html.slice(html.indexOf('eyebrow">Antigravity<'), html.indexOf('eyebrow">Machine<'));
         expect(agyGroup).toContain('<span class="vh-item__title">Model</span>');
-        expect(agyGroup).toContain('Gemini 4 Neon (default)');
+        expect(agyGroup).toContain('Latest');
         expect(agyGroup).toContain('Auto (High)');
     });
 

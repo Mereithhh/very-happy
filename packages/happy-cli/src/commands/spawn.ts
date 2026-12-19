@@ -404,7 +404,7 @@ export async function waitForModelCatalog(
     const now = knobs.now ?? Date.now
     let current = initial
     const deadline = now() + timeoutMs
-    while (!(current?.models && current.models.length > 0) && current?.configuredModel === undefined && now() < deadline) {
+    while (!(current?.models && current.models.length > 0) && !current?.configuredModel?.trim() && now() < deadline) {
         await sleep(pollMs)
         try {
             const read = await readMetadata() as FirstMessageMetadata | null

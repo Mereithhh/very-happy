@@ -113,7 +113,6 @@ export function createIssueWorker(deps: IssueWorkerDeps) {
         const key = await waitForSessionKey(sessionId, FIRST_MESSAGE_KEY_WAIT_MS);
         await sendUserMessage(sessionId, key, text, 'issue', options);
     });
-    const capabilities = deps.capabilities ?? ((sessionId: string) => readPersistedSessions()[sessionId]?.metadata?.capabilities ?? null);
     let running = false;
     let closed = false;
     let retryAt = 0;
@@ -248,7 +247,12 @@ export function createIssueWorker(deps: IssueWorkerDeps) {
             const sessionId = receipt.sessionId!;
             const mode = sanitizeSpawnPermissionMode(spawn.permissionMode ?? undefined);
             const permissionMode = resolveSpawnPermissionMode(agent, mode ?? undefined);
-            const meta = resolveFirstMessageMeta({ useAgentDefaults: true, agent, permissionMode, explicitModel: spawn.model ?? undefined, capabilities: capabilities(sessionId) });
+            const metadata = deps.capabilities ? undefined : readPersistedSessions()[sessionId]?.metadata;
+            const meta = resolveFirstMessageMeta({
+                useAgentDefaults: true, agent, permissionMode, explicitModel: spawn.model ?? undefined,
+                capabilities: deps.capabilities?.(sessionId) ?? metadata?.capabilities,
+                catalog: metadata?.models, configuredModel: metadata?.configuredModel,
+            });
             try {
                 await send(sessionId, spawn.prompt, { localId: `${ISSUE_DISPATCH_LOCAL_ID_PREFIX}${view.id}`, sentFrom: ISSUE_SENT_FROM, ...meta });
             } catch (error) {

@@ -16,6 +16,21 @@ function session(partial: {
 }
 
 describe('resolveMessageModeMeta (B-103)', () => {
+    it.each(['dsh', 'agy'])('preserves a %s native or account selection unless explicitly changed', flavor => {
+        const s = session({ flavor });
+        const code = flavor === 'agy' ? 'gemini-5-neon' : 'deepseek-flash';
+        s.metadata.models = [{ code, value: code }];
+        s.metadata.currentModelCode = 'pinned';
+        expect(resolveMessageModeMeta(s).model).toBeUndefined();
+        s.metadata.currentModelCode = undefined;
+        s.metadata.agentProfile = { kind: flavor + '-api', status: 'active', id: 'test' };
+        expect(resolveMessageModeMeta(s).model).toBeUndefined();
+        s.modelMode = 'my-choice';
+        expect(resolveMessageModeMeta(s).model).toBe(flavor === 'dsh' ? undefined : 'my-choice');
+        s.metadata.agentProfile = null;
+        expect(resolveMessageModeMeta(s).model).toBe('my-choice');
+    });
+
     it('claude fresh session sends EXPLICIT null model/effort (machine-default reset)', () => {
         const meta = resolveMessageModeMeta(session({}));
         // null (present) — not omitted: the CLI decodes null → undefined → SDK

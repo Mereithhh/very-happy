@@ -146,12 +146,12 @@ describe('Antigravity CLI (agy) & Gemini CLI first-class Web v2 support', () => 
         expect(teamHarnessChoices({ cliAvailability: { ...baseAvail, agy: false } } as any, 'claude').map((c) => c.value)).not.toContain('agy');
     });
 
-    it('B-1035: defaults agy to gemini-4-neon + high thinking and enables Steer when agy-steer-v1 is advertised', () => {
+    it('B-1035: defaults agy to the newest available flagship + high thinking and enables Steer when agy-steer-v1 is advertised', () => {
         expect(getHardcodedModelModes('agy', t).map((m) => m.key)).toContain('gemini-4-neon');
         expect(getHardcodedEffortLevels('agy').map((e) => e.key)).toContain('high');
         expect(getEffortLevelsForModel('agy', 'gemini-4-neon', undefined).map((e) => e.key)).toContain('high');
         expect(resolveMessageModeMeta({ permissionMode: null, modelMode: null, effortLevel: null, metadata: { flavor: 'agy' } as any })).toMatchObject({
-            model: 'gemini-4-neon',
+            modelIntent: 'latest',
             effort: 'high',
         });
         expect(wrapperSupportsSteer('agy', [AGY_STEER_CAPABILITY])).toBe(true);

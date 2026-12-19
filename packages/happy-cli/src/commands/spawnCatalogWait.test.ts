@@ -18,7 +18,7 @@ describe('waitForModelCatalog', () => {
     })
 
     it('polls until the wrapper publishes its catalog', async () => {
-        const reads = [null, { capabilities: [] }, { models: [{ code: 'gpt-6.1-sol', value: 'x' }] }]
+        const reads = [null, { capabilities: [], configuredModel: null }, { models: [{ code: 'gpt-6.1-sol', value: 'x' }] }]
         const read = vi.fn(async () => reads.shift() ?? null)
         const result = await waitForModelCatalog(read, undefined, { ...clock(), pollMs: 100, timeoutMs: 5_000 })
         expect(result?.models?.[0]?.code).toBe('gpt-6.1-sol')

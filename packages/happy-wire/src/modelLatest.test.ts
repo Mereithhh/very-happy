@@ -8,6 +8,7 @@ import {
     parseLatestModelTable,
     resolveLatestModel,
     readLongContextUnsupported,
+    latestFlashCode,
     tierVersion,
     type LatestModelTable,
 } from './modelLatest';
@@ -29,13 +30,33 @@ const CLAUDE_CATALOG = [
     { code: 'sonnet', value: 'Sonnet 5', resolvedModel: 'claude-sonnet-5' },
 ];
 
+describe('account-aware ACP defaults', () => {
+    it('keeps the exact DSH wire value and route, and compares numeric versions', () => {
+        const grouped = (id: string) => JSON.stringify(['deepseek-official', id]);
+        const fresh = grouped('deepseek-v4-10-flash-1214');
+        const codes = [grouped('deepseek-v4.9-flash-1231'), fresh, 'deepseek-v4-10-flash-1017',
+            'deepseek-v5-pro', '[broken', JSON.stringify(['custom', 'deepseek-flash'])];
+        const catalog = codes.map(code => ({ code }));
+        expect(resolveLatestModel(null, 'dsh', { kind: 'session', catalog }).model).toBe(fresh);
+        expect(latestFlashCode([...codes, grouped('deepseek-flash')])).toBe(grouped('deepseek-flash'));
+        expect(resolveLatestModel(null, 'dsh', { kind: 'session', catalog, configuredModel: 'pinned' }).model).toBeNull();
+        expect(resolveLatestModel(null, 'dsh', { kind: 'session' }).model).toBeNull();
+    });
+
+    it('resolves Antigravity from the live flagship catalog and respects a pin', () => {
+        const catalog = ['gemini-4-neon', 'gemini-5-neon', 'gemini-6-flash'].map(code => ({ code }));
+        expect(resolveLatestModel(null, 'agy', { kind: 'session', catalog }).model).toBe('gemini-5-neon');
+        expect(resolveLatestModel(null, 'agy', { kind: 'session', catalog, configuredModel: 'custom' }).model).toBeNull();
+    });
+});
+
 describe('code defaults follow latest', () => {
     it('claude / codex / gemini default to the sentinel, never a concrete id', () => {
         expect(AGENT_CODE_DEFAULTS.claude.modelMode).toBe(LATEST_MODEL_MODE);
         expect(AGENT_CODE_DEFAULTS.codex.modelMode).toBe(LATEST_MODEL_MODE);
         expect(AGENT_CODE_DEFAULTS.gemini.modelMode).toBe(LATEST_MODEL_MODE);
         expect(AGENT_CODE_DEFAULTS.pi.modelMode).toBe('default');
-        expect(AGENT_CODE_DEFAULTS.agy).toEqual({ permissionMode: 'default', modelMode: 'gemini-4-neon', effortLevel: 'high' });
+        expect(AGENT_CODE_DEFAULTS.agy).toEqual({ permissionMode: 'default', modelMode: 'latest', effortLevel: 'high' });
     });
 });
 
@@ -220,7 +241,7 @@ describe('resolveLatestModel — gemini', () => {
 
     it('agents without a tier never resolve', () => {
         expect(resolveLatestModel(null, 'pi', { kind: 'none' }).model).toBeNull();
-        expect(resolveLatestModel(null, 'agy', { kind: 'none' }).model).toBeNull();
+        expect(resolveLatestModel(null, 'openclaw', { kind: 'none' }).model).toBeNull();
     });
 });
 

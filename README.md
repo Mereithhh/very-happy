@@ -257,7 +257,7 @@ Click **Install / Update** on any connected machine page in the Web UI to instal
 - **Claude Code**: Configure `ANTHROPIC_API_KEY` (or Bedrock / Vertex AI / Foundry) in the daemon's startup environment, or add a custom account under **Settings → Models & accounts**. Optional terminal-to-chat mirror for hand-started `claude` inside Web terminals: `very-happy install-terminal-hooks`.
 - **Antigravity (`agy`) & Gemini CLI**: Authenticate locally (`agy acp --login` / `gemini`) or configure a custom API key and optional base URL under **Settings → Models & accounts**.
 - **pi**: Click **Install pi on this machine** in the Web dialog (or run `npm install -g @earendil-works/pi-coding-agent pi-acp@0.0.33`). Run `very-happy install-pi-tools` once to enable terminal naming, clipboard, and preview tools in plain `pi` terminals.
-- **DeepSeek Harness (`dsh`)**: Install `npm install -g @deepseek-ai/dsh` on Node 24.9+, then add your DeepSeek key under **Settings → Models & accounts** (kept local to that machine).
+- **DeepSeek Harness (`dsh`)**: Install `npm install -g @deepseek-ai/dsh` on Node 24.9+, then add your DeepSeek key under **Settings → Models & accounts** (kept local to that machine). Use **Add and test**. If the key comes from a gateway, enter its Messages API root too. New sessions follow Flash automatically. Open **Models** to pin a version.
 
 </details>
 

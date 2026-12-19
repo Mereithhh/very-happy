@@ -43,7 +43,7 @@ describe('B-957 account add --agent dsh / edit', () => {
             agent: 'dsh', baseUrl: 'https://your-gateway.example.com', key: { source: 'stdin' },
         });
         expect(() => parseAccountArgs(['add', '--agent', 'dsh', '--key-stdin'])).toThrow(/--label/);
-        expect(() => parseAccountArgs(['add', '--agent', 'dsh', '--label', 'x', '--model', 'm', '--key-stdin'])).toThrow(/--model/);
+        expect(parseAccountArgs(['add', '--agent', 'dsh', '--label', 'x', '--model', 'm', '--key-stdin'])).toMatchObject({ models: ['m'] });
         expect(() => parseAccountArgs(['add', '--agent', 'dsh', '--label', 'x', '--provider', 'p', '--key-stdin'])).toThrow(/Codex/);
         expect(() => parseAccountArgs(['login', '--agent', 'dsh'])).toThrow(/--agent/);
     });

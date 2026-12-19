@@ -64,8 +64,8 @@ describe('B-850c accounts wiring', () => {
     it('Q2: the paste option says the key is relayed by the server and not stored', () => {
         expect(src('components/accounts/AddAccountDialog.tsx')).toContain("{keySource === 'paste' && <>");
         expect(src('components/accounts/AddAccountDialog.tsx')).toContain("<p className=\"mce-note mce-note--warn\" data-testid=\"account-paste-warning\">{t('accounts.keyPasteWarn', { machine: machineName })}</p>");
-        // file path is the default key source
-        expect(src('components/accounts/AddAccountDialog.tsx')).toContain("const [keySource, setKeySource] = useState<KeySource>('file');");
+        // The default paste route must always show the relay notice.
+        expect(src('components/accounts/AddAccountDialog.tsx')).toContain("const [keySource, setKeySource] = useState<KeySource>('paste');");
     });
 
     it('wire v2: account events render as account rows; an account session never shows the machine-login card', () => {
@@ -99,11 +99,11 @@ describe('B-850c accounts wiring', () => {
         expect(dialog).toContain("? { agent: 'codex', kind: 'codex-provider', ...providerFields, key }");
         // B-952: a DeepSeek account is its key; B-957: plus an optional Base URL (dshAddFields).
         expect(dialog).toContain("? { agent: 'dsh', kind: 'dsh-api', ...dshFields, key }");
-        expect(dialog).toContain("const dshFields = kind === 'dsh-api' ? dshAddFields({ label, baseUrl, withBaseUrl: dshBaseUrl }) : null;");
+        expect(dialog).toContain("const dshFields = kind === 'dsh-api' ? dshAddFields({ label: accountName, baseUrl: dshEndpoint, withBaseUrl: dshBaseUrl, models: dshModels ? models : undefined }) : null;");
         expect(dialog).toContain("{keyOnly && dshBaseUrl && <label className=\"so-field\">");
         expect(src('components/accounts/MachineAccounts.tsx')).toContain('dshBaseUrl={machineTakesDshBaseUrl(state)} />');
         expect(dialog).toContain("const which = kind === 'codex-chatgpt' ? { agent: 'codex' as const, kind: 'codex-chatgpt' as const }");
-        expect(dialog).toContain("codexProviderAddFields({ label, provider: provider === CUSTOM_PROVIDER ? null : provider, baseUrl, wireApi, models })");
+        expect(dialog).toContain("codexProviderAddFields({ label: accountName, provider: provider === CUSTOM_PROVIDER ? null : provider, baseUrl: endpoint, wireApi, models })");
         // the ChatGPT name is optional (defaults to the email)
         expect(dialog).toContain("disabled={!relogin && labelRequired && !label.trim()}");
     });

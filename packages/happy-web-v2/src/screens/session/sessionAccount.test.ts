@@ -52,6 +52,13 @@ describe('buildAccountSection', () => {
         expect(section.switchable).toBe(false);
     });
 
+    it('shows the reported binding even when an older DeepSeek wrapper cannot switch', () => {
+        const facts = mod.sessionAccountFacts(session({ flavor: 'dsh', capabilities: [],
+            agentProfile: { id: 'ds', label: 'API', kind: 'dsh-api', status: 'active' } }), machine())!;
+        const section = mod.buildAccountSection(facts, t, actions, NOW);
+        expect(section).toMatchObject({ value: 'ds', switchable: false, rows: [{ key: 'ds', name: 'API' }] });
+    });
+
     it('lists the machine accounts; an expired one is disabled with 重新登录', () => {
         const section = mod.buildAccountSection(mod.sessionAccountFacts(session({ agentProfile: null }), machine())!, t, actions, NOW);
         expect(section.value).toBe(mod.MACHINE_LOGIN_KEY);

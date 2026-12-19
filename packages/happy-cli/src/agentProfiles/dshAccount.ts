@@ -5,8 +5,8 @@
  * The key goes to the `dsh` child only, as DEEPSEEK_API_KEY; it is never
  * logged, never written to metadata and never sent to the server.
  * B-957: an account's optional Base URL (an Anthropic Messages compatible
- * gateway) goes the same way, as DEEPSEEK_BASE_URL — the dsh child only. An
- * account without one leaves the variable to the machine (unchanged).
+ * gateway) goes the same way, as DEEPSEEK_BASE_URL — the dsh child only. A
+ * new account without one uses the official API. Legacy bindings retain their machine root.
  *
  * As for Claude / Codex (Owner Q3): a binding that cannot be honoured never
  * falls back to the machine's own key — the wrapper refuses turns and says why.
@@ -19,11 +19,11 @@ import { join } from 'node:path';
 import { pickMachineLoginFallback, type SessionAgentProfile } from '@slopus/happy-wire';
 import { DSH_API_KEY_ENV, DSH_BASE_URL_ENV, type DshHintContext } from '@/agent/acp/dshRunner';
 import { shouldRecordSpawnAccount, unavailableNotice } from './wrapperAccount';
-import { accountSecretPath, defaultSecretProbe, expandHome, readAccounts, summarizeAccount, readSessionBindings, writeSessionBinding, type AccountsFile, type SessionAccountsFile } from './store';
+import { DSH_OFFICIAL_ROOT, accountSecretPath, defaultSecretProbe, expandHome, readAccounts, summarizeAccount, readSessionBindings, writeSessionBinding, type AccountRecord, type AccountsFile, type SessionAccountsFile } from './store';
 
 export type DshAccountResolution =
     | { kind: 'machine' }
-    | { kind: 'active'; id: string; profile: SessionAgentProfile; key: string; baseUrl?: string }
+    | { kind: 'active'; id: string; profile: SessionAgentProfile; key: string; baseUrl?: string; models?: string[]; boundModel?: string }
     | { kind: 'unavailable'; id: string; profile: SessionAgentProfile };
 
 export type DshAccountDeps = {
@@ -34,6 +34,11 @@ export type DshAccountDeps = {
     /** Reads a secret file; throws when it is not there. */
     readSecret: (path: string) => string;
 };
+
+export function dshAccountRoot(record: AccountRecord, env: NodeJS.ProcessEnv): string | undefined {
+    if (record.baseUrl === DSH_OFFICIAL_ROOT) return undefined;
+    return record.baseUrl || env[DSH_BASE_URL_ENV]?.trim() || undefined;
+}
 
 /** Pure (IO injected): the dsh session's account, or the machine setup. */
 export function resolveDshAccount(sessionId: string, deps: DshAccountDeps): DshAccountResolution {
@@ -58,7 +63,14 @@ export function resolveDshAccount(sessionId: string, deps: DshAccountDeps): DshA
     }
     key = key?.trim();
     if (!key) return unavailable(label, kind, 'missing-secret');
-    return { kind: 'active', id, profile: { id, label, kind, status: 'active' }, key, ...(record.baseUrl ? { baseUrl: record.baseUrl } : {}) };
+    const baseUrl = dshAccountRoot(record, deps.env);
+    if (baseUrl && dshBaseUrlProblem(baseUrl)) return unavailable(label, kind, 'invalid');
+    return {
+        kind: 'active', id, profile: { id, label, kind, status: 'active' }, key,
+        ...(baseUrl ? { baseUrl } : {}),
+        ...(binding.model ? { boundModel: binding.model } : {}),
+        ...(record.models?.length ? { models: record.models } : {}),
+    };
 }
 
 export type DshWrapperAccount = {
@@ -66,6 +78,8 @@ export type DshWrapperAccount = {
     profile: SessionAgentProfile | null;
     /** Merged into the dsh child's env (never the wrapper's own). */
     childEnv: Record<string, string>;
+    models?: string[];
+    boundModel?: string;
     unavailable: boolean;
     notices: string[];
 };
@@ -89,7 +103,10 @@ export function loadDshWrapperAccount(happyHome: string, sessionId: string, spaw
     if (resolution.kind === 'unavailable') {
         return { profile: resolution.profile, childEnv: {}, unavailable: true, notices: [unavailableNotice(resolution.profile)] };
     }
-    return { profile: resolution.profile, childEnv: dshChildEnv(resolution.key, resolution.baseUrl), unavailable: false, notices: [] };
+    return {
+        profile: resolution.profile, childEnv: dshChildEnv(resolution.key, resolution.baseUrl),
+        models: resolution.models, boundModel: resolution.boundModel, unavailable: false, notices: [],
+    };
 }
 
 /** Pure: what an active dsh account adds to the dsh child's env (and nothing else). */
@@ -102,6 +119,7 @@ export function dshChildEnv(key: string, baseUrl?: string): Record<string, strin
  * anything but an http(s) root without credentials, query or fragment.
  */
 export function dshBaseUrlProblem(url: string): string | null {
+    if (!/^https?:\/\/\S+$/.test(url) || url.length > 512) return 'baseUrl must be an http(s) URL';
     let parsed: URL;
     try { parsed = new URL(url); } catch { return 'baseUrl must be an http(s) URL'; }
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return 'baseUrl must be an http(s) URL';

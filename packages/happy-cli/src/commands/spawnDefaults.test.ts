@@ -87,11 +87,10 @@ describe('resolveFirstMessageMeta', () => {
         }
     })
 
-    it('agy: defaults to gemini-4-neon + high thinking unless overridden or excluded by catalog (B-1035)', () => {
+    it('agy: uses the latest advertised flagship + high thinking unless overridden or excluded by catalog (B-1035)', () => {
         expect(resolveFirstMessageMeta({ agent: 'agy', permissionMode: 'bypassPermissions' })).toEqual({
             permissionMode: 'bypassPermissions',
-            model: 'gemini-4-neon',
-            modelIntent: 'gemini-4-neon',
+            modelIntent: 'latest',
             effort: 'high',
             effortIntent: 'high',
         })
@@ -104,9 +103,18 @@ describe('resolveFirstMessageMeta', () => {
         })
         expect(resolveFirstMessageMeta({ agent: 'agy', permissionMode: 'default', catalog: [{ code: 'custom-only', value: 'custom-only' }] })).toEqual({
             permissionMode: 'default',
+            modelIntent: 'latest',
             effort: 'high',
             effortIntent: 'high',
         })
+        expect(resolveFirstMessageMeta({ agent: 'agy', permissionMode: 'default', catalog: [{ code: 'gemini-5-neon', value: 'new' }] }).model).toBe('gemini-5-neon')
+    })
+
+    it('does not replace the native DSH model on first prompt or automation', () => {
+        const catalog = ['deepseek-v4-pro', 'deepseek-flash'].map(code => ({ code, value: code }))
+        for (const useAgentDefaults of [false, true]) {
+            expect(resolveFirstMessageMeta({ agent: 'dsh', permissionMode: 'default', catalog, useAgentDefaults })).toEqual({ permissionMode: 'default' })
+        }
     })
 
     it('only codex/gemini following latest wait for the model catalog', () => {
