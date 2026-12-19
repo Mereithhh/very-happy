@@ -243,6 +243,8 @@ export class ApiMachineClient {
     private autoRestart: { enabled: boolean; sessions: Record<string, AutoRestartSessionStatus> } | null = null;
     // B-894:「自动更新 agent」 switch + last automatic install per harness.
     private agentAutoUpdate: { enabled: boolean; status: Record<string, AgentAutoUpdateStatus> } | null = null;
+    // B-1092:「CLI 自动更新」 switch (machine RPC `cli-auto-update-set`).
+    private cliAutoUpdateEnabled: boolean | null = null;
     /** B-510: last normalized `webPanels` (null = never set → field not written). */
     private webPanels: WebPanel[] | null = null;
     private webPanelsSignatureSent: string | null = null;
@@ -617,6 +619,45 @@ export class ApiMachineClient {
         if (!this.agentAutoUpdate) return Promise.resolve();
         this.agentAutoUpdate = { ...this.agentAutoUpdate, status };
         return this.publishAgentAutoUpdate();
+    }
+
+    /**
+     * B-1092: the machine page's「CLI 自动更新」switch (`cli-auto-update-set`)
+     * and `daemonState.cliAutoUpdate` capability + setting. Call before connect().
+     */
+    setCliAutoUpdateHandlers(initialEnabled: boolean, set: (enabled: boolean) => Promise<boolean>): void {
+        this.cliAutoUpdateEnabled = initialEnabled;
+        this.rpcHandlerManager.registerHandler('cli-auto-update-set', async (params: any) => {
+            if (typeof params?.enabled !== 'boolean') return { error: 'invalid-enabled' };
+            const enabled = await set(params.enabled);
+            this.cliAutoUpdateEnabled = enabled;
+            await this.publishCliAutoUpdate();
+            return { cliAutoUpdate: { enabled } };
+        });
+    }
+
+    /** B-1092: mirror a local `very-happy settings set cliAutoUpdate` write into daemonState. */
+    setCliAutoUpdateEnabled(enabled: boolean): Promise<void> {
+        if (this.cliAutoUpdateEnabled === null) return Promise.resolve();
+        this.cliAutoUpdateEnabled = enabled;
+        return this.publishCliAutoUpdate();
+    }
+
+    private cliAutoUpdateControlState(now: number) {
+        return { enabled: this.cliAutoUpdateEnabled!, rpcAvailable: true, detectedAt: now };
+    }
+
+    private publishCliAutoUpdate(): Promise<void> {
+        if (this.cliAutoUpdateEnabled === null || !this.socket?.connected) return Promise.resolve();
+        const attempt = this.cliUpdatePushChain
+            .then(() => this.updateDaemonState((current) => ({
+                ...(current ?? {}),
+                status: current?.status ?? 'running',
+                cliAutoUpdate: this.cliAutoUpdateControlState(Date.now()),
+            })))
+            .catch((error) => { logger.debug('[API MACHINE] Failed to publish CLI auto-update setting:', error); });
+        this.cliUpdatePushChain = attempt.then(() => undefined);
+        return attempt;
     }
 
     private agentAutoUpdateState(now: number) {
@@ -1767,6 +1808,8 @@ export class ApiMachineClient {
                     ...(this.autoRestart ? { autoRestart: this.autoRestartState(now) } : {}),
                     // B-894 capability + setting + status (same restamp discipline).
                     ...(this.agentAutoUpdate ? { agentAutoUpdate: this.agentAutoUpdateState(now) } : {}),
+                    // B-1092 capability + setting (same restamp discipline).
+                    ...(typeof this.cliAutoUpdateEnabled === 'boolean' ? { cliAutoUpdate: { enabled: this.cliAutoUpdateEnabled, rpcAvailable: true, detectedAt: now } } : {}),
                     // B-510: re-ship the declared panels (also clears a stale list).
                     ...(Array.isArray(this.webPanels) ? { webPanels: { panels: this.webPanels, updatedAt: now } } : {}),
                 };

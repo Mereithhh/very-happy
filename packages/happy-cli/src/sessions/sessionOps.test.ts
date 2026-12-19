@@ -252,6 +252,15 @@ describe('summarizeAccountSession (sessions list --all)', () => {
         expect(summarizeAccountSession(row({ active: false }), keyed, new Set(['sess-1']), 0)).toMatchObject({ live: true, active: false })
         expect(summarizeAccountSession(row({ active: true }), keyed, new Set(), 0)).toMatchObject({ live: false, active: true })
     })
+
+    it('B-1092: exposes noAutoUpdateOrArchive from metadata or latch, with explicit metadata false winning', () => {
+        const lockedRow = row({ metadata: encodeBase64(encrypt(key, 'dataKey', { path: '/repo', noAutoUpdateOrArchive: true })) })
+        expect(summarizeAccountSession(lockedRow, keyed, new Set(), 0).noAutoUpdateOrArchive).toBe(true)
+        const strippedRow = row({ metadata: encodeBase64(encrypt(key, 'dataKey', { path: '/repo' })) })
+        expect(summarizeAccountSession(strippedRow, { ...keyed, noAutoUpdateOrArchive: true }, new Set(), 0).noAutoUpdateOrArchive).toBe(true)
+        const unlockedRow = row({ metadata: encodeBase64(encrypt(key, 'dataKey', { path: '/repo', noAutoUpdateOrArchive: false })) })
+        expect(summarizeAccountSession(unlockedRow, { ...keyed, noAutoUpdateOrArchive: true }, new Set(), 0).noAutoUpdateOrArchive).toBeUndefined()
+    })
 })
 
 describe('orderAccountSessions', () => {

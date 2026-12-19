@@ -559,6 +559,15 @@ export const DaemonStateSchema = z.object({
     })),
   }).passthrough().optional(),
   /**
+   * B-1092:「CLI 自动更新」 — capability (`rpcAvailable` + `detectedAt`) and
+   * machine switch (`cliAutoUpdate !== 'off'`).
+   */
+  cliAutoUpdate: z.object({
+    enabled: z.boolean(),
+    rpcAvailable: z.boolean(),
+    detectedAt: z.number(),
+  }).passthrough().optional(),
+  /**
    * B-510: web panels declared in this machine's local settings.json
    * (`webPanels`), normalized by webPanels/webPanels.ts. Read-only mirror —
    * nothing on the web/server side can write the local declaration.
@@ -865,6 +874,8 @@ export type Metadata = {
   exitCursor?: { at: number; seq: number; v: 1; redeliver?: Array<{ seq: number; localId: string }> },
   /** B-587: user opted this session out of idle hibernation (web ⋯ menu). */
   keepAwake?: boolean,
+  /** B-1092: user locked this session against automatic updates, hibernation, and auto-archiving. */
+  noAutoUpdateOrArchive?: boolean,
   flavor?: string
   sandbox?: SandboxConfig | null
   dangerouslySkipPermissions?: boolean | null

@@ -175,3 +175,24 @@ describe('B-587 review P2-4: field stripped + NEW wrapper (and daemon restart) s
         expect(await h.check({ sessionId: 's1', pid: 2, report: fresh })).toMatchObject({ hibernate: false, reason: 'keep-awake', keepAwake: true });
     });
 });
+
+describe('B-1092: noAutoUpdateOrArchive protection blocks hibernation and latches across old-web strip', () => {
+    it('blocks hibernation as protected, heals when stripped, and clears on explicit false', async () => {
+        const store = new Map<string, boolean>();
+        const { h } = make({
+            readNoAutoUpdateOrArchive: (id) => store.get(id) ?? false,
+            writeNoAutoUpdateOrArchive: (id, v) => { store.set(id, v); },
+        });
+        expect(await h.check({ sessionId: 's1', pid: 1, report: report({ noAutoUpdateOrArchive: true, noAutoUpdateOrArchiveSetting: true }) }))
+            .toMatchObject({ hibernate: false, reason: 'protected', noAutoUpdateOrArchive: true });
+        expect(store.get('s1')).toBe(true);
+        // Old web stripped metadata.noAutoUpdateOrArchive: daemon latch still blocks and tells wrapper to heal.
+        expect(await h.check({ sessionId: 's1', pid: 1, report: report({ noAutoUpdateOrArchive: false }) }))
+            .toMatchObject({ hibernate: false, reason: 'protected', noAutoUpdateOrArchive: true });
+        // Explicit false clears the latch and lets normal hibernation confirm.
+        await h.check({ sessionId: 's1', pid: 1, report: report({ noAutoUpdateOrArchive: false, noAutoUpdateOrArchiveSetting: false }) });
+        expect(store.get('s1')).toBe(false);
+        expect(await h.check({ sessionId: 's1', pid: 1, report: report({ noAutoUpdateOrArchive: false, noAutoUpdateOrArchiveSetting: false }) }))
+            .toMatchObject({ hibernate: true });
+    });
+});

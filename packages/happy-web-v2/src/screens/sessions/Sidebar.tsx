@@ -9,7 +9,7 @@ import { memo, useMemo, useState, useEffect, useLayoutEffect, useRef, useCallbac
 import { shallow } from 'zustand/shallow';
 import { isAppChord } from '@/app/appChord';
 import { useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
-import { Archive, Search, Plus, CircleHelp, TerminalSquare, HardDrive, MoreHorizontal, MessageSquare, MessagesSquare, PanelLeftClose, LayoutGrid, SlidersHorizontal, ChevronRight, X, UsersRound, ArrowDownWideNarrow, ListOrdered, FolderOpen, Clock3, Crown, Bot, RotateCcw, Cable, Trash2, History, CircleAlert, CircleHelp as UnknownStatus, Unplug, Zap, LocateFixed, FolderX, Eye, Moon, FolderKanban, FolderPlus, Tags, TriangleAlert, ListChecks, Check, RefreshCw } from 'lucide-react';
+import { Archive, Search, Plus, CircleHelp, TerminalSquare, HardDrive, MoreHorizontal, MessageSquare, MessagesSquare, PanelLeftClose, LayoutGrid, SlidersHorizontal, ChevronRight, X, UsersRound, ArrowDownWideNarrow, ListOrdered, FolderOpen, Clock3, Crown, Bot, RotateCcw, Cable, Trash2, History, CircleAlert, CircleHelp as UnknownStatus, Unplug, Zap, LocateFixed, FolderX, Eye, Lock, Moon, FolderKanban, FolderPlus, Tags, TriangleAlert, ListChecks, Check, RefreshCw } from 'lucide-react';
 import { useSessions, useSetting, useLocalSetting, useLocalSettingMutable, useAllMachines, storage } from '@/sync/storage';
 import { sync } from '@/sync/sync';
 import { createTerminalAt, createTerminalHere } from '@/app/newTerminal';
@@ -23,7 +23,7 @@ import { restoreClosedTerminal } from '@/app/rowActions';
 import { confirmArchiveSession, nextSessionPathAfterClose, confirmCloseTerminal, confirmKillAttachedTerminal, saveRowRename, collectAllTags, restoreSessionOrAlert } from '@/app/rowActions';
 import { canOfferRestore, useSessionRestore } from '@/app/sessionRestore';
 import { isHibernated } from '@/app/sessionHibernation';
-import { sessionUpdateTitleTags } from '@/sync/ops';
+import { sessionSetNoAutoUpdateOrArchive, sessionUpdateTitleTags } from '@/sync/ops';
 import { priorityLevel, setPriorityLevel, sortByPriority } from '@/utils/tags';
 import { sidebarListEmpty, visibleSidebarSessions } from './sidebarRows';
 import { useWakeExpiryTick } from '@/app/useWakeExpiryTick';
@@ -2609,7 +2609,24 @@ const SidebarRow = memo(function SidebarRow({
     onArchive: isTerminal || avail?.archive ? () => void onArchiveOrClose() : undefined,
   });
 
-  const menuItems = fork ? withSessionTools(baseItems, [fork]) : baseItems;
+  const rowTools: MenuItemDef[] = [];
+  if (fork) rowTools.push(fork);
+  if (!row.share && !isTerminal && s && s.archivedAt == null) {
+    const locked = s.metadata?.noAutoUpdateOrArchive === true;
+    rowTools.push({
+      key: 'no-auto-lifecycle',
+      label: t('autoLifecycle.sessionToggle'),
+      icon: Lock,
+      checked: locked,
+      onSelect: () => {
+        const next = !locked;
+        sessionSetNoAutoUpdateOrArchive(s.id, next)
+          .then(() => toast.success(next ? t('autoLifecycle.sessionEnabled') : t('autoLifecycle.sessionDisabled')))
+          .catch(() => toast.error(t('autoLifecycle.sessionFailed')));
+      },
+    });
+  }
+  const menuItems = rowTools.length > 0 ? withSessionTools(baseItems, rowTools) : baseItems;
 
   // B-586: opt-in sibling of archive for a web-created worktree session (plain
   // archive never deletes). The flow inspects, double-confirms dirty work and

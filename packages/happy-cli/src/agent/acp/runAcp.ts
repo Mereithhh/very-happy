@@ -82,7 +82,7 @@ import { readGeminiConfiguredModel } from './geminiConfiguredModel';
 import { acpHasResumeId, acpSupportsAutoRestart, AUTO_RESTART_CAPABILITY, takeAutoRestartedEvent } from '@/update/autoRestartPolicy';
 import packageJson from '../../../package.json';
 import { HibernationProbe } from '@/hibernation/hibernationProbe';
-import { resolveCheckMs, type WrapperIdleSnapshot } from '@/hibernation/hibernationPolicy';
+import { latchNoAutoUpdateOrArchive, resolveCheckMs, type WrapperIdleSnapshot } from '@/hibernation/hibernationPolicy';
 import { checkDaemonHibernation } from '@/daemon/controlClient';
 
 const ACP_EVENT_PREVIEW_CHARS = 240;
@@ -2082,6 +2082,7 @@ export async function runAcp(opts: {
     // so the probe only reports quiescence and never commits.
     if (acpSupportsAutoRestart(opts.agentName, opts.startedBy)) {
       const acpFlavor = resolveSessionFlavor(opts.agentName);
+      let noAutoUpdateOrArchiveLatch = false;
       const acpIdleSnapshot = (): WrapperIdleSnapshot => {
         const meta = session.getMetadata();
         return {
@@ -2092,6 +2093,8 @@ export async function runAcp(opts: {
           ...(process.env.HAPPY_SPAWNED_BY ? { spawnedBy: process.env.HAPPY_SPAWNED_BY } : {}),
           ...(meta?.tags ? { tags: meta.tags } : {}),
           keepAwake: false,
+          noAutoUpdateOrArchive: (noAutoUpdateOrArchiveLatch = latchNoAutoUpdateOrArchive(meta?.noAutoUpdateOrArchive, noAutoUpdateOrArchiveLatch)),
+          ...(typeof meta?.noAutoUpdateOrArchive === 'boolean' ? { noAutoUpdateOrArchiveSetting: meta.noAutoUpdateOrArchive } : {}),
           thinking,
           queuedInputs: messageQueue.size() + (session.promptQueueHasPending() ? 1 : 0),
           waitingForInput: messageQueue.isWaiting(),
@@ -2106,6 +2109,9 @@ export async function runAcp(opts: {
         snapshot: acpIdleSnapshot,
         ask: (report) => checkDaemonHibernation({ sessionId: session.sessionId, pid: process.pid, report }),
         commit: async () => false,
+        onNoAutoUpdateOrArchiveLatched: () => {
+          if (session.getMetadata()?.noAutoUpdateOrArchive === undefined) session.updateMetadata((m) => (m.noAutoUpdateOrArchive === undefined ? { ...m, noAutoUpdateOrArchive: true } : m));
+        },
       });
       piProbe.start();
     }

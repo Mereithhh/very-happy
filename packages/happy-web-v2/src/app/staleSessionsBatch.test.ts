@@ -63,6 +63,8 @@ describe('B-894 staleSessionSkip', () => {
         expect(staleSessionSkip(session('a'), { backgroundTasks: 0, autoRestart: ar({ a: { state: 'manual', reason: 'no-report', since: 0, target: 'x' } }), restarting: false })).toBeNull();
         expect(staleSessionSkip(session('a'), { backgroundTasks: 0, autoRestart: ar({ a: { state: 'restarting', since: 0, target: 'x' } }), restarting: false })).toBe('restarting');
         expect(staleSessionSkip(session('a'), { backgroundTasks: 0, autoRestart: null, restarting: true })).toBe('restarting');
+        expect(staleSessionSkip(session('a', { metadata: { machineId: 'm1', version: '0.2.181', flavor: 'claude', tags: [], noAutoUpdateOrArchive: true } }), { backgroundTasks: 0, autoRestart: null, restarting: false })).toBe('protected');
+        expect(staleSessionSkip(session('a'), { backgroundTasks: 0, autoRestart: ar({ a: { state: 'manual', reason: 'no-auto-update', since: 0, target: 'x' } }), restarting: false })).toBe('protected');
     });
 });
 

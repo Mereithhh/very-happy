@@ -22,6 +22,8 @@ export interface HibernateCheckAnswer {
     nextCheckMs?: number;
     /** The daemon's keep-awake latch for this session (survives an old web stripping the field). */
     keepAwake?: boolean;
+    /** B-1092: the daemon's never-auto-update-or-archive latch for this session. */
+    noAutoUpdateOrArchive?: boolean;
 }
 
 /** `unsupported` = old daemon (404) / no daemon; `error` = transient. */
@@ -162,6 +164,8 @@ export interface HibernationProbeDeps {
     commit: (idleMs: number) => Promise<boolean>;
     /** The daemon holds a keep-awake latch for this session (heal the stripped field). */
     onKeepAwakeLatched?: () => void;
+    /** B-1092: the daemon holds a never-auto-update-or-archive latch for this session (heal the stripped field). */
+    onNoAutoUpdateOrArchiveLatched?: () => void;
     now?: () => number;
     setTimer?: (fn: () => void, ms: number) => unknown;
     clearTimer?: (handle: unknown) => void;
@@ -208,11 +212,11 @@ export class HibernationProbe {
             const now = (this.deps.now ?? Date.now)();
             const snapshot = this.deps.snapshot();
             const local = evaluateWrapperIdle(snapshot, 1, now);
-            // keep-awake is still REPORTED (the daemon latches it, review P2-4);
+            // keep-awake / protected is still REPORTED (the daemon latches it, review P2-4 / B-1092);
             // so is any quiescent session (B-852: the daemon may restart a stale
             // wrapper — teams, automation and pi included); every other local
             // refusal never bothers the daemon.
-            if (!local.ok && local.reason !== 'keep-awake' && !isQuiescent(snapshot)) {
+            if (!local.ok && local.reason !== 'keep-awake' && local.reason !== 'protected' && !isQuiescent(snapshot)) {
                 this.schedule(this.deps.checkMs);
                 return this.deps.checkMs;
             }
@@ -226,6 +230,7 @@ export class HibernationProbe {
                 return this.deps.checkMs;
             }
             if (answer.keepAwake === true) this.deps.onKeepAwakeLatched?.();
+            if (answer.noAutoUpdateOrArchive === true) this.deps.onNoAutoUpdateOrArchiveLatched?.();
             if (local.ok && answer.hibernate && typeof answer.idleMs === 'number' && answer.idleMs > 0) {
                 const done = await this.deps.commit(answer.idleMs);
                 if (done) {

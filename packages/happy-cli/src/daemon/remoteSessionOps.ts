@@ -308,6 +308,7 @@ function summaryFromPersisted(id: string, persisted: PersistedSession | undefine
         ...(meta?.tags?.length ? { tags: [...meta.tags] } : {}),
         ...(meta?.variant ? { variant: meta.variant } : {}),
         ...lineageOf(meta),
+        ...((typeof meta?.noAutoUpdateOrArchive === 'boolean' ? meta.noAutoUpdateOrArchive : persisted?.noAutoUpdateOrArchive === true) ? { noAutoUpdateOrArchive: true } : {}),
         ...(persisted?.savedAt !== undefined ? { savedAt: persisted.savedAt } : {}),
         url: sessionWebUrl(id),
     }

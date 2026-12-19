@@ -42,6 +42,7 @@ export type HibernationRefusal =
     | 'not-resumable'
     | 'not-tracked'
     | 'keep-awake'
+    | 'protected'
     | 'turn-active'
     | 'queued-input'
     | 'pending-request'
@@ -102,6 +103,10 @@ export interface WrapperIdleSnapshot {
     keepAwake: boolean;
     /** Raw `metadata.keepAwake` as read now: true / false (explicit off) / undefined (absent). */
     keepAwakeSetting?: boolean;
+    /** B-1092: effective (latched) never-auto-update-or-archive protection. */
+    noAutoUpdateOrArchive?: boolean;
+    /** B-1092: raw `metadata.noAutoUpdateOrArchive` as read now: true / false (explicit off) / undefined (absent). */
+    noAutoUpdateOrArchiveSetting?: boolean;
     thinking: boolean;
     /** Items in the in-memory input queue, plus 1 when the server prompt queue holds some. */
     queuedInputs: number;
@@ -129,6 +134,7 @@ export function evaluateWrapperIdle(snapshot: WrapperIdleSnapshot, idleMs: numbe
     if (snapshot.spawnedBy && snapshot.spawnedBy.trim()) return { ok: false, reason: 'spawn-origin' };
     if ((snapshot.tags ?? []).some((tag) => NON_UI_ORIGIN_TAGS.includes(tag))) return { ok: false, reason: 'spawn-origin' };
     if (snapshot.keepAwake) return { ok: false, reason: 'keep-awake' };
+    if (snapshot.noAutoUpdateOrArchive) return { ok: false, reason: 'protected' };
     if (snapshot.thinking) return { ok: false, reason: 'turn-active' };
     if (snapshot.queuedInputs > 0 || !snapshot.waitingForInput) return { ok: false, reason: 'queued-input' };
     if (snapshot.pendingRequests > 0) return { ok: false, reason: 'pending-request' };
@@ -166,6 +172,9 @@ export function latchKeepAwake(raw: unknown, latched: boolean): boolean {
     return latched;
 }
 
+/** B-1092: same old-web-strip latch semantics for `metadata.noAutoUpdateOrArchive`. */
+export const latchNoAutoUpdateOrArchive = latchKeepAwake;
+
 // ── Daemon side ─────────────────────────────────────────────────────────────
 
 export interface DaemonHibernationInput {
@@ -189,7 +198,7 @@ export interface DaemonHibernationInput {
 }
 
 export function reportSignature(report: WrapperIdleSnapshot): string {
-    return [report.flavor, report.lastActivityAt, report.keepAwake ? 1 : 0, report.pendingRequests, report.backgroundTasks].join('|');
+    return [report.flavor, report.lastActivityAt, report.keepAwake ? 1 : 0, report.noAutoUpdateOrArchive ? 1 : 0, report.pendingRequests, report.backgroundTasks].join('|');
 }
 
 export function decideDaemonHibernation(input: DaemonHibernationInput): HibernationVerdict {

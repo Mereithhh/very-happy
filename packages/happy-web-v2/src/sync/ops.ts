@@ -345,6 +345,22 @@ export async function machineSetAgentAutoUpdate(machineId: string, enabled: bool
 }
 
 /**
+ * B-1092: turn this machine's automatic CLI update on/off (`cli-auto-update-set`).
+ * Same fake-ack discipline (铁律 17): `{error}` is a failure.
+ */
+export async function machineSetCliAutoUpdate(machineId: string, enabled: boolean): Promise<{ ok: true; enabled: boolean } | { ok: false; error: string }> {
+    try {
+        const raw = await apiSocket.machineRPC<unknown, { enabled: boolean }>(machineId, 'cli-auto-update-set', { enabled }, { timeoutMs: 30000 });
+        const obj = (raw && typeof raw === 'object') ? raw as { error?: unknown; cliAutoUpdate?: { enabled?: unknown } } : {};
+        if (typeof obj.error === 'string' && obj.error) return { ok: false, error: obj.error };
+        const applied = obj.cliAutoUpdate?.enabled;
+        return { ok: true, enabled: typeof applied === 'boolean' ? applied : enabled };
+    } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+}
+
+/**
  * B-852: turn this machine's automatic restart of stale sessions on/off. Same
  * fake-ack discipline (铁律 17): `{error}` is a failure.
  */
@@ -365,6 +381,13 @@ export async function machineSetAutoRestart(machineId: string, enabled: boolean)
  *  metadata write leaves behind, and the CLI keeps a latched `true` then. */
 export async function sessionSetKeepAwake(sessionId: string, keepAwake: boolean): Promise<void> {
     await sessionApplyMetadata(sessionId, (base) => ({ ...base, keepAwake }));
+}
+
+/** B-1092: opt a session in/out of automatic updates, hibernation, and
+ *  auto-archiving. Off is written as an explicit `false`, never deleted, so
+ *  daemon/wrapper latches clear cleanly. */
+export async function sessionSetNoAutoUpdateOrArchive(sessionId: string, noAutoUpdateOrArchive: boolean): Promise<void> {
+    await sessionApplyMetadata(sessionId, (base) => ({ ...base, noAutoUpdateOrArchive }));
 }
 
 export async function machineSpawnNewSession(options: SpawnSessionOptions): Promise<SpawnSessionResult> {

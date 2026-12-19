@@ -24,8 +24,8 @@
 import { staleWrapperNotice, type StaleWrapperMachineLike, type StaleWrapperNotice } from './staleWrapperPolicy';
 import type { MachineAutoRestart } from './autoRestartPolicy';
 
-export type StaleSessionSkip = 'turn-active' | 'pending-request' | 'background-tasks' | 'restarting';
-export const STALE_SESSION_SKIPS: readonly StaleSessionSkip[] = ['turn-active', 'pending-request', 'background-tasks', 'restarting'];
+export type StaleSessionSkip = 'turn-active' | 'pending-request' | 'background-tasks' | 'restarting' | 'protected';
+export const STALE_SESSION_SKIPS: readonly StaleSessionSkip[] = ['turn-active', 'pending-request', 'background-tasks', 'restarting', 'protected'];
 
 export interface StaleBatchSessionLike {
     id: string;
@@ -37,6 +37,7 @@ export interface StaleBatchSessionLike {
         version?: string;
         flavor?: string | null;
         tags?: string[] | null;
+        noAutoUpdateOrArchive?: boolean | null;
     } | null;
     agentState?: {
         requests?: Record<string, unknown> | null;
@@ -63,12 +64,14 @@ const DAEMON_BUSY: Record<string, StaleSessionSkip> = {
     'turn-active': 'turn-active',
     'pending-request': 'pending-request',
     'background-tasks': 'background-tasks',
+    'no-auto-update': 'protected',
 };
 
 export function staleSessionSkip(
     session: StaleBatchSessionLike,
     input: { backgroundTasks: number; autoRestart: MachineAutoRestart | null; restarting: boolean },
 ): StaleSessionSkip | null {
+    if (session.metadata?.noAutoUpdateOrArchive === true) return 'protected';
     if (input.restarting || input.autoRestart?.sessions[session.id]?.state === 'restarting') return 'restarting';
     if (session.thinking === true) return 'turn-active';
     if (Object.keys(session.agentState?.requests ?? {}).length > 0) return 'pending-request';

@@ -66,6 +66,8 @@ export interface AutoRestartDeps {
     turnActive: (sessionId: string) => boolean;
     backgroundTasks: (sessionId: string) => number;
     automationRunning: (sessionId: string) => boolean;
+    /** B-1092: daemon-side latch for `metadata.noAutoUpdateOrArchive`. */
+    isProtected?: (sessionId: string) => boolean;
     /** `resumePrecheck` against the conversation on disk. */
     /** `resumePrecheck` on the server's (authoritative) metadata against the conversation on disk. */
     resumable: (sessionId: string) => Promise<boolean>;
@@ -218,6 +220,12 @@ export function createAutoRestart(deps: AutoRestartDeps) {
         publish();
         deps.log?.(`[auto-restart] restarting ${sessionId}: ${staleness.kind} ${staleness.from} → ${staleness.target}`);
         try {
+            // B-1092: user locked this session against automatic updates since the check-in.
+            if (deps.isProtected?.(sessionId)) {
+                deps.log?.(`[auto-restart] ${sessionId} is locked (noAutoUpdateOrArchive); leaving to manual restart`);
+                setStatus(sessionId, { state: 'manual', reason: 'no-auto-update', since, target: staleness.target });
+                return;
+            }
             // Last look right before the stop: a turn / background task / run
             // that started since the check-in wins; no attempt is burned.
             if (deps.turnActive(sessionId) || deps.backgroundTasks(sessionId) > 0 || deps.automationRunning(sessionId)) {
@@ -329,13 +337,16 @@ export function createAutoRestart(deps: AutoRestartDeps) {
         const previous = statuses.get(request.sessionId);
         if (previous?.state === 'restarting') return { nextCheckMs: null, restarting: false };
         const attempt = attempts.get(request.sessionId) ?? null;
+        const report = deps.isProtected?.(request.sessionId) && !request.report.noAutoUpdateOrArchive
+            ? { ...request.report, noAutoUpdateOrArchive: true }
+            : request.report;
         let input = {
             enabled: deps.enabled(),
             now: t,
             ...(deps.quietMs !== undefined ? { quietMs: deps.quietMs } : {}),
             staleness,
             trackedLive: !!tracked?.live,
-            report: request.report,
+            report,
             turnActive: deps.turnActive(request.sessionId),
             backgroundTasks: deps.backgroundTasks(request.sessionId),
             automationRunning: deps.automationRunning(request.sessionId),
@@ -443,6 +454,13 @@ export function createAutoRestart(deps: AutoRestartDeps) {
             if (session.variant) {
                 if (previous?.state !== 'manual' || previous.reason !== 'assistant' || previous.target !== staleness.target) {
                     setStatus(session.sessionId, { state: 'manual', reason: 'assistant', since: t, target: staleness.target });
+                }
+                continue;
+            }
+            // B-1092: sessions locked by the user against auto-updates never restart automatically and never post stuck cards.
+            if (deps.isProtected?.(session.sessionId)) {
+                if (previous?.state !== 'manual' || previous.reason !== 'no-auto-update' || previous.target !== staleness.target) {
+                    setStatus(session.sessionId, { state: 'manual', reason: 'no-auto-update', since: t, target: staleness.target });
                 }
                 continue;
             }

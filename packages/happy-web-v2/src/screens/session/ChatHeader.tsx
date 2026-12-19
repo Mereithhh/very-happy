@@ -6,7 +6,7 @@ import { useLocalSetting } from '@/sync/storage';
 import { useNavigate } from 'react-router-dom';
 import { IS_MAC } from '@/app/appChord';
 import { toggleFlow, useFlow } from '@/flow/state';
-import { Focus, Bot, Info, Moon, LogOut } from 'lucide-react';
+import { Focus, Bot, Info, Lock, Moon, LogOut } from 'lucide-react';
 import { mainAgentCopy } from '@/assistant/mainAgentCopy';
 import { askMainAgent } from '@/assistant/mainAgentStore';
 import { SessionInfoDialog } from './SessionInfoDialog';
@@ -43,13 +43,13 @@ import { StickyNote, Check, FolderOpen, MessageCircleQuestion, MoreHorizontal, P
 import { BackButton } from '@/app/BackButton';
 import { useMachine, useSession, useSessions } from '@/sync/storage';
 import { sessionMachineName } from '@/utils/machineUtils';
-import { sessionSetKeepAwake, sessionUpdateTitle } from '@/sync/ops';
+import { sessionSetKeepAwake, sessionSetNoAutoUpdateOrArchive, sessionUpdateTitle } from '@/sync/ops';
 import { supportsKeepAwake } from '@/app/sessionHibernation';
 import { toast } from '@/ui/Toast';
 import { confirmExitTeamMode, teamExitTarget } from '@/screens/teams/teamExit';
 import { toggleNotesPanel } from '@/screens/notes/notesPanelState';
 import { useTranslation } from '@/i18n/useTranslation';
-import { ActionDropdownMenu, Spinner, type MenuItemDef } from '@/ui';
+import { ActionDropdownMenu, Badge, Spinner, type MenuItemDef } from '@/ui';
 import { useIsDesktop, useIsTablet } from '@/app/useMediaQuery';
 import { useWorkbenchTabsStore } from '@/sync/workbenchTabsStore';
 import { chatHeaderCompact, chatHeaderFoldsIdentity, planChatHeaderActions, type ChatHeaderActionKey } from './chatHeaderLayout';
@@ -128,6 +128,15 @@ export function ChatHeader({
         sessionSetKeepAwake(sessionId, next)
             .then(() => toast.success(next ? t('hibernation.keepAwakeOn') : t('hibernation.keepAwakeOff')))
             .catch(() => toast.error(t('hibernation.keepAwakeFailed')));
+    };
+    // B-1092: session-level never-auto-update / archive protection (all owned unarchived sessions).
+    const canLockAutoLifecycle = !sharedWithMe && !!session && session.archivedAt == null;
+    const noAutoUpdateOrArchive = session?.metadata?.noAutoUpdateOrArchive === true;
+    const toggleNoAutoUpdateOrArchive = () => {
+        const next = !noAutoUpdateOrArchive;
+        sessionSetNoAutoUpdateOrArchive(sessionId, next)
+            .then(() => toast.success(next ? t('autoLifecycle.sessionEnabled') : t('autoLifecycle.sessionDisabled')))
+            .catch(() => toast.error(t('autoLifecycle.sessionFailed')));
     };
     const [draft, setDraft] = useState('');
     const [saving, setSaving] = useState(false);
@@ -356,6 +365,14 @@ export function ChatHeader({
                 place the input measured 4px wide at 360px — unusable. */}
             {!editing && (
                 <div className="ch-status">
+                    {noAutoUpdateOrArchive && (
+                        <span title={t('autoLifecycle.sessionBadgeHint')}>
+                            <Badge dot={false} tone="muted">
+                                <Lock size={11} aria-hidden />
+                                {!compact && ` ${t('autoLifecycle.sessionBadge')}`}
+                            </Badge>
+                        </span>
+                    )}
                     {sessionIssue && inlineIssue && <SessionIssueChip issue={sessionIssue} onInspect={onInspectIssue} />}
                     {canShare && <OperatorPresenceChip sessionId={sessionId} compact={compact} />}
                     <PrStatusChip sessionId={sessionId} compact={compact} />
@@ -380,8 +397,8 @@ export function ChatHeader({
                     {!compact && <span>{flowEnabled ? flowLabel : zh ? '心流模式' : 'Flow mode'}</span>}
                 </button>
             )}
-            {!editing && (infoItems.length > 0 || plan.overflow.length > 0 || !!forkItem || canStartTeam || !!exitTeam || canControlRuntime || canKeepAwake || sessionItems.length > 0) && (
-                <ActionDropdownMenu sheetTitle={title} items={[...plan.overflow.map(menuItem), ...infoItems, ...withSessionTools(sessionItems, [...(forkItem ? [forkItem] : []), ...(canControlRuntime ? [{key:'runtime-controls',label:t('runtimeControls.title'),icon:Bot,onSelect:()=>setRuntimeOpen(true)}] : []), ...(canKeepAwake ? [{key:'keep-awake',label:t('hibernation.keepAwake'),icon:Moon,checked:keepAwake,onSelect:toggleKeepAwake}] : []), ...(canStartTeam ? [{key:'team-adopt',label:lang.startsWith('zh') ? '用这个对话组建 Agent 编排' : 'Start an Agent Swarm from this conversation',icon:Bot,onSelect:()=>navigateTeam(`/teams?fromSession=${encodeURIComponent(sessionId)}`)}] : []), ...(exitTeam ? [{key:'team-exit',label:t('teams.exitTeamMode'),icon:LogOut,onSelect:()=>void confirmExitTeamMode(exitTeam.team.id, machineId, sessionId)}] : [])]).map((item, i) => (i === 0 && plan.overflow.length + infoItems.length > 0 ? { ...item, separatorBefore: true } : item))]}>
+            {!editing && (infoItems.length > 0 || plan.overflow.length > 0 || !!forkItem || canStartTeam || !!exitTeam || canControlRuntime || canKeepAwake || canLockAutoLifecycle || sessionItems.length > 0) && (
+                <ActionDropdownMenu sheetTitle={title} items={[...plan.overflow.map(menuItem), ...infoItems, ...withSessionTools(sessionItems, [...(forkItem ? [forkItem] : []), ...(canControlRuntime ? [{key:'runtime-controls',label:t('runtimeControls.title'),icon:Bot,onSelect:()=>setRuntimeOpen(true)}] : []), ...(canLockAutoLifecycle ? [{key:'no-auto-lifecycle',label:t('autoLifecycle.sessionToggle'),icon:Lock,checked:noAutoUpdateOrArchive,onSelect:toggleNoAutoUpdateOrArchive}] : []), ...(canKeepAwake ? [{key:'keep-awake',label:t('hibernation.keepAwake'),icon:Moon,checked:keepAwake,onSelect:toggleKeepAwake}] : []), ...(canStartTeam ? [{key:'team-adopt',label:lang.startsWith('zh') ? '用这个对话组建 Agent 编排' : 'Start an Agent Swarm from this conversation',icon:Bot,onSelect:()=>navigateTeam(`/teams?fromSession=${encodeURIComponent(sessionId)}`)}] : []), ...(exitTeam ? [{key:'team-exit',label:t('teams.exitTeamMode'),icon:LogOut,onSelect:()=>void confirmExitTeamMode(exitTeam.team.id, machineId, sessionId)}] : [])]).map((item, i) => (i === 0 && plan.overflow.length + infoItems.length > 0 ? { ...item, separatorBefore: true } : item))]}>
                     <button
                         type="button"
                         className={`ch-icon${overflowHasActive ? ' is-active' : ''}`}

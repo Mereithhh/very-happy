@@ -45,7 +45,7 @@ import { trimIdent } from "@/utils/trimIdent";
 import { checkDaemonHibernation, notifyDaemonSessionStarted } from "@/daemon/controlClient";
 import { AUTO_RESTART_CAPABILITY, AUTO_RESTARTED_ENV, takeAutoRestartedEvent } from '@/update/autoRestartPolicy';
 import { RESTARTED_ON_REQUEST_ENV } from '@/update/idleRestartPolicy';
-import { HIBERNATION_CAPABILITY, evaluateWrapperIdle, latchKeepAwake, resolveCheckMs, type HibernationStamp, type WrapperIdleSnapshot } from '@/hibernation/hibernationPolicy';
+import { HIBERNATION_CAPABILITY, evaluateWrapperIdle, latchKeepAwake, latchNoAutoUpdateOrArchive, resolveCheckMs, type HibernationStamp, type WrapperIdleSnapshot } from '@/hibernation/hibernationPolicy';
 import { HibernationExitLatch, HibernationProbe, commitHibernation } from '@/hibernation/hibernationProbe';
 import { settleCodexSession } from './codexTermination';
 import { encodeBase64, decodeBase64 } from '@/api/encryption';
@@ -1660,6 +1660,7 @@ export async function runCodex(opts: {
         // B-587: idle hibernation (spec 2026-10-idle-agent-hibernation; see runClaude).
         if (opts.startedBy === 'daemon' && !hasTTY && process.env.HAPPY_SESSION_VARIANT !== 'assistant') {
             let keepAwakeLatch = false;
+            let noAutoUpdateOrArchiveLatch = false;
             const hibernationSnapshot = (): WrapperIdleSnapshot => {
                 const meta = session.getMetadata();
                 return {
@@ -1670,6 +1671,8 @@ export async function runCodex(opts: {
                     ...(meta?.tags ? { tags: meta.tags } : {}),
                     keepAwake: (keepAwakeLatch = latchKeepAwake(meta?.keepAwake, keepAwakeLatch)),
                     ...(typeof meta?.keepAwake === 'boolean' ? { keepAwakeSetting: meta.keepAwake } : {}),
+                    noAutoUpdateOrArchive: (noAutoUpdateOrArchiveLatch = latchNoAutoUpdateOrArchive(meta?.noAutoUpdateOrArchive, noAutoUpdateOrArchiveLatch)),
+                    ...(typeof meta?.noAutoUpdateOrArchive === 'boolean' ? { noAutoUpdateOrArchiveSetting: meta.noAutoUpdateOrArchive } : {}),
                     thinking: thinking || turnActive,
                     queuedInputs: messageQueue.size() + (session.promptQueueHasPending() ? 1 : 0),
                     waitingForInput: messageQueue.isWaiting(),
@@ -1683,6 +1686,9 @@ export async function runCodex(opts: {
             hibernationProbe = new HibernationProbe({
                 onKeepAwakeLatched: () => {
                     if (session.getMetadata()?.keepAwake === undefined) session.updateMetadata((m) => (m.keepAwake === undefined ? { ...m, keepAwake: true } : m));
+                },
+                onNoAutoUpdateOrArchiveLatched: () => {
+                    if (session.getMetadata()?.noAutoUpdateOrArchive === undefined) session.updateMetadata((m) => (m.noAutoUpdateOrArchive === undefined ? { ...m, noAutoUpdateOrArchive: true } : m));
                 },
                 checkMs: resolveCheckMs(),
                 snapshot: hibernationSnapshot,

@@ -217,6 +217,8 @@ export async function startDaemon(): Promise<void> {
   let autoRestartSetting: boolean = (await readSettings()).autoRestartSessions !== false;
   // B-894: machine-local「自动更新 agent」 (default OFF — installs a newer Codex CLI by itself).
   let agentAutoUpdateSetting: boolean = (await readSettings()).agentAutoUpdate === true;
+  // B-1092: machine-local「CLI 自动更新」 (default ON = 'idle').
+  let cliAutoUpdateSetting: boolean = ((await readSettings()).cliAutoUpdate ?? 'idle') !== 'off';
   // B-478: align the daemon's own CLAUDE_CONFIG_DIR / CODEX_HOME with the
   // user's login shell (and settings.json) before anything reads them.
   try {
@@ -392,6 +394,11 @@ export async function startDaemon(): Promise<void> {
       writeKeepAwake: (sessionId, value) => {
         const record = readPersistedSessions()[sessionId];
         if (record) persistSession(sessionId, { ...record, keepAwake: value || undefined });
+      },
+      readNoAutoUpdateOrArchive: (sessionId) => readPersistedSessions()[sessionId]?.noAutoUpdateOrArchive === true,
+      writeNoAutoUpdateOrArchive: (sessionId, value) => {
+        const record = readPersistedSessions()[sessionId];
+        if (record) persistSession(sessionId, { ...record, noAutoUpdateOrArchive: value || undefined });
       },
     });
 
@@ -2074,6 +2081,7 @@ export async function startDaemon(): Promise<void> {
     };
     const autoRestartScheduler = createAutoRestart({
       enabled: () => autoRestartSetting,
+      isProtected: (sessionId) => readPersistedSessions()[sessionId]?.noAutoUpdateOrArchive === true,
       quietMs: resolveQuietMs(),
       checkInGraceMs: resolveCheckInGraceMs(),
       daemonVersion: packageJson.version,
@@ -2568,6 +2576,20 @@ export async function startDaemon(): Promise<void> {
     };
     apiMachine.setAgentAutoUpdateHandlers(agentAutoUpdateSetting, setAgentAutoUpdate);
     machineSettingSetters.set('agentAutoUpdate', async (value) => { await setAgentAutoUpdate(value as boolean); });
+    // B-1092: the machine page's「CLI 自动更新」switch; the update controller is created below.
+    let updateControllerRef: ReturnType<typeof createUpdateController> | null = null;
+    const setCliAutoUpdate = async (enabled: boolean) => {
+      await updateSettings((current) => ({ ...current, cliAutoUpdate: enabled ? 'idle' : 'off' }));
+      cliAutoUpdateSetting = enabled;
+      void updateControllerRef?.tick();
+      return cliAutoUpdateSetting;
+    };
+    apiMachine.setCliAutoUpdateHandlers(cliAutoUpdateSetting, setCliAutoUpdate);
+    machineSettingSetters.set('cliAutoUpdate', async (value) => {
+      const enabled = value !== 'off';
+      await setCliAutoUpdate(enabled);
+      await apiMachine.setCliAutoUpdateEnabled(enabled);
+    });
 
     // B-850a: accounts. Registered before connect so the connect snapshot
     // carries `agentProfiles` (= the capability). A `very-happy account …`
@@ -2706,6 +2728,7 @@ export async function startDaemon(): Promise<void> {
     });
     apiMachine.setCliUpdateRetryHandler(updateController.retry);
     apiMachine.setCliUpdateRequestHandler(updateController.request);
+    updateControllerRef = updateController;
     // B-635: the relay is retiring and told us where the account now lives.
     // serverMigration.ts rewrites settings + credentials; the heartbeat below
     // then hands over to a fresh `daemon start` the same way a CLI update does.

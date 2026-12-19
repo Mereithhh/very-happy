@@ -113,6 +113,12 @@ describe('B-852 decideAutoRestart — every safety condition (spec §2)', () => 
         expect(decideAutoRestart(input({ report: report({ flavor: 'gemini' }) }))).toEqual({ ok: true });
         expect(decideAutoRestart(input({ report: report({ flavor: 'codex' }) }))).toEqual({ ok: true });
     });
+    it('B-1092: noAutoUpdateOrArchive refuses automatic restart as manual no-auto-update', () => {
+        const verdict = decideAutoRestart(input({ report: report({ noAutoUpdateOrArchive: true }) }));
+        expect(verdict).toEqual({ ok: false, reason: 'no-auto-update' });
+        expect(statusFromVerdict(verdict, undefined, { kind: 'cli', from: '0.2.189', target: '0.2.190' }, NOW, null))
+            .toEqual({ state: 'manual', reason: 'no-auto-update', since: NOW, target: '0.2.190' });
+    });
     it('B-1079: acpSupportsAutoRestart and acpHasResumeId cover daemon-spawned pi, agy, dsh, gemini', () => {
         for (const agent of ['pi', 'agy', 'dsh', 'gemini']) {
             expect(acpSupportsAutoRestart(agent, 'daemon')).toBe(true);

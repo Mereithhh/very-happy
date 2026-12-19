@@ -16,4 +16,13 @@ describe('explicit update RPC',()=>{
   expect(CliUpdateStateSchema.parse(old)).toEqual(old);
   expect(CliUpdateStateSchema.parse({...old,manualUpdateSupported:true,autoUpdate:{source:'manual',state:'waiting_idle',version:'0.2.133',at:2}})).toMatchObject({manualUpdateSupported:true,autoUpdate:{source:'manual'}});
  });
+ it('B-1092: registers cli-auto-update-set RPC and validates boolean enabled',async()=>{
+  const client=new ApiMachineClient('token',{id:'machine',encryptionKey:new Uint8Array(32),encryptionVariant:'legacy'} as any);
+  const set=vi.fn(async(enabled:boolean)=>enabled);
+  client.setCliAutoUpdateHandlers(true,set);
+  const handlers=(client as any).rpcHandlerManager.handlers;
+  expect(await handlers.get('machine:cli-auto-update-set')({enabled:'no'})).toEqual({error:'invalid-enabled'});
+  expect(await handlers.get('machine:cli-auto-update-set')({enabled:false})).toEqual({cliAutoUpdate:{enabled:false}});
+  expect(set).toHaveBeenCalledWith(false);
+ });
 });

@@ -659,6 +659,8 @@ export type PersistedSession = {
   hibernatedAt?: number;
   /** B-587: daemon-side keep-awake latch (survives an old web stripping metadata.keepAwake). */
   keepAwake?: boolean;
+  /** B-1092: daemon-side protection latch (survives an old web stripping metadata.noAutoUpdateOrArchive). */
+  noAutoUpdateOrArchive?: boolean;
   /** B-1046: persisted VH_ORG_* security/room bindings so resume & daemon restart never drop guardrails. */
   orgEnv?: Record<string, string>;
   /** Spawn-time `--permission-mode` fallback when a wrapper exits before publishing `metadata.permissionMode`. */
@@ -815,11 +817,12 @@ export function persistSession(sessionId: string, session: PersistedSession): vo
         return;
       }
       const existing = read.sessions;
-      // B-587 / B-1046: carry forward keepAwake & orgEnv latches unless caller sets them explicitly.
+      // B-587 / B-1046 / B-1092: carry forward keepAwake, noAutoUpdateOrArchive & orgEnv latches unless caller sets them explicitly.
       const prior = existing[sessionId];
       const merged: PersistedSession = {
         ...session,
         ...(!('keepAwake' in session) && prior?.keepAwake ? { keepAwake: true } : {}),
+        ...(!('noAutoUpdateOrArchive' in session) && prior?.noAutoUpdateOrArchive ? { noAutoUpdateOrArchive: true } : {}),
         ...(!('orgEnv' in session) && prior?.orgEnv ? { orgEnv: prior.orgEnv } : {}),
       };
       existing[sessionId] = merged;

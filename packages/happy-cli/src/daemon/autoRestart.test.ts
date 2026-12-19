@@ -527,4 +527,18 @@ describe('B-931 an agent restart that changes nothing is not repeated', () => {
         await scheduler.onCheckIn({ sessionId: 'a', pid: 2, report: report() });
         expect(store.peek()).toEqual({});
     });
+
+    it('B-1092: protected sessions never auto-restart in sweep or check-in and do not trigger stuck notices', async () => {
+        const onStuck = vi.fn();
+        const { scheduler, restart, report } = setup({ isProtected: (id) => id === 'a', onStuck });
+        scheduler.sweep();
+        expect(scheduler.statuses().a).toMatchObject({ state: 'manual', reason: 'no-auto-update', target: '0.2.190' });
+        expect(onStuck).not.toHaveBeenCalled();
+        const res = await scheduler.onCheckIn({ sessionId: 'a', pid: 1, report: report() });
+        await flush();
+        expect(res.restarting).toBe(false);
+        expect(restart).not.toHaveBeenCalled();
+        expect(scheduler.statuses().a).toMatchObject({ state: 'manual', reason: 'no-auto-update', target: '0.2.190' });
+        expect(onStuck).not.toHaveBeenCalled();
+    });
 });
