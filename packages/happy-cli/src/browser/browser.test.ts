@@ -1,3 +1,7 @@
+import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { BrowserPairStore, createIdentity, publicId } from './pairing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -232,4 +236,71 @@ it('revokes immediately and refuses another connection after a guest prompt', as
     expect(await session.act(tabs)).toEqual({ phase: 'idle' });
     expect(await session.control(target)).toEqual({ phase: 'failed', reason: 'denied' });
     expect(rpc.mock.calls.map(([, req]) => req.op)).toEqual(['connect', 'release']);
+});
+
+describe('browser pairing', () => {
+    const choice = { machineId: 'desktop', browser: 'chrome', pairingId: 'a'.repeat(32) } as const;
+
+    it('keeps the device identity private and scoped to a relay and machine', () => {
+        const home = mkdtempSync(join(tmpdir(), 'vh-pair-'));
+        try {
+            const store = new BrowserPairStore(home, 'relay', 'desktop');
+            const identity = createIdentity(choice.pairingId, 'chrome');
+            store.save(identity);
+            if (process.platform !== 'win32') expect(statSync(join(home, readdirSync(home)[0])).mode & 0o777).toBe(0o600);
+            expect(publicId(new BrowserPairStore(home, 'relay', 'desktop').load()!)).toEqual(publicId(identity));
+            expect(new BrowserPairStore(home, 'relay', 'other').load()).toBeUndefined();
+            expect(new BrowserPairStore(home, 'other', 'desktop').load()).toBeUndefined();
+            store.forget();
+            expect(store.load()).toBeUndefined();
+        } finally { rmSync(home, { recursive: true, force: true }); }
+    });
+
+    it('reads preferences only on demand, coalesces opens and stops on offline revocation', async () => {
+        const read = vi.fn(async (): Promise<typeof choice | null> => choice);
+        const rpc = vi.fn(async (_id: string, req: BrowserLease) =>
+            req.op === 'release' ? { phase: 'idle' as const } : { phase: 'connected' as const });
+        const session = new BrowserSession(rpc, undefined, undefined, read);
+        await session.control({ op: 'status' });
+        await session.act({ action: 'snapshot', tab: 1 });
+        expect(read).not.toHaveBeenCalled();
+        expect(rpc).not.toHaveBeenCalled();
+        await Promise.all([session.act(tabs), session.act(tabs)]);
+        expect(rpc.mock.calls.filter(([, r]) => r.op === 'open')).toHaveLength(1);
+        read.mockResolvedValue(null);
+        expect(await session.act(tabs)).toMatchObject({ phase: 'idle' });
+        expect(rpc.mock.calls.map(([, r]) => r.op)).toEqual(['open', 'act', 'release']);
+        expect(await session.act(tabs)).toMatchObject({ phase: 'idle' });
+        expect(rpc).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not open if a shared message arrives while looking up the device', async () => {
+        const rpc = vi.fn();
+        const session = new BrowserSession(rpc, undefined, undefined, async () => choice);
+        const pending = session.act(tabs);
+        session.onSharedMessage();
+        expect(await pending).toMatchObject({ phase: 'idle' });
+        expect(await session.control({ op: 'open' })).toMatchObject({ reason: 'denied' });
+        expect(rpc).not.toHaveBeenCalled();
+    });
+
+    it('opens a new page after inactivity, but waits for explicit resume after takeover', async () => {
+        vi.useFakeTimers();
+        const openPage = vi.fn(async () => remote());
+        const daemon = new BrowserLeases(async () => ({ ...remote(), openPage }));
+        daemon.pair({ op: 'pair', browser: 'chrome', pairingId: choice.pairingId });
+        await vi.advanceTimersByTimeAsync(1);
+        const session = new BrowserSession((_, req) => daemon.handle(req), undefined, undefined, async () => choice);
+        expect(await session.act(tabs)).toMatchObject({ text: 'private' });
+        await vi.advanceTimersByTimeAsync(600001);
+        expect(await session.act(tabs)).toMatchObject({ text: 'private' });
+        const state = await session.control({ op: 'status' });
+        await session.control({ op: 'release', code: state.code });
+        expect(await session.act(tabs)).toMatchObject({ phase: 'idle' });
+        expect(openPage).toHaveBeenCalledTimes(2);
+        expect(await session.control({ op: 'open' })).toMatchObject({ phase: 'connected' });
+        daemon.pair({ op: 'unpair', pairingId: choice.pairingId });
+        expect(await session.act(tabs)).toMatchObject({ phase: 'idle' });
+        daemon.shutdown();
+    });
 });

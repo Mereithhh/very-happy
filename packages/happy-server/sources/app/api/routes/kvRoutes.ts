@@ -1,3 +1,4 @@
+import { BROWSER_PREFERENCE } from '@slopus/happy-wire';
 import { z } from "zod";
 import { Fastify } from "../types";
 import { kvGet } from "@/app/kv/kvGet";
@@ -140,7 +141,7 @@ export function kvRoutes(app: Fastify) {
                     }))
                 }),
                 // 422, not 403: the Web treats 401/403 as auth failures (`isAuthFailure`), not as a refused write.
-                422: z.object({ error: z.enum([MAIN_AGENT_CONFIG_OWNER_ONLY, SERVER_OWNED_KV_KEY]), key: z.string() }),
+                422: z.object({ error: z.enum([MAIN_AGENT_CONFIG_OWNER_ONLY, SERVER_OWNED_KV_KEY, 'browser_preference_owner_only']), key: z.string() }),
                 413: z.object({ error: z.literal('kv_bytes_quota_exceeded') }),
                 429: z.object({ error: z.enum(['kv_count_quota_exceeded', 'kv_rate_quota_exceeded']) }),
                 500: z.object({
@@ -159,6 +160,10 @@ export function kvRoutes(app: Fastify) {
             // B-922: a machine token may not loosen the main agent safety setting (owner, in a browser, only).
             let redeem: string[] = [];
             if (requestTokenKind(request) === 'machine') {
+                // The wrapper needs the route to open a personal tab, never permission to re-enable it.
+                if (mutations.some(m => m.key === BROWSER_PREFERENCE)) {
+                    return reply.code(422).send({ error: 'browser_preference_owner_only', key: BROWSER_PREFERENCE });
+                }
                 const check = await checkMachineConfigWrite(userId, mutations);
                 if (check.refused) return reply.code(422).send({ error: MAIN_AGENT_CONFIG_OWNER_ONLY, key: check.refused });
                 redeem = check.redeem;

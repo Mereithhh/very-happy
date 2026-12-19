@@ -77,6 +77,13 @@ export class ConnectionBroker {
     this._relayUrls.delete(connectTabId);
     this._registry.unreserve(connectTabId);
 
+    if (options.pairedDevice) {
+      // A paired launch owns only a fresh blank tab. Never apply a selection
+      // from a previous chat, even if an outdated page supplies one.
+      selection = { tabIds: [] };
+      if ((await chrome.storage.local.get('pairedDevice')).pairedDevice !== options.pairedDevice)
+        throw new Error('Pairing removed');
+    }
     const channel = await Channel.open(relayUrl).catch(error => {
       this._didChangeActivity();
       throw error;
@@ -94,6 +101,10 @@ export class ConnectionBroker {
     let revision = 0;
     const refresh = async () => {
       const current = ++revision;
+      if (options.pairedDevice && (await chrome.storage.local.get('pairedDevice')).pairedDevice !== options.pairedDevice) {
+        session.close('Pairing removed');
+        return;
+      }
       const prefs = await rules();
       if (channel.closed || revision !== current) return;
       const permitted = new Set(selected);
@@ -119,6 +130,7 @@ export class ConnectionBroker {
 
     try {
       await refresh();
+      if (channel.closed) throw new Error('Pairing removed');
       this._groups.register(session);
       const tabs = await this._picker.apply(selection, session, connectTabId);
       // The client can disconnect before it gets its tabs. The close handler then found no tabs to release.

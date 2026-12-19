@@ -277,9 +277,9 @@ On macOS, application chords use `Command` so `Ctrl+K/J/N/R` stay untouched insi
 
 [Install Very Happy Browser](https://chromewebstore.google.com/detail/very-happy-browser/kmplibijeangjbbjcmkmicjejfcofmml) · [Connection and preview guide](https://veryhappy.dev/docs/browser) · [Browser settings](https://veryhappy.dev/settings/browser)
 
-Update the CLI on both computers, start the daemon and open a new personal chat or restart your existing one. Select **⋯ → Browser**, connect to a computer, then match the code and pick tabs in Chrome. **Take over** disconnects the agent and leaves your tabs open.
+Update the CLI on both computers and start or restart a personal chat. In **Settings → Browser**, enable on-demand access, choose a computer, match the code in Chrome and allow sites. Chats can then open their own tabs as needed. Use **⋯ → Browser** to share existing tabs or take over.
 
-Choose **⋯ → Web preview** to view pages without an extension. Settings can show the connection bar or preview external chat links by default. Each connection still requires approval. Agents can read `very-happy skill browser` for instructions.
+Choose **⋯ → Web preview** to view pages without an extension. Link previews have a separate switch in Settings. Agents can read `very-happy skill browser` for instructions.
 
 ## Automate, extend & integrate
 

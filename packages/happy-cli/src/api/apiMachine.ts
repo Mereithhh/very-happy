@@ -1,5 +1,6 @@
+import { BrowserPairStore } from '@/browser/pairing';
 import { BrowserLeases } from '@/browser/leases';
-import { BROWSER_LEASE } from '@slopus/happy-wire';
+import { BROWSER_LEASE, BROWSER_PAIR } from '@slopus/happy-wire';
 /**
  * WebSocket client for machine/daemon communication with Happy server
  * Similar to ApiSessionClient but for machine-scoped connections
@@ -322,7 +323,7 @@ export class ApiMachineClient {
         });
     }, id => this.cliTerminals.detached(id));
 
-    private readonly browsers = new BrowserLeases();
+    private readonly browsers: BrowserLeases;
     private readonly cliTerminals = new CliTerminalLeases(
         this.webTerminal,
         id => this.encTerminals.add(id),
@@ -402,6 +403,8 @@ export class ApiMachineClient {
         private token: string,
         private machine: Machine
     ) {
+        this.browsers = new BrowserLeases(undefined, configuration.happyHomeDir
+            ? new BrowserPairStore(configuration.happyHomeDir, configuration.serverUrl, machine.id) : undefined);
         // Initialize RPC handler manager
         this.rpcHandlerManager = new RpcHandlerManager({
             scopePrefix: this.machine.id,
@@ -899,6 +902,7 @@ export class ApiMachineClient {
         this.syncRestartSessionRpcRegistration();
 
         // Only the wrapper has the ephemeral lease. Local Chrome approval is still required.
+        this.rpcHandlerManager.registerHandler(BROWSER_PAIR, (req) => this.browsers.pair(req));
         this.rpcHandlerManager.registerPlainHandler(BROWSER_LEASE, (req) => this.browsers.handle(req));
 
         // Register web-terminal open handler. Account scoping is already

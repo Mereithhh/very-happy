@@ -17,3 +17,7 @@ pnpm -C packages/happy-cli exec tsx ../browser-extension/check-connection.mts
 If Chrome opens the wrong profile, set `VH_CHROME_PROFILE` to the installed profile directory name before the last command. For a separate automated test of form input, screenshots, site rules, recording, file transfer and revocation, see [the browser test instructions](README.md). For the complete service, use [the local standalone setup](../../docs/development.md) from this same revision.
 
 [Privacy notice](PRIVACY.md)
+
+## Optional on-demand pairing with Very Happy CLI 0.2.283 or later
+
+In Settings → Browser, turn on on-demand access and choose the online computer. Compare the code in Chrome, pick a test site and confirm. Opening an ordinary chat should leave Chrome alone. Ask a personal chat to open the test site and check that it gets a new tab. Repeat after restarting Chrome. Use ⋯ → Browser to take over, then unpair in the extension to disconnect other paired sessions. Switch off on-demand access in Settings to remove the account selection.

@@ -161,6 +161,23 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-19-browser-pairing',
+    date: '2026-12-19',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec19f.title',
+    summaryKey: 'changelog.releases.dec19f.summary',
+    itemKeys: ['changelog.releases.dec19f.setup', 'changelog.releases.dec19f.controls'],
+  },
+  {
+    id: '2026-12-19-browser-on-demand',
+    date: '2026-12-19',
+    cliVersion: '0.2.283',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec19g.cli',
+    summaryKey: 'changelog.releases.dec19g.cliSummary',
+    itemKeys: ['changelog.releases.dec19g.pair', 'changelog.releases.dec19g.revoke'],
+  },
+  {
     id: '2026-12-19-compact-background-ux',
     cliVersion: '0.2.282',
     date: '2026-12-19',

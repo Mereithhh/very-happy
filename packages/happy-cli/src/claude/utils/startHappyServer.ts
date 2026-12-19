@@ -1,6 +1,6 @@
 import { BrowserSession, browserEligible } from '@/browser/session';
 import { registerBrowserTool } from '@/browser/tool';
-import { BROWSER_CAPABILITY, BROWSER_CONTROL } from '@slopus/happy-wire';
+import { BROWSER_CAPABILITY, BROWSER_CONTROL, BROWSER_ON_DEMAND } from '@slopus/happy-wire';
 import { registerProjectTools, createProjectToolExecutor, PROJECT_TOOL_NAMES } from '@/projects/tools';
 import { registerIssueTools, createIssueToolExecutor, ISSUE_TOOL_NAMES } from '@/issues/tools';
 import { AGENT_ARTIFACT_TOOL_NAMES, createArtifactToolExecutor, registerArtifactTools, sessionArtifactContext } from '@/artifacts/tools';
@@ -389,7 +389,8 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
     if (mainAgentLifecycle) { installMainAgentPromptTaint(promptTaint.snapshot); installTaintTitlesOf(liveTitlesOf()); }
     const browser = !options?.assistant && (options?.mcpProfile ?? 'full') === 'full' && browserEligible() && client.callBrowserMachine
         ? new BrowserSession(client.callBrowserMachine, client.getMetadata?.()?.path || process.cwd(),
-            async path => (await handlers.openPreview(path, 'file', !path.endsWith('.gif'))).delivered) : undefined;
+            async path => (await handlers.openPreview(path, 'file', !path.endsWith('.gif'))).delivered,
+            client.readBrowserTarget) : undefined;
     const onRoutedUserMessage = (event: { localId?: string | null; message?: { content?: { text?: unknown }; meta?: { sentFrom?: string; delivery?: string } } }) => {
         // The relay marks a grantee-authored message before dispatch to any harness.
         if (event.message?.meta?.sentFrom === 'shared') browser?.onSharedMessage();
@@ -643,7 +644,7 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
 
     if (browser) client.rpcHandlerManager.registerHandler(BROWSER_CONTROL, raw => browser.control(raw));
     // B-994c: every session served here has the artifact_* tools (createMcpServer registers them with a client).
-    client.updateMetadata?.(metadata => ({ ...metadata, capabilities: [...new Set([...(metadata.capabilities ?? []).filter(c => c !== BROWSER_CAPABILITY), ...(browser ? [BROWSER_CAPABILITY] : []), AGENT_ARTIFACT_SESSION_CAPABILITY])] }));
+    client.updateMetadata?.(metadata => ({ ...metadata, capabilities: [...new Set([...(metadata.capabilities ?? []).filter(c => c !== BROWSER_CAPABILITY && c !== BROWSER_ON_DEMAND), ...(browser ? [BROWSER_CAPABILITY, BROWSER_ON_DEMAND] : []), AGENT_ARTIFACT_SESSION_CAPABILITY])] }));
 
     const adoptionEnabled = !process.env.VH_TEAM_SCOPE_FILE;
     if (adoptionEnabled) {

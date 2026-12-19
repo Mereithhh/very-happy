@@ -123,3 +123,17 @@
     .browser-strip-links :is(a, button) { min-height: 44px; }
     .browser-strip-links { padding: 0 12px; gap: 0 12px; }
 }
+
+.browser-panel .browser-strip { border: 0; background: transparent; margin-top: var(--sp-4); }
+.browser-panel .browser-strip-bar { padding: 0; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+.browser-panel .browser-strip-copy { display: grid; gap: var(--sp-2); }
+.browser-panel .browser-strip-message, .browser-panel .browser-strip-detail { padding: 0; }
+.browser-panel .browser-strip-links { margin-top: var(--sp-4); padding: 0; }
+.browser-panel .browser-strip-bar[data-state="picker"] .browser-strip-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(100px, 36%);
+}
+.browser-panel .browser-strip-actions .browser-machine,
+.browser-panel .browser-strip-actions .browser-family { width: 100%; grid-column: auto; }
+.browser-panel .browser-strip-bar[data-state="picker"] .vh-btn--primary { grid-column: 1 / -1; }
+.browser-panel .browser-files { margin-top: var(--sp-3); padding: 0; }

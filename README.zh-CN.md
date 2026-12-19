@@ -277,9 +277,9 @@ macOS 上应用级快捷键统一使用 `Command`，把 `Ctrl+K/J/N/R` 完整留
 
 [安装 Very Happy Browser](https://chromewebstore.google.com/detail/very-happy-browser/kmplibijeangjbbjcmkmicjejfcofmml) · [连接与预览指南](https://veryhappy.dev/docs/browser) · [浏览器设置](https://veryhappy.dev/settings/browser)
 
-更新会话和浏览器所在电脑的 CLI，启动客户端并新建或重启个人会话。在 **⋯ → 浏览器** 选择电脑并连接，在 Chrome 核对连接码并选页。**我来接管** 会断开连接并保留网页。
+更新会话和浏览器所在电脑的客户端，新建或重启个人会话。在 **设置 → 浏览器** 开启「按需打开浏览器」，选择电脑，在 Chrome 核对代码并允许站点。之后每个会话需要时会自动打开专用标签页。在 **⋯ → 浏览器** 可分享已有页或接管。
 
-只想看网页时，打开 **⋯ → 网页预览** 即可，无需扩展。设置中可分别默认展开连接栏、在工作区预览外链。授权始终需要本人确认。Agent 可运行 `very-happy skill browser` 读取指南。
+只想看网页时，打开 **⋯ → 网页预览** 即可，无需扩展。在设置中可单独开启对话外链预览。Agent 可运行 `very-happy skill browser` 读取指南。
 
 ## 自动化、Web 插件与外部集成
 

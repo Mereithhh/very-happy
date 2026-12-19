@@ -108,8 +108,8 @@ function Preview({ identity, request, onHandled, onBrowser }: Props) {
       <h2>{zh ? '在工作区预览网页' : 'Preview a page in your workspace'}</h2>
       <p>{zh ? '输入当前设备能访问的网址。远程服务请用转发后的地址，localhost 指当前设备。'
         : 'Enter a URL this device can reach. Use a forwarded URL for remote services. Localhost means this device.'}</p>
-      <p>{zh ? '预览无需安装，Agent 看不到这里的页面。需要操作已登录的标签页时，在电脑上安装扩展，再从个人会话连接。'
-        : 'Preview works without an extension. The agent cannot see this page. To work with signed-in tabs, install the extension on your computer and connect from a personal chat.'}</p>
+      <p>{zh ? '预览无需安装，Agent 看不到这里的页面。需要 Agent 操作网页时，先在电脑上安装扩展，再到「设置 → 浏览器」配对。'
+        : 'Preview works without an extension. The agent cannot see this page. To let the agent interact with websites, install the extension and pair your computer in Settings → Browser.'}</p>
       <div className="browser-preview-actions">{install}{connect}</div>
     </div>}
   </div>;

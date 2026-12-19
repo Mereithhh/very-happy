@@ -21,6 +21,7 @@ export type GroupColor = `${chrome.tabGroups.Color}`;
 
 export type SessionOptions = {
   protocolVersion: number;
+  pairedDevice?: string;
   clientName: string;
   tabGroup?: { title?: string, color?: string };
   background: boolean;

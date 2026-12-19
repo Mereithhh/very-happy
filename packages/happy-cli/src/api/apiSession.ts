@@ -1,3 +1,4 @@
+import { readBrowserPreference } from '@/browser/preference';
 import { browserRpc, type BrowserRpc } from '@/browser/session';
 import { agentInstanceAuth, SESSION_SUPERSEDED_ERROR, type SessionSupersededNotice } from './agentInstance';
 import { uniqueAttachmentsByRef } from '@/utils/attachmentReuse';
@@ -1977,6 +1978,10 @@ export class ApiSessionClient extends EventEmitter {
         this.socket.emit('usage-report', usageReport);
         return true;
     }
+
+    // Read only for an actual browser task, using this session's own login.
+    // A paired CLI need not possess the owner's account decryption key.
+    readonly readBrowserTarget = () => readBrowserPreference(configuration.serverUrl, this.token, configuration.currentCliVersion);
 
     readonly callBrowserMachine: BrowserRpc = (machine, request) => browserRpc(this.token, machine, request);
 

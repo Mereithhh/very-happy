@@ -1,3 +1,4 @@
+import { BROWSER_PREFERENCE, decodeBrowserPreference, encodeBrowserPreference } from '@slopus/happy-wire';
 import fastify from 'fastify';
 import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-type-provider-zod';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -160,6 +161,26 @@ describe('KV account storage quotas', () => {
             { key: 'same', value: null, version: -1 },
             { key: 'same', value: null, version: -1 },
         ])).statusCode).toBe(400);
+    });
+
+    it('persists a browser choice from the owner, readable but not writable by the session machine', async () => {
+        const key = BROWSER_PREFERENCE;
+        const target = { machineId: 'laptop', browser: 'chrome', pairingId: 'c'.repeat(32) } as const;
+        const value = encodeBrowserPreference({ enabled: true, target });
+        const headers = { 'x-user-id': 'user-1' };
+        const ownerWrite = (next: string, version: number) => app.inject({
+            method: 'POST', url: '/v1/kv', headers: { ...headers, 'x-login': 'web' },
+            payload: { mutations: [{ key, value: next, version }] },
+        });
+        const read = () => app.inject({ method: 'GET', url: '/v1/kv/' + key, headers });
+        expect((await read()).statusCode).toBe(404);
+        expect((await mutate(app, [{ key, value, version: -1 }])).statusCode).toBe(422);
+        expect((await ownerWrite(value, -1)).statusCode).toBe(200);
+        expect(decodeBrowserPreference((await read()).json().value)).toEqual({ enabled: true, target });
+        expect((await ownerWrite(encodeBrowserPreference({ enabled: false, target: null }), 0)).statusCode).toBe(200);
+        expect((await mutate(app, [{ key, value, version: 1 }])).statusCode).toBe(422);
+        expect((await ownerWrite(value, 0)).statusCode).toBe(409);
+        expect(decodeBrowserPreference((await read()).json().value)).toEqual({ enabled: false, target: null });
     });
 
     it('charges batch mutations against one shared database-backed rate bucket', async () => {

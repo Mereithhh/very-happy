@@ -1,4 +1,4 @@
-import type { Page } from 'playwright-core';
+import type { ConsoleMessage, Frame, Page, Request, Response } from 'playwright-core';
 import { BROWSER_FILE_LIMIT } from '@slopus/happy-wire';
 import { redactLogString } from '@/utils/logRedaction';
 import { safeDownloadName, type FileBytes } from './files';
@@ -25,12 +25,24 @@ export function watchPage(page: Page, allowed: () => boolean) {
         network.push({ method, origin: new URL(url).origin, status });
     };
     const clear = () => { logs.length = 0; network.length = 0; };
-    page.on('framenavigated', frame => { if (frame === page.mainFrame()) clear(); });
-    page.on('pageerror', error => log('error', error.message));
-    page.on('console', msg => log(msg.type(), msg.text()));
-    page.on('response', r => note(r.url(), r.request().method(), r.status()));
-    page.on('requestfailed', r => note(r.url(), r.method(), 'failed'));
-    return { logs, network, clear };
+    const navigated = (frame: Frame) => { if (frame === page.mainFrame()) clear(); };
+    const error = (e: Error) => log('error', e.message);
+    const message = (msg: ConsoleMessage) => log(msg.type(), msg.text());
+    const response = (r: Response) => note(r.url(), r.request().method(), r.status());
+    const failed = (r: Request) => note(r.url(), r.method(), 'failed');
+    page.on('framenavigated', navigated);
+    page.on('pageerror', error);
+    page.on('console', message);
+    page.on('response', response);
+    page.on('requestfailed', failed);
+    return { logs, network, clear, dispose() {
+        page.off('framenavigated', navigated);
+        page.off('pageerror', error);
+        page.off('console', message);
+        page.off('response', response);
+        page.off('requestfailed', failed);
+        clear();
+    } };
 }
 
 export async function uploadFile(page: Page, ref: string | undefined, upload: FileBytes) {

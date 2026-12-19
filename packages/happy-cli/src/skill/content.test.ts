@@ -96,6 +96,8 @@ describe('B-917 very-happy skill coverage (CI guard against a stale skill)', () 
         expect(guide).toContain('kmplibijeangjbbjcmkmicjejfcofmml');
         expect(guide).toContain('A preview never grants');
         expect(guide).toContain('take over');
+        expect(guide).toContain('Settings → Browser');
+        expect(guide).toContain('fresh tab on demand');
     });
 
     it('stays within its context budgets', () => {
