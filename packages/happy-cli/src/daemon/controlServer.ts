@@ -35,6 +35,8 @@ const WrapperIdleSnapshotSchema = z.object({
   tags: z.array(z.string().max(128)).max(64).optional(),
   keepAwake: z.boolean(),
   keepAwakeSetting: z.boolean().optional(),
+  noAutoUpdateOrArchive: z.boolean().optional(),
+  noAutoUpdateOrArchiveSetting: z.boolean().optional(),
   thinking: z.boolean(),
   queuedInputs: z.number().int().nonnegative(),
   waitingForInput: z.boolean(),
@@ -57,6 +59,7 @@ export interface HibernateCheckReply {
   idleMs?: number;
   nextCheckMs?: number;
   keepAwake?: boolean;
+  noAutoUpdateOrArchive?: boolean;
 }
 
 const BackgroundTaskInfoSchema = z.object({
@@ -355,6 +358,7 @@ export function startDaemonControlServer({
               idleMs: z.number().optional(),
               nextCheckMs: z.number().optional(),
               keepAwake: z.boolean().optional(),
+              noAutoUpdateOrArchive: z.boolean().optional(),
             }),
           },
         },

@@ -4089,6 +4089,12 @@ export const zhHans: TranslationStructure = {
                 limit: '支持的 Agent 在首轮最多收到 4 KiB 的个人主索引内容，超出时编辑器会提醒你。',
                 imports: '导入 Claude Code 对话会创建副本，导入 Codex 对话会创建分叉。本地技能和权限不会随对话迁移。',
             },
+            dec19: {
+                title: '机器级与会话级「永不自动更新/归档」开关',
+                summary: '现在可以直接在网页上把整台机器或单个会话锁定为仅手动管理，防止 CLI/Agent 自动更新、空闲休眠、旧会话自动重启或自动归档器打扰重要工作。',
+                machine: '机器页新增「CLI 自动更新」独立开关与「自动更新与休眠保护」一键全部关闭入口，并保留各项原开关供随时核对与单独恢复。',
+                session: '任意自有会话均可在顶栏或侧栏菜单开启「永不自动更新/归档」，同时拦截空闲休眠、自动原地重启、批量升级旧版会话和外部自动归档器，手动操作不受影响。',
+            },
             dec18f: {
                 title: '优化 Antigravity 后台任务展示与回复即时落库',
                 summary: '后台长命令运行期间，Agent 说出的回复现在会立即保存（刷新不丢），状态栏也会明确区分「后台运行中」并展示任务详情，不再看起来像卡死。',
@@ -8238,6 +8244,10 @@ export const zhHans: TranslationStructure = {
             `仍在用 v${sessionVersion}（机器已是 v${machineVersion}）。这个旧版会话不会上报空闲状态，不会自动更新；重启即可更新，对话保留。`,
         manualNoReportAgent: ({ agent }: { agent: string }) =>
             `仍在用启动时的 ${agent}。这个旧版会话不会上报空闲状态，不会自动更新；重启即可更新，对话保留。`,
+        manualProtected: ({ sessionVersion, machineVersion }: { sessionVersion: string; machineVersion: string }) =>
+            `仍在用 v${sessionVersion}（机器已是 v${machineVersion}）。此会话已开启「永不自动更新/归档」，不会自动重启；需要时可手动重启，对话保留。`,
+        manualProtectedAgent: ({ agent }: { agent: string }) =>
+            `仍在用启动时的 ${agent}。此会话已开启「永不自动更新/归档」，不会自动重启；需要时可手动重启，对话保留。`,
         offlineFailed: ({ reason }: { reason: string }) => `自动更新失败（${reason}），会话已离线。点「恢复」继续，对话保留。`,
         offlineFailedRetry: ({ reason, time }: { reason: string; time: string }) =>
             `自动更新失败（${reason}），会话已离线。约 ${time} 会自动再试一次，也可以现在恢复，对话保留。`,
@@ -8269,6 +8279,7 @@ export const zhHans: TranslationStructure = {
         skipPendingRequest: '跳过：在等你审批',
         skipBackgroundTasks: '跳过：有后台任务',
         skipRestarting: '跳过：正在重启',
+        skipProtected: '跳过：永不自动更新/归档',
         select: ({ name }: { name: string }) => `重启 ${name}`,
         restartIdle: ({ count }: { count: number }) => `重启空闲的旧会话（${count}）`,
         needsCliUpgrade: '升级 CLI 后可用：这台机器的 CLI 版本无法在会话开始干活时拒绝重启，批量重启可能打断它。在此之前可在各会话的横幅里单独重启。',
@@ -8297,6 +8308,32 @@ export const zhHans: TranslationStructure = {
         installed: ({ agent, version }: { agent: string; version: string }) => `已自动把 ${agent} 更新到 ${version}`,
         failed: ({ agent, version, reason }: { agent: string; version: string; reason: string }) => `自动更新 ${agent} ${version} 失败（${reason}），稍后再试一次`,
         gaveUp: ({ agent, version, reason }: { agent: string; version: string; reason: string }) => `自动更新 ${agent} ${version} 失败（${reason}），不再自动重试，请在上方手动更新`,
+    },
+
+    // B-1092: 机器级 CLI 自动更新开关、一键永不自动更新与休眠、会话级永不自动更新/归档锁。
+    autoLifecycle: {
+        cliTitle: 'CLI 自动更新',
+        cliFooter: '关闭后，这台机器永不自动安装新版 Very Happy CLI 或自动交接 daemon。需要时仍可手动点「立即更新」。',
+        cliOn: '开启 — 空闲时自动更新',
+        cliOff: '关闭 — 永不自动更新',
+        cliSaved: '已更新 CLI 自动更新设置',
+        cliSaveFailed: '无法更新 CLI 自动更新设置',
+        machineTitle: '自动更新与休眠保护',
+        machineFooter: '一键关闭本机的 CLI 自动更新、会话自动更新、自动更新 agent 与空闲休眠。手动更新、重启和归档不受影响，下方各项也可随时单独调整。',
+        machineStatusProtected: '已开启：永不自动更新与休眠',
+        machineStatusActive: ({ count }: { count: number }) => `当前有 ${count} 项自动更新或休眠开启`,
+        machineBadgeProtected: '仅手动',
+        machineBadgeActive: '自动开启',
+        machineDisableAll: '一键关闭全部自动更新与休眠',
+        machineDisableAllSubtitle: '让这台机器和它的会话保持静默，直到你手动操作',
+        machineDisableAllDone: '已关闭本机全部自动更新与空闲休眠',
+        machineDisableAllPartial: ({ error }: { error: string }) => `部分设置未能关闭：${error}`,
+        sessionToggle: '永不自动更新/归档',
+        sessionEnabled: '已开启：此会话永不自动更新、休眠或自动归档',
+        sessionDisabled: '已关闭：此会话恢复跟随机器与自动规则',
+        sessionFailed: '无法更改会话保护设置',
+        sessionBadge: '永不自动更新/归档',
+        sessionBadgeHint: '已锁定：永不自动更新、休眠或自动归档（手动操作不受影响）',
     },
 
     hibernation: {

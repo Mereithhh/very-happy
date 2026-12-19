@@ -53,6 +53,8 @@ import { MachineRateLimits } from './rateLimits/MachineRateLimits';
 import { MachineHibernationGroup } from './MachineHibernationGroup';
 import { MachineAutoRestartGroup } from './MachineAutoRestartGroup';
 import { MachineAgentAutoUpdateGroup } from './MachineAgentAutoUpdateGroup';
+import { MachineCliAutoUpdateGroup } from './MachineCliAutoUpdateGroup';
+import { MachineManualModeGroup } from './MachineManualModeGroup';
 import { MachineStaleSessionsGroup } from './MachineStaleSessionsGroup';
 
 export function MachineScreen() {
@@ -517,6 +519,8 @@ export function MachineScreen() {
 
           <MachineRateLimits machine={machine} />
 
+          <MachineManualModeGroup machine={machine} online={online} />
+          <MachineCliAutoUpdateGroup machine={machine} online={online} />
           <MachineHibernationGroup machine={machine} online={online} />
           <MachineAutoRestartGroup machine={machine} online={online} />
           <MachineStaleSessionsGroup machine={machine} online={online} />

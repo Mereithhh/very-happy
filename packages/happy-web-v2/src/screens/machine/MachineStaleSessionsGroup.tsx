@@ -17,11 +17,12 @@ import { batchRestartBlock, batchRestartIds, staleSessionsForMachine, type Stale
 import { restartIdleStaleSessions, useSessionRestart } from '@/app/sessionRestartAction';
 import type { Machine } from '@/sync/storageTypes';
 
-const SKIP_KEY: Record<StaleSessionSkip, 'staleSessions.skipTurnActive' | 'staleSessions.skipPendingRequest' | 'staleSessions.skipBackgroundTasks' | 'staleSessions.skipRestarting'> = {
+const SKIP_KEY: Record<StaleSessionSkip, 'staleSessions.skipTurnActive' | 'staleSessions.skipPendingRequest' | 'staleSessions.skipBackgroundTasks' | 'staleSessions.skipRestarting' | 'staleSessions.skipProtected'> = {
     'turn-active': 'staleSessions.skipTurnActive',
     'pending-request': 'staleSessions.skipPendingRequest',
     'background-tasks': 'staleSessions.skipBackgroundTasks',
     restarting: 'staleSessions.skipRestarting',
+    protected: 'staleSessions.skipProtected',
 };
 
 export function MachineStaleSessionsGroup({ machine, online }: { machine: Machine; online: boolean }) {

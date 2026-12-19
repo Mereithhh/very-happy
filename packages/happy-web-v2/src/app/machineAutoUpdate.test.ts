@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { machineAutoUpdateSummary } from './machineAutoUpdate';
+import { machineAutoUpdateSummary, readMachineAutoLifecycle, readMachineCliAutoUpdate } from './machineAutoUpdate';
 
 const base = { currentVersion: '0.2.179', recommendedVersion: '0.2.180', autoUpdateVersion: '0.2.180', checkedAt: 1000, manualUpdateSupported: true, autoUpdateEnabled: true, autoUpdate: { state: 'waiting_idle', version: '0.2.180', at: 1000 } };
 
@@ -31,5 +31,38 @@ describe('machineAutoUpdateSummary (B-718)', () => {
   it('ignores malformed fields', () => {
     const s = machineAutoUpdateSummary({ ...base, autoUpdateVersion: 'next', lastInstall: { from: 'x', to: '0.2.180', at: 1 }, autoUpdateEnabled: 'yes' }, null, true);
     expect(s).toMatchObject({ target: null, lastInstall: null, enabled: null });
+  });
+});
+
+describe('B-1092 readMachineCliAutoUpdate & readMachineAutoLifecycle', () => {
+  it('trusts cliAutoUpdate capability only when detectedAt >= startedAt', () => {
+    expect(readMachineCliAutoUpdate({ startedAt: 100, cliAutoUpdate: { enabled: true, rpcAvailable: true, detectedAt: 100 } })).toEqual({ enabled: true });
+    expect(readMachineCliAutoUpdate({ startedAt: 100, cliAutoUpdate: { enabled: false, rpcAvailable: true, detectedAt: 99 } })).toBeNull();
+    expect(readMachineCliAutoUpdate({ startedAt: 100, cliAutoUpdate: { enabled: true, rpcAvailable: false, detectedAt: 120 } })).toBeNull();
+    expect(readMachineCliAutoUpdate(undefined)).toBeNull();
+  });
+
+  it('aggregates all four machine automatic lifecycle controls', () => {
+    const allOn = readMachineAutoLifecycle({
+      startedAt: 10,
+      cliAutoUpdate: { enabled: true, rpcAvailable: true, detectedAt: 10 },
+      autoRestart: { enabled: true, rpcAvailable: true, detectedAt: 10, sessions: {} },
+      agentAutoUpdate: { enabled: true, rpcAvailable: true, detectedAt: 10, status: {} },
+      agentHibernation: { idleMs: 6 * 3600_000, rpcAvailable: true, detectedAt: 10 },
+    });
+    expect(allOn).toEqual({
+      cliAutoUpdate: true, autoRestart: true, agentAutoUpdate: true, hibernationIdleMs: 6 * 3600_000,
+      supportedCount: 4, enabledCount: 4, allOff: false,
+    });
+
+    const allOff = readMachineAutoLifecycle({
+      startedAt: 10,
+      cliAutoUpdate: { enabled: false, rpcAvailable: true, detectedAt: 10 },
+      autoRestart: { enabled: false, rpcAvailable: true, detectedAt: 10, sessions: {} },
+      agentAutoUpdate: { enabled: false, rpcAvailable: true, detectedAt: 10, status: {} },
+      agentHibernation: { idleMs: 0, rpcAvailable: true, detectedAt: 10 },
+    });
+    expect(allOff).toMatchObject({ supportedCount: 4, enabledCount: 0, allOff: true });
+    expect(readMachineAutoLifecycle({})).toMatchObject({ supportedCount: 0, enabledCount: 0, allOff: false });
   });
 });

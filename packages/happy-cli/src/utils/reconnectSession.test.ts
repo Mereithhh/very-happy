@@ -50,10 +50,11 @@ describe('B-587 waking a hibernated session', () => {
     } as Session);
 
     it('the reconnect merge drops the hibernation stamp (awake again) — and JSON drops the key', () => {
-        const merged = mergeReconnectMetadata({ ...base, hibernation: stamp, keepAwake: true }, { ...base, hostPid: 2 }, 9);
+        const merged = mergeReconnectMetadata({ ...base, hibernation: stamp, keepAwake: true, noAutoUpdateOrArchive: true }, { ...base, hostPid: 2 }, 9);
         expect(merged.hibernation).toBeUndefined();
         expect('hibernation' in JSON.parse(JSON.stringify(merged))).toBe(false);
         expect(merged.keepAwake).toBe(true); // user choice survives the wake
+        expect(merged.noAutoUpdateOrArchive).toBe(true); // B-1092 lock survives reconnect/wake
     });
 
     it('records stored after the stamp are replayed: cursor moves back to the stamp', () => {

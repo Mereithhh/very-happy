@@ -7,6 +7,7 @@
 import {
     decideDaemonHibernation,
     latchKeepAwake,
+    latchNoAutoUpdateOrArchive,
     nextCheckDelay,
     reportSignature,
     type WrapperIdleSnapshot,
@@ -30,6 +31,9 @@ export interface DaemonHibernationDeps {
     /** Persisted keep-awake latch per session (survives wrapper restarts / old-web strips). */
     readKeepAwake?: (sessionId: string) => boolean;
     writeKeepAwake?: (sessionId: string, value: boolean) => void;
+    /** B-1092: persisted never-auto-update-or-archive latch per session. */
+    readNoAutoUpdateOrArchive?: (sessionId: string) => boolean;
+    writeNoAutoUpdateOrArchive?: (sessionId: string, value: boolean) => void;
     now?: () => number;
     log?: (message: string) => void;
 }
@@ -46,6 +50,7 @@ export interface HibernateCheckReply {
     idleMs?: number;
     nextCheckMs?: number;
     keepAwake?: boolean;
+    noAutoUpdateOrArchive?: boolean;
 }
 
 export const HIBERNATION_EXIT_WAIT_MS = 15_000;
@@ -113,7 +118,19 @@ export function createDaemonHibernation(deps: DaemonHibernationDeps) {
         const latchedBefore = deps.readKeepAwake?.(request.sessionId) ?? false;
         const latched = latchKeepAwake(request.report.keepAwakeSetting, latchedBefore || request.report.keepAwake);
         if (latched !== latchedBefore) deps.writeKeepAwake?.(request.sessionId, latched);
-        if (latched && !request.report.keepAwake) request = { ...request, report: { ...request.report, keepAwake: true } };
+        const protectedBefore = deps.readNoAutoUpdateOrArchive?.(request.sessionId) ?? false;
+        const protectedLatched = latchNoAutoUpdateOrArchive(request.report.noAutoUpdateOrArchiveSetting, protectedBefore || request.report.noAutoUpdateOrArchive === true);
+        if (protectedLatched !== protectedBefore) deps.writeNoAutoUpdateOrArchive?.(request.sessionId, protectedLatched);
+        if ((latched && !request.report.keepAwake) || (protectedLatched && !request.report.noAutoUpdateOrArchive)) {
+            request = {
+                ...request,
+                report: {
+                    ...request.report,
+                    ...(latched ? { keepAwake: true } : {}),
+                    ...(protectedLatched ? { noAutoUpdateOrArchive: true } : {}),
+                },
+            };
+        }
         const signature = reportSignature(request.report);
         const previousSignature = signatures.get(request.sessionId);
         signatures.set(request.sessionId, signature);
@@ -145,12 +162,12 @@ export function createDaemonHibernation(deps: DaemonHibernationDeps) {
             approved.set(request.sessionId, t);
             signatures.delete(request.sessionId);
             deps.log?.(`[hibernate] approved ${request.sessionId} (pid ${request.pid}, idle ${Math.round((t - request.report.lastActivityAt) / 1000)}s)`);
-            return { hibernate: true, idleMs, ...(latched ? { keepAwake: true } : {}) };
+            return { hibernate: true, idleMs, ...(latched ? { keepAwake: true } : {}), ...(protectedLatched ? { noAutoUpdateOrArchive: true } : {}) };
         }
         const next = verdict.reason === 'unconfirmed'
             ? deps.checkMs
             : nextCheckDelay(verdict, request.report, idleMs, deps.checkMs, t);
-        return { hibernate: false, reason: verdict.reason, idleMs, nextCheckMs: next, ...(latched ? { keepAwake: true } : {}) };
+        return { hibernate: false, reason: verdict.reason, idleMs, nextCheckMs: next, ...(latched ? { keepAwake: true } : {}), ...(protectedLatched ? { noAutoUpdateOrArchive: true } : {}) };
     }
 
     return {

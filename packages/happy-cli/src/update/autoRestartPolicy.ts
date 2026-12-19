@@ -74,6 +74,7 @@ export type AutoRestartRefusal =
     | 'exiting'
     | 'local-terminal'
     | 'assistant'
+    | 'no-auto-update'
     | 'unsupported-flavor'
     | 'not-resumable'
     | 'turn-active'
@@ -177,6 +178,8 @@ export function decideAutoRestart(input: AutoRestartInput): AutoRestartVerdict {
     // 4: never the user's own terminal (local mode / controlledByUser / not daemon-spawned).
     if (!report.uiSession) return { ok: false, reason: 'local-terminal' };
     if (report.variant) return { ok: false, reason: 'assistant' };
+    // B-1092: user locked this session against automatic updates / archiving.
+    if (report.noAutoUpdateOrArchive) return { ok: false, reason: 'no-auto-update' };
     // 8: only agents whose restart reopens the same conversation.
     if (!AUTO_RESTART_FLAVORS.includes(report.flavor)) return { ok: false, reason: 'unsupported-flavor' };
     if (!input.resumable) return { ok: false, reason: 'not-resumable' };
@@ -263,7 +266,7 @@ export interface AutoRestartSessionStatus {
 }
 
 /** Refusals that will never clear on their own for this wrapper: hand it to the user now. */
-const MANUAL_REASONS: ReadonlySet<AutoRestartRefusal> = new Set(['local-terminal', 'assistant', 'unsupported-flavor', 'not-resumable']);
+const MANUAL_REASONS: ReadonlySet<AutoRestartRefusal> = new Set(['local-terminal', 'assistant', 'no-auto-update', 'unsupported-flavor', 'not-resumable']);
 
 export function statusFromVerdict(verdict: AutoRestartVerdict, previous: AutoRestartSessionStatus | undefined, staleness: Staleness, now: number, attempt: AttemptRecord | null): AutoRestartSessionStatus | null {
     if (verdict.ok) return null;

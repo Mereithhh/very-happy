@@ -73,6 +73,9 @@ export function runtimeRows(session: Session, zh: boolean): [string, string][] {
     add('已发现技能', 'Discovered skills', list(meta.skills));
     add('已发现工具', 'Discovered tools', list(meta.tools));
     add('Very Happy CLI', 'Very Happy CLI', meta.version);
+    if (meta.noAutoUpdateOrArchive === true) {
+        add('自动更新与归档', 'Auto-update & archive', zh ? '已锁定（永不自动更新、休眠或归档）' : 'Locked (never auto-update, hibernate, or archive)');
+    }
     return rows;
 }
 

@@ -3939,6 +3939,12 @@ export const en = {
                 limit: 'Supported agents receive up to 4 KiB of the personal index on the first turn. The editor warns you if you go over.',
                 imports: 'Import a Claude Code chat as a copy or fork a Codex chat. Local skills and permissions stay with the original tool.',
             },
+            dec19: {
+                title: 'Never auto-update or archive for machines and sessions',
+                summary: 'Lock an entire machine or an individual session from the Web UI so automatic CLI/agent updates, idle hibernation, session auto-restarts, and automated archivers leave them untouched.',
+                machine: 'Machine settings now include a direct CLI automatic update switch plus a one-click control to turn off all automatic updates and idle hibernation at once while keeping every individual switch inspectable.',
+                session: 'Any owned session can now toggle 「Never auto-update or archive」 from the session header or sidebar menu to block idle hibernation, automatic restarts, batch upgrades, and automated archivers while keeping manual actions available.',
+            },
             dec18f: {
                 title: 'Clearer background tasks and instant reply saving for Antigravity',
                 summary: 'Replies emitted while a background command is still running now save immediately across page reloads, and the status bar clearly shows background work instead of looking stuck.',
@@ -8424,6 +8430,10 @@ export const en = {
             `Still on v${sessionVersion} (the machine has v${machineVersion}). This older session does not report when it is idle, so it is not updated automatically — restart it to update; the conversation is kept.`,
         manualNoReportAgent: ({ agent }: { agent: string }) =>
             `Still on the ${agent} it started with. This older session does not report when it is idle, so it is not updated automatically — restart it to update; the conversation is kept.`,
+        manualProtected: ({ sessionVersion, machineVersion }: { sessionVersion: string; machineVersion: string }) =>
+            `Still on v${sessionVersion} (the machine has v${machineVersion}). Never auto-update or archive is on for this session — restart it manually when you want; the conversation is kept.`,
+        manualProtectedAgent: ({ agent }: { agent: string }) =>
+            `Still on the ${agent} it started with. Never auto-update or archive is on for this session — restart it manually when you want; the conversation is kept.`,
         offlineFailed: ({ reason }: { reason: string }) => `Automatic update failed (${reason}) and the session is offline. Restore it to continue — the conversation is kept.`,
         offlineFailedRetry: ({ reason, time }: { reason: string; time: string }) =>
             `Automatic update failed (${reason}) and the session is offline. It will try once more around ${time}, or restore it now — the conversation is kept.`,
@@ -8455,6 +8465,7 @@ export const en = {
         skipPendingRequest: 'Skipped: waiting for your approval',
         skipBackgroundTasks: 'Skipped: background tasks running',
         skipRestarting: 'Skipped: already restarting',
+        skipProtected: 'Skipped: never auto-update or archive',
         select: ({ name }: { name: string }) => `Restart ${name}`,
         restartIdle: ({ count }: { count: number }) => count === 1 ? 'Restart 1 idle session' : `Restart ${count} idle sessions`,
         needsCliUpgrade: 'Available after upgrading the CLI on this machine: this version cannot tell when a session starts working, so a batch restart could interrupt it. Restart sessions one at a time from their banner meanwhile.',
@@ -8484,6 +8495,32 @@ export const en = {
         installed: ({ agent, version }: { agent: string; version: string }) => `Updated ${agent} to ${version} automatically`,
         failed: ({ agent, version, reason }: { agent: string; version: string; reason: string }) => `Automatic ${agent} ${version} update failed (${reason}); it will try once more later`,
         gaveUp: ({ agent, version, reason }: { agent: string; version: string; reason: string }) => `Automatic ${agent} ${version} update failed (${reason}); no more automatic attempts — update it above`,
+    },
+
+    // B-1092: machine-level CLI auto-update toggle, one-click manual protection, and session-level never-auto-update/archive lock.
+    autoLifecycle: {
+        cliTitle: 'CLI automatic update',
+        cliFooter: 'When off, this machine never installs newer Very Happy CLI versions or hands over the daemon automatically. You can still run Update now whenever you choose.',
+        cliOn: 'On — update when idle',
+        cliOff: 'Off — never auto-update',
+        cliSaved: 'CLI automatic update updated',
+        cliSaveFailed: 'Could not update CLI automatic update',
+        machineTitle: 'Automatic updates & idle protection',
+        machineFooter: 'Turn off automatic CLI updates, agent updates, session auto-restarts, and idle hibernation on this machine in one step. Manual updates, restarts, and archiving still work, and each switch below can be changed individually.',
+        machineStatusProtected: 'Never auto-update or hibernate',
+        machineStatusActive: ({ count }: { count: number }) => count === 1 ? '1 automatic rule is on' : `${count} automatic rules are on`,
+        machineBadgeProtected: 'Manual only',
+        machineBadgeActive: 'Auto on',
+        machineDisableAll: 'Turn off all automatic updates & hibernation',
+        machineDisableAllSubtitle: 'Keep this machine and its sessions untouched unless you act manually',
+        machineDisableAllDone: 'All automatic updates and idle hibernation turned off for this machine',
+        machineDisableAllPartial: ({ error }: { error: string }) => `Some settings could not be changed: ${error}`,
+        sessionToggle: 'Never auto-update or archive',
+        sessionEnabled: 'Locked: this session will never auto-update, hibernate, or auto-archive',
+        sessionDisabled: 'Unlocked: this session follows machine and automation rules again',
+        sessionFailed: 'Could not update session protection',
+        sessionBadge: 'Protected',
+        sessionBadgeHint: 'Never auto-update, hibernate, or auto-archive (manual actions still work)',
     },
 
     hibernation: {

@@ -8,7 +8,7 @@ import { registerSystemCardRunner, systemCardPromptText } from '@/assistant/syst
 import { applyReconnectReplay, applyServerSnapshot, exitCursorStamp, mergeReconnectMetadata, withoutServerSnapshot, type ReconnectReplay } from '@/utils/reconnectSession';
 import { AUTO_RESTART_CAPABILITY, takeAutoRestartedEvent } from '@/update/autoRestartPolicy';
 import { takeRestartEffort } from '@/update/idleRestartPolicy';
-import { HIBERNATION_CAPABILITY, evaluateWrapperIdle, latchKeepAwake, resolveCheckMs, type WrapperIdleSnapshot } from '@/hibernation/hibernationPolicy';
+import { HIBERNATION_CAPABILITY, evaluateWrapperIdle, latchKeepAwake, latchNoAutoUpdateOrArchive, resolveCheckMs, type WrapperIdleSnapshot } from '@/hibernation/hibernationPolicy';
 import { HibernationProbe, commitHibernation } from '@/hibernation/hibernationProbe';
 import { randomUUID } from 'node:crypto';
 
@@ -1451,6 +1451,7 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
     // daemon-spawned remote UI session checks in; the daemon decides, this
     // process re-checks its own state at commit and goes offline (never archive).
     let keepAwakeLatch = false;
+    let noAutoUpdateOrArchiveLatch = false;
     const hibernationSnapshot = (): WrapperIdleSnapshot => {
         const agentState = session.getAgentState();
         const current = currentSession as Session | null;
@@ -1464,6 +1465,8 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
             ...(meta?.tags ? { tags: meta.tags } : {}),
             keepAwake: (keepAwakeLatch = latchKeepAwake(meta?.keepAwake, keepAwakeLatch)),
             ...(typeof meta?.keepAwake === 'boolean' ? { keepAwakeSetting: meta.keepAwake } : {}),
+            noAutoUpdateOrArchive: (noAutoUpdateOrArchiveLatch = latchNoAutoUpdateOrArchive(meta?.noAutoUpdateOrArchive, noAutoUpdateOrArchiveLatch)),
+            ...(typeof meta?.noAutoUpdateOrArchive === 'boolean' ? { noAutoUpdateOrArchiveSetting: meta.noAutoUpdateOrArchive } : {}),
             thinking: current?.thinking === true,
             queuedInputs: messageQueue.size() + (session.promptQueueHasPending() ? 1 : 0),
             waitingForInput: messageQueue.isWaiting(),
@@ -1498,6 +1501,9 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
             // stripped the field — put it back so every web shows it checked.
             onKeepAwakeLatched: () => {
                 if (session.getMetadata()?.keepAwake === undefined) session.updateMetadata((m) => (m.keepAwake === undefined ? { ...m, keepAwake: true } : m));
+            },
+            onNoAutoUpdateOrArchiveLatched: () => {
+                if (session.getMetadata()?.noAutoUpdateOrArchive === undefined) session.updateMetadata((m) => (m.noAutoUpdateOrArchive === undefined ? { ...m, noAutoUpdateOrArchive: true } : m));
             },
         });
         hibernationProbe.start();

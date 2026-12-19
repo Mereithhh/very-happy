@@ -656,6 +656,7 @@ export async function checkDaemonHibernation(
     ...(typeof result.idleMs === 'number' ? { idleMs: result.idleMs } : {}),
     ...(typeof result.nextCheckMs === 'number' ? { nextCheckMs: result.nextCheckMs } : {}),
     ...(result.keepAwake === true ? { keepAwake: true } : {}),
+    ...(result.noAutoUpdateOrArchive === true ? { noAutoUpdateOrArchive: true } : {}),
   };
 }
 

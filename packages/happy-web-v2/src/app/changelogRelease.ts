@@ -160,6 +160,18 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-19-never-auto-update-or-archive',
+    cliVersion: '0.2.281',
+    date: '2026-12-19',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec19.title',
+    summaryKey: 'changelog.releases.dec19.summary',
+    itemKeys: [
+      'changelog.releases.dec19.machine',
+      'changelog.releases.dec19.session',
+    ],
+  },
+  {
     id: '2026-12-18-agy-background-task-ux',
     cliVersion: '0.2.280',
     date: '2026-12-18',

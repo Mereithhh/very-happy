@@ -153,6 +153,8 @@ export const MetadataSchema = z.object({
     }).passthrough().optional().catch(undefined),
     /** B-587: user opted this session out of idle hibernation. Never default it. */
     keepAwake: z.boolean().optional().catch(undefined),
+    /** B-1092: user locked this session against automatic updates, hibernation, and auto-archiving. Never default it. */
+    noAutoUpdateOrArchive: z.boolean().optional().catch(undefined),
     /**
      * Lineage for sessions created via the fork / duplicate flow.
      * `parentSessionId` is the Happy session this one was branched from.

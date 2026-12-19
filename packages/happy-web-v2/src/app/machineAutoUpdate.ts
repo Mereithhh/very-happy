@@ -6,6 +6,62 @@
  * untyped on the Web) and old daemons simply omit what they do not report.
  */
 import { isCliVersionBelow } from './cliUpdatePolicy';
+import { readMachineAutoRestart } from './autoRestartPolicy';
+import { readMachineAgentAutoUpdate } from './agentAutoUpdate';
+import { readMachineHibernation } from './sessionHibernation';
+
+export interface MachineCliAutoUpdateControl {
+  enabled: boolean;
+}
+
+/**
+ * B-1092: `daemonState.cliAutoUpdate` capability + current setting; null when
+ * this daemon run does not advertise `cli-auto-update-set` (older CLI / stale).
+ */
+export function readMachineCliAutoUpdate(daemonState: unknown): MachineCliAutoUpdateControl | null {
+  const state = daemonState as { startedAt?: unknown; cliAutoUpdate?: { enabled?: unknown; rpcAvailable?: unknown; detectedAt?: unknown } } | null | undefined;
+  const ctrl = state?.cliAutoUpdate;
+  if (!ctrl || ctrl.rpcAvailable !== true || typeof ctrl.enabled !== 'boolean' || typeof ctrl.detectedAt !== 'number') return null;
+  if (typeof state?.startedAt === 'number' && ctrl.detectedAt < state.startedAt) return null;
+  return { enabled: ctrl.enabled };
+}
+
+export interface MachineAutoLifecycleSummary {
+  cliAutoUpdate: boolean | null;
+  autoRestart: boolean | null;
+  agentAutoUpdate: boolean | null;
+  hibernationIdleMs: number | null;
+  supportedCount: number;
+  enabledCount: number;
+  allOff: boolean;
+}
+
+/**
+ * B-1092: aggregate view of every automatic update / idle hibernation control
+ * this daemon run exposes, for the machine page's one-click manual protection.
+ */
+export function readMachineAutoLifecycle(daemonState: unknown): MachineAutoLifecycleSummary {
+  const cli = readMachineCliAutoUpdate(daemonState);
+  const autoRestart = readMachineAutoRestart(daemonState);
+  const agent = readMachineAgentAutoUpdate(daemonState);
+  const hib = readMachineHibernation(daemonState);
+  const supported = [cli !== null, autoRestart !== null, agent !== null, hib !== null].filter(Boolean).length;
+  const enabled = [
+    cli?.enabled === true,
+    autoRestart?.enabled === true,
+    agent?.enabled === true,
+    hib !== null && hib.idleMs > 0,
+  ].filter(Boolean).length;
+  return {
+    cliAutoUpdate: cli ? cli.enabled : null,
+    autoRestart: autoRestart ? autoRestart.enabled : null,
+    agentAutoUpdate: agent ? agent.enabled : null,
+    hibernationIdleMs: hib ? hib.idleMs : null,
+    supportedCount: supported,
+    enabledCount: enabled,
+    allOff: supported > 0 && enabled === 0,
+  };
+}
 
 export interface MachineAutoUpdateSummary {
   /** null = the daemon does not report it (older CLI). */

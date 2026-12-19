@@ -80,6 +80,8 @@ export interface SessionSummary {
     parentSessionId?: string
     /** B-851: the parent's prompt the fork was cut before (message fork only). */
     forkedFromMessageId?: string
+    /** B-1092: user locked this session against automatic updates, hibernation, and auto-archiving. */
+    noAutoUpdateOrArchive?: boolean
     url: string
     savedAt?: number
 }
@@ -192,6 +194,7 @@ function toSummary(
         ...(meta?.tags?.length ? { tags: [...meta.tags] } : {}),
         ...(meta?.variant ? { variant: meta.variant } : {}),
         ...lineageOf(meta),
+        ...((typeof meta?.noAutoUpdateOrArchive === 'boolean' ? meta.noAutoUpdateOrArchive : persisted?.noAutoUpdateOrArchive === true) ? { noAutoUpdateOrArchive: true } : {}),
         url: sessionWebUrl(id),
         ...(persisted?.savedAt !== undefined ? { savedAt: persisted.savedAt } : {}),
     }
@@ -314,6 +317,7 @@ export function summarizeAccountSession(
         ...(meta.tags?.length ? { tags: [...meta.tags] } : {}),
         ...(meta.variant ? { variant: meta.variant } : {}),
         ...lineageOf(meta),
+        ...((typeof meta.noAutoUpdateOrArchive === 'boolean' ? meta.noAutoUpdateOrArchive : persisted.noAutoUpdateOrArchive === true) ? { noAutoUpdateOrArchive: true } : {}),
         ...(meta.machineId ? { machineId: meta.machineId } : {}),
         ...(persisted.savedAt !== undefined ? { savedAt: persisted.savedAt } : {}),
         pending,

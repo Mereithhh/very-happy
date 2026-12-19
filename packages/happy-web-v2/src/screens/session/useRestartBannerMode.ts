@@ -78,6 +78,9 @@ export function autoRestartBannerText(
     if (mode.kind === 'manual' && mode.reason === 'local-terminal') {
         return 'agent' in behind ? t('autoRestart.manualLocalTerminalAgent', { agent: behind.agent }) : t('autoRestart.manualLocalTerminal', behind);
     }
+    if (mode.kind === 'manual' && mode.reason === 'no-auto-update') {
+        return 'agent' in behind ? t('autoRestart.manualProtectedAgent', { agent: behind.agent }) : t('autoRestart.manualProtected', behind);
+    }
     // B-882: an old wrapper that never reports idle will not be updated by the daemon.
     // The critical "may drop your messages" wording outranks it.
     const critical = 'severity' in behind && behind.severity === 'critical';
