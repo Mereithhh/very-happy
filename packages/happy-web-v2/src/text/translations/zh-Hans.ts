@@ -4110,6 +4110,7 @@ export const zhHans: TranslationStructure = {
                 connectBody: '在电脑上安装扩展，打开个人会话的「⋯ → 浏览器」。核对连接码，选好标签页，就能让 Agent 读取页面或填写表单。',
                 connectAlt: '浏览器设置中的扩展安装入口与会话偏好',
                 install: '安装 Chrome 扩展',
+                settings: '浏览器设置',
                 previewTitle: '边聊边看网页',
                 previewBody: '点「⋯ → 网页预览」即可打开网址、前进后退或切到手机宽度。预览无需扩展，Agent 看不到里面的页面。',
                 previewAlt: '工作区网页预览的地址栏、宽度切换和页面内容',

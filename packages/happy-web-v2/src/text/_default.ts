@@ -3960,6 +3960,7 @@ export const en = {
                 connectBody: 'Install the extension on your computer. Choose ⋯ → Browser in a personal chat, match the code and select tabs to read or fill out a form.',
                 connectAlt: 'Browser settings with the extension install link and chat preferences',
                 install: 'Install Chrome extension',
+                settings: 'Browser settings',
                 previewTitle: 'Keep a site beside your chat',
                 previewBody: 'Open ⋯ → Web preview to visit a URL, move between pages and check phone width. No extension is needed. The agent cannot see your preview.',
                 previewAlt: 'Workspace preview with the address bar, width switch and page content',
