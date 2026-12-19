@@ -273,6 +273,14 @@ Click **Install / Update** on any connected machine page in the Web UI to instal
 
 On macOS, application chords use `Command` so `Ctrl+K/J/N/R` stay untouched inside readline and real terminal TUIs. Install Very Happy as a desktop or mobile **PWA** for standalone app chords, Home Screen push notifications, four-sided foldable/phone safe areas, 44px touch menus, and pull-to-reconnect. See the complete [keyboard and touch reference](docs/keyboard-shortcuts.md).
 
+### Use Chrome from a chat
+
+[Install Very Happy Browser](https://chromewebstore.google.com/detail/very-happy-browser/kmplibijeangjbbjcmkmicjejfcofmml) · [Connection and preview guide](https://veryhappy.dev/docs/browser) · [Browser settings](https://veryhappy.dev/settings/browser)
+
+Update the CLI on both computers, start the daemon and open a new personal chat or restart your existing one. Select **⋯ → Browser**, connect to a computer, then match the code and pick tabs in Chrome. **Take over** disconnects the agent and leaves your tabs open.
+
+Choose **⋯ → Web preview** to view pages without an extension. Settings can show the connection bar or preview external chat links by default. Each connection still requires approval. Agents can read `very-happy skill browser` for instructions.
+
 ## Automate, extend & integrate
 
 - **[Automations](docs/automations.md)**: Schedule cron/interval jobs or fire local events (`very-happy auto fire <name>`) to spawn sessions, message sticky threads, or run scripts. Add `--precheck-shell` so exit `0` runs while any non-zero skip folds quietly into `×N` without waking an LLM; failures surface in **Needs my decision**.

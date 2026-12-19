@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Very Happy Browser</title>
+<link rel="stylesheet" href="browser.css">
+<main>
+  <header><img src="mark.svg" alt="" width="24" height="24">Very Happy <span>Browser</span></header>
+  <div class="sheet">
+    <h1></h1>
+    <div id="note" role="status"></div>
+    <div id="picker" hidden>
+      <div class="list-head"><h2 id="tabs-label"></h2><span id="count" aria-live="polite"></span></div>
+      <input id="search" type="search" autocomplete="off" hidden>
+      <section aria-labelledby="tabs-label"></section>
+      <p id="empty" hidden></p>
+      <label id="remember-row" hidden><input id="remember" type="checkbox"><span></span></label>
+    </div>
+    <footer hidden>
+      <div class="privacy">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true">
+          <rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>
+        </svg>
+        <span></span>
+      </div>
+      <div class="actions">
+        <button id="cancel"></button>
+        <button id="allow" class="primary"></button>
+      </div>
+    </footer>
+    <button class="dismiss" hidden></button>
+  </div>
+</main>
+<script src="browser.js" type="module"></script>
+</html>

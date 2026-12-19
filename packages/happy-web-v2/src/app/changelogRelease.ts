@@ -33,6 +33,7 @@ export interface ChangelogImage {
 /** "Try it": an in-app path, or an action that has no URL of its own. */
 export type ChangelogHighlightAction =
   | { kind: 'link'; href: string; newTab?: boolean }
+  | { kind: 'browserStore' }
   | { kind: 'sessionSearch' };
 
 /**
@@ -159,6 +160,44 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 }
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
+  {
+    id: '2026-12-19-browser-workspace',
+    date: '2026-12-19',
+    buildVersion: __APP_VERSION__,
+    major: true,
+    featured: true,
+    featuredTaglineKey: 'changelog.releases.dec19c.tagline',
+    titleKey: 'changelog.releases.dec19c.title',
+    summaryKey: 'changelog.releases.dec19c.summary',
+    highlights: [
+      {
+        key: 'connect',
+        titleKey: 'changelog.releases.dec19c.connectTitle',
+        bodyKey: 'changelog.releases.dec19c.connectBody',
+        image: changelogShots('2026-12-19c', 'connect', { width: 1000, height: 640 }, 'changelog.releases.dec19c.connectAlt'),
+        action: { kind: 'browserStore' },
+        docsHref: '/docs/browser',
+      },
+      {
+        key: 'preview',
+        titleKey: 'changelog.releases.dec19c.previewTitle',
+        bodyKey: 'changelog.releases.dec19c.previewBody',
+        image: changelogShots('2026-12-19c', 'preview', { width: 1000, height: 640 }, 'changelog.releases.dec19c.previewAlt'),
+        action: { kind: 'link', href: '/settings/browser', newTab: true },
+        docsHref: '/docs/browser',
+      },
+    ],
+    itemKeys: ['changelog.releases.dec19c.defaults', 'changelog.releases.dec19c.privacy'],
+  },
+  {
+    id: '2026-12-19-browser-tools',
+    date: '2026-12-19',
+    cliVersion: '0.2.281',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec19d.cli',
+    summaryKey: 'changelog.releases.dec19d.cliSummary',
+    itemKeys: ['changelog.releases.dec19d.files', 'changelog.releases.dec19d.skill'],
+  },
   {
     id: '2026-12-19-add-api-account',
     date: '2026-12-19',

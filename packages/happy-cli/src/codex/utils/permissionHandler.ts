@@ -13,6 +13,7 @@ import {
     PermissionResult,
     PendingRequest
 } from '@/utils/BasePermissionHandler';
+import { BrowserActionSchema } from '@slopus/happy-wire';
 import { isSafeHappyMcpTool } from '@/utils/safeHappyMcpTools';
 
 // Re-export types for backwards compatibility
@@ -48,6 +49,14 @@ export class CodexPermissionHandler extends BasePermissionHandler {
         'change_title',
         'report_progress',
     ];
+
+    private browserScope?: () => symbol | undefined;
+    private approvedBrowser?: symbol;
+
+    setBrowserApprovalScope(scope: () => symbol | undefined): void {
+        this.browserScope = scope;
+        this.approvedBrowser = undefined;
+    }
 
     constructor(session: ApiSessionClient) {
         super(session);
@@ -92,7 +101,12 @@ export class CodexPermissionHandler extends BasePermissionHandler {
         input: unknown,
         serverName?: string,
     ): Promise<PermissionResult> {
-        if (this.shouldAutoApprove(toolName, toolCallId, serverName)) {
+        // Codex MCP elicitation maps both kinds of approval to "accept". Honor an
+        // explicit session choice locally, only until this specific grant ends.
+        const browser = serverName === HAPPY_MCP_SERVER_NAME && toolName === 'browser'
+            && BrowserActionSchema.safeParse(input).success;
+        const scope = browser ? this.browserScope?.() : undefined;
+        if ((scope && scope === this.approvedBrowser) || this.shouldAutoApprove(toolName, toolCallId, serverName)) {
             logger.debug(`${this.getLogPrefix()} Auto-approving tool ${toolName} (${toolCallId})`);
 
             this.session.updateAgentState((currentState) => ({
@@ -113,7 +127,7 @@ export class CodexPermissionHandler extends BasePermissionHandler {
             return { decision: 'approved' };
         }
 
-        return new Promise<PermissionResult>((resolve, reject) => {
+        const result = await new Promise<PermissionResult>((resolve, reject) => {
             // Store the pending request
             this.pendingRequests.set(toolCallId, {
                 resolve,
@@ -127,5 +141,10 @@ export class CodexPermissionHandler extends BasePermissionHandler {
 
             logger.debug(`${this.getLogPrefix()} Permission request sent for tool: ${toolName} (${toolCallId})`);
         });
+        if (browser && (result.decision === 'approved_for_session' || result.decision === 'approved')) {
+            if (scope !== this.browserScope?.()) return { decision: 'denied' };
+            if (scope && result.decision === 'approved_for_session') this.approvedBrowser = scope;
+        }
+        return result;
     }
 }

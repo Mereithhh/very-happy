@@ -1,3 +1,4 @@
+import { browserRpc, type BrowserRpc } from '@/browser/session';
 import { agentInstanceAuth, SESSION_SUPERSEDED_ERROR, type SessionSupersededNotice } from './agentInstance';
 import { uniqueAttachmentsByRef } from '@/utils/attachmentReuse';
 import { logger } from '@/ui/logger'
@@ -1976,6 +1977,8 @@ export class ApiSessionClient extends EventEmitter {
         this.socket.emit('usage-report', usageReport);
         return true;
     }
+
+    readonly callBrowserMachine: BrowserRpc = (machine, request) => browserRpc(this.token, machine, request);
 
     /**
      * Returns the latest session metadata known to the client.

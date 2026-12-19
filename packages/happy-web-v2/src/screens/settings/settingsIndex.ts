@@ -45,6 +45,7 @@ export const SETTINGS_SECTION_TITLES: Record<string, SettingsText> = {
   'main-agent': 'settingsMainAgent.title',
   voice: 'settingsVoice.title',
   machines: 'settingsMachines.title',
+  browser: 'settings.browser',
   plugins: 'plugins.title',
   shared: 'share.settings.title',
   usage: 'settings.usage',
@@ -59,6 +60,8 @@ export const SETTINGS_SECTION_TITLES: Record<string, SettingsText> = {
 const AGENT_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', openclaw: 'OpenClaw', pi: 'Pi', dsh: 'DeepSeek Harness', agy: 'Antigravity' };
 
 export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
+  { id: 'browser.open', section: 'browser', title: 'settings.browserOpen', description: 'settings.browserOpenHint', keywords: ['chrome', 'very happy browser', 'extension', 'plugin', '浏览器', '插件', '扩展', '默认开启'] },
+  { id: 'browser.preview', section: 'browser', title: 'settings.browserPreview', description: 'settings.browserPreviewHint', keywords: ['iframe', 'web', 'browser', 'links', '预览', '网页', '内嵌'] },
   // ── appearance ──
   { id: 'appearance.theme', section: 'appearance', title: 'settingsAppearance.theme', description: 'settingsAppearance.themeDescription', keywords: ['theme', 'dark mode', 'light mode', 'dark', 'light', 'night', '主题', '深色', '浅色', '暗色', '夜间', '外观', '配色'] },
   { id: 'appearance.chatTextSize', section: 'appearance', title: 'settingsAppearance.chatTextSize', description: 'settingsAppearance.chatTextSizeDescription', keywords: ['font size', 'text size', 'chat font', 'zoom', 'scale', 'larger text', 'smaller text', '字号', '字体大小', '文字大小', '对话字号', '字大小', '放大', '缩小'] },

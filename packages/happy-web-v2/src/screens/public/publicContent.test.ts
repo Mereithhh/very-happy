@@ -4,6 +4,17 @@ import { BOOTSTRAP_COMMAND, getPublicDoc, getPublicDocs, INSTALL_COMMAND, LOGIN_
 import { getProductPreviewIds } from './productPreviewIds';
 
 describe('public documentation registry', () => {
+  it('links to the signed extension from setup, sessions and the browser guide in both languages', () => {
+    for (const lang of ['en', 'zh-Hans']) {
+      for (const slug of ['quickstart', 'sessions', 'browser']) {
+        const blocks = getPublicDocs(lang).find(doc => doc.slug === slug)!.sections.flatMap(s => s.blocks);
+        const install = blocks.find(block => block.type === 'link' && block.href.endsWith('/kmplibijeangjbbjcmkmicjejfcofmml'));
+        expect(install).toMatchObject({ type: 'link', label: expect.stringContaining('Very Happy Browser') });
+        if (slug === 'browser') expect(blocks).toContainEqual({ type: 'code', code: 'very-happy skill browser' });
+      }
+    }
+  });
+
   it('only references declared spacing tokens in the public shell', () => {
     const styles = readFileSync(new URL('./public.css', import.meta.url), 'utf8');
     const tokens = readFileSync(new URL('../../styles/tokens.css', import.meta.url), 'utf8');

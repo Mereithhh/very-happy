@@ -1,3 +1,4 @@
+import { BROWSER_STORE_URL } from '@slopus/happy-wire';
 import { PUBLIC_DOCS_ZH_HANS } from './publicContent.zhHans';
 
 const agentTeamsDiagram = '/architecture/agent-teams.svg';
@@ -245,6 +246,11 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
         { type: 'p', text: 'Select the waiting count in the session list to go straight to the briefing. When the briefing cannot fit beside the conversation, select Waiting in the page header to open it. Pick an option, reply, or mark a card handled. Cards from other sessions link to their source. Cards from the main agent show its name, and any that need your attention appear under Waiting on you.' },
         { type: 'p', text: 'Open board on a main agent card opens the full-page briefing. In a wide session, the temporary main agent panel and the session workspace take turns. Closing the main agent panel restores the workspace tab you were using.' },
       ] },
+      { heading: 'Optional: use your browser', blocks: [
+        { type: 'p', text: 'Preview a site in a chat or terminal without setup. For an agent to interact with a signed-in Chrome tab, install Very Happy Browser on the computer running the browser.' },
+        { type: 'link', href: BROWSER_STORE_URL, label: 'Install Very Happy Browser for Chrome' },
+        { type: 'link', href: '/docs/browser', label: 'Connect a tab or preview a site' },
+      ] },
       { heading: 'Optional: mirror a hand-started Claude terminal', blocks: [
         { type: 'code', code: 'very-happy install-terminal-hooks\n# rollback\nvery-happy install-terminal-hooks --remove' },
         { type: 'p', text: 'SDK-backed Claude conversations work without this. The install command merges Very Happy SessionStart/SessionEnd entries into ~/.claude/settings.json (or $CLAUDE_CONFIG_DIR/settings.json) without removing foreign hooks. It only mirrors Claude started by hand inside a Very Happy Web terminal while the daemon is running.' },
@@ -354,9 +360,46 @@ const PUBLIC_DOCS_SOURCE: PublicDoc[] = [
         { type: 'p', text: 'Archiving is reversible: an archived chat has a Restore action in its row, its detail banner, and the command palette, and comes back at the same URL with its history intact. Typing into an archived chat restores it first and queues the message.' },
         { type: 'list', items: ['Restart relaunches the session process on the machine when it is stuck; Restore reattaches a session whose process is gone, resuming the recorded Claude conversation.', 'pi sessions pick their conversation back up after the agent crashes or the wrapper restarts, and can be restored from the Web like Claude and Codex sessions.', 'One session is driven by exactly one CLI process: a restart replaces the previous process instead of running beside it, which is what used to duplicate messages.', 'Fork continues a conversation in a new session from its current state; rewind duplicates it up to an earlier message so you can try a different path.'] },
       ] },
+      { heading: 'Control a browser from a chat', blocks: [
+        { type: 'link', href: BROWSER_STORE_URL, label: 'Install Very Happy Browser for Chrome' },
+        { type: 'link', href: '/docs/browser', label: 'Preview, connect and troubleshoot' },
+        { type: 'p', text: 'Install Very Happy Browser on a computer running a compatible daemon. In a new personal chat, choose ⋯ → Browser, select the computer and browser and click Connect. In the extension, compare both halves of the connection code. Check the titles and addresses before allowing individual tabs, or allow a new blank tab. Ask the agent to fill a form, inspect console logs or network activity, or record a GIF. Use the paperclip to select a file for upload or open the latest result. Each file is limited to 8 MiB.' },
+        { type: 'note', text: 'Shared tabs and their pop-ups are limited to selected or allowed sites. Use the extension to remember or block sites. Content and screenshots can appear in chat. Use a private chat. Take over from the chat or the extension to disconnect and keep the pages open.' },
+      ] },
       { heading: 'Continuity across devices', blocks: [
         { type: 'p', text: 'Returning to Very Happy from the background re-syncs the session list, the open conversation, and every terminal on its own, and replaces a connection the OS silently dropped within seconds. Web push notifications report completed turns and permission requests; on iOS, install the app to the Home Screen first.' },
         { type: 'note', text: 'Release notes appear in the app after each Web release and stack every version you missed. When a change needs a newer CLI, the notice shows the exact update command for the machines that are behind.' },
+      ] },
+    ],
+  },
+  {
+    slug: 'browser', label: 'Preview and control a browser', summary: 'See a page alongside your work, or let an agent interact with tabs you choose on a computer.',
+    sections: [
+      { heading: 'Preview a page without an extension', blocks: [
+        { type: 'p', text: 'In a chat, open ⋯ → Web preview. In a terminal, open Web preview from the workspace tools. Enter an HTTP or HTTPS address. Move between submitted addresses, reload, check a phone-width layout or open the site in another tab.' },
+        { type: 'note', text: 'Only your device renders the preview. The agent cannot see it. Localhost points to the device showing the page. For a remote server, use a forwarded URL. If the site blocks embedding or sign-in, open it in a new window.' },
+      ] },
+      { heading: 'Connect your desktop Chrome', blocks: [
+        { type: 'link', href: BROWSER_STORE_URL, label: 'Install Very Happy Browser from the Chrome Web Store' },
+        { type: 'list', items: [
+          'Install in the Chrome profile you use on the target computer. Update Very Happy CLI on both the chat and browser computers. Start the daemon under the same account. Open a new personal chat or restart the existing one.',
+          'From the chat on your phone or desktop, choose ⋯ → Browser. Select the online computer and Chrome, then Connect.',
+          'On the computer, match both halves of the code within 90 seconds. Select specific tabs or start with a blank one. Never approve an unexpected request.',
+          'Try asking “Read the title of the shared tab without changing anything.” Check the device and tab count in chat. Take over from the chat or extension to disconnect and leave your tabs open.',
+        ] },
+        { type: 'note', text: 'Page content, files and screenshots can enter the conversation. Share only trusted tabs. You can allow or block sites in the extension. Take over for passwords and payments. A guest message disconnects the browser. Use a new personal chat to reconnect.' },
+      ] },
+      { heading: 'Choose your defaults', blocks: [
+        { type: 'p', text: 'In Settings → Browser, show the connection bar automatically in compatible chats or open external chat links in the workspace. Both preferences sync and can be turned off independently. Neither grants access.' },
+        { type: 'link', href: '/settings/browser', label: 'Open browser settings' },
+      ] },
+      { heading: 'Files, diagnostics and skills', blocks: [
+        { type: 'p', text: 'Use the paperclip on the connected bar to stage a file for upload or retrieve the latest download (8 MiB per file). Request a screenshot, console errors, a network summary or a short silent GIF. The agent can read the bundled guide on demand.' },
+        { type: 'code', code: 'very-happy skill browser' },
+      ] },
+      { heading: 'If the controls are missing', blocks: [
+        { type: 'p', text: 'Use an active personal session with the browser tool. Plain terminals, mirrors, shared guests and OpenClaw cannot control Chrome. If no approval page opens, check the computer has a desktop, the daemon is online and Chrome opened the profile with the extension. Retry from chat.' },
+        { type: 'link', href: '/docs/upgrades', label: 'Update the CLI and daemon' },
       ] },
     ],
   },
@@ -841,6 +884,7 @@ const DOC_GROUP_BY_SLUG: Record<string, DocGroup> = {
   'projects-teams-sessions': 'start',
   context: 'work',
   sessions: 'work',
+  browser: 'work',
   projects: 'work',
   'agent-teams': 'work',
   'main-agent': 'work',
@@ -868,6 +912,7 @@ const DOC_ORDER: readonly string[] = [
   'quickstart',
   'projects-teams-sessions',
   'sessions',
+  'browser',
   'context',
   'projects',
   'agent-teams',

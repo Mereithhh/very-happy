@@ -759,7 +759,7 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
         await checkClaudeRuntime(claudeEnv, initialRemoteArgs.claudeExecutable);
         await reportMainReady(response, metadata, account.profile);
     }
-    logger.debug(`[START] Happy MCP server started at ${happyServer.url}`);
+    logger.debug('[START] Happy MCP server started');
 
     // Variable to track current session instance (updated via onSessionReady callback)
     // Used by hook server to notify Session when Claude changes session ID

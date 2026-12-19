@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Settings, Palette, User, Bot, Cpu, BookMarked, Bookmark, Bell, Cable, Volume2, HardDrive, BarChart3, Stethoscope, KeyRound, Mail, Link2, Search, ChevronRight, Share2, Info, MessageSquareHeart, Puzzle } from 'lucide-react';
+import { ArrowLeft, Settings, Palette, User, Bot, Cpu, BookMarked, Bookmark, Bell, Cable, Volume2, HardDrive, BarChart3, Stethoscope, KeyRound, Mail, Link2, Search, ChevronRight, Share2, Info, MessageSquareHeart, Globe, Puzzle } from 'lucide-react';
 import { BackButton } from '@/app/BackButton';
 import { useTranslation } from '@/i18n/useTranslation';
 import type { SimpleTranslationKey } from '@/text';
@@ -35,6 +35,7 @@ export const settingsSections: SettingsSectionDef[] = [
   { path: 'snippets', key: 'settingsSnippets.navTitle', icon: Bookmark, group: 'agents' },
   { path: 'machines', key: 'settingsMachines.title', icon: HardDrive, group: 'integrations' },
   { path: 'channels', key: 'settingsChannels.title', icon: Cable, group: 'integrations' },
+  { path: 'browser', key: 'settings.browser', icon: Globe, group: 'integrations' },
   { path: 'plugins', key: 'plugins.title', icon: Puzzle, group: 'integrations' },
   { path: 'shared', key: 'share.settings.title', icon: Share2, group: 'integrations' },
   { path: 'usage', key: 'settings.usage', icon: BarChart3, group: 'system' },
