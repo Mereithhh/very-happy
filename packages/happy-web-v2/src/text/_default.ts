@@ -3971,6 +3971,13 @@ export const en = {
                 limit: 'Supported agents receive up to 4 KiB of the personal index on the first turn. The editor warns you if you go over.',
                 imports: 'Import a Claude Code chat as a copy or fork a Codex chat. Local skills and permissions stay with the original tool.',
             },
+            dec19e: {
+                title: 'Compact while background tasks run, with clear live feedback',
+                summary: 'Claude sessions can now run /compact in place without waiting on background scripts, and slow responses always show what is happening with one-click recovery.',
+                inplace: 'Claude /compact runs in place on the active session without closing background tasks or clearing queued messages; real relaunches that wait on background tasks now say so explicitly.',
+                feedback: 'Manual /compact shows live progress right away, and any prompt waiting more than 10 seconds surfaces active background tasks with an inline Restart session button instead of looking frozen.',
+                button: 'Added a Compact button next to the context usage meter that compacts without clearing your current draft (and queues cleanly if a turn is running).',
+            },
             dec19c: {
                 title: 'Bring web pages into your chat',
                 tagline: 'Preview pages and share selected tabs',

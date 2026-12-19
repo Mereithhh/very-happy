@@ -161,6 +161,19 @@ export function changelogMotionSrc(image: ChangelogImage, lang: string, theme: '
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    id: '2026-12-19-compact-background-ux',
+    cliVersion: '0.2.282',
+    date: '2026-12-19',
+    buildVersion: __APP_VERSION__,
+    titleKey: 'changelog.releases.dec19e.title',
+    summaryKey: 'changelog.releases.dec19e.summary',
+    itemKeys: [
+      'changelog.releases.dec19e.inplace',
+      'changelog.releases.dec19e.feedback',
+      'changelog.releases.dec19e.button',
+    ],
+  },
+  {
     id: '2026-12-19-browser-workspace',
     date: '2026-12-19',
     buildVersion: __APP_VERSION__,
