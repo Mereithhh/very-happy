@@ -1326,6 +1326,21 @@ export const zhHans: TranslationStructure = {
             compactionFailedWith: ({ error }: { error: string }) => `上下文压缩失败：${error}`,
             compactionInterrupted: '上下文压缩未完成',
             compactionHint: '上面的消息仍可查看；智能体之后只基于它们的摘要继续。',
+            compactButton: '压缩',
+            compactButtonTitle: '压缩上下文（/compact）',
+            compactButtonQueuedTitle: '排队压缩上下文，当前回合结束后执行（/compact）',
+            compactQueuedToast: '已加入队列，当前回合结束后压缩上下文。',
+            pendingCompactWaiting: '正在启动上下文压缩…',
+            pendingPromptWaiting: '已送达 · 等待会话响应…',
+            pendingCompactSlow: '压缩暂未开始',
+            pendingCompactSlowBackground: ({ count }: { count: number }) =>
+                `压缩暂未响应 · 后台有 ${count} 个任务在运行（旧版会话需等待其结束或重启会话）`,
+            pendingPromptSlow: '会话暂未响应',
+            pendingPromptSlowBackground: ({ count }: { count: number }) =>
+                `会话暂未响应 · 后台有 ${count} 个任务在运行`,
+            pendingRestartAction: '重启会话',
+            pendingRestarting: '正在重启…',
+            pendingRestartFailed: '重启会话失败。',
             turnInterrupted: '已中断',
             activityElapsed: ({ seconds }: { seconds: number }) => {
                 if (seconds < 60) return `耗时 ${seconds} 秒`;

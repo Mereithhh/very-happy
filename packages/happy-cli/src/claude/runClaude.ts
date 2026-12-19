@@ -1187,7 +1187,9 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
         if (specialCommand.type === 'compact') {
             logger.debug('[start] Detected /compact command');
             const enhancedMode: EnhancedMode = resolvedMode;
-            messageQueue.pushIsolateAndClear(specialCommand.originalMessage || message.content.text, enhancedMode, attachmentsForThisMessage, message.localKey);
+            // Run `/compact` alone without destroying prompts queued ahead of or
+            // behind it (matches Codex / ACP and avoids spurious "cleared" tombstones).
+            messageQueue.pushIsolate(specialCommand.originalMessage || message.content.text, enhancedMode, attachmentsForThisMessage, message.localKey);
             logger.debug('[start] /compact command pushed to queue:', {
                 ...contentLogMetadata(message.content.text),
                 attachmentCount: attachmentsForThisMessage?.length ?? 0,

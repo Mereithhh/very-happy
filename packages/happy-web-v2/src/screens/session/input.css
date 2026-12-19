@@ -608,6 +608,38 @@
 .ci-meter-tokens { font-variant-numeric: tabular-nums; color: var(--text-dim); }
 .ci-meter > svg { flex: none; }
 .ci-status .ci-meter { flex-wrap: wrap; row-gap: 2px; }
+.ci-compact-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--r-btn);
+  background: var(--fill-soft);
+  color: var(--text-dim);
+  font-family: var(--font-sans);
+  font-size: var(--chat-fs-caption);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ci-compact-btn:hover:not(:disabled) {
+    background: var(--fill-soft-hover);
+    color: var(--text);
+  }
+}
+.ci-compact-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .ci-compact-btn {
+    min-height: 44px;
+    padding: 0 12px;
+  }
+}
 
 /* B-582: chat editors follow the 对话字号 setting above the 16px floor. The
    global mobile-editable rule (base.css, `:is(#root, body) :where(…)`) pins

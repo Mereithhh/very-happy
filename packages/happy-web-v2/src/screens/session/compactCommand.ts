@@ -45,3 +45,24 @@ export function compactSupport(session: Pick<Session, 'metadata'> | null | undef
     }
     return 'unknown';
 }
+
+/**
+ * Show the one-click「压缩」button next to the context meter only when the
+ * session is live/online, supports `/compact`, and currently has non-zero
+ * context usage to compact.
+ */
+export function canShowQuickCompact(opts: {
+    pending?: boolean;
+    online: boolean;
+    gate: 'send' | 'restore-first';
+    support: CompactSupport;
+    contextKnown: boolean;
+    contextSize: number;
+}): boolean {
+    return !opts.pending
+        && opts.online
+        && opts.gate === 'send'
+        && opts.support === 'supported'
+        && opts.contextKnown
+        && opts.contextSize > 0;
+}

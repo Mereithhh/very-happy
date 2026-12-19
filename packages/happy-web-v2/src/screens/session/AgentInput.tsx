@@ -27,7 +27,7 @@ import { appendMessageQuote, insertMessageQuoteAt } from './messageActionsModel'
  * newline; soft keyboards newline). IME-safe: never sends mid-composition.
  */
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, CloudOff, CornerDownRight, Pencil, ArrowUp, Square, Trash2, X, Shield, Gauge, MoreHorizontal, ListEnd, MessageCircleQuestion } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, CloudOff, CornerDownRight, Pencil, ArrowUp, Square, Trash2, X, Shield, Gauge, Minimize2, MoreHorizontal, ListEnd, MessageCircleQuestion } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { TouchSafeDropdownRoot, TouchSafeDropdownTrigger } from '@/ui/Menu';
 import { randomUUID } from 'expo-crypto';
@@ -163,7 +163,7 @@ import { formatTokens } from './format';
 import { getAllCommands } from '@/sync/suggestionCommands';
 import { filterSlashSuggestions, slashCommandText } from './slashSuggestions';
 import { BTW_COMMAND, canOfferBtw, parseBtwCommand } from './btwCommand';
-import { compactSupport, parseCompactCommand } from './compactCommand';
+import { canShowQuickCompact, compactSupport, parseCompactCommand } from './compactCommand';
 import { goalSupport, isGoalCommand } from '@/sync/codexGoal';
 import { builtinActionSuggestions, canOfferBuiltinActions, parseBuiltinActionCommand } from './wrapupCommand';
 import { openBtwPanel } from './btwPanelState';
@@ -846,6 +846,14 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
         : context.windowSource === 'unknown' ? t('session.chat.contextWindowUnknown')
         : context.windowSource === 'inferred' ? t('session.chat.contextWindowInferred') : null;
     const meterTitle = `${contextWindow === null ? contextSize.toLocaleString() : `${contextSize.toLocaleString()} / ${contextWindow.toLocaleString()}`} tokens${windowNote ? ` · ${windowNote}` : ''}`;
+    const showQuickCompact = canShowQuickCompact({
+        pending: Boolean(pending),
+        online: session?.presence === 'online',
+        gate,
+        support: compactSupport(session),
+        contextKnown,
+        contextSize,
+    });
 
     // grow textarea — 收起时按内容自适应，展开时直接占满 ~60% 视口；不能只
     // 提高 max-height，否则空/短输入点击展开后没有任何视觉反馈（B-217）。
@@ -2201,6 +2209,26 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
                     <Gauge size={14} aria-hidden />
                     <span>{percentUsed === null ? t('session.chat.contextUsage') : t('session.chat.contextMeter', { percent: Math.round(percentUsed) })}</span>
                     <span className="ci-meter-tokens">{!contextKnown && context.compacted ? t('session.chat.contextCompacted') : `${contextTotal === null ? contextTokens : `${contextTokens} / ${contextTotal}`} tokens`}</span>
+                    {showQuickCompact && (
+                        <button
+                            type="button"
+                            className="ci-compact-btn"
+                            disabled={sending || processingAttachments}
+                            onClick={() => void doSend('queue', {
+                                text: '/compact',
+                                source: 'quick',
+                                onResult: (accepted) => {
+                                    if (accepted && isWorking) toast.show?.(t('session.chat.compactQueuedToast'), 'info');
+                                },
+                            })}
+                            title={t(isWorking ? 'session.chat.compactButtonQueuedTitle' : 'session.chat.compactButtonTitle')}
+                            aria-label={t('session.chat.compactButton')}
+                            data-testid="quick-compact-btn"
+                        >
+                            <Minimize2 size={11} aria-hidden />
+                            <span>{t('session.chat.compactButton')}</span>
+                        </button>
+                    )}
                 </div>
                 <span className="ci-hint">
                     {offlineSend === 'blocked' ? t('session.chat.sendOfflineAttachments')

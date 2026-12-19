@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
         agentState: { controlledByUser: false },
     },
     settings: { agentInputEnterToSend: true, agentDefaultOverrides: {} },
+    usage: null as null | { contextSize: number; timestamp?: number },
     working: false,
     gate: 'send' as 'send' | 'restore-first',
     queues: {} as Record<string, unknown>,
@@ -23,7 +24,7 @@ vi.mock('./useReconnectingHint', () => ({ useReconnectingHint: () => false }));
 vi.mock('@/sync/storage', () => ({
     useMachine: () => null, // B-688 picker 「自定义…」 (no machine → no entry)
     useSession: () => mocks.session,
-    useSessionUsage: () => null,
+    useSessionUsage: () => mocks.usage,
     useSessionRunningTool: () => null,
     useSessionProjectFiles: () => null, // B-035 @ mentions (unused until `@` is typed)
     useSetting: (key: keyof typeof mocks.settings) => mocks.settings[key],
@@ -71,6 +72,7 @@ beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     vi.clearAllMocks();
     mocks.session.draft = '  Send this draft  ';
+    mocks.usage = null;
     mocks.working = false;
     mocks.gate = 'send';
     mocks.queues = {};
@@ -437,5 +439,19 @@ describe('B-914: a draft card\'s 「发送」 goes through the mounted composer'
         act(() => root.unmount());
         expect(canRequestDraftSend('session')).toBe(false);
         root = createRoot(host);
+    });
+
+    it('quick compact button sends /compact without clearing the current draft', async () => {
+        mocks.usage = { contextSize: 180_000, timestamp: 1 };
+        render();
+        const btn = host.querySelector<HTMLButtonElement>('[data-testid="quick-compact-btn"]');
+        expect(btn).not.toBeNull();
+        await act(async () => {
+            btn!.click();
+            request.resolve();
+        });
+        expect(mocks.send).toHaveBeenCalledTimes(1);
+        expect(mocks.send.mock.calls[0][1]).toBe('/compact');
+        expect(input().value).toBe('  Send this draft  ');
     });
 });

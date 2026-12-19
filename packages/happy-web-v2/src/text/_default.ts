@@ -1118,6 +1118,25 @@ export const en = {
             compactionFailedWith: ({ error }: { error: string }) => `Compaction failed: ${error}`,
             compactionInterrupted: 'Compaction did not finish',
             compactionHint: 'Messages above stay visible here; the agent now continues from a summary of them.',
+            compactButton: 'Compact',
+            compactButtonTitle: 'Compact conversation context (/compact)',
+            compactButtonQueuedTitle: 'Queue context compaction after the current turn (/compact)',
+            compactQueuedToast: 'Compaction queued — will run after the current turn.',
+            pendingCompactWaiting: 'Starting context compaction…',
+            pendingPromptWaiting: 'Delivered · waiting for session…',
+            pendingCompactSlow: 'Compaction has not started yet',
+            pendingCompactSlowBackground: ({ count }: { count: number }) =>
+                count === 1
+                    ? 'Compaction is waiting — 1 background task is running (older sessions wait for it or need a restart)'
+                    : `Compaction is waiting — ${count} background tasks are running (older sessions wait for them or need a restart)`,
+            pendingPromptSlow: 'Session has not responded yet',
+            pendingPromptSlowBackground: ({ count }: { count: number }) =>
+                count === 1
+                    ? 'Session has not responded yet — 1 background task is running'
+                    : `Session has not responded yet — ${count} background tasks are running`,
+            pendingRestartAction: 'Restart session',
+            pendingRestarting: 'Restarting…',
+            pendingRestartFailed: 'Could not restart the session.',
             turnInterrupted: 'Interrupted',
             activityElapsed: ({ seconds }: { seconds: number }) => {
                 if (seconds < 60) return `Elapsed ${seconds}s`;

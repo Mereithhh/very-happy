@@ -1,0 +1,82 @@
+/* Immediate waiting / slow-response status row inside ChatList (.cl-inner).
+   Follows the restrained Console design language: neutral dim text + live
+   accent spinner while waiting, --warn only when pickup is genuinely slow. */
+.prn {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: calc(var(--chat-space) * 2);
+  min-height: calc(var(--chat-space) * 8);
+  padding: calc(var(--chat-space) * 1) 0;
+  color: var(--text-dim);
+  font-family: var(--font-sans);
+  font-size: var(--chat-fs-secondary);
+  line-height: 1.45;
+}
+
+.prn--waiting .vh-spinner {
+  color: var(--accent);
+  border-color: var(--accent);
+  border-top-color: transparent;
+}
+
+.prn--slow {
+  color: var(--warn);
+}
+
+.prn-icon {
+  flex: none;
+}
+
+.prn-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.prn-sep {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.prn-elapsed {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--chat-fs-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.prn-action {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--chat-space) * 1.5);
+  min-height: 26px;
+  padding: 0 calc(var(--chat-space) * 2.5);
+  border: 0;
+  border-radius: var(--r-btn);
+  background: var(--fill-soft);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--chat-fs-caption);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .prn-action:hover:not(:disabled) {
+    background: var(--fill-soft-hover);
+  }
+}
+
+.prn-action:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@media (pointer: coarse) {
+  .prn-action {
+    min-height: 44px;
+    padding: 0 calc(var(--chat-space) * 3.5);
+  }
+}

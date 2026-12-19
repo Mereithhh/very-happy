@@ -24,6 +24,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1095 | **后台任务期间支持原地 `/compact` 且 UI/交互绝不假死**：① CLI：`claudeRemoteLauncher`/`messageRelaunch` 让 `/compact` 在当前 live Query 原地执行（不再触发 `requiresRelaunch` + `messages.end()` 死等后台任务退出），`runClaude` 改用 `pushIsolate` 不清掉其他排队消息，`claudeRemote` 在 `pullNextMessage` 同样识别 `/compact` 并上报 `Compaction started`/`completed`/`failed` 与 `isCompactSummary`，真正需要 relaunch（如 `/clear` 或模式切换）遇运行中后台任务时显式发送等待提示；② Web UI/交互：新增 `PendingResponseNotice`（`/compact` 0ms 即时转圈、普通消息 1.5s 后显式「已送达 · 等待会话响应」、超 10s 升级 `--warn` 并指明后台任务占用与一键「重启会话」恢复），上下文用量条旁新增一键「压缩」按钮（不清空草稿、运行中自动排队并轻提示） | ux | C-692 Tao GE 12-19 | doing | CLI + Web |
 | B-1094 | 浏览器商店安装、默认连接栏、对话链接内嵌预览和技能入口 | feat | Owner 12-19 | doing | [浏览器控制](../specs/2026-12-browser-control.md) |
 | B-1093 | 账号开箱即用、DeepSeek Harness 会话切换和自动选择 Flash、各运行器默认使用同系列新版并保留手动选择 | ux | Owner 12-19 | doing | [设计](../specs/2026-12-harness-model-defaults.md) |
 | B-1092 | **UI 机器级与会话级「永不自动更新/归档」保护**：① 机器级：CLI/daemon 新增 `cli-auto-update-set` RPC 与 `daemonState.cliAutoUpdate` 能力发布（联动 `updateController.tick()` 与 `very-happy settings set cliAutoUpdate`），Web 机器页新增「CLI 自动更新」切换组与「自动更新与休眠保护」一键全部关闭动作；② 会话级：新增 `metadata.noAutoUpdateOrArchive`（含 daemon/wrapper latch 跨重连与防旧 Web 剥离），同时拦截空闲休眠（`protected`）、CLI/agent 自动原地重启（`no-auto-update`，`manual` 态不刷 stuck 推送）及 Web 批量升级旧版会话（`skip: 'protected'`），并在 `sessions list/read --json` 与跨机代理透出供外部自动归档器跳过；Web 会话顶栏 `⋯`、侧栏行菜单提供跨全 Agent 勾选开关，顶栏状态区与会话信息弹窗展示锁定态 | feat | Owner 12-19 | doing | CLI + Web；spec `specs/2026-12-never-auto-update-or-archive.md` |
