@@ -11,6 +11,7 @@ import { parseClaudeRemoteArgs, resolveClaudeExecutable } from './remoteArgs';
 import { join, relative, resolve, isAbsolute, sep } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { parseSpecialCommand } from "@/parsers/specialCommands";
+import { promptText } from './messageRelaunch';
 import { logger } from "@/lib";
 import { QUERY_RECYCLE_NOTICE, queryRecycleReason } from './utils/remoteQueryRecycle';
 import { PushableAsyncIterable } from "@/utils/PushableAsyncIterable";
@@ -465,9 +466,7 @@ export async function claudeRemote(opts: {
     let timingMarks: ClaudeTurnMarks = { pushedAt: initial.enqueuedAt ?? Date.now() };
 
     // Handle special commands (extract text for parsing when content is a block array)
-    const initialText = typeof initial.message === 'string'
-        ? initial.message
-        : (initial.message.find((b) => b.type === 'text') as { type: 'text'; text: string } | undefined)?.text ?? '';
+    const initialText = promptText(initial.message);
     const specialCommand = parseSpecialCommand(initialText);
 
     // Handle /clear command
@@ -484,16 +483,19 @@ export async function claudeRemote(opts: {
         return;
     }
 
-    // Handle /compact command
+    // Handle /compact command. A `/compact` can arrive as this launch's
+    // initial message or on the live Query (C-692: mid-session /compact runs
+    // in place when background tasks are running); both mark the turn here.
     let isCompactCommand = false;
     let compactStatus: ClaudeCompactStatus | null = null;
-    if (specialCommand.type === 'compact') {
+    const beginCompactTurn = (prompt: MessageParam['content']) => {
+        if (parseSpecialCommand(promptText(prompt)).type !== 'compact') return;
         logger.debug('[claudeRemote] /compact command detected - will process as normal but with compaction behavior');
         isCompactCommand = true;
-        if (opts.onCompletionEvent) {
-            opts.onCompletionEvent('Compaction started');
-        }
-    }
+        compactStatus = null;
+        opts.onCompletionEvent?.('Compaction started');
+    };
+    beginCompactTurn(initial.message);
 
     // B-515: adopt the warm Query when it was built for exactly this message,
     // otherwise close it and take the cold path below — never both.
@@ -845,6 +847,7 @@ export async function claudeRemote(opts: {
             currentPrompt = next.message;
             currentSynthetic = next.synthetic === true;
             turnAnswered = false;
+            beginCompactTurn(next.message);
             updateThinking(true);
             turn.pushed();
             const uuid = promptUuid(next.uuid);

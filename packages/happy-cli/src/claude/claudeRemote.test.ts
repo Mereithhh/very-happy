@@ -148,6 +148,43 @@ describe('claudeRemote', () => {
         expect(onCompletionEvent.mock.calls.map(([m]) => m)).toEqual(['Compaction started', 'Compaction failed: Not enough messages to compact.']);
     });
 
+    it('runs a mid-session /compact on the live Query and reports its outcome (C-692)', async () => {
+        const seen: Array<{ prompt: unknown; isCompactSummary?: boolean }> = [];
+        const onCompletionEvent = vi.fn();
+        const onMessage = vi.fn((m: any) => {
+            if (m.type === 'assistant' && m.message?.content?.[0]?.text === 'summary') seen.push({ prompt: 'summary', isCompactSummary: m.isCompactSummary });
+        });
+        vi.mocked(query).mockImplementation((args: any) => ({
+            setPermissionMode: vi.fn(),
+            async *[Symbol.asyncIterator]() {
+                const input = args.prompt[Symbol.asyncIterator]();
+                const first = await input.next();
+                seen.push({ prompt: first.value.message.content });
+                yield { type: 'result', subtype: 'success' };
+                const second = await input.next();
+                seen.push({ prompt: second.value.message.content });
+                yield { type: 'system', subtype: 'status', status: 'compacting' };
+                yield { type: 'system', subtype: 'status', status: null, compact_result: 'success' };
+                yield { type: 'assistant', message: { content: [{ type: 'text', text: 'summary' }] } };
+                yield { type: 'result', subtype: 'success', num_turns: 0 };
+                expect((await input.next()).done).toBe(true);
+            },
+        } as any));
+        let n = 0;
+        await claudeRemote({
+            sessionId: null, path: process.cwd(), allowedTools: [], hookSettingsPath: '/unused-test-settings.json',
+            nextMessage: async () => ++n === 1 ? { message: 'first', mode } : n === 2 ? { message: '/compact', mode } : null,
+            onReady: vi.fn(), canCallTool: async () => ({ behavior: 'allow' }) as any, isAborted: () => false,
+            onSessionFound: vi.fn(), onMessage, onCompletionEvent,
+        });
+        expect(seen).toEqual([
+            { prompt: 'first' },
+            { prompt: '/compact' },
+            { prompt: 'summary', isCompactSummary: true },
+        ]);
+        expect(onCompletionEvent.mock.calls.map(([m]) => m)).toEqual(['Compaction started', 'Compaction completed']);
+    });
+
     it('opts the remote Query into a later user-requested live bypass', async () => {
         vi.mocked(query).mockReturnValue({
             setPermissionMode: vi.fn(),

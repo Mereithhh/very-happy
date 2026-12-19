@@ -63,7 +63,7 @@ describe('B-940b exit wiring (source assertions; mutation-checked, see PR)', () 
     });
 
     it('(QA-T P3) an owner message the live Query can take now goes before a held session message — never one that needs a relaunch or with a parked one', () => {
-        expect(launcher).toContain('if (modeGate.hasParked) return false;\n                        const head = session.queue.ownerHead();\n                        return head !== null && !modeGate.requiresRelaunch(head.modeHash, head.isolate);');
+        expect(launcher).toContain('if (modeGate.hasParked) return false;\n                        const head = session.queue.ownerHead();\n                        return head !== null && !modeGate.requiresRelaunch(head.modeHash, head.isolate && isolateRequiresRelaunch(head.message));');
     });
 
     it('the misleading "replaying it in the next launch" log is gone', () => {

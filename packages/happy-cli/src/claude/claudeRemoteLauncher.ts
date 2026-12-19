@@ -35,6 +35,7 @@ import { ensurePrivateDirectory } from '@/utils/secureFiles';
 import { isClaudeEdeOnlySdkError, isClaudeInterruptSentinelContent } from './utils/interruptNoise';
 import { parseClaudePermissionMode, type ClaudeSdkPermissionMode } from './utils/permissionMode';
 import { LaunchModeGate } from './launchModeGate';
+import { isolateRequiresRelaunch } from './messageRelaunch';
 import type { ClaudePrewarmLease } from './claudePrewarm';
 import { createConversationRewind } from './conversationRewind';
 import { getProjectPath } from './utils/path';
@@ -759,9 +760,11 @@ export async function claudeRemoteLauncher(
                         let msg = await session.queue.waitForMessagesAndGetAsString(controller.signal);
                         batchSourceIds = msg?.sourceIds;
 
-                        // Check if mode has changed
+                        // Check if mode has changed. An isolated `/compact` does
+                        // not relaunch: Claude Code runs it on the live Query and
+                        // keeps background tasks alive (C-692). `/clear` still does.
                         if (msg) {
-                            if (modeGate.requiresRelaunch(msg.hash, msg.isolate)) {
+                            if (modeGate.requiresRelaunch(msg.hash, msg.isolate && isolateRequiresRelaunch(msg.message))) {
                                 logger.debug('[remote]: mode has changed, pending message');
                                 // Stage NOW, not on replay: the queue item is the
                                 // only reference to these bytes
@@ -832,7 +835,7 @@ export async function claudeRemoteLauncher(
                     ownerWaiting: () => {
                         if (modeGate.hasParked) return false;
                         const head = session.queue.ownerHead();
-                        return head !== null && !modeGate.requiresRelaunch(head.modeHash, head.isolate);
+                        return head !== null && !modeGate.requiresRelaunch(head.modeHash, head.isolate && isolateRequiresRelaunch(head.message));
                     },
                     onSessionFound: (sessionId) => {
                         // Update converter's session ID when new session is found

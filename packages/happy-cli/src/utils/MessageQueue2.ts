@@ -136,9 +136,9 @@ export class MessageQueue2<T> {
     }
 
     /** B-940b: the next item is the owner's (not another session's), with its mode hash. */
-    ownerHead(): { modeHash: string; isolate: boolean } | null {
+    ownerHead(): { modeHash: string; isolate: boolean; message: string } | null {
         const head = this.queue[0];
-        return head && !head.nonUser ? { modeHash: head.modeHash, isolate: head.isolate ?? false } : null;
+        return head && !head.nonUser ? { modeHash: head.modeHash, isolate: head.isolate ?? false, message: head.message } : null;
     }
 
     /** B-940b: localIds of everything still queued (received, never handed to the agent). */
