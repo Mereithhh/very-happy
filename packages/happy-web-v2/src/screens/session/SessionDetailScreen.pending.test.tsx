@@ -41,6 +41,7 @@ vi.mock('@/sync/storage', () => {
         storage,
         useSession: (id: string) => useSyncExternalStore(h.subscribe, () => h.sessions[id] ?? null),
         useMessage: () => null,
+        useSetting: () => false,
         useLocalSetting: () => false,
         useIsDataReady: () => useSyncExternalStore(h.subscribe, () => h.dataReady),
     };

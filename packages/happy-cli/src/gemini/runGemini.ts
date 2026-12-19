@@ -49,7 +49,7 @@ import { GeminiDiffProcessor } from '@/gemini/utils/diffProcessor';
 import type { GeminiMode, CodexMessagePayload } from '@/gemini/types';
 import type { PermissionMode } from '@/api/types';
 import { GEMINI_MODEL_ENV, DEFAULT_GEMINI_MODEL, CHANGE_TITLE_INSTRUCTION } from '@/gemini/constants';
-import { isOrgPersonalPromptSuppressed } from '@/skill/discovery';
+import { isOrgPersonalPromptSuppressed, VERY_HAPPY_DISCOVERY } from '@/skill/discovery';
 import {
   readGeminiLocalConfig,
   saveGeminiModelToConfig,
@@ -327,15 +327,11 @@ export async function runGemini(opts: {
     // Only include system prompt for the first message to avoid forcing tool usage on every message
     const originalUserMessage = message.content.text;
     let fullPrompt = originalUserMessage;
-    if (isFirstMessage && message.meta?.appendSystemPrompt) {
-      // Prepend system prompt to user message only for first message
-      // Also add change_title instruction (like Codex does)
-      // Use EXACT same format as Codex: add instruction AFTER user message
-      // This matches Codex's approach exactly - instruction comes after user message
-      // Codex format: system prompt + user message + change_title instruction
-      fullPrompt = isOrgPersonalPromptSuppressed()
-        ? message.meta.appendSystemPrompt + '\n\n' + originalUserMessage
-        : message.meta.appendSystemPrompt + '\n\n' + originalUserMessage + '\n\n' + CHANGE_TITLE_INSTRUCTION;
+    if (isFirstMessage) {
+      const personal = !isOrgPersonalPromptSuppressed();
+      const system = message.meta?.appendSystemPrompt;
+      fullPrompt = [system, personal && VERY_HAPPY_DISCOVERY, originalUserMessage,
+        personal && system && CHANGE_TITLE_INSTRUCTION].filter(Boolean).join('\n\n');
       isFirstMessage = false;
     }
 

@@ -16,3 +16,29 @@
 
 /* B-510 machine panels: fixed URL — the origin replaces the address input. */
 .browser-preview-origin { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--fs-12); color:var(--text-dim); }
+
+.browser-preview-nav { padding-block: 0; background: var(--bg-1); }
+.browser-preview-nav button:disabled { color: var(--text-faint); cursor: default; opacity: .5; }
+.browser-preview-nav button[aria-pressed="true"] { color: var(--text); background: var(--bg-2); }
+.browser-preview iframe[data-phone="true"] { width: min(390px, 100%); align-self: center; border-inline: 1px solid var(--line); }
+.browser-preview-empty { overflow-y: auto; justify-content: safe center; }
+.browser-preview-actions {
+  display: flex;
+  gap: 0 16px;
+  justify-content: center;
+  flex-wrap: wrap;
+  font-size: var(--fs-13);
+}
+.browser-preview-nav .browser-preview-actions { margin-left: auto; min-width: 0; }
+.browser-preview-actions :is(button, a) {
+  display: inline-flex;
+  width: auto;
+  min-height: 32px;
+  align-items: center;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (pointer: coarse) {
+  .browser-preview-actions :is(button, a) { min-height: 44px; }
+}

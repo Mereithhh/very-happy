@@ -1,3 +1,6 @@
+import { BrowserSession, browserEligible } from '@/browser/session';
+import { registerBrowserTool } from '@/browser/tool';
+import { BROWSER_CAPABILITY, BROWSER_CONTROL } from '@slopus/happy-wire';
 import { registerProjectTools, createProjectToolExecutor, PROJECT_TOOL_NAMES } from '@/projects/tools';
 import { registerIssueTools, createIssueToolExecutor, ISSUE_TOOL_NAMES } from '@/issues/tools';
 import { AGENT_ARTIFACT_TOOL_NAMES, createArtifactToolExecutor, registerArtifactTools, sessionArtifactContext } from '@/artifacts/tools';
@@ -136,7 +139,7 @@ function isLegacyAssistantSession(options?: StartHappyServerOptions, env: NodeJS
     return options?.assistant === true && !env.VH_TEAM_SCOPE_FILE && options.mainAgent === undefined;
 }
 
-function createMcpServer(handlers: HappyMcpHandlers, options?: StartHappyServerOptions, sessionId?: string, client?: ApiSessionClient, wrapup?: WrapupToolExecutor, refusalTracker?: TeamRefusalTracker): McpServer {
+function createMcpServer(handlers: HappyMcpHandlers, options?: StartHappyServerOptions, sessionId?: string, client?: ApiSessionClient, wrapup?: WrapupToolExecutor, refusalTracker?: TeamRefusalTracker, browser?: BrowserSession): McpServer {
     const server = new McpServer({
         name: "Very Happy Tools",
         version: "1.0.0",
@@ -162,6 +165,7 @@ function createMcpServer(handlers: HappyMcpHandlers, options?: StartHappyServerO
     const minimalOnly = options?.mcpProfile === 'minimal' && !mainAgent && !process.env.VH_TEAM_SCOPE_FILE;
     const gated = mainAgent ? options!.mainAgent!.gate.wrap(mcp) : mcp;
     const dispatchRegistrar = mainAgent && options?.mainAgentProactive ? withMainAgentProactive(gated, options.mainAgentProactive) : gated;
+    if (browser) registerBrowserTool(server, browser);
     if (!minimalOnly) {
         registerTeamsTools(dispatchRegistrar, sessionId, undefined, { refusalTracker });
         // B-496: account-level automations, same trust level as the session itself.
@@ -383,7 +387,12 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
     // B-924f: the texts behind the taint gate — recent non-owner prompts and the owner's text of this turn.
     const promptTaint = createPromptTaintTracker();
     if (mainAgentLifecycle) { installMainAgentPromptTaint(promptTaint.snapshot); installTaintTitlesOf(liveTitlesOf()); }
+    const browser = !options?.assistant && (options?.mcpProfile ?? 'full') === 'full' && browserEligible() && client.callBrowserMachine
+        ? new BrowserSession(client.callBrowserMachine, client.getMetadata?.()?.path || process.cwd(),
+            async path => (await handlers.openPreview(path, 'file', !path.endsWith('.gif'))).delivered) : undefined;
     const onRoutedUserMessage = (event: { localId?: string | null; message?: { content?: { text?: unknown }; meta?: { sentFrom?: string; delivery?: string } } }) => {
+        // The relay marks a grantee-authored message before dispatch to any harness.
+        if (event.message?.meta?.sentFrom === 'shared') browser?.onSharedMessage();
         const text = event.message?.content?.text;
         leadBoard.onUserMessage({ localId: event.localId, text: typeof text === 'string' ? text : null, sentFrom: event.message?.meta?.sentFrom, delivery: event.message?.meta?.delivery });
         wrapupTracker.onUserMessage({ localId: event.localId });
@@ -537,6 +546,7 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
         }),
     };
 
+    const mcpPath = browser ? '/mcp/' + randomUUID() : '/';
     const contextPath = '/runtime-context/' + randomUUID();
     // B-632: pi steer channel (agent/acp/piSteerChannel.ts) — long poll + hello + ack.
     const steerPath = '/runtime-steer/' + randomUUID();
@@ -591,8 +601,12 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
             } catch { if (!res.headersSent) res.writeHead(400).end(); }
             return;
         }
+        if (browser && (req.url !== mcpPath || req.headers.origin)) {
+            res.writeHead(403).end();
+            return;
+        }
         await leadBoard.ready(OWNER_BOARD_READY_MS);
-        const mcp = createMcpServer(handlers, options, client.sessionId, client, wrapupTools, teamRefusals);
+        const mcp = createMcpServer(handlers, options, client.sessionId, client, wrapupTools, teamRefusals, browser);
         // B-766: owner briefing board, team lead on a server that serves it (decided once per process).
         // B-916b: also the main agent (capped like the rest of its surface) once the server serves the board.
         if (isMainAgentSession(options)) {
@@ -627,8 +641,9 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
         });
     });
 
+    if (browser) client.rpcHandlerManager.registerHandler(BROWSER_CONTROL, raw => browser.control(raw));
     // B-994c: every session served here has the artifact_* tools (createMcpServer registers them with a client).
-    client.updateMetadata?.(metadata => ({ ...metadata, capabilities: [...new Set([...(metadata.capabilities ?? []), AGENT_ARTIFACT_SESSION_CAPABILITY])] }));
+    client.updateMetadata?.(metadata => ({ ...metadata, capabilities: [...new Set([...(metadata.capabilities ?? []).filter(c => c !== BROWSER_CAPABILITY), ...(browser ? [BROWSER_CAPABILITY] : []), AGENT_ARTIFACT_SESSION_CAPABILITY])] }));
 
     const adoptionEnabled = !process.env.VH_TEAM_SCOPE_FILE;
     if (adoptionEnabled) {
@@ -640,7 +655,8 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
 
     const minimalOnly = options?.mcpProfile === 'minimal' && !isMainAgentSession(options) && !process.env.VH_TEAM_SCOPE_FILE;
     return {
-        url: baseUrl.toString(),
+        browserApprovalScope: () => browser?.approvalScope(),
+        url: new URL(mcpPath, baseUrl).toString(),
         contextUsageUrl: options?.onContextUsage ? new URL(contextPath, baseUrl).toString() : undefined,
         steerUrl: options?.piSteer ? new URL(steerPath, baseUrl).toString() : undefined,
         toolNames: [
@@ -671,6 +687,10 @@ export async function startHappyServer(client: ApiSessionClient, options?: Start
         stop: () => {
             logger.debug(`[happyMCP] server:stop sessionId=${client.sessionId}`);
             if (mainAgentLifecycle) installSessionLifecycle(null);
+            if (browser) {
+                client.rpcHandlerManager.unregisterHandler(BROWSER_CONTROL);
+                browser.stop();
+            }
             if (adoptionEnabled) client.rpcHandlerManager.unregisterHandler('teams-adopt');
             if (tapped) {
                 client.off('user-message-routed', onRoutedUserMessage);

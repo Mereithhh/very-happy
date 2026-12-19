@@ -154,6 +154,8 @@ export const AccountSettingsSchema = z.object({
     // Quick new-chat flow. Synced; NO zod .default() (ghost-pending footgun
     // above) — defaults live in settingsDefaults.
     newSessionAgent: z.string().describe('Agent used by quick new-chat creation (claude/codex/gemini/openclaw/pi)'),
+    browserOpenByDefault: z.boolean().optional().describe('Show browser controls in supported personal chats'),
+    previewChatLinks: z.boolean().optional().describe('Open external chat links in the workspace preview'),
     newSessionAlwaysAsk: z.boolean().describe('Always open the full options dialog on new chat instead of quick-creating'),
     agentDefaultOverrides: AgentDefaultOverridesSchema.describe('User-selected agent defaults. Missing values use code defaults and are not sent as agent metadata.'),
     // B-844: set once the stored model overrides that equalled the then-latest

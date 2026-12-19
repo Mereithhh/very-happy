@@ -1,3 +1,4 @@
+import { BROWSER_STORE_URL } from '@slopus/happy-wire';
 import { sessionAgentLabel } from '@/screens/session/sessionAgentLabel';
 import { useTeamNavigationCopy } from '@/screens/sessions/teamNavigationCopy';
 import { GlobalContextSettings } from './GlobalContextSettings';
@@ -8,6 +9,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Routes, Route, useNavigate } from 'react-router-dom';
 import * as Switch from '@radix-ui/react-switch';
 import {
+  Globe,
   ChevronRight,
   User,
   Palette,
@@ -196,6 +198,40 @@ function Toggle({
   );
 }
 
+export function BrowserSettings() {
+  const { t, lang } = useTranslation();
+  const zh = lang.startsWith('zh');
+  const navigate = useNavigate();
+  const [open, setOpen] = useSettingMutable('browserOpenByDefault');
+  const [preview, setPreview] = useSettingMutable('previewChatLinks');
+  return <Page>
+    <Header title={t('settings.browser')} subtitle={t('settings.browserSubtitle')} />
+    <ItemList>
+      <ItemGroup title={t('settings.browserExtension')} footer={zh
+        ? '在个人会话里点「⋯ → 浏览器」，选电脑并连接。只勾选想分享的标签页。网页内容和截图会进入对话，随时可点「我来接管」断开。'
+        : 'Choose ⋯ → Browser in a personal chat and connect to a computer. Share only the tabs you need. Page content and screenshots can enter the chat. Choose Take over to disconnect.'}>
+        <Item href={BROWSER_STORE_URL} left={<Globe size={18} />} right={<ExternalLink size={16} />}
+          title={zh ? '在 Chrome 应用商店安装扩展' : 'Install from the Chrome Web Store'}
+          subtitle={zh ? '在要操作的电脑上，用平时登录网站的 Chrome 安装。' : 'On the target computer, use the Chrome profile you normally sign in with.'} />
+        <Item onClick={() => navigate('/settings/machines')} left={<HardDrive size={18} />} right={<ChevronRight size={16} />}
+          title={zh ? '检查电脑和客户端版本' : 'Check computers and CLI versions'}
+          subtitle={zh ? '会话和浏览器所在的电脑都需更新 Very Happy。更新后新建或重启个人会话。' : 'Update Very Happy on both the chat and browser computers. Start a new personal chat or restart an existing one.'} />
+      </ItemGroup>
+      <ItemGroup title={zh ? '会话偏好' : 'Chat preferences'}>
+        <Item settingId="browser.open" title={t('settings.browserOpen')} subtitle={t('settings.browserOpenHint')}
+          right={<Toggle checked={open === true} onChange={setOpen} label={t('settings.browserOpen')} />} />
+        <Item settingId="browser.preview" title={t('settings.browserPreview')} subtitle={t('settings.browserPreviewHint')}
+          right={<Toggle checked={preview === true} onChange={setPreview} label={t('settings.browserPreview')} />} />
+      </ItemGroup>
+      <ItemGroup>
+        <Item href={import.meta.env.BASE_URL + 'docs/browser'} left={<BookOpen size={18} />} right={<ExternalLink size={16} />}
+          title={zh ? '网页预览与浏览器控制指南' : 'Guide to preview and browser control'}
+          subtitle={zh ? '内嵌预览、站点授权、文件、录制与连接排查' : 'Preview, site access, files, recording and troubleshooting'} />
+      </ItemGroup>
+    </ItemList>
+  </Page>;
+}
+
 // ===================================================================
 // Overview
 // ===================================================================
@@ -288,6 +324,13 @@ function Overview() {
         </ItemGroup>
 
         <ItemGroup title={t('settings.groupIntegrations')}>
+          <Item
+            title={t('settings.browser')}
+            subtitle={t('settings.browserSubtitle')}
+            left={<Globe size={18} />}
+            right={<ChevronRight size={16} />}
+            onClick={() => navigate('/settings/browser')}
+          />
           <Item
             title={t('settingsMachines.title')}
             subtitle={t('settingsMachines.subtitle')}
@@ -2845,6 +2888,7 @@ export function SettingsRoutes({ basePath }: { basePath?: string } = {}) {
       <Route path="voice" element={<VoiceSettings />} />
       <Route path="main-agent" element={<MainAgentSettings />} />
       <Route path="machines" element={<MachinesSettings />} />
+      <Route path="browser" element={<BrowserSettings />} />
       <Route path="plugins" element={<PluginsSettings />} />
       <Route path="plugins/:installId" element={<PluginDetailSettings />} />
       <Route path="plugins/:installId/review" element={<PluginReviewSettings />} />

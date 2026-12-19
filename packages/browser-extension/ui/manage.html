@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Very Happy Browser</title>
+<link rel="stylesheet" href="browser.css">
+<main>
+  <header><img src="mark.svg" alt="" width="24" height="24">Very Happy <span>Browser</span></header>
+  <div class="sheet">
+    <h1 id="connections"></h1>
+    <div id="note" role="status"></div>
+    <section aria-labelledby="connections"></section>
+    <div id="sites">
+      <h2></h2>
+      <small></small>
+      <form>
+        <input id="origin" type="text" inputmode="url" autocomplete="off" placeholder="https://example.com" required>
+        <button value="allow" class="primary"></button>
+        <button value="block"></button>
+      </form>
+      <small id="rule-status" role="status"></small>
+      <div id="rules"></div>
+    </div>
+    <button class="dismiss" hidden></button>
+  </div>
+</main>
+<script src="browser.js" type="module"></script>
+</html>

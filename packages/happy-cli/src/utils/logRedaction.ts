@@ -5,6 +5,7 @@ function sensitiveKey(key: string): boolean {
 
 export function redactLogString(value: string): string {
   return value
+    .replace(/(127\.0\.0\.1:\d+\/(?:mcp|runtime-context|runtime-steer|browser)\/)[a-f0-9-]{32,}/gi, '$1[REDACTED]')
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[REDACTED]')
     .replace(/([?&](?:token|secret|password|api[_-]?key)=)[^&#\s]+/gi, '$1[REDACTED]')
     .replace(/((?:token|secret|password|api[_-]?key)\s*[=:]\s*)[^\s,;]+/gi, '$1[REDACTED]');
