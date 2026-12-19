@@ -21,6 +21,7 @@ import { ToolGroupView } from './ToolGroupView';
 import { MarkdownPathProvider } from './Markdown';
 import { PermissionPointer } from './PermissionCard';
 import { SessionLiveStatusBar } from './SessionLiveStatusBar';
+import { PendingResponseNotice } from './PendingResponseNotice';
 import { LiveStreamView } from './LiveStreamView';
 import { endLiveStreamTurn, useHasLiveDraft } from '@/sync/liveStreamStore';
 import { TurnActivityView } from './TurnActivityView';
@@ -984,6 +985,15 @@ export function ChatList({
                     {/* Part of scrollback: innerRef observes growth, while manual
                         scrollback keeps the user's position. No empty footer slot. */}
                     {showLiveStatus && <SessionLiveStatusBar sessionId={sessionId} />}
+                    {showLiveStatus && (
+                        <PendingResponseNotice
+                            sessionId={sessionId}
+                            session={session}
+                            chronological={shownChronological}
+                            sessionLive={sessionLive}
+                            hasLiveDraft={liveDraft}
+                        />
+                    )}
                     {/* B-891: comment markers ride inside the content box, so they scroll with the text. */}
                     <ChatAnnotationLayer sessionId={sessionId} innerRef={innerRef} enabled={canAnnotateSession(session)} />
                 </div>

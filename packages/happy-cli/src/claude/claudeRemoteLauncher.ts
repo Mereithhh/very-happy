@@ -2,6 +2,7 @@ import { silentMainAgentTurn } from '@/assistant/turnOrigin';
 import { createRuntimeControls, isRuntimeCheckpointReplay } from './runtimeControls';
 import { leadBoardFor } from '@/attention/leadBoard';
 import { finalizeRemotePrompt } from './finalizeRemotePrompt';
+import { backgroundRelaunchNotice, isolateRequiresRelaunch, shouldRelaunchForMessage } from './messageRelaunch';
 import { createBackgroundTaskTracker } from './backgroundTasks';
 import { createClaudeTurnFailureDetector } from './turnFailure';
 import { notifyDaemonClaudeAuthFailed } from '@/daemon/controlClient';
@@ -35,7 +36,6 @@ import { ensurePrivateDirectory } from '@/utils/secureFiles';
 import { isClaudeEdeOnlySdkError, isClaudeInterruptSentinelContent } from './utils/interruptNoise';
 import { parseClaudePermissionMode, type ClaudeSdkPermissionMode } from './utils/permissionMode';
 import { LaunchModeGate } from './launchModeGate';
-import { isolateRequiresRelaunch } from './messageRelaunch';
 import type { ClaudePrewarmLease } from './claudePrewarm';
 import { createConversationRewind } from './conversationRewind';
 import { getProjectPath } from './utils/path';
@@ -760,12 +760,14 @@ export async function claudeRemoteLauncher(
                         let msg = await session.queue.waitForMessagesAndGetAsString(controller.signal);
                         batchSourceIds = msg?.sourceIds;
 
-                        // Check if mode has changed. An isolated `/compact` does
-                        // not relaunch: Claude Code runs it on the live Query and
-                        // keeps background tasks alive (C-692). `/clear` still does.
+                        // Check if mode has changed
                         if (msg) {
-                            if (modeGate.requiresRelaunch(msg.hash, msg.isolate && isolateRequiresRelaunch(msg.message))) {
+                            if (shouldRelaunchForMessage(modeGate.requiresRelaunch(msg.hash, msg.isolate && isolateRequiresRelaunch(msg.message)), msg.message)) {
                                 logger.debug('[remote]: mode has changed, pending message');
+                                const bgNotice = backgroundRelaunchNotice(backgroundTasks.list().length);
+                                if (bgNotice) {
+                                    session.client.sendSessionEvent({ type: 'message', message: bgNotice });
+                                }
                                 // Stage NOW, not on replay: the queue item is the
                                 // only reference to these bytes
                                 // (drainAttachmentsForUserMessage hands the bucket
@@ -835,7 +837,7 @@ export async function claudeRemoteLauncher(
                     ownerWaiting: () => {
                         if (modeGate.hasParked) return false;
                         const head = session.queue.ownerHead();
-                        return head !== null && !modeGate.requiresRelaunch(head.modeHash, head.isolate && isolateRequiresRelaunch(head.message));
+                        return head !== null && !shouldRelaunchForMessage(modeGate.requiresRelaunch(head.modeHash, head.isolate && isolateRequiresRelaunch(head.message)), head.message);
                     },
                     onSessionFound: (sessionId) => {
                         // Update converter's session ID when new session is found

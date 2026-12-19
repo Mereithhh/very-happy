@@ -51,11 +51,12 @@ describe('/compact wiring', () => {
         expect(read('claude/finalizeRemotePrompt.ts')).toContain("if (command === 'compact' || command === 'clear') return prompt;");
     });
 
-    it('Claude runs /compact in place on the live Query instead of relaunching it (C-692)', () => {
+    it('Claude runs /compact in place on the live Query without clearing queued prompts', () => {
+        const runClaude = read('claude/runClaude.ts');
+        expect(runClaude).toContain('messageQueue.pushIsolate(specialCommand.originalMessage || message.content.text, enhancedMode, attachmentsForThisMessage, message.localKey);');
         const launcher = read('claude/claudeRemoteLauncher.ts');
-        expect(launcher).toContain('modeGate.requiresRelaunch(msg.hash, msg.isolate && isolateRequiresRelaunch(msg.message))');
-        expect(launcher).toContain('modeGate.requiresRelaunch(head.modeHash, head.isolate && isolateRequiresRelaunch(head.message))');
-        expect(read('claude/messageRelaunch.ts')).toContain("parseSpecialCommand(promptText(prompt)).type !== 'compact'");
+        expect(launcher).toContain('shouldRelaunchForMessage(modeGate.requiresRelaunch(msg.hash, msg.isolate && isolateRequiresRelaunch(msg.message)), msg.message)');
+        expect(launcher).toContain('shouldRelaunchForMessage(modeGate.requiresRelaunch(head.modeHash, head.isolate && isolateRequiresRelaunch(head.message)), head.message)');
         expect(read('claude/claudeRemote.ts')).toContain('beginCompactTurn(next.message);');
     });
 

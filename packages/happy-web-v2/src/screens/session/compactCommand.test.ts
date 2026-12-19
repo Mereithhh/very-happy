@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compactSupport, parseCompactCommand } from './compactCommand';
+import { canShowQuickCompact, compactSupport, parseCompactCommand } from './compactCommand';
 
 const session = (metadata: Record<string, unknown>) => ({ metadata } as never);
 
@@ -33,5 +33,18 @@ describe('compactSupport (per session, AGENTS #14)', () => {
     });
     it('OpenClaw never compacts', () => {
         expect(compactSupport(session({ flavor: 'openclaw' }))).toBe('unsupported');
+    });
+});
+
+describe('canShowQuickCompact', () => {
+    const base = { pending: false, online: true, gate: 'send' as const, support: 'supported' as const, contextKnown: true, contextSize: 120_000 };
+    it('shows only for online, supported sessions with non-zero known context', () => {
+        expect(canShowQuickCompact(base)).toBe(true);
+        expect(canShowQuickCompact({ ...base, pending: true })).toBe(false);
+        expect(canShowQuickCompact({ ...base, online: false })).toBe(false);
+        expect(canShowQuickCompact({ ...base, gate: 'restore-first' })).toBe(false);
+        expect(canShowQuickCompact({ ...base, support: 'unsupported' })).toBe(false);
+        expect(canShowQuickCompact({ ...base, contextKnown: false })).toBe(false);
+        expect(canShowQuickCompact({ ...base, contextSize: 0 })).toBe(false);
     });
 });
