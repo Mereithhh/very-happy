@@ -1,3 +1,4 @@
+import { AGENT_PROFILE_SESSION_CAPABILITY } from '@slopus/happy-wire';
 import { VERY_HAPPY_DISCOVERY as BUILTIN_TODO_DISCOVERY } from '@/skill/discovery';
 vi.mock('@/claude/utils/attachmentContent', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/claude/utils/attachmentContent')>(),
@@ -1652,7 +1653,9 @@ it('keeps the session usable after cancelling an in-flight turn', async () => {
     const runPromise = runAcp({ credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32) } }, agentName: 'dsh', command: 'dsh', args: ['--profile', 'acp'], permissionMode: 'bypassPermissions' });
     try {
       await vi.waitFor(() => expect(mocks.getUserMessageHandler()).toBeTypeOf('function'));
-      expect((mocks.mockGetOrCreateSession.mock.calls[0] as any[])[0].metadata.flavor).toBe('dsh');
+      const metadata = (mocks.mockGetOrCreateSession.mock.calls[0] as any[])[0].metadata;
+      expect(metadata.flavor).toBe('dsh');
+      expect(metadata.capabilities).toContain(AGENT_PROFILE_SESSION_CAPABILITY);
       expect(mocks.mockSession.sendSessionEvent).toHaveBeenCalledWith({ type: 'message', message: expect.stringContaining('replies appear one message at a time') });
       const stored = mocks.mockSession.updateMetadata.mock.calls.map(([apply]) => apply({ path: '/p' })).find((m: any) => m.dshSessionId);
       expect(stored).toMatchObject({ dshSessionId: 'dsh-sess-1' });
@@ -1668,6 +1671,13 @@ it('keeps the session usable after cancelling an in-flight turn', async () => {
   it('B-952: a bound DeepSeek account reaches the dsh child env only; an unusable one refuses turns', async () => {
     const KEY = ['sk', 'test', 'only'].join('-');
     process.env.VH_AGENT_PROFILE_ID = 'deepseek';
+    const code = JSON.stringify(['deepseek-official', 'deepseek-flash']);
+    mocks.backendState.startSessionMessages = [{
+      type: 'event', name: 'config_options_update', payload: { configOptions: [
+        { type: 'select', id: 'model', name: 'Model', category: 'model', currentValue: code,
+          options: [{ value: code, name: 'Flash' }] },
+      ] },
+    }];
     dshAccountMock.next = { profile: { id: 'deepseek', label: 'DeepSeek', kind: 'dsh-api', status: 'active' }, childEnv: { DEEPSEEK_API_KEY: KEY }, unavailable: false, notices: [] };
     const runPromise = runAcp({ credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32) } }, agentName: 'dsh', command: 'dsh', args: ['--profile', 'acp'] });
     try {
@@ -1676,6 +1686,9 @@ it('keeps the session usable after cancelling an in-flight turn', async () => {
       expect(process.env.VH_AGENT_PROFILE_ID).toBeUndefined();
       expect(process.env.DEEPSEEK_API_KEY).toBeUndefined();
       expect(mocks.backendState.constructorArgs.env.DEEPSEEK_API_KEY).toBe(KEY);
+      expect(mocks.backendState.constructorArgs.args).toContain('--patch');
+      await vi.waitFor(() => expect(mocks.mockSession.updateMetadata.mock.calls.some(([apply]) =>
+        apply({}).agentProfile?.model === 'deepseek-flash')).toBe(true));
       const metas = mocks.mockSession.updateMetadata.mock.calls.map(([apply]) => apply({}));
       expect(metas.find((m: any) => m.agentProfile)?.agentProfile).toMatchObject({ id: 'deepseek', status: 'active' });
       expect(JSON.stringify(metas)).not.toContain(KEY);

@@ -1,3 +1,4 @@
+import { DSH_FLASH_ALIAS } from '@slopus/happy-wire';
 /**
  * B-850a: "is this account usable right now" — one tiny real request.
  *
@@ -115,7 +116,7 @@ export function dshMessagesRoot(baseUrl: string): string {
 }
 
 /** The model a gateway is asked for when it has no model list (1 token). dsh's default model. */
-export const DSH_GATEWAY_CHECK_MODEL = 'deepseek-v4-flash';
+export const DSH_GATEWAY_CHECK_MODEL = DSH_FLASH_ALIAS;
 
 /**
  * B-957 pure: a gateway's answer → check. 401/403 = the key; 404/405 or a 2xx
@@ -132,7 +133,7 @@ export function classifyDshGatewayCheck(status: number, isApiAnswer: boolean, bo
 type FetchResult = { status: number; json: unknown; text: string };
 
 async function fetchJson(fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<FetchResult> {
-    const res = await fetchImpl(url, init);
+    const res = await fetchImpl(url, { ...init, redirect: 'error' });
     // Parse the whole body: a gateway's model list easily runs to tens of KB (a cut one is not JSON).
     const text = (await res.text().catch(() => '')).slice(0, 4_000_000);
     let json: unknown;
@@ -146,18 +147,18 @@ async function fetchJson(fetchImpl: typeof fetch, url: string, init: RequestInit
  * model list = ok), and only when the gateway has no such route (404/405) one
  * 1-token `POST <root>/messages`. A connection error is `reason: 'unreachable'`.
  */
-export async function checkDshAccount(key: string, now: () => number = Date.now, fetchImpl: typeof fetch = fetch, baseUrl?: string): Promise<AccountCheck> {
-    const check = await checkDshAccountRaw(key, now, fetchImpl, baseUrl);
+export async function checkDshAccount(key: string, now: () => number = Date.now, fetchImpl: typeof fetch = fetch, baseUrl?: string, model?: string): Promise<AccountCheck> {
+    const check = await checkDshAccountRaw(key, now, fetchImpl, baseUrl, model);
     // A gateway may echo the key in any shape (not only sk-…): never pass it on.
     return check.detail && key && check.detail.includes(key) ? { ...check, detail: check.detail.split(key).join('…') } : check;
 }
 
-async function checkDshAccountRaw(key: string, now: () => number, fetchImpl: typeof fetch, baseUrl?: string): Promise<AccountCheck> {
+async function checkDshAccountRaw(key: string, now: () => number, fetchImpl: typeof fetch, baseUrl?: string, model?: string): Promise<AccountCheck> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
     try {
         if (!baseUrl) {
-            const res = await fetchImpl(DSH_CHECK_URL, { method: 'GET', signal: controller.signal, headers: { authorization: `Bearer ${key}` } });
+            const res = await fetchImpl(DSH_CHECK_URL, { method: 'GET', redirect: 'error', signal: controller.signal, headers: { authorization: `Bearer ${key}` } });
             const text = res.ok ? '' : (await res.text().catch(() => '')).slice(0, 400);
             return classifyHttpCheck('dsh-api', res.status, text, now());
         }
@@ -172,7 +173,7 @@ async function checkDshAccountRaw(key: string, now: () => number, fetchImpl: typ
             method: 'POST',
             signal: controller.signal,
             headers: { ...headers, 'content-type': 'application/json' },
-            body: JSON.stringify({ model: DSH_GATEWAY_CHECK_MODEL, max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] }),
+            body: JSON.stringify({ model: model ?? DSH_GATEWAY_CHECK_MODEL, max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] }),
         });
         const answered = !!ping.json && typeof ping.json === 'object' && (ping.json as { type?: unknown }).type === 'message';
         return classifyDshGatewayCheck(ping.status, answered, ping.text, now());

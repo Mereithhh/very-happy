@@ -21,7 +21,7 @@ export const ACCOUNT_HELP = `Usage:
   very-happy account add --agent codex --label <name> (--provider <config.toml id> | --base-url <url>) [--wire-api responses|chat]
                          (--key-file <path> | --key-env <VAR> | --key-stdin) [--model <id>]...
                                                    Codex API provider; the key reaches only sessions bound to it
-  very-happy account add --agent dsh --label <name> [--base-url <url>] (--key-file <path> | --key-env <VAR> | --key-stdin)
+  very-happy account add --agent dsh --label <name> [--base-url <url>] [--model <id> ...] (--key-file <path> | --key-env <VAR> | --key-stdin)
                                                    DeepSeek Harness key; --base-url = an Anthropic Messages compatible
                                                    gateway (default: DeepSeek's own API)
   very-happy account add --agent gemini --label <name> [--base-url <url>] (--key-file <path> | --key-env <VAR> | --key-stdin) [--model <id>]...
@@ -104,7 +104,6 @@ export function parseAccountArgs(args: string[]): AccountArgs {
             const provider = one('--provider');
             const wireApi = one('--wire-api');
             if (agent !== 'codex' && (provider || wireApi)) throw new Error('--provider / --wire-api are for Codex accounts (--agent codex)');
-            if (agent === 'dsh' && flags.has('--model')) throw new Error('--model is not used for DeepSeek Harness accounts (dsh picks the model)');
             if (wireApi && wireApi !== 'responses' && wireApi !== 'chat') throw new Error('--wire-api must be responses or chat');
             const optionalBaseUrl = agent === 'dsh' || agent === 'gemini' || agent === 'agy';
             if (optionalBaseUrl && !label) throw new Error(`add --agent ${agent} needs --label`);
@@ -314,7 +313,7 @@ export async function handleAccountCommand(args: string[]): Promise<void> {
             case 'add': {
                 const key = parsed.key.source === 'stdin' ? { source: 'paste' as const, value: await readStdin() } : parsed.key;
                 const account = parsed.agent === 'dsh'
-                    ? await service.add({ agent: 'dsh', kind: 'dsh-api', label: parsed.label, ...(parsed.baseUrl ? { baseUrl: parsed.baseUrl } : {}), key })
+                    ? await service.add({ agent: 'dsh', kind: 'dsh-api', label: parsed.label, ...(parsed.baseUrl ? { baseUrl: parsed.baseUrl } : {}), key, models: parsed.models })
                     : parsed.agent === 'gemini'
                     ? await service.add({ agent: 'gemini', kind: 'gemini-api', label: parsed.label, ...(parsed.baseUrl ? { baseUrl: parsed.baseUrl } : {}), key, ...(parsed.models.length ? { models: parsed.models } : {}) })
                     : parsed.agent === 'agy'

@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
-import type { AgyPermissionMode } from '@slopus/happy-wire';
+import { resolveLatestModel, type AgyPermissionMode } from '@slopus/happy-wire';
 import { AGENT_SEARCH_LOCATIONS } from '@/utils/agentSearchLocations';
 
 export const AGY_INSTALL_DOCS = 'https://antigravity.google/docs/install';
@@ -139,10 +139,10 @@ export function resolveAgyStartupModel(input: {
         return null;
     }
     const available = input.availableModelCodes ?? [];
-    if (available.length === 0 || available.includes(AGY_DEFAULT_MODEL)) {
-        return AGY_DEFAULT_MODEL;
-    }
-    return null;
+    if (available.length === 0) return AGY_DEFAULT_MODEL;
+    return resolveLatestModel(null, 'agy', {
+        kind: 'session', catalog: available.map(code => ({ code })),
+    }).model;
 }
 
 /** Resolve the startup ACP `thought_level` for `agy`: explicit request > loaded session > `high` (when supported by current model). */

@@ -24,6 +24,7 @@
 
 | id | 标题 | 类型 | 来源 | 状态 | 备注 |
 |---|---|---|---|---|---|
+| B-1093 | 账号开箱即用、DeepSeek Harness 会话切换和自动选择 Flash、各运行器默认使用同系列新版并保留手动选择 | ux | Owner 12-19 | doing | [设计](../specs/2026-12-harness-model-defaults.md) |
 | B-1092 | **UI 机器级与会话级「永不自动更新/归档」保护**：① 机器级：CLI/daemon 新增 `cli-auto-update-set` RPC 与 `daemonState.cliAutoUpdate` 能力发布（联动 `updateController.tick()` 与 `very-happy settings set cliAutoUpdate`），Web 机器页新增「CLI 自动更新」切换组与「自动更新与休眠保护」一键全部关闭动作；② 会话级：新增 `metadata.noAutoUpdateOrArchive`（含 daemon/wrapper latch 跨重连与防旧 Web 剥离），同时拦截空闲休眠（`protected`）、CLI/agent 自动原地重启（`no-auto-update`，`manual` 态不刷 stuck 推送）及 Web 批量升级旧版会话（`skip: 'protected'`），并在 `sessions list/read --json` 与跨机代理透出供外部自动归档器跳过；Web 会话顶栏 `⋯`、侧栏行菜单提供跨全 Agent 勾选开关，顶栏状态区与会话信息弹窗展示锁定态 | feat | Owner 12-19 | doing | CLI + Web；spec `specs/2026-12-never-auto-update-or-archive.md` |
 | B-1091 | **修复 Antigravity (`agy`) 后台长任务时回复不落库、刷新消失且状态条像卡死的问题**：① CLI `AcpSessionManager.mapMessage` 在收到 `usage_update`（`agy`/`dsh` 每步生成结束信号）时立即 `flush()` 缓冲正文与思考块并关闭对应流式草稿，彻底消除后台命令未退时回复只留在内存、刷新页面丢失、直到中断才突然跳出历史的割裂感；② Web `runningTool.ts` 识别仍在运行但 agent 已继续推进/回复的后台工具及显式定时/监控工具，前台优先于后台并提取命令摘要；③ `SessionLiveStatusBar` 区分「正在执行命令」与柔和态「已回复 · 后台运行中 / 后台运行中」并展示截断命令详情，`ToolGroupView` 给后台工具打「后台运行」标签且默认折叠防大块原始 JSON 占屏，`AgentInput` 在 `agy`/`dsh` 后台任务运行中明确提示打断发送会中止后台任务 | ux | Owner 12-18（实测反馈） | doing | CLI 0.2.280 + Web；更新说明 `dec18f` |
 | B-1090 | 用大更新介绍个人偏好与接续指南，已读普通版也能收到，两版未读只提示一次 | ux | 更新通知 12-18 | done | [大更新](https://veryhappy.dev/whats-new) · B-1089 |

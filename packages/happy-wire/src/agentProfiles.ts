@@ -242,6 +242,7 @@ export const CodexProviderAddRequestSchema = z.object({
 export const DshApiAddRequestSchema = z.object({
     agent: z.literal('dsh'),
     kind: z.literal('dsh-api'),
+    models: z.array(AgentProfileModelInputSchema).max(50).optional(),
     label: z.string().trim().min(1).max(60),
     baseUrl: BaseUrlSchema.optional(),
     key: AgentProfileKeyInputSchema,
@@ -388,6 +389,7 @@ export function readSessionAgentProfile(value: unknown): SessionAgentProfile | n
 
 export const AGENT_PROFILE_FEATURE_LAUNCH = 'launch-accounts';
 /** B-957: `dsh-api` accounts take an optional `baseUrl` (DEEPSEEK_BASE_URL for the dsh child). */
+export const AGENT_PROFILE_FEATURE_DSH_MODELS = 'dsh-models';
 export const AGENT_PROFILE_FEATURE_DSH_BASE_URL = 'dsh-base-url';
 /**
  * B-1005: an API account takes any model name — `agent-profile-bind` accepts a

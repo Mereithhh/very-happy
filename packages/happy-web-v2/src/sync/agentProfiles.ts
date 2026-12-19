@@ -16,6 +16,7 @@ import {
     AGENT_PROFILE_SESSION_CAPABILITY,
     AGENT_PROFILE_FEATURE_ACCOUNT_MODELS,
     AGENT_PROFILE_FEATURE_DSH_BASE_URL,
+    AGENT_PROFILE_FEATURE_DSH_MODELS,
     accountModelNameOk,
     AGENT_PROFILE_FEATURE_LAUNCH,
     AgentProfileSummarySchema,
@@ -421,12 +422,14 @@ export function isValidDshBaseUrl(text: string): boolean {
  * B-957 pure: the add request of a DeepSeek account. A Base URL only when the
  * daemon keeps it (`withBaseUrl`) and one is typed; null = not ready.
  */
-export function dshAddFields(input: { label: string; baseUrl: string; withBaseUrl: boolean }): { label: string; baseUrl?: string } | null {
+export function dshAddFields(input: { label: string; baseUrl: string; withBaseUrl: boolean; models?: string }): { label: string; baseUrl?: string; models?: string[] } | null {
     const label = input.label.trim();
     if (!label) return null;
     const baseUrl = input.withBaseUrl ? input.baseUrl.trim().replace(/\/+$/, '') : '';
     if (baseUrl && !isValidDshBaseUrl(baseUrl)) return null;
-    return { label, ...(baseUrl ? { baseUrl } : {}) };
+    const models = input.models?.trim() ? parseAccountModelsEdit(input.models) : [];
+    if (!models) return null;
+    return { label, ...(baseUrl ? { baseUrl } : {}), ...(models.length ? { models } : {}) };
 }
 
 /** Pure: the add request fields for `gemini-api` / `agy-api` (optional Base URL + optional models). */
@@ -442,6 +445,10 @@ export function geminiApiAddFields(input: { label: string; baseUrl: string; mode
 /** B-957: does this daemon keep a DeepSeek account's Base URL? (An older one silently drops it.) */
 export function machineTakesDshBaseUrl(state: Pick<AgentProfilesState, 'features'> | null): boolean {
     return !!state && state.features.includes(AGENT_PROFILE_FEATURE_DSH_BASE_URL);
+}
+
+export function machineTakesDshModels(state: Pick<AgentProfilesState, 'features'> | null): boolean {
+    return !!state?.features.includes(AGENT_PROFILE_FEATURE_DSH_MODELS);
 }
 
 /** B-1005: does this daemon let an API account run any typed model, and edit its model list? */

@@ -480,6 +480,23 @@ new-session account picker say which. Choosing 「this machine's login」
 explicitly still uses it (and shows the missing-key hint). The first DeepSeek
 account added on such a machine also becomes its default.
 
+**Choosing a model.** In **Settings → Models & accounts** select the machine
+and DeepSeek Harness, paste your key and choose **Add and test**. A name is
+suggested automatically. New API sessions use `deepseek-flash`. A gateway can
+advertise that rolling alias or versioned Flash snapshots via `GET /v1/models`.
+If discovery fails, the CLI tries the alias. For a gateway with different model
+IDs, expand **Models** and put the desired ID first. Clear the list in **Edit
+models** to return to automatic selection. The wrapper uses a private `--patch`
+file containing a key reference and removes it on shutdown. It leaves the
+machine profile untouched. Update the CLI and restart old sessions to switch
+accounts from the conversation.
+
+New chats use the newest compatible model within the selected family, where
+available. Claude follows Opus, Codex follows Sol, and Gemini and Antigravity
+follow the Gemini flagship catalog. Native Pi checks its active provider and
+family when no model or scope is configured. Explicit model choices take
+priority. OpenClaw continues to use its shared gateway configuration.
+
 **Base URL (gateway).** A DeepSeek account can also name an optional Base URL
 (B-957, CLI 0.2.222+): a gateway with an Anthropic Messages compatible API,
 for example your company's model gateway, used with a key that gateway issued.
@@ -489,7 +506,7 @@ the URL ends with it, then calls `/v1/messages`); neither the key nor the URL
 goes into the wrapper's own environment, session metadata or logs. The URL must
 be http(s) without user name, query or fragment. 「Test」 then asks the gateway:
 `GET <url>/v1/models` (no tokens), and only if that route is missing one
-1-token `POST <url>/v1/messages` for `deepseek-v4-flash`. HTTP 401 / 403 shows
+1-token `POST <url>/v1/messages` for your first model or `deepseek-flash`. HTTP 401 / 403 shows
 「Key rejected」; HTTP 404, a page that is not an API answer, or no connection
 shows 「Wrong address or unreachable」 with the HTTP code or network error.
 
@@ -500,9 +517,10 @@ very-happy account edit <id> --base-url https://your-gateway.example.com   # or 
 ```
 
 Without a bound account (machine setup), a `DEEPSEEK_BASE_URL` in the daemon's
-environment still reaches dsh unchanged. A bound account without a Base URL
-also leaves that variable as it is, so on such a machine the account's key goes
-to that gateway. The Web form shows the field only when the machine's CLI keeps
+environment still reaches dsh unchanged. New API accounts with a blank address
+explicitly use the official API, even on a machine with a gateway. Accounts
+saved by older clients without an address still inherit the machine URL.
+Save the address again to set the destination explicitly. The Web form shows the field only when the machine's CLI keeps
 it (0.2.222+); an older daemon would silently drop it.
 
 The daemon finds `dsh`, `pi` / `pi-acp` and `gemini` even when they are not on

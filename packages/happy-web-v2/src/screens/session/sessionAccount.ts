@@ -94,12 +94,18 @@ export function buildAccountSection(facts: SessionAccountFacts, t: T, actions: {
     openMachine: () => void;
 }, now = Date.now()): AccountSection {
     const machineRow: AccountRow = { key: MACHINE_LOGIN_KEY, name: t('accounts.machineLogin') };
-    // Old CLI — or a CLI with Claude accounts only, for a Codex session.
+    const reported = facts.profile;
+    const currentRow = reported
+        ? { key: reported.id, name: reported.label, tag: accountKindText(reported.kind, t) }
+        : machineRow;
+    // An old wrapper may still report its binding even if it cannot switch.
     if (!facts.state || !machineHasAgentAccounts(facts.state, facts.agent)) {
-        return { rows: [machineRow], value: MACHINE_LOGIN_KEY, switchable: false, note: { text: t('accounts.upgradeCli'), action: { label: t('accounts.upgradeCliShort'), onSelect: actions.openMachine } } };
+        return { rows: [currentRow], value: currentRow.key, switchable: false, note: { text: t('accounts.upgradeCli'), action: { label: t('accounts.upgradeCliShort'), onSelect: actions.openMachine } } };
     }
     if (!facts.capable) {
-        return { rows: [machineRow], value: MACHINE_LOGIN_KEY, switchable: false, note: { text: t('accounts.oldWrapper') } };
+        return { rows: [currentRow], value: currentRow.key, switchable: false, note: {
+            text: t('accounts.oldWrapper'), action: { label: t('accounts.upgradeCliShort'), onSelect: actions.openMachine },
+        } };
     }
     const rows: AccountRow[] = [machineRow, ...accountsForAgent(facts.state, facts.agent).map((account): AccountRow => {
         const status = accountDisplayStatus(account, now);

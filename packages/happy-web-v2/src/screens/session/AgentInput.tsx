@@ -456,8 +456,9 @@ export function AgentInput({ sessionId, agentFlavor, pending, sideChat = false }
     // B-848: picking 「跟随最新」 here is this session's own choice (`latest`
     // stored on the session), not "whatever the account default is".
     const sessionFollowsLatest = isLatestModelMode(explicitModelMode);
-    const followingLatest = offersFollowLatest && (sessionFollowsLatest || (!explicitModelMode && isFollowingLatestModel(agentDefaultOverrides, flavor)));
     const pairedAgent = flavor === 'agy' || flavor === 'dsh';
+    const nativePin = pairedAgent && metadata?.currentModelCode && metadata.currentModelCode !== latestResolution.model;
+    const followingLatest = offersFollowLatest && (sessionFollowsLatest || (!nativePin && !explicitModelMode && isFollowingLatestModel(agentDefaultOverrides, flavor)));
     const acpReset = !!session && canResetAcpPick(flavor, metadata?.version);
     const nativeSelection = pairedAgent && !explicitModelMode && !getAgentDefaultOverride(agentDefaultOverrides, flavor).modelMode
         ? metadata?.currentModelCode : null;

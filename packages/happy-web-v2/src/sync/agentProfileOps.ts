@@ -69,8 +69,8 @@ export const agentProfileList = (machineId: string) =>
 export type AgentProfileAddInput =
     | { agent: 'claude'; kind: 'claude-api'; label: string; baseUrl: string; models: string[]; key: AgentProfileKeyInput }
     | { agent: 'codex'; kind: 'codex-provider'; label: string; provider?: string; baseUrl?: string; wireApi?: 'responses' | 'chat'; models: string[]; key: AgentProfileKeyInput }
-    // B-952: a DeepSeek key for DeepSeek Harness (no models). B-957: optional gateway `baseUrl`.
-    | { agent: 'dsh'; kind: 'dsh-api'; label: string; baseUrl?: string; key: AgentProfileKeyInput }
+    // DeepSeek key with an optional gateway and, on capable daemons, ordered model IDs.
+    | { agent: 'dsh'; kind: 'dsh-api'; label: string; baseUrl?: string; models?: string[]; key: AgentProfileKeyInput }
     | { agent: 'gemini'; kind: 'gemini-api'; label: string; baseUrl?: string; models?: string[]; key: AgentProfileKeyInput }
     | { agent: 'agy'; kind: 'agy-api'; label: string; baseUrl?: string; models?: string[]; key: AgentProfileKeyInput };
 

@@ -10,8 +10,8 @@ describe('B-952 DeepSeek Harness agent key', () => {
         expect(normalizeAgentKey('acp')).toBe('pi');
     });
 
-    it('asks before tools by default and leaves the model to dsh', () => {
-        expect(getAgentCodeDefaults('dsh')).toEqual({ permissionMode: 'default', modelMode: 'default', effortLevel: null });
+    it('asks before tools by default and follows Flash', () => {
+        expect(getAgentCodeDefaults('dsh')).toEqual({ permissionMode: 'default', modelMode: 'latest', effortLevel: null });
     });
 
     it('has a version source for the agent-versions panel', () => {

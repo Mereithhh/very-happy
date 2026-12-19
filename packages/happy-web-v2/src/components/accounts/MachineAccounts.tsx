@@ -31,6 +31,7 @@ import {
     parseAccountModelsEdit,
     machineLoginFallback,
     machineTakesDshBaseUrl,
+    machineTakesDshModels,
     readMachineAgentProfiles,
     type AgentProfileSummary,
     type AgentProfilesState,
@@ -122,9 +123,9 @@ export function MachineAccounts({ machine }: { machine: Machine }) {
 
     // B-1005: edit an API account's model list (first = default for a new session).
     const editModels = async (account: AgentProfileSummary) => {
-        const raw = await Modal.prompt(t('accounts.editModels'), t('accounts.editModelsPrompt'), { defaultValue: (account.models ?? []).join(', ') });
+        const raw = await Modal.prompt(t('accounts.editModels'), t(account.kind === 'dsh-api' ? 'accounts.dshEditModelsPrompt' : 'accounts.editModelsPrompt'), { defaultValue: (account.models ?? []).join(', ') });
         if (raw == null) return;
-        const models = parseAccountModelsEdit(raw);
+        const models = account.kind === 'dsh-api' && !raw.trim() ? [] : parseAccountModelsEdit(raw);
         if (!models) { toast.error(t('accounts.editModelsInvalid')); return; }
         if (models.join(',') === (account.models ?? []).join(',')) return;
         await run(`models:${account.id}`, async () => {
@@ -183,14 +184,14 @@ export function MachineAccounts({ machine }: { machine: Machine }) {
                     subtitle={machineLoginSubtitle} />
                 {accounts.map((account) => <AccountRow key={account.id} account={withLegacyTest(account, legacyTests[account.id])} isDefault={defaultId === account.id} isFallback={fallback?.id === account.id} now={now}
                     online={online} busy={busy} onTest={test} onRename={rename} onRemove={remove}
-                    onEditModels={machineTakesAnyAccountModel(state) && isApiAccount(account.kind) && account.kind !== 'dsh-api' ? editModels : undefined}
+                    onEditModels={machineTakesAnyAccountModel(state) && isApiAccount(account.kind) && (account.kind !== 'dsh-api' || machineTakesDshModels(state)) ? editModels : undefined}
                     onSetDefault={(a) => void setDefault(agent, a.id)} onRelogin={(a) => setRelogin({ accountId: a.id, label: a.label, kind: a.kind, agent })} />)}
                 <Item title={<span className="acc-add" data-testid={`account-add-${agent}`}><Plus size={15} aria-hidden="true" />{t('accounts.add')}</span>} disabled={!online} onClick={() => setAdding(agent)} />
             </ItemGroup>;
         })}
         <AddAccountDialog open={!!adding || !!relogin} onOpenChange={(open) => { if (!open) { setAdding(null); setRelogin(null); void refresh(); } }}
             machineId={machine.id} machineName={name} agent={relogin?.agent ?? adding ?? 'claude'} kinds={state.kinds} codexProviders={state.codexProviders} relogin={relogin}
-            dshBaseUrl={machineTakesDshBaseUrl(state)} />
+            dshModels={machineTakesDshModels(state)} dshBaseUrl={machineTakesDshBaseUrl(state)} />
     </>;
 }
 

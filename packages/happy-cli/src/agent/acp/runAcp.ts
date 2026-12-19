@@ -1,5 +1,7 @@
 import { isManagedEngine, prepareManagedEngine } from '@/assistant/sessionRuntime';
 import { isOrgPersonalPromptSuppressed, VERY_HAPPY_DISCOVERY } from '@/skill/discovery';
+import { dshLaunch, dshStartupModel } from '@/agentProfiles/dshLaunch';
+import { newerPiModel, piHasModelPin } from '@/pi/startupModel';
 import { dshHintContext, loadDshWrapperAccount, MACHINE_DSH_ACCOUNT, type DshWrapperAccount } from '@/agentProfiles/dshAccount';
 import { loadGeminiWrapperAccount, MACHINE_GEMINI_ACCOUNT, type GeminiWrapperAccount } from '@/agentProfiles/geminiAccount';
 import { SPAWN_ACCOUNT_ENV } from '@/agentProfiles/store';
@@ -27,7 +29,7 @@ import { acpNoticeMessage, classifyPiRpcNotice, classifyPiUiNotify, type AcpNoti
 import { describeAcpTurnFailure } from './acpTurnFailure';
 import { DefaultTransport } from '@/agent/transport';
 import { AcpSessionManager } from './AcpSessionManager';
-import { ACP_SESSION_MODE_CAPABILITY, GEMINI_SESSION_MODEL_CAPABILITY, PI_SESSION_CAPABILITY, RUN_INTENT_CAPABILITY, RUN_INTENT_RPC, RunIntentRequestSchema, readModelIntent, AGENT_PROFILE_SESSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGY_REWIND_CAPABILITY, AGY_STEER_CAPABILITY, ATTACHMENT_REUSE_CAPABILITY, DSH_STEER_CAPABILITY, DSH_CONTEXT_CAPABILITY, ISSUE_SESSION_CAPABILITY, PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, accountModelNameOk, type AgyPermissionMode, type SessionEnvelope } from '@slopus/happy-wire';
+import { dshApiModelId, ACP_SESSION_MODE_CAPABILITY, GEMINI_SESSION_MODEL_CAPABILITY, PI_SESSION_CAPABILITY, RUN_INTENT_CAPABILITY, RUN_INTENT_RPC, RunIntentRequestSchema, readModelIntent, AGENT_PROFILE_SESSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGY_REWIND_CAPABILITY, AGY_STEER_CAPABILITY, ATTACHMENT_REUSE_CAPABILITY, DSH_STEER_CAPABILITY, DSH_CONTEXT_CAPABILITY, ISSUE_SESSION_CAPABILITY, PI_RPC_CAPABILITY, PI_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROJECT_SESSION_CAPABILITY, WORKTREE_DYNAMIC_CAPABILITY, accountModelNameOk, type AgyPermissionMode, type SessionEnvelope } from '@slopus/happy-wire';
 import { PiRpcBackend } from '@/pi/PiRpcBackend';
 import { issueSessionMetadata } from '@/issues/sessionMetadata';
 import { createProjectInjector } from '@/projects/injector';
@@ -620,7 +622,7 @@ export async function runAcp(opts: {
   // B-874: issue_* tools (via HAPPY_MCP_URL) + issue digest (spec §5).
   metadata.capabilities = [...(metadata.capabilities ?? []), ISSUE_SESSION_CAPABILITY];
   // B-970: dsh's usage_update is mirrored into agentState.dshContextUsage (composer meter).
-  if (opts.agentName === 'dsh') metadata.capabilities = [...metadata.capabilities, DSH_CONTEXT_CAPABILITY, DSH_STEER_CAPABILITY];
+  if (opts.agentName === 'dsh') metadata.capabilities = [...metadata.capabilities, DSH_CONTEXT_CAPABILITY, DSH_STEER_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY];
   // Antigravity CLI: live 5-mode permission toggle, steer support, 1M usage meter, image/file attachments, auto title sync, native cards, fork backfill, in-place rewind + attachment reuse, and per-session custom API accounts.
   if (opts.agentName === 'agy') metadata.capabilities = [...metadata.capabilities, AGY_LIVE_PERMISSION_CAPABILITY, AGY_NATIVE_PARITY_CAPABILITY, AGY_STEER_CAPABILITY, FORK_BACKFILL_CAPABILITY, AGENT_PROFILE_SESSION_CAPABILITY, AGY_REWIND_CAPABILITY, ATTACHMENT_REUSE_CAPABILITY];
   const supportsAcpMode = !['pi', 'dsh', 'agy'].includes(opts.agentName);
@@ -885,19 +887,19 @@ export async function runAcp(opts: {
   // turn instead of running on the machine's own key (Owner Q3).
   const spawnAccountId = process.env[SPAWN_ACCOUNT_ENV] || undefined;
   delete process.env[SPAWN_ACCOUNT_ENV];
+  const previousProfile = response?.metadata?.agentProfile;
   let dshAccount: DshWrapperAccount = MACHINE_DSH_ACCOUNT;
   if (opts.agentName === 'dsh') {
     try {
       dshAccount = loadDshWrapperAccount(configuration.happyHomeDir, session.sessionId, spawnAccountId);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      dshAccount = spawnAccountId
-        ? { profile: { id: spawnAccountId, label: spawnAccountId, kind: 'dsh-api', status: 'unavailable', reason: 'error' }, childEnv: {}, unavailable: true, notices: [`Account "${spawnAccountId}" could not be loaded: ${reason}`] }
-        : MACHINE_DSH_ACCOUNT;
+      if (!spawnAccountId) throw new Error('Cannot read DeepSeek account bindings. Check the machine account files before retrying.');
+      dshAccount = { profile: { id: spawnAccountId, label: spawnAccountId, kind: 'dsh-api', status: 'unavailable', reason: 'error' }, childEnv: {}, unavailable: true, notices: [`Account "${spawnAccountId}" could not be loaded: ${reason}`] };
     }
     logger.debug(`[dsh] account: ${dshAccount.profile ? `${dshAccount.profile.id} ${dshAccount.profile.status}` : 'machine setup'}`);
     const profile = dshAccount.profile;
-    session.updateMetadata((current) => ({ ...current, agentProfile: profile }));
+    session.updateMetadata((current) => ({ ...current, agentProfile: profile, configuredModel: dshAccount.boundModel ?? dshAccount.models?.[0] ?? null }));
     for (const notice of dshAccount.notices) {
       session.sendSessionEvent({ type: 'message', message: notice, kind: dshAccount.unavailable ? 'agent-profile-unavailable' : 'agent-profile-warning' });
     }
@@ -917,7 +919,7 @@ export async function runAcp(opts: {
     }
     logger.debug(`[${familyAgent}] account: ${geminiAccount.profile ? `${geminiAccount.profile.id} ${geminiAccount.profile.status}` : 'machine login'}`);
     const profile = geminiAccount.profile;
-    session.updateMetadata((current) => ({ ...current, agentProfile: profile }));
+    session.updateMetadata((current) => ({ ...current, agentProfile: profile, configuredModel: geminiAccount.defaultModel ?? (familyAgent === 'gemini' ? metadata.configuredModel : null) }));
     for (const notice of geminiAccount.notices) {
       session.sendSessionEvent({ type: 'message', message: notice, kind: geminiAccount.unavailable ? 'agent-profile-unavailable' : 'agent-profile-warning' });
     }
@@ -926,7 +928,7 @@ export async function runAcp(opts: {
   const agentTagging = await startAcpRequestTagging({
     agentName: opts.agentName,
     childEnv: dshAccount.childEnv,
-    processEnv: process.env,
+    processEnv: dshAccount.profile ? { ...process.env, DEEPSEEK_BASE_URL: undefined } : process.env,
     sessionId: session.sessionId,
     serverUrl: configuration.serverUrl,
     token: opts.credentials.token,
@@ -935,6 +937,12 @@ export async function runAcp(opts: {
     log: (message) => logger.debug(`[B-985] ${message}`),
   });
   sessionManager.setModelRequestIdSource(agentTagging.takeRequestIds);
+  const sameDshAccount = !!dshAccount.profile && previousProfile?.id === dshAccount.profile.id;
+  const savedDshModel = opts.resumeAgentSessionId && sameDshAccount ? previousProfile?.model : undefined;
+  const dshOverlay = await dshLaunch(dshAccount, agentTagging.env.DEEPSEEK_BASE_URL, fetch, opts.model ?? dshAccount.boundModel ?? savedDshModel).catch(async error => {
+    await agentTagging.close().catch(() => undefined);
+    throw error;
+  });
   const createBackend = () => useNativePiRpc
     ? new PiRpcBackend({
       cwd: process.cwd(),
@@ -956,10 +964,11 @@ export async function runAcp(opts: {
     agentName: opts.agentName,
     cwd: process.cwd(),
     command: opts.command,
-    args: opts.args,
+    args: dshOverlay ? [...(opts.args ?? []), ...dshOverlay.args] : opts.args,
     env: {
       ...teamsPiEnv,
       ...dshAccount.childEnv,
+      ...dshOverlay?.env,
       ...geminiAccount.childEnv,
       ...((opts.agentName === 'gemini' || opts.agentName === 'agy') && opts.model && opts.model !== 'default' && opts.model !== 'latest' && !geminiAccount.childEnv.GEMINI_MODEL ? { GEMINI_MODEL: opts.model } : {}),
       ...agentTagging.env,
@@ -1275,6 +1284,8 @@ export async function runAcp(opts: {
       : null
   );
 
+  const dshCode = (id: string) => opts.agentName === 'dsh'
+    ? modelSelector?.options.find(option => dshApiModelId(option.code) === id)?.code : undefined;
   const switchModelIfRequested = async (requestedModel: string): Promise<boolean> => {
     if (!requestedModel) {
       return false;
@@ -1287,10 +1298,10 @@ export async function runAcp(opts: {
 
     if (modelSelector) {
       const agySplit = resolveAgyModelSplit(requestedModel);
-      const resolved = resolveRequestedCode(modelSelector.options, requestedModel)
+      const resolved = dshCode(requestedModel) ?? resolveRequestedCode(modelSelector.options, requestedModel)
         ?? agySplit?.model
         ?? (allowCustomGatewayModel ? requestedModel : null);
-      if (!resolved) {
+      if (!resolved || (dshOverlay && !dshApiModelId(resolved))) {
         logger.debug(`[${opts.agentName}] Ignoring unknown ACP model request: ${requestedModel}`);
         return false;
       }
@@ -1314,7 +1325,7 @@ export async function runAcp(opts: {
     }
 
     const resolvedLegacyModel = resolveRequestedLegacyModelCode(legacyModels, requestedModel) ?? (allowCustomGatewayModel ? requestedModel : null);
-    if (!resolvedLegacyModel) {
+    if (!resolvedLegacyModel || (dshOverlay && !dshApiModelId(resolvedLegacyModel))) {
       logger.debug(`[${opts.agentName}] Ignoring unknown ACP legacy model request: ${requestedModel}`);
       return false;
     }
@@ -1339,7 +1350,9 @@ export async function runAcp(opts: {
 
   const isCurrentRequestedModel = (requested: string): boolean => {
     if (modelSelector) {
-      if (modelSelector.currentCode === requested) return true;
+      if (dshOverlay) return !!modelSelector.currentCode && !!dshApiModelId(requested)
+        && dshApiModelId(modelSelector.currentCode) === dshApiModelId(requested);
+      if (modelSelector.currentCode === requested || (modelSelector.currentCode && dshCode(requested) === modelSelector.currentCode)) return true;
       if (resolveRequestedCode(modelSelector.options, requested) === modelSelector.currentCode) return true;
       const agySplit = resolveAgyModelSplit(requested);
       return agySplit !== null && agySplit.model === modelSelector.currentCode;
@@ -1854,7 +1867,25 @@ export async function runAcp(opts: {
       rememberNativeEffort();
     }
     if (opts.agentName === 'gemini') geminiInitialModel ??= modelSelector?.currentCode ?? legacyModels?.currentModelId ?? null;
-    if (opts.agentName === 'agy') {
+    if (opts.agentName === 'dsh') {
+      const target = dshStartupModel({
+        requested: requestedModel, bound: dshAccount.boundModel, account: dshOverlay?.model,
+        restored: preserveLoadedConfig && (!dshOverlay || sameDshAccount), current: currentModelCode(),
+        available: (modelSelector?.options ?? []).map(option => option.code),
+      });
+      if (target && (currentModelCode() || dshOverlay)) {
+        await switchModelIfRequested(target);
+        if (!isCurrentRequestedModel(target)) throw new Error('DeepSeek Harness did not confirm the requested model. Check the account model list.');
+      }
+      const id = currentModelCode();
+      const model = id && dshApiModelId(id);
+      if (dshOverlay && !model) throw new Error('DeepSeek Harness did not confirm the selected API account. Update dsh and restart the session.');
+      if (dshAccount.profile && model && !dshAccount.unavailable) {
+        const profile = { ...dshAccount.profile, model };
+        session.updateMetadata(current => ({ ...current, agentProfile: profile, configuredModel: model }));
+      }
+      if (!preserveLoadedConfig && target) nativeModel = currentModelCode();
+    } else if (opts.agentName === 'agy') {
       const targetModel = resolveAgyStartupModel({
         requestedModel,
         accountDefaultModel: geminiAccount.defaultModel,
@@ -1878,6 +1909,12 @@ export async function runAcp(opts: {
         await switchEffortIfRequested(targetEffort, true).catch((err) => {
           logger.debug(`[agy] Startup thought level switch skipped:`, err);
         });
+      }
+    } else if (opts.agentName === 'pi' && (!requestedModel || requestedModel === 'latest' || requestedModel === 'default')) {
+      const confirmed = backend instanceof PiRpcBackend && backend.confirmedModel;
+      if (confirmed && !preserveLoadedConfig && !opts.resumeAgentSessionId && requestedModel !== 'default' && !piHasModelPin(process.cwd())) {
+        const target = newerPiModel(confirmed, (modelSelector?.options ?? []).map(option => option.code));
+        if (target) await switchModelIfRequested(target);
       }
     } else if (requestedModel && !(paired && requestedModel === 'default')) {
       await switchModelIfRequested(requestedModel);
@@ -2378,8 +2415,12 @@ export async function runAcp(opts: {
     }
 
     backend.offMessage?.(onBackendMessage);
-    await backend.dispose();
-    await agentTagging.close().catch(() => undefined);
+    try {
+      await backend.dispose();
+    } finally {
+      dshOverlay?.close();
+      await agentTagging.close().catch(() => undefined);
+    }
 
     if (fileBackedPermissionMode) {
       try {

@@ -62,6 +62,10 @@ export type ClaudeModelSlots = {
     subagent?: string;
 };
 
+// Keep the official destination explicit on disk so even a downgraded daemon
+// cannot accidentally forward a new key to DEEPSEEK_BASE_URL.
+export const DSH_OFFICIAL_ROOT = 'https://api.deepseek.com/anthropic';
+
 export type AccountRecord = {
     label: string;
     agent: AccountAgent;
@@ -398,7 +402,7 @@ export function summarizeAccount(home: string, id: string, a: AccountRecord, pro
         ...(a.check ? { checkedAt: a.check.at } : {}),
         ...(a.createdAt ? { createdAt: a.createdAt } : {}),
         ...(a.expiresAt !== undefined ? { expiresAt: a.expiresAt } : {}),
-        ...(a.baseUrl ? { baseUrl: a.baseUrl } : {}),
+        ...(a.baseUrl && !(a.kind === 'dsh-api' && a.baseUrl === DSH_OFFICIAL_ROOT) ? { baseUrl: a.baseUrl } : {}),
         ...(a.models ? { models: a.models } : {}),
         ...(keySource ? { keySource } : {}),
         ...(keyRef ? { keyRef } : {}),
