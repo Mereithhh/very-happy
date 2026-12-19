@@ -1,3 +1,4 @@
+import { BROWSER_STORE_URL } from '@slopus/happy-wire';
 import { ArrowRight, Cable, Check, Copy, Github, Globe2, MonitorSmartphone, Server, ShieldCheck, TerminalSquare } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useEffect, useState, type PointerEvent as ReactPointerEvent } from 'react';
@@ -121,6 +122,10 @@ function StartAndTrust() {
         <li><span className="mono">02</span><div><h3>{c.stepTwo}</h3><code>{`${INSTALL_COMMAND}\nvery-happy doctor`}</code><p>{c.stepTwoBody}</p></div></li>
         <li><span className="mono">03</span><div><h3>{c.stepThree}</h3><code>{`${LOGIN_COMMAND}\n${DAEMON_START_COMMAND}`}</code><p>{c.stepThreeBody}</p></div></li>
       </ol>
+      <div className="pub-browser-links">
+        <a href={BROWSER_STORE_URL} {...EXTERNAL_LINK}><Globe2 size={16} />{zh ? '安装 Chrome 扩展' : 'Install Chrome extension'} <ArrowRight size={15} /></a>
+        <Link to="/docs/browser">{zh ? '预览网页与连接标签页' : 'Preview pages and connect tabs'}</Link>
+      </div>
       <Link className="pub-start-guide" to="/docs/quickstart">{c.quickStart} <ArrowRight size={15} /></Link>
     </div>
     <aside className="pub-start-trust" aria-labelledby="trust-title">

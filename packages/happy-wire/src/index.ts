@@ -59,3 +59,4 @@ export * from './orgs';
 export * from './orgTeams';
 
 export * from './agentRoles';
+export * from './browserControl';

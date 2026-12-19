@@ -497,3 +497,7 @@
   .pub-hero-mark { width: 92px; margin-bottom: var(--sp-5); }
   .docs-ascii-band { height: 220px; }
 }
+
+.pub-browser-links { display: flex; flex-wrap: wrap; gap: 0 16px; margin-top: 12px; }
+.pub-browser-links a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--text); font-size: var(--fs-13); }
+.pub-browser-links a + a { color: var(--text-dim); text-decoration: underline; text-underline-offset: 3px; }

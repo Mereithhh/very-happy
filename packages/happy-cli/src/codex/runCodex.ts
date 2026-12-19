@@ -1475,6 +1475,7 @@ export async function runCodex(opts: {
 
     // Start Happy MCP server (HTTP) and prepare STDIO bridge config for Codex
     const happyServer = await startHappyServer(session, { ...(mainAgent ? { assistant: true, mainAgent } : {}), push: { sendAttention: (input) => api.push().sendAttention(input) } });
+    permissionHandler.setBrowserApprovalScope(happyServer.browserApprovalScope);
     // Launch the bridge via `node <path>` (rather than relying on the .mjs shebang)
     // so it works on Windows, where Windows can't execute shebang scripts directly.
     // codex would otherwise fail to start the MCP server, the change_title tool would

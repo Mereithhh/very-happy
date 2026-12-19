@@ -6,7 +6,7 @@ import { useLocalSetting } from '@/sync/storage';
 import { useNavigate } from 'react-router-dom';
 import { IS_MAC } from '@/app/appChord';
 import { toggleFlow, useFlow } from '@/flow/state';
-import { Focus, Bot, Info, Lock, Moon, LogOut } from 'lucide-react';
+import { Focus, Bot, Info, Lock, Moon, LogOut, Globe, PanelRight } from 'lucide-react';
 import { mainAgentCopy } from '@/assistant/mainAgentCopy';
 import { askMainAgent } from '@/assistant/mainAgentStore';
 import { SessionInfoDialog } from './SessionInfoDialog';
@@ -71,6 +71,8 @@ export function ChatHeader({
     filesOpen,
     onToggleFiles,
     onInspectIssue,
+    onPreview,
+    onBrowser,
     btwOpen,
     onToggleBtw,
     boardAction,
@@ -79,6 +81,8 @@ export function ChatHeader({
     filesOpen?: boolean;
     onToggleFiles?: () => void;
     onInspectIssue?: () => void;
+    onPreview?: () => void;
+    onBrowser?: () => void;
     /** B-283 `/btw` side-question panel; absent = this session can't host it */
     btwOpen?: boolean;
     onToggleBtw?: () => void;
@@ -256,6 +260,8 @@ export function ChatHeader({
     const issueMenuItem = useSessionIssueMenuItem(inlineIssue ? null : sessionIssue, onInspectIssue);
     const infoItems: MenuItemDef[] = [{ key: 'session-info', label: t('session.infoTitle'), icon: Info, onSelect: () => setInfoOpen(true) }];
     if (issueMenuItem) infoItems.unshift(issueMenuItem);
+    if (onPreview) infoItems.unshift({ key: 'preview-web', label: zh ? '网页预览' : 'Web preview', icon: PanelRight, onSelect: onPreview });
+    if (onBrowser) infoItems.unshift({ key: 'browser', label: zh ? '浏览器' : 'Browser', icon: Globe, onSelect: onBrowser });
     // B-991 (P2-1): from any session, two taps to the main agent — prefilled with this session as a reference (not sent)
     infoItems.push({ key: 'ask-main-agent', label: mainAgentCopy(lang).sessionAsk, icon: Bot, onSelect: () => { askMainAgent({ prompt: mainAgentCopy(lang).sessionAskText, refs: [{ kind: 'session', id: sessionId, label: title }] }, lang); } });
     const overflowHasActive = plan.overflow.some(

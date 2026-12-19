@@ -89,6 +89,15 @@ describe('B-917 very-happy skill coverage (CI guard against a stale skill)', () 
         expect(isOrgPersonalPromptSuppressed({ VH_ORG_READONLY: '0', VH_ORG_DELEGATED: '0' })).toBe(false);
     });
 
+    it('routes browser tasks to the packaged guide and distinguishes preview from control', () => {
+        expect(VERY_HAPPY_DISCOVERY).toContain('very-happy skill browser');
+        expect(renderSkill()).toContain('| `browser` |');
+        const guide = renderReference('browser');
+        expect(guide).toContain('kmplibijeangjbbjcmkmicjejfcofmml');
+        expect(guide).toContain('A preview never grants');
+        expect(guide).toContain('take over');
+    });
+
     it('stays within its context budgets', () => {
         expect(renderSkill().length).toBeLessThanOrEqual(7000); // ≈2K tokens
         for (const area of SKILL_AREAS) expect([area.id, renderReference(area.id)!.length <= 8000]).toEqual([area.id, true]);

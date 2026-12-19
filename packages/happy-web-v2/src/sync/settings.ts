@@ -30,6 +30,8 @@ export type Settings = z.infer<typeof SettingsSchema>;
 //
 
 export const settingsDefaults: Settings = {
+    browserOpenByDefault: false,
+    previewChatLinks: false,
     schemaVersion: SUPPORTED_SCHEMA_VERSION,
     viewInline: false,
     inferenceOpenAIKey: null,

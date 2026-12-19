@@ -6,7 +6,7 @@ import { PermissionCard } from './PermissionCard';
 import { ForkOrigin } from './ForkOrigin';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
-import { useSession, useLocalSetting, useIsDataReady, storage } from '@/sync/storage';
+import { useSession, useSetting, useLocalSetting, useIsDataReady, storage } from '@/sync/storage';
 import { sync } from '@/sync/sync';
 import { useKeyboardViewportPin } from '@/app/useKeyboardViewportPin';
 import { useMediaQuery } from '@/app/useMediaQuery';
@@ -25,6 +25,9 @@ import { composerKey, isPendingSessionId, landingRedirect } from '@/sync/pending
 import { clearPendingSessionKeys, pendingDraft, pendingSessions, usePendingRecord } from '@/sync/pendingSessionsRuntime';
 import { notesPanelTransition, type NotesPanelSnapshot } from './notesPanelTransition';
 import { setNotesPanelOpen } from '../notes/notesPanelState';
+import { BROWSER_CAPABILITY } from '@slopus/happy-wire';
+import { previewChatLink, type PreviewRequest } from '../workspace/browserAddress';
+import { BrowserStrip } from './BrowserStrip';
 import { SessionWorkspacePanel } from './SessionWorkspacePanel';
 import { HumanAttentionBanner } from './HumanAttentionBanner';
 import { TurnFailureBanner } from './TurnFailureBanner';
@@ -178,6 +181,13 @@ export function SessionDetailScreen({
     useEffect(() => { if (boardLoadable) void loadAttentionItems(id!); }, [id, boardLoadable]);
     const boardOpen = panelTab === 'board' && boardAllowed;
     const boardPhone = useMediaQuery('(max-width: 767px)');
+    const browserDefault = useSetting('browserOpenByDefault');
+    const previewLinks = useSetting('previewChatLinks');
+    const [browserOverride, showBrowser] = useState<{ id: string; open: boolean }>();
+    const [previewRequest, setPreviewRequest] = useState<PreviewRequest>();
+    const previewAllowed = !!session && !sharedWithMe && !isMirrorSession(session);
+    const browserAllowed = !!session?.active && !session.archivedAt && !sharedWithMe && !isMirrorSession(session)
+        && session.metadata?.capabilities?.includes(BROWSER_CAPABILITY);
     const [boardSheet, setBoardSheet] = useState(false);
     const filesOpen = panelTab !== null && panelTab !== 'btw' && panelTab !== 'subagent' && panelTab !== 'notes' && panelTab !== 'board' && !historyTab;
     const workspaceOpen = btwOpen || filesOpen || subagentOpen || panelTab === 'notes' || boardOpen || !!historyTab;
@@ -454,6 +464,8 @@ export function SessionDetailScreen({
             <div className="sd-main">
                 {!hideHeader && (!session ? <PendingSessionHeader record={pending!} /> : <ChatHeader
                     sessionId={id}
+                    onPreview={previewAllowed ? () => setPanel('web', panelOpen) : undefined}
+                    onBrowser={browserAllowed ? () => showBrowser({ id, open: true }) : undefined}
                     onInspectIssue={sharedWithMe ? undefined : () => setPanel('issue', panelOpen)}
                     filesOpen={panelOpen && filesOpen}
                     onToggleFiles={sharedWithMe ? undefined : () => visiblePanelTab === 'browse' ? setPanel(null, true) : setPanel('browse')}
@@ -464,6 +476,10 @@ export function SessionDetailScreen({
                     boardAction={boardAllowed ? <BoardHeaderButton sessionId={id} active={boardPhone ? boardSheet : visiblePanelTab === 'board'}
                         onClick={() => boardPhone ? setBoardSheet((v) => !v) : visiblePanelTab === 'board' ? setPanel(null, true) : setPanel('board', panelOpen)} /> : undefined}
                 />)}
+                {browserAllowed && <BrowserStrip key={`browser:${id}`} sessionId={id}
+                    open={browserOverride?.id === id ? browserOverride.open : browserDefault === true}
+                    onClose={() => showBrowser({ id, open: false })}
+                    onPreview={() => setPanel('web', panelOpen)} />}
                 {/* B-976: 「有 N 条更新说明」 under the title bar (phones; desktop with the sidebar folded) */}
                 <ChangelogHintSlot key="changelog-hint-slot" kind="session" />
                 {session?.metadata?.parentSessionId && <ForkOrigin parentSessionId={session.metadata.parentSessionId} />}
@@ -500,7 +516,13 @@ export function SessionDetailScreen({
                 {session && !mirror && !sharedWithMe && <WorktreeSetupBanner key={`worktree-setup:${id}`} sessionId={id} />}
                 {/* B-942: records from this session the server skipped for being too large */}
                 {session && !sharedWithMe && <OversizeSkippedBanner key={`oversize-skipped:${id}`} sessionId={id} />}
-                <div className="sd-body">
+                <div className="sd-body" onClick={previewLinks && previewAllowed ? event => {
+                    const url = previewChatLink(event);
+                    if (!url) return;
+                    event.preventDefault();
+                    setPreviewRequest({ sessionId: id, url });
+                    setPanel('web', panelOpen);
+                } : undefined}>
                     {/* B-752: calm ASCII field behind the transcript (fixed, not scrolled). */}
                     <ChatBackdrop sessionId={id} />
                     {session
@@ -561,6 +583,12 @@ export function SessionDetailScreen({
                         <SessionWorkspacePanel key={id} sessionId={id}
                             changesRequest={changesRequest?.sessionId === id ? changesRequest : undefined}
                             onChangesHandled={() => requestChanges(undefined)} visible={panelOpen} panel={retainedPanel.tab} subagentTarget={retainedPanel.subagentTarget}
+                            previewRequest={previewAllowed && previewRequest?.sessionId === id ? previewRequest : undefined}
+                            onPreviewHandled={() => setPreviewRequest(undefined)}
+                            onBrowser={browserAllowed ? () => {
+                                showBrowser({ id, open: true });
+                                if (!filesWide || embedded) setPanel(null, true);
+                            } : undefined}
                             btwAllowed={btwAllowed} onPanel={tab=>setPanel(tab,true)}
                             onSubagent={messageId=>openSubagent(messageId,true)} onClose={()=>setPanel(null,true)}/>
 

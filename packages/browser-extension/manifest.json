@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Very Happy Browser",
+  "version": "0.2.0",
+  "description": "Connect selected tabs to a Very Happy session. Disconnect from the toolbar at any time.",
+  "permissions": [
+    "debugger",
+    "tabs",
+    "tabGroups",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "icons": {
+    "192": "icon.png"
+  },
+  "action": {
+    "default_title": "Very Happy Browser"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:*"
+  }
+}

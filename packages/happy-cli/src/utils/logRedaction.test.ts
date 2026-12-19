@@ -4,6 +4,11 @@ import { join } from 'node:path';
 import { redactCliArgv, redactLogString, redactLogValue } from './logRedaction';
 
 describe('log redaction', () => {
+  it('hides local MCP capabilities in serialized launcher arguments', () => {
+    const cap = 'a'.repeat(32);
+    const msg = JSON.stringify(['--mcp-config', JSON.stringify({ url: 'http://127.0.0.1:1234/mcp/' + cap })]);
+    expect(redactLogString(msg)).not.toContain(cap);
+  });
   it('removes nested credentials, environment values, and bearer strings', () => {
     const redacted = redactLogValue({
       token: 'vendor-secret',

@@ -5,6 +5,7 @@
  * in-app notice and /changelog never disagree; looping captures play here only,
  * and fall back to stills under reduced motion.
  */
+import { BROWSER_STORE_URL } from '@slopus/happy-wire';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowDown, ArrowRight, Check, ChevronLeft, Clipboard, PackageOpen } from 'lucide-react';
@@ -52,7 +53,16 @@ export function WhatsNewScreen() {
           <h1 id="wnp-title">{t(web.titleKey)}</h1>
           <p>{t(web.summaryKey)}</p>
           <div className="pub-actions">
-            <a className="pub-button is-primary" href={`${BASE}${primary?.kind === 'link' ? primary.href : '/'}`}>{c.openApp} <ArrowRight size={16} aria-hidden="true" /></a>
+            {primary?.kind === 'browserStore' ? (
+              <>
+                <a className="pub-button is-primary" href={BROWSER_STORE_URL} target="_blank" rel="noopener noreferrer">
+                  {t('changelog.releases.dec19c.install')} <ArrowRight size={16} aria-hidden="true" />
+                </a>
+                <Link className="pub-button" to="/settings/browser">{t('changelog.releases.dec19c.settings')}</Link>
+              </>
+            ) : (
+              <a className="pub-button is-primary" href={`${BASE}${primary?.kind === 'link' ? primary.href : '/'}`}>{c.openApp} <ArrowRight size={16} aria-hidden="true" /></a>
+            )}
             {command && <a className="pub-button" href="#upgrade">{c.updateCli} <ArrowDown size={16} aria-hidden="true" /></a>}
           </div>
           <div className="pub-meta mono"><span>{c.heroMeta}</span>{cliVersion && <span>CLI {cliVersion}</span>}<span>{c.example}</span></div>

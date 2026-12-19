@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { MachinePanelFrame } from '../workspace/MachinePanelFrame';
 import { parseWebPanels } from '@/sync/webPanels';
 import { ActionDropdownMenu } from '@/ui/Menu';
+import type { PreviewRequest } from '../workspace/browserAddress';
 import { BrowserPreview } from '../workspace/BrowserPreview';
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import { ensureAgentArtifactsSupport, useAgentArtifactsSupported } from '@/sync/agentArtifacts';
@@ -32,7 +33,8 @@ import { isHistoryPanel, readArtifactTarget, readMachinePanelTarget, withArtifac
 const SessionArtifactsPanel = lazy(() => import('../artifacts/SessionArtifactsPanel').then((m) => ({ default: m.SessionArtifactsPanel })));
 
 /** One tab strip, preserving existing URL deep links and each content owner. */
-export function SessionWorkspacePanel({ sessionId, changesRequest, onChangesHandled, panel, subagentTarget, btwAllowed, visible = true, refreshOnMount = true, onPanel, onSubagent, onClose }: {
+export function SessionWorkspacePanel({ sessionId, previewRequest, onPreviewHandled, onBrowser, changesRequest, onChangesHandled, panel, subagentTarget, btwAllowed, visible = true, refreshOnMount = true, onPanel, onSubagent, onClose }: {
+  previewRequest?: PreviewRequest; onPreviewHandled?: () => void; onBrowser?: () => void;
   changesRequest?: { review: boolean }; onChangesHandled?: () => void;
   sessionId: string; panel: SessionPanelTab; subagentTarget: string | null; btwAllowed: boolean;
   visible?: boolean; refreshOnMount?: boolean;
@@ -119,7 +121,7 @@ export function SessionWorkspacePanel({ sessionId, changesRequest, onChangesHand
     />}>
     {tabs.map(tab=><WorkspacePane key={`${identity}:${tab.id}`} className="session-workspace-pane" active={visible && activeTool===tab.id} order={tabs.map(tab=>tab.id).join('\n')}>
       {tab.id === 'issue' ? <SessionIssuePanel issue={linked?.issue} onChanges={() => onPanel('changed')} />
-        : tab.id.startsWith('panel:')?<MachinePanelFrame panel={webPanels.find(p=>`panel:${p.id}`===tab.id) ?? null}/>:isHistoryPanel(tab.id)?<SessionHistoryPanel sessionId={sessionId} kind={tab.id}/>:tab.id==='board'?<BoardPanel sessionId={sessionId} onClose={onClose}/>:tab.id==='artifacts'?<Suspense fallback={null}><SessionArtifactsPanel sessionId={sessionId} artifactId={readArtifactTarget(searchParams)} onOpen={(id)=>setSearchParams(withArtifactPanel(searchParams,id),{replace:true})} onClose={()=>closeTool('artifacts')}/></Suspense>:tab.id==='web'?<BrowserPreview identity={identity}/>:tab.id==='notes'?notes.content:tab.id==='btw'
+        : tab.id.startsWith('panel:')?<MachinePanelFrame panel={webPanels.find(p=>`panel:${p.id}`===tab.id) ?? null}/>:isHistoryPanel(tab.id)?<SessionHistoryPanel sessionId={sessionId} kind={tab.id}/>:tab.id==='board'?<BoardPanel sessionId={sessionId} onClose={onClose}/>:tab.id==='artifacts'?<Suspense fallback={null}><SessionArtifactsPanel sessionId={sessionId} artifactId={readArtifactTarget(searchParams)} onOpen={(id)=>setSearchParams(withArtifactPanel(searchParams,id),{replace:true})} onClose={()=>closeTool('artifacts')}/></Suspense>:tab.id==='web'?<BrowserPreview identity={identity} request={previewRequest} onHandled={onPreviewHandled} onBrowser={onBrowser}/>:tab.id==='notes'?notes.content:tab.id==='btw'
         ? <BtwPanel sessionId={sessionId} embedded active={visible && activeTool===tab.id} onClose={()=>closeTool(tab.id)}/>
         : <SubagentPanel sessionId={sessionId} messageId={tab.id.slice(6)} embedded onClose={()=>closeTool(tab.id)}/>}
     </WorkspacePane>)}

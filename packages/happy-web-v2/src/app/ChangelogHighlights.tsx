@@ -5,6 +5,7 @@
  * same format (specs/2026-10-whats-new.md). Releases without highlights keep
  * the plain checklist, rendered by the callers as before.
  */
+import { BROWSER_STORE_URL } from '@slopus/happy-wire';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Check } from 'lucide-react';
 import { useTranslation } from '@/i18n/useTranslation';
@@ -113,13 +114,13 @@ function HighlightCard({ highlight, onNavigate, headingLevel, inApp, motion }: {
   const navigate = useNavigate();
   const Heading = headingLevel === 3 ? 'h3' : 'h4';
   const { image, docsHref } = highlight;
-  const action = highlight.action && (inApp || highlight.action.kind === 'link') ? highlight.action : undefined;
+  const action = highlight.action && (inApp || highlight.action.kind !== 'sessionSearch') ? highlight.action : undefined;
 
   const tryIt = () => {
     if (!action) return;
     onNavigate?.();
     if (action.kind === 'sessionSearch') openSessionSearch();
-    else navigate(action.href);
+    else if (action.kind === 'link') navigate(action.href);
   };
 
   return (
@@ -134,7 +135,11 @@ function HighlightCard({ highlight, onNavigate, headingLevel, inApp, motion }: {
         <p>{t(highlight.bodyKey)}</p>
         {(action || docsHref) && (
           <div className="wnh-actions">
-            {action?.kind === 'link' && action.newTab ? (
+            {action?.kind === 'browserStore' ? (
+              <a className="wnh-try" target="_blank" rel="noopener noreferrer" href={BROWSER_STORE_URL} onClick={onNavigate}>
+                {t('changelog.releases.dec19c.install')} <ArrowRight size={14} />
+              </a>
+            ) : action?.kind === 'link' && action.newTab ? (
               <a className="wnh-try" target="_blank" rel="noopener" href={`${BASE}${action.href}`} onClick={onNavigate}>
                 {t('changelog.tryIt')}<ArrowRight size={14} aria-hidden="true" />
               </a>
